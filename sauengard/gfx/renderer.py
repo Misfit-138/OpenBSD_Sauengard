@@ -256,8 +256,13 @@ class DungeonRenderer:
                     continue
                 sx, sy = self.tile_to_screen(viewport, lx, ly)
                 if engine.is_tile_identified(lx, ly):
-                    ent_key = "queen_jannbrielle" if lkey == "wicked_queen" else "boss"
-                    surface.blit(self.assets.get_entity(ent_key), (sx, sy))
+                    if lkey == "wicked_queen":
+                        boss_key = "queen_jannbrielle"
+                    elif lkey == "legendary_monster":
+                        boss_key = "wyvern_black"
+                    else:
+                        boss_key = "skeleton_king"
+                    surface.blit(self.assets.get_monster_sprite(boss_key), (sx, sy))
                 else:
                     shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                     surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
@@ -286,6 +291,14 @@ class DungeonRenderer:
                 surface.blit(dim_overlay, (sx, sy))
 
         # 4. Draw Visible OSR Stocked Room Guardians (skip active combat guardian; distant unidentified guardians render as ambiguous shadow!)
+        biome_guardian_pool = {
+            "catacombs": ("goblin", "gnoll", "skeleton", "zombie", "ghoul"),
+            "pit": ("goblin", "ghoul", "spider", "zombie", "gnoll"),
+            "dwarf_tunnels": ("orc_warrior", "dark_warrior", "goblin_elite", "bolt_thrower", "skeleton_archer"),
+            "deep_realms": ("minotaur", "cultist", "gargoyle", "wraith", "giant_ogre"),
+            "granite_sanctums": ("dark_warrior", "wyvern_red", "wyvern_black", "skeleton_king", "cultist"),
+            "long_hallway": ("skeleton_king", "dark_warrior", "wyvern_black", "wraith"),
+        }.get(active_biome_id, ("orc_warrior", "skeleton", "gnoll", "ghoul"))
         active_gpos = engine.active_guardian_pos if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) else None
         for (gx, gy), ginfo in floor.guardians.items():
             if (gx, gy) not in visible or (gx, gy) == active_gpos:
@@ -293,7 +306,8 @@ class DungeonRenderer:
             sx, sy = self.tile_to_screen(viewport, gx, gy)
             if engine.is_tile_identified(gx, gy):
                 bob = int(round(math.sin(self._time * 3.5 + gx) * 2))
-                surface.blit(self.assets.get_entity("guardian"), (sx, sy + bob))
+                g_key = biome_guardian_pool[(gx * 7 + gy * 13 + floor.level) % len(biome_guardian_pool)]
+                surface.blit(self.assets.get_monster_sprite(g_key), (sx, sy + bob))
             else:
                 shimmer = int(round(math.sin(self._time * 2.4 + gx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
@@ -305,7 +319,7 @@ class DungeonRenderer:
                 sx, sy = self.tile_to_screen(viewport, px_m, py_m)
                 bob = int(round(math.sin(self._time * 5.0) * 2))
                 if engine.is_tile_identified(px_m, py_m):
-                    surface.blit(self.assets.get_entity("guardian"), (sx, sy + bob))
+                    surface.blit(self.assets.get_monster_sprite(engine.pursuer["monster"]), (sx, sy + bob))
                 else:
                     surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + bob))
 
@@ -327,10 +341,10 @@ class DungeonRenderer:
         for idx, ally in enumerate(p.active_allies()):
             ox, oy = ally_offsets[idx % len(ally_offsets)]
             tok = self.assets.get_entity(f"ally.{ally.id}")
-            small = pygame.transform.smoothscale(tok, (int(ts * 0.74), int(ts * 0.74)))
+            small = pygame.transform.smoothscale(tok, (int(ts * 0.80), int(ts * 0.80)))
             if ally.retreating:
                 small.set_alpha(110)
-            surface.blit(small, (psx + ox + 7, psy + oy + 8))
+            surface.blit(small, (psx + ox + 5, psy + oy + 6))
 
         surface.blit(self.assets.get_player_sprite(p), (psx, psy))
 
@@ -344,10 +358,7 @@ class DungeonRenderer:
             pulse = int(round(math.sin(self._time * 5.0) * 3))
             # Subtle crimson engagement ring beneath the active enemy
             pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
-            if m.boss_kind == "queen" or "jannbrielle" in m.id.lower():
-                m_tok = self.assets.get_entity("queen_jannbrielle")
-            else:
-                m_tok = self.assets.get_entity("boss" if m.is_boss else "guardian")
+            m_tok = self.assets.get_monster_sprite(m)
             surface.blit(m_tok, (mx, my + pulse))
 
         # 6. Floating Combat VFX (anchored to each event's snapshotted world tile — works even on killing blows!)

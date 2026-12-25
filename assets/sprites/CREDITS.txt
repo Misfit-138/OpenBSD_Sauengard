@@ -1,0 +1,14 @@
+Sauengard Sprite & Art Credits
+==============================
+
+Pre-rendered 3D grimdark hero armor/weapon/shield layers and dungeon monster sprites
+in `assets/sprites/hero/`, `assets/sprites/companions/`, and `assets/sprites/monsters/`
+are derived from Clint Bellanger and the Flare Team's open-source Flare RPG
+(`flare-game` / `fantasycore` / `empyrean_campaign`), licensed under CC-BY-SA 3.0:
+  - Author: Clint Bellanger & Flare Contributors
+  - Source: https://github.com/flareteam/flare-game (OpenGameArt.org)
+  - License: Creative Commons Attribution-ShareAlike 3.0 Unported (CC-BY-SA 3.0)
+    https://creativecommons.org/licenses/by-sa/3.0/
+
+`assets/sprites/monsters/orc_warrior.png` is extracted from the OpenGameArt
+Orc Warrior pre-rendered 3D sprite pack contributed by the project author.

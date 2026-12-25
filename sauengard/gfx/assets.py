@@ -453,7 +453,7 @@ class AssetManager:
         *,
         size: int | None = None,
     ) -> pygame.Surface:
-        """Return a cached grimdark player token matching customized appearance & equipped gear."""
+        """Return a cached pre-rendered 3D Diablo-1 player token matching appearance & equipped gear."""
         from sauengard.gfx.paperdoll import render_player_paperdoll
 
         target = int(size or self.tile_size)
@@ -465,8 +465,8 @@ class AssetManager:
         clk_id = getattr(getattr(player, "cloak", None), "id", "CanvasCloak")
 
         key = (
-            f"player_pd:{target}:{app.get('build','warrior')}:{app.get('skin','fair')}:"
-            f"{app.get('hair_style','long')}:{app.get('hair_color','raven')}:"
+            f"player_3d:{target}:{app.get('portrait','warrior_grim')}:{app.get('build','warrior')}:"
+            f"{app.get('hair_style','short')}:{app.get('hair_color','raven')}:"
             f"{app.get('cloak_color','crimson')}:{arm_id}:{wpn_id}:{shd_id}:{bts_id}:{clk_id}"
         )
         cached = self._surface_cache.get(key)
@@ -481,6 +481,159 @@ class AssetManager:
             boots_id=bts_id,
             cloak_id=clk_id,
             size=target,
+            root=self.root,
         )
         self._surface_cache[key] = surf
         return surf
+
+    def get_hero_portrait(
+        self,
+        player_or_appearance: Any,
+        max_w: int,
+        max_h: int,
+        *,
+        square_crop: bool = False,
+    ) -> pygame.Surface | None:
+        """Load the hero's grimdark oil-painted portrait (optionally square bust-cropped for HUD)."""
+        from sauengard.gfx.paperdoll import portrait_key_for_appearance
+
+        app = player_or_appearance if isinstance(player_or_appearance, dict) else (getattr(player_or_appearance, "appearance", None) or {})
+        pkey = portrait_key_for_appearance(app)
+        if not square_crop:
+            return self.get_artwork(pkey, max_w, max_h)
+
+        cache_key = (f"sq:{pkey}", max_w, max_h)
+        if cache_key in self._image_cache:
+            return self._image_cache[cache_key]
+        rel = self.manifest.get("portraits", {}).get(pkey)
+        raw = self._try_load_png(rel)
+        if raw is None:
+            self._image_cache[cache_key] = None
+            return None
+        rw, rh = raw.get_size()
+        # Focus upper bust/face region (top ~8%..80% of vertical portrait) for crisp Baldur's-Gate-style HUD framing
+        side = min(rw, rh)
+        crop_x = max(0, (rw - side) // 2)
+        crop_y = max(0, min(rh - side, int(rh * 0.05)))
+        sub = raw.subsurface(pygame.Rect(crop_x, crop_y, side, side)).copy()
+        scaled = pygame.transform.smoothscale(sub, (max(1, max_w), max(1, max_h)))
+        self._image_cache[cache_key] = scaled
+        return scaled
+
+    def get_monster_sprite(
+        self,
+        monster_or_key: Any,
+        *,
+        size: int | None = None,
+    ) -> pygame.Surface:
+        """Return the pre-rendered 3D Diablo-1 sprite for any Sauengard monster or sprite key."""
+        target = int(size or self.tile_size)
+        if isinstance(monster_or_key, str):
+            mkey = monster_or_key
+            fallback_ent = "queen_jannbrielle" if mkey == "queen_jannbrielle" else "guardian"
+        else:
+            mid = getattr(monster_or_key, "id", "")
+            mname = getattr(monster_or_key, "name", "")
+            is_boss = bool(getattr(monster_or_key, "is_boss", False))
+            boss_kind = str(getattr(monster_or_key, "boss_kind", "") or "")
+            mkey = pick_monster_sprite_key(mid, mname, is_boss=is_boss, boss_kind=boss_kind)
+            fallback_ent = "queen_jannbrielle" if mkey == "queen_jannbrielle" else ("boss" if is_boss else "guardian")
+
+        cache_key = f"monster:{mkey}:{target}"
+        cached = self._surface_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        rel = self.manifest.get("monsters", {}).get(mkey) or self.manifest.get("entities", {}).get(mkey)
+        png = self._try_load_png(rel)
+        if png is not None:
+            surf = pygame.transform.smoothscale(png, (target, target))
+            self._surface_cache[cache_key] = surf
+            return surf
+        return self.get_entity(fallback_ent)
+
+
+def pick_monster_sprite_key(
+    monster_id: str,
+    display_name: str = "",
+    *,
+    is_boss: bool = False,
+    boss_kind: str = "",
+) -> str:
+    """Map every monster in data/monsters.json to its matching pre-rendered 3D grimdark sprite key."""
+    s = f"{monster_id} {display_name}".lower()
+
+    # Wicked Queen Jannbrielle (Level 20 final boss)
+    if boss_kind == "queen" or "jannbrielle" in s or "wickedqueen" in s or "wicked queen" in s:
+        return "queen_jannbrielle"
+
+    # Dragons, Wyverns, & Draconic Titans
+    if any(k in s for k in ("dragon", "wyvern", "reptoranicus", "gojira", "leviathan")):
+        if "red" in s:
+            return "wyvern_red"
+        if "blue" in s or "white" in s or "leviathan" in s:
+            return "wyvern_blue"
+        if "green" in s or "wyvern" in s or "reptoranicus" in s:
+            return "wyvern_green"
+        return "wyvern_black"
+
+    # Undead Skeletons & Skeletal Royalty
+    if "skeletonking" in s or "skeleton king" in s or "morbidking" in s or "morbid king" in s:
+        return "skeleton_king"
+    if "skeletalprophet" in s or "skeletal prophet" in s:
+        return "skeleton_mage"
+    if "skeleton" in s or "skeletal" in s:
+        return "skeleton"
+
+    # Spectral Undead
+    if any(k in s for k in ("wraith", "specter", "ghost", "shadow")):
+        return "wraith"
+
+    # Rotting Undead (Zombies, Ghouls, Mummies, Corpsegrinders)
+    if "zombie" in s:
+        return "zombie"
+    if any(k in s for k in ("ghoul", "mummy", "corpsegrinder", "necrophagist", "apocryphage")):
+        return "ghoul"
+
+    # Arachnids & Chitinous Horrors
+    if any(k in s for k in ("spider", "widow", "wasp", "shestalker", "she-stalker")):
+        return "spider"
+
+    # Electric / Arcane Construct Shooters
+    if "boltthrower" in s or "bolt thrower" in s:
+        return "bolt_thrower"
+
+    # Horned Minotaurs
+    if "minotaur" in s:
+        return "minotaur"
+
+    # Stone Gargoyles & Winged Harpies
+    if any(k in s for k in ("gargoyle", "harpy")):
+        return "gargoyle"
+
+    # Gnolls & Orcs
+    if "gnoll" in s:
+        return "gnoll"
+    if "orc" in s:
+        return "orc_warrior"
+
+    # Hobgoblins & Bugbears (Elite Goblinoids) vs Goblins / Kobolds / Troglodytes
+    if any(k in s for k in ("hobgoblin", "bugbear")):
+        return "goblin_elite"
+    if any(k in s for k in ("goblin", "kobold", "troglodyte")):
+        return "goblin"
+
+    # Cultists, Manipulators, Quantum Casters & Dark Elves
+    if any(k in s for k in ("cult", "manipulator", "quantum", "mentor", "darkelf", "dark elf", "diamondking", "diamond king")):
+        return "cultist"
+
+    # Giants, Ogres, Trolls, Cyclopes & Behemoths
+    if any(k in s for k in ("giant", "ogre", "troll", "cyclops", "behemoth", "chaosmonster", "chaos monster")):
+        return "giant_ogre"
+
+    # Dark Armored Warriors, Dark Dwarves, Morbid Knights/Assassins, Doppelgangers
+    if any(k in s for k in ("dwarf", "assassin", "knight", "defender", "vastator", "avenger", "doppelganger", "morbid")):
+        return "dark_warrior"
+
+    return "skeleton_king" if is_boss else "orc_warrior"
+

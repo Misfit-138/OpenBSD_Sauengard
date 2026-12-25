@@ -417,6 +417,15 @@ class SauengardApp:
         elif action_id.startswith("set_app:"):
             _, fkey, fval = action_id.split(":", 2)
             self.modals.appearance[fkey] = fval
+            if fkey == "portrait":
+                from sauengard.gfx.paperdoll import HERO_PORTRAITS
+
+                meta = HERO_PORTRAITS.get(fval)
+                if meta is not None:
+                    _, p_build, p_style, p_color, _ = meta
+                    self.modals.appearance["build"] = p_build
+                    self.modals.appearance["hair_style"] = p_style
+                    self.modals.appearance["hair_color"] = p_color
         elif action_id == "confirm_new_hero":
             stats_arg = dict(self.modals.assigned_stats) if self.modals.use_custom_stats_for_start else None
             res = self.engine.new_game(

@@ -592,12 +592,13 @@ class PlayerState:
     vozzbozz_ally: bool = False
     allies: dict[str, Ally] = field(default_factory=dict)
 
-    # Grimdark visual appearance chosen during character creation (drives live gear-matched map token!)
+    # Grimdark visual appearance chosen during character creation (drives live 3D map token & portrait!)
     appearance: dict[str, str] = field(
         default_factory=lambda: {
+            "portrait": "warrior_grim",
             "build": "warrior",
             "skin": "fair",
-            "hair_style": "long",
+            "hair_style": "short",
             "hair_color": "raven",
             "cloak_color": "crimson",
         }
@@ -798,9 +799,10 @@ class PlayerState:
         cons = cfg["starting_consumables"]
         row = data.level_row(1)
         app_cfg = {
+            "portrait": "warrior_grim",
             "build": "warrior",
             "skin": "fair",
-            "hair_style": "long",
+            "hair_style": "short",
             "hair_color": "raven",
             "cloak_color": "crimson",
         }
@@ -937,9 +939,10 @@ class PlayerState:
             for aid, ally_raw in d.get("allies", {}).items()
         }
         default_app = {
+            "portrait": "warrior_grim",
             "build": "warrior",
             "skin": "fair",
-            "hair_style": "long",
+            "hair_style": "short",
             "hair_color": "raven",
             "cloak_color": "crimson",
         }

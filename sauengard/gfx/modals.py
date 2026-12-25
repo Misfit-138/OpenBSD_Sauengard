@@ -64,13 +64,14 @@ class ModalRenderer:
         self.stat_order: tuple[str, ...] = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
         self.assigned_stats: dict[str, int] = {}
 
-        # Wave 2: Appearance Customization step (after stats, before starting in Fieldenberg!)
+        # Wave 2: Appearance Customization step (grimdark portrait + pre-rendered 3D gear-matched hero!)
         self.appearance_step: bool = False
         self.use_custom_stats_for_start: bool = False
         self.appearance: dict[str, str] = {
+            "portrait": "warrior_grim",
             "build": "warrior",
             "skin": "fair",
-            "hair_style": "long",
+            "hair_style": "short",
             "hair_color": "raven",
             "cloak_color": "crimson",
         }
@@ -240,28 +241,28 @@ class ModalRenderer:
         h: int,
         mouse_pos: tuple[int, int],
     ) -> None:
-        """Step 2 of Character Creation: Customize grimdark hero look & preview armor/weapons."""
+        """Step 2 of Character Creation: Choose grimdark oil-painted portrait & preview 3D map sprite."""
         from sauengard.gfx.paperdoll import APPEARANCE_OPTIONS, render_player_paperdoll
 
-        box_w = min(860, w - 48)
-        box_h = min(565, h - 96)
-        box = pygame.Rect((w - box_w) // 2, max(56, (h - box_h) // 2), box_w, box_h)
+        box_w = min(980, w - 40)
+        box_h = min(585, h - 90)
+        box = pygame.Rect((w - box_w) // 2, max(54, (h - box_h) // 2), box_w, box_h)
         draw_stone_panel(surface, box, bg=(18, 15, 22), border=BORDER_GOLD, ornate=True)
 
         hdr = f"FORGE YOUR HERO  —  {self.name_input.strip()}"
         t_w = self.fonts.title.size(hdr)[0]
-        draw_text_shadow(surface, self.fonts.title, hdr, TEXT_GOLD, (box.centerx - t_w // 2, box.y + 18))
+        draw_text_shadow(surface, self.fonts.title, hdr, TEXT_GOLD, (box.centerx - t_w // 2, box.y + 16))
         sub = self.fonts.small.render(
-            "Your dungeon token updates dynamically as you equip Leather Armor, Plate, Axes, Greatswords & Shields.",
+            "Your 3D dungeon sprite updates live as you equip Leather Armor, Scale, Full Plate, Axes, Greatswords & Shields.",
             True,
             TEXT_SOFT,
         )
-        surface.blit(sub, (box.centerx - sub.get_width() // 2, box.y + 62))
-        draw_divider(surface, box.x + 30, box.y + 88, box.width - 60, BORDER_GOLD)
+        surface.blit(sub, (box.centerx - sub.get_width() // 2, box.y + 58))
+        draw_divider(surface, box.x + 28, box.y + 84, box.width - 56, BORDER_GOLD)
 
-        # Left Pedestal: Live 184x184 Hero Sprite on Catacombs Flagstone
-        ped_w = 248
-        ped_rect = pygame.Rect(box.x + 28, box.y + 104, ped_w, box.height - 190)
+        # Left Showcase Pedestal: Oil-Painted Grimdark Portrait + Live Pre-Rendered 3D Diablo-1 Map Token
+        ped_w = 342
+        ped_rect = pygame.Rect(box.x + 24, box.y + 98, ped_w, box.height - 178)
         draw_stone_panel(surface, ped_rect, bg=PANEL_INNER, border=BORDER_IRON)
 
         preview_loadouts = (
@@ -272,15 +273,30 @@ class ModalRenderer:
         )
         plbl, p_arm, p_wpn, p_shd, p_bts, p_clk = preview_loadouts[self.preview_gear_idx % len(preview_loadouts)]
 
-        # Tile backdrop inside pedestal
-        stage = pygame.Rect(ped_rect.centerx - 96, ped_rect.y + 18, 192, 192)
+        # Left half of pedestal: Grimdark Oil-Painted Portrait
+        port_rect = pygame.Rect(ped_rect.x + 14, ped_rect.y + 20, 146, 194)
+        pygame.draw.rect(surface, (10, 9, 13), port_rect)
+        hero_port = self.assets.get_hero_portrait(self.appearance, port_rect.width, port_rect.height)
+        if hero_port is not None:
+            px = port_rect.centerx - hero_port.get_width() // 2
+            py = port_rect.centery - hero_port.get_height() // 2
+            surface.blit(hero_port, (px, py))
+        pygame.draw.rect(surface, BORDER_GOLD, port_rect, 2)
+        p_cap = self.fonts.micro.render("PORTRAIT", True, TEXT_MUTED)
+        surface.blit(p_cap, (port_rect.centerx - p_cap.get_width() // 2, port_rect.bottom + 6))
+
+        # Right half of pedestal: Live 3D Pre-Rendered Map Token standing on Catacombs stone
+        stage = pygame.Rect(port_rect.right + 14, ped_rect.y + 28, 154, 154)
         fl_tile = self.assets.get_floor_tile("catacombs", tx=0, ty=0)
-        for gy in range(0, 192, fl_tile.get_height()):
-            for gx in range(0, 192, fl_tile.get_width()):
-                surface.blit(fl_tile, (stage.x + gx, stage.y + gy), pygame.Rect(0, 0, min(fl_tile.get_width(), 192 - gx), min(fl_tile.get_height(), 192 - gy)))
-        # Warm torch halo behind preview hero
-        glow = pygame.Surface((192, 192), pygame.SRCALPHA)
-        pygame.draw.circle(glow, (255, 165, 80, 48), (96, 102), 86)
+        for gy in range(0, stage.height, fl_tile.get_height()):
+            for gx in range(0, stage.width, fl_tile.get_width()):
+                surface.blit(
+                    fl_tile,
+                    (stage.x + gx, stage.y + gy),
+                    pygame.Rect(0, 0, min(fl_tile.get_width(), stage.width - gx), min(fl_tile.get_height(), stage.height - gy)),
+                )
+        glow = pygame.Surface(stage.size, pygame.SRCALPHA)
+        pygame.draw.circle(glow, (255, 165, 80, 44), (stage.width // 2, stage.height // 2 + 6), 68)
         surface.blit(glow, stage.topleft)
         pygame.draw.rect(surface, BORDER_GOLD, stage, 2)
 
@@ -291,15 +307,18 @@ class ModalRenderer:
             shield_id=p_shd,
             boots_id=p_bts,
             cloak_id=p_clk,
-            size=176,
+            size=148,
+            root=self.assets.root,
         )
-        surface.blit(hero_preview, (stage.centerx - 88, stage.centery - 88))
+        surface.blit(hero_preview, (stage.centerx - 74, stage.centery - 74))
+        s_cap = self.fonts.micro.render("3D MAP SPRITE", True, TEXT_MUTED)
+        surface.blit(s_cap, (stage.centerx - s_cap.get_width() // 2, stage.bottom + 6))
 
-        gl_surf = self.fonts.micro.render(plbl, True, TEXT_GOLD)
-        surface.blit(gl_surf, (ped_rect.centerx - gl_surf.get_width() // 2, stage.bottom + 12))
+        gl_surf = self.fonts.small_bold.render(plbl, True, TEXT_GOLD)
+        surface.blit(gl_surf, (ped_rect.centerx - gl_surf.get_width() // 2, port_rect.bottom + 36))
 
         cyc_btn = UIButton(
-            pygame.Rect(ped_rect.x + 14, stage.bottom + 36, ped_rect.width - 28, 34),
+            pygame.Rect(ped_rect.x + 18, port_rect.bottom + 66, ped_rect.width - 36, 36),
             "cycle_preview_gear",
             "Preview Armor / Weapons",
             accent=QUANTUM_BRIGHT,
@@ -307,19 +326,42 @@ class ModalRenderer:
         self.buttons.append(cyc_btn)
         draw_button(surface, cyc_btn, self.fonts, mouse_pos)
 
-        note_surf = self.fonts.micro.render("(Starts in Padded Armor)", True, TEXT_MUTED)
-        surface.blit(note_surf, (ped_rect.centerx - note_surf.get_width() // 2, cyc_btn.rect.bottom + 8))
+        note_surf = self.fonts.micro.render("(Heroes begin in Padded Armor & Short Sword)", True, TEXT_MUTED)
+        surface.blit(note_surf, (ped_rect.centerx - note_surf.get_width() // 2, cyc_btn.rect.bottom + 10))
 
-        # Right Column: 5 Appearance Customization Rows
+        # Right Column: Portrait Archetype (2x3 Grid) + 3D Sprite Style Controls
         rx = ped_rect.right + 22
-        rw = box.right - rx - 28
-        ry = box.y + 106
+        rw = box.right - rx - 24
+        ry = box.y + 100
+
+        surface.blit(self.fonts.small_bold.render("Portrait & Archetype (Warrior M / Valkyrie F)", True, TEXT_GOLD), (rx, ry))
+        ry += 22
+        p_opts = APPEARANCE_OPTIONS["portrait"]
+        cur_port = self.appearance.get("portrait", "warrior_grim")
+        p_cols = 3
+        p_gap = 8
+        p_bw = (rw - p_gap * (p_cols - 1)) // p_cols
+        for idx, (pid, plabel) in enumerate(p_opts):
+            row, col = divmod(idx, p_cols)
+            bx = rx + col * (p_bw + p_gap)
+            by = ry + row * 42
+            selected = (cur_port == pid)
+            btn = UIButton(
+                pygame.Rect(bx, by, p_bw, 36),
+                f"set_app:portrait:{pid}",
+                plabel,
+                accent=BLOOD_BRIGHT if selected else BORDER_IRON,
+            )
+            self.buttons.append(btn)
+            draw_button(surface, btn, self.fonts, mouse_pos)
+            if selected:
+                pygame.draw.rect(surface, TEXT_GOLD, btn.rect.inflate(-4, -4), 1, border_radius=3)
+        ry += 96
+
         row_labels = (
-            ("build", "Silhouette / Build"),
-            ("skin", "Skin Tone"),
-            ("hair_style", "Hair Style"),
-            ("hair_color", "Hair Color"),
-            ("cloak_color", "Cloak & Trim Accent"),
+            ("hair_style", "Headgear / Hair (3D Sprite)"),
+            ("hair_color", "Hair Tone"),
+            ("cloak_color", "Tunic & Hood Trim"),
         )
         for field_key, heading in row_labels:
             surface.blit(self.fonts.small_bold.render(heading, True, TEXT_GOLD), (rx, ry))
@@ -342,18 +384,18 @@ class ModalRenderer:
                 if selected:
                     pygame.draw.rect(surface, TEXT_GOLD, btn.rect.inflate(-4, -4), 1, border_radius=3)
                 bx += bw + gap
-            ry += 48
+            ry += 50
 
         # Bottom Navigation Bar
-        draw_divider(surface, box.x + 28, box.bottom - 72, box.width - 56, BORDER_IRON)
+        draw_divider(surface, box.x + 24, box.bottom - 70, box.width - 48, BORDER_IRON)
         back_btn = UIButton(
-            pygame.Rect(box.x + 28, box.bottom - 58, 190, 42),
+            pygame.Rect(box.x + 24, box.bottom - 56, 190, 42),
             "back_to_stats",
             "<- Back to Stats",
             accent=BORDER_IRON,
         )
         go_btn = UIButton(
-            pygame.Rect(box.right - 340, box.bottom - 58, 312, 42),
+            pygame.Rect(box.right - 340, box.bottom - 56, 316, 42),
             "confirm_new_hero",
             "Begin Descent into Sauengard",
             hotkey="Enter",

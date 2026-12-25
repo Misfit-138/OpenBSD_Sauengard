@@ -283,11 +283,15 @@ class GameHUD:
         w = rect.width - 28
         y = rect.y + 10
 
-        # Hero Identity Header (Live gear-matched Hero mini-portrait + Misfits name + Gothica subtitle)
+        # Hero Identity Header (Oil-painted grimdark Hero portrait + Misfits name + Gothica subtitle)
         p_box = pygame.Rect(x, y, 48, 48)
         pygame.draw.rect(surface, PANEL_INNER, p_box, border_radius=4)
+        hero_port = self.assets.get_hero_portrait(p, 44, 44, square_crop=True)
+        if hero_port is not None:
+            surface.blit(hero_port, (p_box.x + 2, p_box.y + 2))
+        else:
+            surface.blit(self.assets.get_player_sprite(p, size=44), (p_box.x + 2, p_box.y + 2))
         pygame.draw.rect(surface, BORDER_GOLD, p_box, 1, border_radius=4)
-        surface.blit(self.assets.get_player_sprite(p, size=44), (p_box.x + 2, p_box.y + 2))
 
         hdr_x = p_box.right + 10
         draw_text_shadow(surface, self.fonts.heading, p.name, TEXT_GOLD, (hdr_x, y))

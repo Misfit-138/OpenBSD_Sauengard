@@ -614,7 +614,7 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     assert any("INCREASES!" in e.text for e in inc_logs)
     assert any("DECREASES!" in e.text for e in dec_logs)
 
-    # 6. Player appearance round-trips through JSON + gear changes visibly update player sprite
+    # 6. Player appearance round-trips through JSON + Flare 3D gear changes visibly update player sprite
     p = eng.player
     assert p is not None
     restored = PlayerState.from_dict(p.to_dict())
@@ -622,18 +622,46 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     assert restored.appearance["hair_color"] == "blood"
 
     tok_padded = pygame.image.tobytes(assets.get_player_sprite(p), "RGBA")
+    p.armor = Item.from_catalog(data, "LeatherArmor")
+    p.wielded_weapon = Item.from_catalog(data, "ShortAxe")
+    tok_leather = pygame.image.tobytes(assets.get_player_sprite(p), "RGBA")
+    assert tok_padded != tok_leather, "Equipping Leather Armor + Short Axe must visibly update 3D hero sprite!"
+
     p.armor = Item.from_catalog(data, "FullPlate")
     p.wielded_weapon = Item.from_catalog(data, "QuantumAxe")
     p.shield = Item.from_catalog(data, "QuantumTowerShield")
     tok_plate = pygame.image.tobytes(assets.get_player_sprite(p), "RGBA")
-    assert tok_padded != tok_plate, "Equipping new armor/weapon/shield must visibly update player token!"
+    assert tok_leather != tok_plate, "Equipping Full Plate + Quantum gear must visibly update 3D hero sprite!"
 
-    # 7. Wave 2 companion & Queen Jannbrielle sprites exist and load with alpha
+    # 7. All 6 oil-painted grimdark Hero Portraits load both full and square-cropped for HUD
+    from sauengard.gfx.assets import pick_monster_sprite_key
+    from sauengard.gfx.paperdoll import HERO_PORTRAITS
+
+    for pid in HERO_PORTRAITS:
+        full_p = assets.get_hero_portrait({"portrait": pid}, 146, 194)
+        sq_p = assets.get_hero_portrait({"portrait": pid}, 44, 44, square_crop=True)
+        assert full_p is not None, f"Missing grimdark hero portrait for {pid}"
+        assert sq_p is not None and sq_p.get_size() == (44, 44)
+
+    # 8. Wave 2 pre-rendered 3D companion, Queen Jannbrielle, & all 87 monster sprites exist and load cleanly
     for ent_key in ("ally.sikira", "ally.torbron", "ally.magnus", "ally.vozzbozz", "queen_jannbrielle"):
         rel = assets.manifest["entities"][ent_key]
-        assert (data.root / rel).is_file(), f"Missing Wave 2 sprite {rel}"
+        assert (data.root / rel).is_file(), f"Missing 3D sprite {rel}"
         s = assets.get_entity(ent_key)
         assert s.get_size() == (assets.tile_size, assets.tile_size)
+
+    for mkey, rel in assets.manifest["monsters"].items():
+        assert (data.root / rel).is_file(), f"Missing 3D monster sprite {rel} for key {mkey}"
+        ms = assets.get_monster_sprite(mkey)
+        assert ms.get_size() == (assets.tile_size, assets.tile_size)
+
+    for mid in data.monsters:
+        m = MonsterInstance.spawn(data, mid, rng_m)
+        mkey = pick_monster_sprite_key(m.id, m.name, is_boss=m.is_boss, boss_kind=m.boss_kind)
+        assert mkey in assets.manifest["monsters"], f"Monster {mid} mapped to unknown sprite key {mkey}"
+        ms = assets.get_monster_sprite(m)
+        assert ms.get_size() == (assets.tile_size, assets.tile_size)
+
 
 
 

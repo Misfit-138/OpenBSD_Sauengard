@@ -29,14 +29,39 @@
     "teleporter": "assets/props/teleporter.png"
   },
   "entities": {
-    "player": "assets/sprites/player.png",
-    "guardian": "assets/sprites/guardian.png",
-    "boss": "assets/sprites/boss.png",
-    "queen_jannbrielle": "assets/sprites/queen_jannbrielle.png",
-    "ally.sikira": "assets/sprites/sikira.png",
-    "ally.torbron": "assets/sprites/torbron.png",
-    "ally.magnus": "assets/sprites/magnus.png",
-    "ally.vozzbozz": "assets/sprites/vozzbozz.png"
+    "player": "assets/sprites/hero/male/cloth_shirt.png",
+    "guardian": "assets/sprites/monsters/orc_warrior.png",
+    "boss": "assets/sprites/monsters/skeleton_king.png",
+    "queen_jannbrielle": "assets/sprites/companions/queen_jannbrielle.png",
+    "ally.sikira": "assets/sprites/companions/sikira.png",
+    "ally.torbron": "assets/sprites/companions/torbron.png",
+    "ally.magnus": "assets/sprites/companions/magnus.png",
+    "ally.vozzbozz": "assets/sprites/companions/vozzbozz.png"
+  },
+  "monsters": {
+    "bolt_thrower": "assets/sprites/monsters/bolt_thrower.png",
+    "cultist": "assets/sprites/monsters/cultist.png",
+    "dark_warrior": "assets/sprites/monsters/dark_warrior.png",
+    "gargoyle": "assets/sprites/monsters/gargoyle.png",
+    "ghoul": "assets/sprites/monsters/ghoul.png",
+    "giant_ogre": "assets/sprites/monsters/giant_ogre.png",
+    "gnoll": "assets/sprites/monsters/gnoll.png",
+    "goblin": "assets/sprites/monsters/goblin.png",
+    "goblin_elite": "assets/sprites/monsters/goblin_elite.png",
+    "minotaur": "assets/sprites/monsters/minotaur.png",
+    "orc_warrior": "assets/sprites/monsters/orc_warrior.png",
+    "queen_jannbrielle": "assets/sprites/companions/queen_jannbrielle.png",
+    "skeleton": "assets/sprites/monsters/skeleton.png",
+    "skeleton_archer": "assets/sprites/monsters/skeleton_archer.png",
+    "skeleton_king": "assets/sprites/monsters/skeleton_king.png",
+    "skeleton_mage": "assets/sprites/monsters/skeleton_mage.png",
+    "spider": "assets/sprites/monsters/spider.png",
+    "wraith": "assets/sprites/monsters/wraith.png",
+    "wyvern_black": "assets/sprites/monsters/wyvern_black.png",
+    "wyvern_blue": "assets/sprites/monsters/wyvern_blue.png",
+    "wyvern_green": "assets/sprites/monsters/wyvern_green.png",
+    "wyvern_red": "assets/sprites/monsters/wyvern_red.png",
+    "zombie": "assets/sprites/monsters/zombie.png"
   },
   "portraits": {
     "portrait.sikira": "assets/portraits/sikira.png",
@@ -46,7 +71,13 @@
     "portrait.deaf_one": "assets/portraits/deaf_one.png",
     "portrait.jenna": "assets/portraits/jenna.png",
     "portrait.lucino": "assets/portraits/lucino.png",
-    "portrait.jahns": "assets/portraits/jahns.png"
+    "portrait.jahns": "assets/portraits/jahns.png",
+    "portrait.hero_warrior_grim": "assets/portraits/hero_warrior_grim.png",
+    "portrait.hero_warrior_veteran": "assets/portraits/hero_warrior_veteran.png",
+    "portrait.hero_warrior_hooded": "assets/portraits/hero_warrior_hooded.png",
+    "portrait.hero_valkyrie_raven": "assets/portraits/hero_valkyrie_raven.png",
+    "portrait.hero_valkyrie_auburn": "assets/portraits/hero_valkyrie_auburn.png",
+    "portrait.hero_valkyrie_blonde": "assets/portraits/hero_valkyrie_blonde.png"
   },
   "cutscenes": {
     "cutscene.grim_reaper": "assets/cutscenes/grim_reaper.png",

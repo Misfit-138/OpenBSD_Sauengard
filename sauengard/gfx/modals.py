@@ -345,13 +345,13 @@ class ModalRenderer:
                 pygame.draw.rect(surface, TEXT_GOLD, btn.rect.inflate(-4, -4), 1, border_radius=3)
         ry += 64
 
-        # 2. Contextual Appearance Preset (Male: Hood or No Hood | Female: Choose from 3 Valkyries)
+        # 2. Contextual Appearance Preset (Male: No Hood / Hooded | Female: 3 Hair Colors)
         if cur_build == "valkyrie":
-            heading = "Choose Valkyrie (Hair & In-Game Portrait)"
+            heading = "Hair"
             presets = FEMALE_PRESETS
             default_pid = "valkyrie_raven"
         else:
-            heading = "Headgear (Hood or Bare)"
+            heading = "Hood"
             presets = MALE_PRESETS
             default_pid = "warrior_grim"
 

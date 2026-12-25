@@ -26,24 +26,22 @@ import pygame
 
 # portrait_id -> (display_label, build, default_hair_style, default_hair_color, manifest_portrait_key)
 HERO_PORTRAITS: dict[str, tuple[str, str, str, str, str]] = {
-    "warrior_grim": ("No Hood (Warrior)", "warrior", "short", "raven", "portrait.hero_warrior_grim"),
-    "warrior_veteran": ("No Hood (Bald)", "warrior", "shaved", "iron", "portrait.hero_warrior_veteran"),
+    "warrior_grim": ("No Hood", "warrior", "short", "raven", "portrait.hero_warrior_grim"),
     "warrior_hooded": ("Hooded", "warrior", "hooded", "raven", "portrait.hero_warrior_hooded"),
-    "valkyrie_raven": ("Raven Valkyrie", "valkyrie", "long", "raven", "portrait.hero_valkyrie_raven"),
-    "valkyrie_auburn": ("Auburn Valkyrie", "valkyrie", "long", "blood", "portrait.hero_valkyrie_auburn"),
-    "valkyrie_blonde": ("Blonde Shieldmaiden", "valkyrie", "long", "blonde", "portrait.hero_valkyrie_blonde"),
+    "valkyrie_raven": ("Raven Hair", "valkyrie", "long", "raven", "portrait.hero_valkyrie_raven"),
+    "valkyrie_auburn": ("Auburn Hair", "valkyrie", "long", "blood", "portrait.hero_valkyrie_auburn"),
+    "valkyrie_blonde": ("Blonde Hair", "valkyrie", "long", "blonde", "portrait.hero_valkyrie_blonde"),
 }
 
 MALE_PRESETS: tuple[tuple[str, str], ...] = (
-    ("warrior_grim", "No Hood (Warrior)"),
-    ("warrior_veteran", "No Hood (Bald)"),
+    ("warrior_grim", "No Hood"),
     ("warrior_hooded", "Hooded"),
 )
 
 FEMALE_PRESETS: tuple[tuple[str, str], ...] = (
-    ("valkyrie_raven", "Raven Valkyrie"),
-    ("valkyrie_auburn", "Auburn Valkyrie"),
-    ("valkyrie_blonde", "Blonde Shieldmaiden"),
+    ("valkyrie_raven", "Raven Hair"),
+    ("valkyrie_auburn", "Auburn Hair"),
+    ("valkyrie_blonde", "Blonde Hair"),
 )
 
 APPEARANCE_OPTIONS: dict[str, tuple[tuple[str, str], ...]] = {
@@ -87,8 +85,6 @@ def portrait_key_for_appearance(appearance: Mapping[str, str]) -> str:
         return HERO_PORTRAITS["valkyrie_raven"][4]
     if appearance.get("hair_style") == "hooded":
         return HERO_PORTRAITS["warrior_hooded"][4]
-    if appearance.get("hair_style") == "shaved":
-        return HERO_PORTRAITS["warrior_veteran"][4]
     return HERO_PORTRAITS["warrior_grim"][4]
 
 
@@ -157,12 +153,13 @@ def _resolve_armor_layers(
 
 
 def _resolve_boots_layer(boots_id: str) -> tuple[str, tuple[int, int, int] | None]:
-    """Map Sauengard's 3 boot tiers onto Flare 3D feet layers."""
+    """Map Sauengard's 3 boot tiers onto Flare 3D feet layers (muted grimdark palette — never loud!)."""
     bl = boots_id.lower()
     if "ancestral" in bl:
-        return ("plate_boots", (250, 224, 164))
+        return ("plate_boots", (206, 192, 162))
     if "elven" in bl:
-        return ("mage_boots_alt2", (175, 230, 192))
+        # Subtle shadowed forest-leather tone (understated, never neon green!)
+        return ("leather_boots", (134, 152, 138))
     return ("leather_boots", None)
 
 
@@ -220,21 +217,18 @@ def _resolve_head_layer(
     """Choose the authentic Flare 3D head/hood/helm layer — NEVER tinting skin pixels!"""
     al = armor_id.lower()
     if is_elven_cloak:
-        return ("mage_hood_alt2", (170, 222, 186))
+        return ("leather_hood", (134, 158, 140))
     if "fullplate" in al and hair_style != "hooded":
         return ("plate_helm", None)
     if gender == "female":
-        # Dedicated hair-only recolored 3D female heads (face skin untouched!)
         if portrait_id == "valkyrie_auburn" or hair_color == "blood":
             return ("head_long_auburn", None)
         if portrait_id == "valkyrie_blonde" or hair_color in ("blonde", "bone"):
             return ("head_long_blonde", None)
         return ("head_long_raven", None)
-    # Male: Hooded, Bald, or Short Hair (natural skin untouched!)
+    # Male: Hooded or Short Hair (no bald head!)
     if portrait_id == "warrior_hooded" or hair_style == "hooded":
         return ("leather_hood", _CLOTH_TINTS.get(cloak_color))
-    if portrait_id == "warrior_veteran" or hair_style == "shaved":
-        return ("head_bald", None)
     return ("head_short", None)
 
 

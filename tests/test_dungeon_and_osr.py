@@ -662,9 +662,15 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
         ms = assets.get_monster_sprite(m)
         assert ms.get_size() == (assets.tile_size, assets.tile_size)
 
-    # 9. Verify specific monster sprite fixes (WhiteDragonWyrmling, Shadow, Ghoul, Gargoyle, HalfOgre)
+    # 9. Verify specific monster sprite fixes (WhiteDragonWyrmling, Shadow vs Cultist, WingedKobold, Ghoul, Gargoyle, HalfOgre)
+    from sauengard.gfx.paperdoll import MALE_PRESETS
+
+    assert len(MALE_PRESETS) == 2 and all("bald" not in lbl.lower() for _, lbl in MALE_PRESETS)
     assert pick_monster_sprite_key("WhiteDragonWyrmling") == "wyvern_white"
-    assert pick_monster_sprite_key("Shadow") == "cultist"
+    assert pick_monster_sprite_key("Shadow") == "shadow"
+    assert pick_monster_sprite_key("Cultist") == "cultist"
+    assert pick_monster_sprite_key("CultFanatic") == "cultist"
+    assert pick_monster_sprite_key("WingedKobold") == "winged_kobold"
     assert pick_monster_sprite_key("Ghoul") == "ghoul"
     assert pick_monster_sprite_key("Gargoyle") == "gargoyle"
     assert pick_monster_sprite_key("HalfOgre") == "giant_ogre"

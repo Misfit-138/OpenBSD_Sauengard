@@ -597,9 +597,9 @@ def pick_monster_sprite_key(
     if "skeleton" in s or "skeletal" in s:
         return "skeleton"
 
-    # Spectral Undead & Living Shadows (Shadow uses the eerie shadowy silhouette!)
+    # Spectral Undead & Living Shadows (Shadow has its own dark shadow token, separate from Cultist!)
     if "shadow" in s or "crimsonghost" in s or "crimson ghost" in s:
-        return "cultist"
+        return "shadow"
     if any(k in s for k in ("wraith", "specter", "ghost")):
         return "wraith"
 
@@ -630,6 +630,10 @@ def pick_monster_sprite_key(
         return "gnoll"
     if "orc" in s:
         return "orc_warrior"
+
+    # Winged Kobolds (distinct reddish winged kobold!)
+    if "wingedkobold" in s or "winged kobold" in s:
+        return "winged_kobold"
 
     # Hobgoblins & Bugbears (Elite Goblinoids) vs Goblins / Kobolds / Troglodytes
     if any(k in s for k in ("hobgoblin", "bugbear")):

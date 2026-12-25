@@ -597,8 +597,12 @@ def pick_monster_sprite_key(
     if "skeleton" in s or "skeletal" in s:
         return "skeleton"
 
+    # The Crimson Ghost (1946 Republic Pictures skull & crimson hood replica!)
+    if "crimsonghost" in s or "crimson ghost" in s:
+        return "crimson_ghost"
+
     # Spectral Undead & Living Shadows (Shadow has its own dark shadow token, separate from Cultist!)
-    if "shadow" in s or "crimsonghost" in s or "crimson ghost" in s:
+    if "shadow" in s:
         return "shadow"
     if any(k in s for k in ("wraith", "specter", "ghost")):
         return "wraith"
@@ -641,7 +645,9 @@ def pick_monster_sprite_key(
     if any(k in s for k in ("goblin", "kobold", "troglodyte")):
         return "goblin"
 
-    # Cultists, Manipulators, Quantum Casters & Dark Elves
+    # Cult Fanatics (glowing aura cultist) vs Cultists, Manipulators, Quantum Casters & Dark Elves
+    if "fanatic" in s:
+        return "cult_fanatic"
     if any(k in s for k in ("cult", "manipulator", "quantum", "mentor", "darkelf", "dark elf", "diamondking", "diamond king")):
         return "cultist"
 

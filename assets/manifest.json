@@ -40,6 +40,8 @@
   },
   "monsters": {
     "bolt_thrower": "assets/sprites/monsters/bolt_thrower.png",
+    "crimson_ghost": "assets/sprites/monsters/crimson_ghost.png",
+    "cult_fanatic": "assets/sprites/monsters/cult_fanatic.png",
     "cultist": "assets/sprites/monsters/cultist.png",
     "dark_warrior": "assets/sprites/monsters/dark_warrior.png",
     "gargoyle": "assets/sprites/monsters/gargoyle.png",

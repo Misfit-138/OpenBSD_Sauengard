@@ -668,8 +668,9 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     assert len(MALE_PRESETS) == 2 and all("bald" not in lbl.lower() for _, lbl in MALE_PRESETS)
     assert pick_monster_sprite_key("WhiteDragonWyrmling") == "wyvern_white"
     assert pick_monster_sprite_key("Shadow") == "shadow"
+    assert pick_monster_sprite_key("CrimsonGhost") == "crimson_ghost"
     assert pick_monster_sprite_key("Cultist") == "cultist"
-    assert pick_monster_sprite_key("CultFanatic") == "cultist"
+    assert pick_monster_sprite_key("CultFanatic") == "cult_fanatic"
     assert pick_monster_sprite_key("WingedKobold") == "winged_kobold"
     assert pick_monster_sprite_key("Ghoul") == "ghoul"
     assert pick_monster_sprite_key("Gargoyle") == "gargoyle"

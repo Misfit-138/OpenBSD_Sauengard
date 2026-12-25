@@ -1,0 +1,58 @@
+{
+  "_notes": "Extensible asset manifest for Sauengard. Drop PNG tiles, sprites, portraits, or cutscenes into assets/ and update paths here — zero rendering code changes required. Missing files cleanly fall back to procedural grimdark 2.5D art.",
+  "tile_size": 56,
+  "wall_height": 22,
+  "tiles": {
+    "catacombs.floor": "assets/tiles/catacombs_floor.png",
+    "catacombs.wall": "assets/tiles/catacombs_wall.png",
+    "dwarf_tunnels.floor": "assets/tiles/dwarf_floor.png",
+    "dwarf_tunnels.wall": "assets/tiles/dwarf_wall.png",
+    "deep_realms.floor": "assets/tiles/deep_floor.png",
+    "deep_realms.wall": "assets/tiles/deep_wall.png",
+    "granite_sanctums.floor": "assets/tiles/granite_floor.png",
+    "granite_sanctums.wall": "assets/tiles/granite_wall.png",
+    "long_hallway.floor": "assets/tiles/hallway_floor.png",
+    "long_hallway.wall": "assets/tiles/hallway_wall.png",
+    "pit.floor": "assets/tiles/pit_floor.png",
+    "pit.wall": "assets/tiles/pit_wall.png"
+  },
+  "props": {
+    "staircase": "assets/props/staircase.png",
+    "exit": "assets/props/exit.png",
+    "treasure_chest": "assets/props/chest.png",
+    "quantum_treasure_chest": "assets/props/quantum_chest.png",
+    "altar": "assets/props/altar.png",
+    "throne": "assets/props/throne.png",
+    "fountain": "assets/props/fountain.png",
+    "pit": "assets/props/pit.png",
+    "elevator": "assets/props/elevator.png",
+    "teleporter": "assets/props/teleporter.png"
+  },
+  "entities": {
+    "player": "assets/sprites/player.png",
+    "guardian": "assets/sprites/guardian.png",
+    "boss": "assets/sprites/boss.png",
+    "ally.sikira": "assets/sprites/sikira.png",
+    "ally.torbron": "assets/sprites/torbron.png",
+    "ally.magnus": "assets/sprites/magnus.png",
+    "ally.vozzbozz": "assets/sprites/vozzbozz.png"
+  },
+  "portraits": {
+    "portrait.sikira": "assets/portraits/sikira.png",
+    "portrait.vozzbozz": "assets/portraits/vozzbozz.png",
+    "portrait.torbron": "assets/portraits/torbron.png",
+    "portrait.magnus": "assets/portraits/magnus.png",
+    "portrait.deaf_one": "assets/portraits/deaf_one.png",
+    "portrait.jenna": "assets/portraits/jenna.png",
+    "portrait.lucino": "assets/portraits/lucino.png",
+    "portrait.jahns": "assets/portraits/jahns.png"
+  },
+  "cutscenes": {
+    "cutscene.grim_reaper": "assets/cutscenes/grim_reaper.png",
+    "cutscene.queen_throne": "assets/cutscenes/queen_throne.png",
+    "cutscene.title_splash": "assets/cutscenes/title_splash.png",
+    "cutscene.first_descent": "assets/cutscenes/first_descent.png",
+    "cutscene.victory": "assets/cutscenes/victory.png"
+  },
+  "voice_dir": "assets/voice"
+}

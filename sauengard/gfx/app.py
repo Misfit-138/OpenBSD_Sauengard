@@ -1,0 +1,410 @@
+"""Main 60 FPS pygame-ce application loop for Sauengard.
+
+Wiring highlights:
+- Global instant mute (`M` key or top-right button) works in EVERY mode
+  (title, cutscenes, town, exploration, combat, prompts, grimoire), except
+  while typing a hero name on the title screen.
+- Exploration supports BOTH WASD / Arrow keys AND Left-Click 4-way cardinal A*
+  pathfinding with smooth tile interpolation. Any encounter, prompt, cutscene,
+  or death immediately cancels the remaining A* path and locks exploration.
+- Combat is 100% turn-based through `GameEngine`.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pygame
+
+from sauengard.core.data_loader import load_game_data
+from sauengard.core.engine import GameEngine
+from sauengard.core.events import AudioEvent, CombatFxEvent, GameMode, StepResult
+from sauengard.gfx.assets import AssetManager
+from sauengard.gfx.audio import AudioManager
+from sauengard.gfx.hud import GameHUD
+from sauengard.gfx.modals import ModalRenderer
+from sauengard.gfx.renderer import DungeonRenderer
+
+
+class SauengardApp:
+    """Cross-platform pygame-ce graphical frontend driving `GameEngine`."""
+
+    def __init__(
+        self,
+        *,
+        width: int = 1280,
+        height: int = 760,
+        engine: GameEngine | None = None,
+    ) -> None:
+        pygame.init()
+        pygame.display.set_caption("SAUENGARD — Depths of Quantum Weirdness")
+        self.screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+        self.clock = pygame.time.Clock()
+
+        self.data = load_game_data()
+        self.engine = engine or GameEngine(data=self.data)
+        self.assets = AssetManager(self.data)
+        self.audio = AudioManager(self.data)
+        self.fonts = None  # Initialized after pygame.font.init()
+
+        from sauengard.gfx.ui_theme import FontSet
+        self.fonts = FontSet()
+        self.renderer = DungeonRenderer(self.assets)
+        self.hud = GameHUD(self.fonts, self.assets)
+        self.modals = ModalRenderer(self.fonts, self.assets)
+
+        # Navigation & animation state
+        self.running: bool = True
+        self.show_automap: bool = True
+        self.path_queue: list[tuple[int, int]] = []
+        self.step_cooldown: float = 0.0
+        self.viewport: pygame.Rect = pygame.Rect(0, 40, width - 360, height - 108)
+        self.floating_fx: list[dict[str, Any]] = []
+
+    def _consume_result(self, res: StepResult) -> None:
+        """Process audio cues, floating combat VFX, and path cancellations from a StepResult."""
+        for ev in res.events:
+            if isinstance(ev, AudioEvent):
+                self.audio.handle_event(ev)
+            elif isinstance(ev, CombatFxEvent):
+                self.floating_fx.append(
+                    {
+                        "target": ev.target,
+                        "label": ev.label or str(ev.amount),
+                        "color": ev.color,
+                        "age": 0.0,
+                        "ttl": 1.15,
+                    }
+                )
+
+        # Entering combat, prompt, cutscene, town, or death immediately halts queued A* walking!
+        if res.mode != GameMode.EXPLORING:
+            self.path_queue.clear()
+        if res.mode == GameMode.CUTSCENE:
+            self.modals.cutscene_scroll = 0
+        # Auto-scroll log to bottom on new activity
+        self.hud.log_scroll_offset = 0
+
+    def update(self, dt: float) -> None:
+        """Advance smooth interpolation, queued 4-way A* walking, and floating VFX."""
+        self.renderer.update(self.engine, dt)
+
+        # Update floating damage/heal numbers
+        if self.floating_fx:
+            for fx in self.floating_fx:
+                fx["age"] += dt
+            self.floating_fx = [fx for fx in self.floating_fx if fx["age"] < fx["ttl"]]
+
+        # Step through queued 4-way A* path smoothly when exploring
+        if self.step_cooldown > 0.0:
+            self.step_cooldown = max(0.0, self.step_cooldown - dt)
+
+        if (
+            self.engine.mode == GameMode.EXPLORING
+            and not self.modals.grimoire_open
+            and self.path_queue
+            and self.step_cooldown <= 0.0
+        ):
+            nx, ny = self.path_queue.pop(0)
+            res = self.engine.step_to_tile(nx, ny)
+            self._consume_result(res)
+            self.step_cooldown = 0.13
+
+    def render_frame(self) -> None:
+        """Render one complete frame for the current engine mode."""
+        w, h = self.screen.get_size()
+        mouse_pos = pygame.mouse.get_pos()
+
+        if self.engine.mode == GameMode.TITLE:
+            self.modals.draw_title_screen(self.screen, self.engine, muted=self.audio.muted, mouse_pos=mouse_pos)
+            pygame.display.flip()
+            return
+
+        if self.engine.mode == GameMode.CUTSCENE and self.engine.current_cutscene is not None:
+            self.modals.draw_cutscene(self.screen, self.engine.current_cutscene, mouse_pos)
+            pygame.display.flip()
+            return
+
+        if self.engine.mode in (GameMode.GAME_OVER, GameMode.VICTORY):
+            self._draw_end_screen(mouse_pos)
+            pygame.display.flip()
+            return
+
+        # Standard HUD layout (Town, Exploring, Combat, Prompt)
+        self.viewport = self.hud.draw(
+            self.screen, w, h, self.engine,
+            muted=self.audio.muted,
+            show_automap=self.show_automap,
+            mouse_pos=mouse_pos,
+        )
+
+        if self.engine.mode == GameMode.TOWN or (self.engine.player and self.engine.player.in_town and self.engine.mode == GameMode.PROMPT):
+            self.modals.draw_town_hub(self.screen, self.viewport, self.engine, mouse_pos)
+        else:
+            hover_tile = self.renderer.screen_to_tile(self.viewport, mouse_pos)
+            self.renderer.draw(
+                self.screen,
+                self.viewport,
+                self.engine,
+                path_queue=self.path_queue,
+                hover_tile=hover_tile,
+                show_automap=self.show_automap,
+                floating_fx=self.floating_fx,
+            )
+
+        # Overlays drawn above viewport/HUD
+        if self.modals.grimoire_open:
+            self.modals.draw_grimoire(self.screen, self.engine, mouse_pos)
+        elif self.engine.mode == GameMode.PROMPT and self.engine.current_prompt is not None:
+            self.modals.draw_prompt(self.screen, self.engine.current_prompt, mouse_pos)
+
+        pygame.display.flip()
+
+    def _draw_end_screen(self, mouse_pos: tuple[int, int]) -> None:
+        from sauengard.gfx.ui_theme import BLOOD_BRIGHT, BORDER_GOLD, TEXT_BONE, TEXT_GOLD, UIButton, draw_button, draw_stone_panel
+
+        w, h = self.screen.get_size()
+        self.screen.fill((8, 7, 10))
+        self.modals.buttons.clear()
+        box = pygame.Rect((w - 520) // 2, (h - 320) // 2, 520, 320)
+        is_vic = (self.engine.mode == GameMode.VICTORY)
+        draw_stone_panel(self.screen, box, bg=(18, 15, 22), border=BORDER_GOLD if is_vic else BLOOD_BRIGHT)
+        title_txt = "VICTORY OVER SAUENGARD!" if is_vic else "YOU HAVE PERISHED"
+        t_surf = self.fonts.title.render(title_txt, True, TEXT_GOLD if is_vic else BLOOD_BRIGHT)
+        self.screen.blit(t_surf, (box.centerx - t_surf.get_width() // 2, box.y + 34))
+
+        p = self.engine.player
+        if p is not None:
+            stat_txt = f"{p.name} — Level {p.level} | Depth {p.dungeon_level} | Foes Slain: {p.vanquished_foes}"
+            s_surf = self.fonts.body.render(stat_txt, True, TEXT_BONE)
+            self.screen.blit(s_surf, (box.centerx - s_surf.get_width() // 2, box.y + 104))
+
+        b1 = UIButton(pygame.Rect(box.centerx - 120, box.y + 170, 240, 40), "return_title", "Return to Title", accent=BORDER_GOLD)
+        b2 = UIButton(pygame.Rect(box.centerx - 120, box.y + 224, 240, 40), "quit_app", "Quit Sauengard", accent=BLOOD_BRIGHT)
+        self.modals.buttons.extend([b1, b2])
+        draw_button(self.screen, b1, self.fonts, mouse_pos)
+        draw_button(self.screen, b2, self.fonts, mouse_pos)
+
+    # -----------------------------------------------------------------------
+    # Input Handling (Global Mute, Keyboard Shortcuts, & Click-to-Move A*)
+    # -----------------------------------------------------------------------
+
+    def handle_event(self, ev: pygame.event.Event) -> None:
+        if ev.type == pygame.QUIT:
+            self.running = False
+            return
+
+        if ev.type == pygame.MOUSEWHEEL:
+            mouse_pos = pygame.mouse.get_pos()
+            if self.engine.mode == GameMode.CUTSCENE:
+                self.modals.cutscene_scroll = max(0, self.modals.cutscene_scroll - ev.y * 2)
+            elif self.hud.log_rect.collidepoint(mouse_pos):
+                self.hud.scroll_log(ev.y * 3)
+            return
+
+        if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+            self._handle_left_click(ev.pos)
+            return
+
+        if ev.type == pygame.KEYDOWN:
+            self._handle_key(ev)
+
+    def _handle_left_click(self, pos: tuple[int, int]) -> None:
+        # 1. Check active modal/title/cutscene/town buttons first
+        m_btn = self.modals.button_at(pos)
+        if m_btn is not None:
+            self._dispatch_button(m_btn.action_id)
+            return
+
+        # 2. Check HUD buttons (including global Mute & combat bar)
+        if self.engine.mode not in (GameMode.TITLE, GameMode.CUTSCENE, GameMode.GAME_OVER, GameMode.VICTORY) and not self.modals.grimoire_open and self.engine.mode != GameMode.PROMPT:
+            h_btn = self.hud.button_at(pos)
+            if h_btn is not None:
+                self._dispatch_button(h_btn.action_id)
+                return
+
+        # Always allow clicking the top-right global Mute button even when a prompt is open
+        for btn in self.hud.buttons:
+            if btn.action_id == "toggle_mute" and btn.rect.collidepoint(pos):
+                self.audio.toggle_mute()
+                return
+
+        # 3. Left-click inside dungeon viewport -> 4-way cardinal A* Click-to-Move!
+        if self.engine.mode == GameMode.EXPLORING and not self.modals.grimoire_open:
+            tile = self.renderer.screen_to_tile(self.viewport, pos)
+            if tile is not None:
+                path = self.engine.compute_path_to(tile)
+                if path:
+                    self.path_queue = path
+
+    def _dispatch_button(self, action_id: str) -> None:
+        if action_id == "toggle_mute":
+            self.audio.toggle_mute()
+        elif action_id == "toggle_map":
+            self.show_automap = not self.show_automap
+        elif action_id == "quit_app":
+            self.running = False
+        elif action_id == "return_title":
+            self.engine.mode = GameMode.TITLE
+            self.engine.player = None
+            self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
+        elif action_id == "toggle_custom_stats":
+            if self.modals.custom_stats_mode:
+                self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
+            else:
+                self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
+                self.modals.custom_stats_mode = True
+        elif action_id.startswith("pick_stat:"):
+            idx = int(action_id.split(":")[1])
+            if 0 <= idx < len(self.modals.stat_pool) and len(self.modals.assigned_stats) < len(self.modals.stat_order):
+                val = self.modals.stat_pool.pop(idx)
+                stat_name = self.modals.stat_order[len(self.modals.assigned_stats)]
+                self.modals.assigned_stats[stat_name] = val
+        elif action_id == "start_default":
+            res = self.engine.new_game(self.modals.name_input)
+            self._consume_result(res)
+            self.renderer.snap_to_player(self.engine)
+        elif action_id == "start_custom":
+            res = self.engine.new_game(self.modals.name_input, stats=dict(self.modals.assigned_stats))
+            self._consume_result(res)
+            self.renderer.snap_to_player(self.engine)
+        elif action_id.startswith("load_save:"):
+            path = Path(action_id.split(":", 1)[1])
+            res = self.engine.load_saved_game(path)
+            self._consume_result(res)
+            self.renderer.snap_to_player(self.engine)
+        elif action_id == "dismiss_cutscene":
+            self.audio.stop_voice()
+            self._consume_result(self.engine.dismiss_cutscene())
+        elif action_id.startswith("town:"):
+            self._consume_result(self.engine.town_action(action_id.split(":")[1]))
+            self.renderer.snap_to_player(self.engine)
+        elif action_id.startswith("prompt:"):
+            self._consume_result(self.engine.respond(action_id.split(":", 1)[1]))
+        elif action_id == "open_grimoire":
+            self.modals.grimoire_open = True
+            self.modals.grimoire_tier = min(self.modals.grimoire_tier, self.engine.player.quantum_level if self.engine.player else 1)
+        elif action_id == "close_grimoire":
+            self.modals.grimoire_open = False
+        elif action_id.startswith("grimoire_tier:"):
+            self.modals.grimoire_tier = int(action_id.split(":")[1])
+        elif action_id.startswith("cast_spell:"):
+            spell_id = action_id.split(":", 1)[1]
+            self.modals.grimoire_open = False
+            self._consume_result(self.engine.cast_spell(spell_id))
+        elif action_id == "combat_attack":
+            self._consume_result(self.engine.combat_attack())
+        elif action_id == "combat_evade":
+            self._consume_result(self.engine.combat_evade())
+        elif action_id == "wait_turn":
+            self._consume_result(self.engine.wait_turn())
+        elif action_id == "open_equip":
+            self._consume_result(self.engine.open_equipment_manager())
+        elif action_id.startswith("use_"):
+            self._consume_result(self.engine.use_consumable(action_id.split("_")[1]))
+
+    def _handle_key(self, ev: pygame.event.Event) -> None:
+        # Title screen text input for character name
+        if self.engine.mode == GameMode.TITLE:
+            if ev.key == pygame.K_BACKSPACE:
+                self.modals.name_input = self.modals.name_input[:-1]
+            elif ev.key == pygame.K_RETURN and len(self.modals.name_input.strip()) >= 3:
+                if not self.modals.custom_stats_mode:
+                    self._dispatch_button("start_default")
+                elif len(self.modals.assigned_stats) == 6:
+                    self._dispatch_button("start_custom")
+            elif ev.unicode and ev.unicode.isprintable() and len(self.modals.name_input) < 20:
+                self.modals.name_input += ev.unicode
+            return
+
+        # GLOBAL INSTANT MUTE — works anywhere outside title name entry!
+        if ev.key == pygame.K_m:
+            self.audio.toggle_mute()
+            return
+
+        if self.engine.mode == GameMode.CUTSCENE:
+            if ev.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE):
+                self._dispatch_button("dismiss_cutscene")
+            elif ev.key in (pygame.K_UP, pygame.K_w):
+                self.modals.cutscene_scroll = max(0, self.modals.cutscene_scroll - 2)
+            elif ev.key in (pygame.K_DOWN, pygame.K_s):
+                self.modals.cutscene_scroll += 2
+            return
+
+        if self.modals.grimoire_open:
+            if ev.key in (pygame.K_ESCAPE, pygame.K_q):
+                self.modals.grimoire_open = False
+                return
+            if ev.unicode and ev.unicode.isdigit():
+                slot = int(ev.unicode)
+                spells = self.data.spells_by_tier.get(self.modals.grimoire_tier, [])
+                for sp in spells:
+                    if int(sp["slot"]) == slot:
+                        self._dispatch_button(f"cast_spell:{sp['id']}")
+                        return
+            return
+
+        if self.engine.mode == GameMode.PROMPT and self.engine.current_prompt is not None:
+            if ev.key == pygame.K_ESCAPE and self.engine.current_prompt.allow_cancel:
+                # Pick last option (exit/ignore/back) cleanly
+                self._consume_result(self.engine.respond(self.engine.current_prompt.options[-1].key))
+                return
+            if ev.unicode:
+                ch = ev.unicode.lower()
+                for opt in self.engine.current_prompt.options:
+                    if opt.enabled and opt.key.lower() == ch:
+                        self._consume_result(self.engine.respond(opt.key))
+                        return
+            return
+
+        if self.engine.mode == GameMode.TOWN:
+            if ev.unicode and ev.unicode.lower() in ("e", "t", "b", "c", "i", "s"):
+                self._dispatch_button(f"town:{ev.unicode.lower()}")
+            return
+
+        if self.engine.mode == GameMode.EXPLORING:
+            if ev.key == pygame.K_TAB:
+                self.show_automap = not self.show_automap
+            elif ev.key in (pygame.K_w, pygame.K_UP):
+                self.path_queue.clear()
+                self._consume_result(self.engine.move("n"))
+            elif ev.key in (pygame.K_s, pygame.K_DOWN):
+                self.path_queue.clear()
+                self._consume_result(self.engine.move("s"))
+            elif ev.key in (pygame.K_a, pygame.K_LEFT):
+                self.path_queue.clear()
+                self._consume_result(self.engine.move("w"))
+            elif ev.key in (pygame.K_d, pygame.K_RIGHT):
+                self.path_queue.clear()
+                self._consume_result(self.engine.move("e"))
+            elif ev.key == pygame.K_SPACE:
+                self.path_queue.clear()
+                self._consume_result(self.engine.wait_turn())
+            elif ev.key == pygame.K_q:
+                self._dispatch_button("open_grimoire")
+            elif ev.key == pygame.K_i:
+                self._dispatch_button("open_equip")
+            elif ev.unicode and ev.unicode.lower() in ("h", "g", "v", "c", "p"):
+                self._dispatch_button(f"use_{ev.unicode.lower()}")
+            return
+
+        if self.engine.mode == GameMode.COMBAT:
+            if ev.key == pygame.K_f:
+                self._dispatch_button("combat_attack")
+            elif ev.key == pygame.K_q:
+                self._dispatch_button("open_grimoire")
+            elif ev.key == pygame.K_e:
+                self._dispatch_button("combat_evade")
+            elif ev.unicode and ev.unicode.lower() in ("h", "g", "v", "c"):
+                self._dispatch_button(f"use_{ev.unicode.lower()}")
+
+    def run(self) -> None:
+        """Run the main 60 FPS graphical loop until the user closes the window."""
+        while self.running:
+            dt = min(0.05, self.clock.tick(60) / 1000.0)
+            for ev in pygame.event.get():
+                self.handle_event(ev)
+            self.update(dt)
+            self.render_frame()
+        pygame.quit()

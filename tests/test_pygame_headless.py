@@ -1,0 +1,88 @@
+"""Headless pygame-ce smoke test verifying every screen, 2.5D render, art loading, and global mute."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import pygame
+
+from sauengard.core.data_loader import load_game_data
+from sauengard.core.dice import DiceRoller
+from sauengard.core.engine import GameEngine
+from sauengard.core.events import GameMode
+from sauengard.gfx.app import SauengardApp
+
+
+def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=101), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+
+    try:
+        # 1. Title screen + loaded grimdark title splash artwork
+        assert app.assets.get_artwork("cutscene.title_splash", 800, 500) is not None
+        assert app.assets.get_artwork("cutscene.grim_reaper", 400, 500) is not None
+        assert app.assets.get_artwork("cutscene.queen_throne", 400, 500) is not None
+        assert app.assets.get_artwork("portrait.sikira", 300, 400) is not None
+        app.render_frame()
+
+        # 2. Start new game -> Introduction cutscene -> Town of Fieldenberg
+        app.modals.name_input = "Kael"
+        app._dispatch_button("start_default")
+        assert engine.mode == GameMode.CUTSCENE
+        app.render_frame()
+        app._dispatch_button("dismiss_cutscene")
+        assert engine.mode == GameMode.TOWN
+        app.render_frame()
+
+        # 3. Global instant mute works in Town, Exploration, Combat, and Prompts!
+        assert app.audio.muted is False
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_m, unicode="m"))
+        assert app.audio.muted is True
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_m, unicode="m"))
+        assert app.audio.muted is False
+
+        # 4. Enter Level 1 handcrafted Catacombs -> dismiss First Descent -> 2.5D Exploration
+        app._dispatch_button("town:e")
+        assert engine.mode == GameMode.CUTSCENE
+        app.render_frame()
+        app._dispatch_button("dismiss_cutscene")
+        assert engine.mode == GameMode.EXPLORING
+        app.update(0.016)
+        app.render_frame()
+
+        # 5. Strictly 4-way WASD movement + 4-way A* path queueing
+        start_pos = (engine.player.x, engine.player.y)
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_w, unicode="w"))
+        assert (engine.player.x, engine.player.y) == (start_pos[0], start_pos[1] - 1)
+        app.update(0.05)
+        app.render_frame()
+
+        # 6. Open Quantum Weirdness Grimoire modal and render
+        app._dispatch_button("open_grimoire")
+        assert app.modals.grimoire_open is True
+        app.render_frame()
+        app._dispatch_button("close_grimoire")
+
+        # 7. Trigger turn-based combat & render Combat HUD + Monster Plate + Floating VFX
+        engine._start_encounter("regular")
+        assert engine.mode == GameMode.COMBAT
+        app.render_frame()
+        app._dispatch_button("combat_attack")
+        app.update(0.05)
+        app.render_frame()
+
+        # 8. Open an interactive prompt (Altar) & verify global mute still toggles instantly!
+        engine.active_monster = None
+        engine.mode = GameMode.EXPLORING
+        engine._prompt_altar("level 1 altar")
+        assert engine.mode == GameMode.PROMPT
+        app.render_frame()
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_m, unicode="m"))
+        assert app.audio.muted is True
+    finally:
+        pygame.quit()

@@ -1,0 +1,333 @@
+"""Claustrophobic 3/4 Top-Down 2.5D Dungeon Renderer with Fog-of-War & Torchlight.
+
+Rendering pipeline (strictly viewport-culled for 60 FPS on any map size):
+1. Fill background with biome abyss color.
+2. Draw visible & explored floor tiles + south-facing 2.5D masonry walls.
+3. Draw subtle 4-way A* path preview dots and mouse hover reticle.
+4. Draw visible dungeon landmarks/props and OSR stocked room guardians.
+5. Draw player (with smooth tile-to-tile interpolation), active allies, and
+   the active monster token during turn-based combat.
+6. Composite flickering radial torchlight falloff + dark claustrophobic vignette.
+7. Optional Tab-toggled translucent automap (disabled in uncharted Pits).
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import pygame
+
+from sauengard.core.engine import GameEngine
+from sauengard.core.events import GameMode
+from sauengard.gfx.assets import AssetManager
+
+
+class DungeonRenderer:
+    """Renders the 3/4 top-down 2.5D dungeon viewport and manages smooth camera tracking."""
+
+    def __init__(self, assets: AssetManager) -> None:
+        self.assets = assets
+        self.ts = assets.tile_size
+
+        # Visual player position in floating-point tile coordinates (smoothly lerped)
+        self.visual_x: float = 0.0
+        self.visual_y: float = 0.0
+        self.cam_x: float = 0.0
+        self.cam_y: float = 0.0
+        self._initialized: bool = False
+        self._last_floor_key: str = ""
+        self._time: float = 0.0
+
+        # Pre-built dark vignette & torch glow cache
+        self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self._font_small: pygame.font.Font | None = None
+
+    def _get_font(self) -> pygame.font.Font:
+        if self._font_small is None:
+            self._font_small = pygame.font.SysFont("serif", 14, bold=True)
+        return self._font_small
+
+    def snap_to_player(self, engine: GameEngine) -> None:
+        """Immediately snap visual position & camera to player (e.g., on floor change/teleport)."""
+        if engine.player is None:
+            return
+        self.visual_x = float(engine.player.x)
+        self.visual_y = float(engine.player.y)
+        self.cam_x = self.visual_x * self.ts + self.ts * 0.5
+        self.cam_y = self.visual_y * self.ts + self.ts * 0.5
+        self._initialized = True
+        if engine.floor is not None:
+            self._last_floor_key = engine.floor.floor_key
+
+    def update(self, engine: GameEngine, dt: float) -> None:
+        """Smoothly interpolate player sprite and camera toward logical tile position."""
+        self._time += dt
+        if engine.player is None or engine.floor is None:
+            return
+
+        # Snap instantaneously on floor transitions or teleports (> 2 tiles jump)
+        dist = abs(engine.player.x - self.visual_x) + abs(engine.player.y - self.visual_y)
+        if not self._initialized or engine.floor.floor_key != self._last_floor_key or dist > 2.2:
+            self.snap_to_player(engine)
+            return
+
+        # Crisp tile-to-tile glide (~14 tiles/sec exponential smoothing)
+        move_alpha = min(1.0, dt * 16.0)
+        self.visual_x += (engine.player.x - self.visual_x) * move_alpha
+        self.visual_y += (engine.player.y - self.visual_y) * move_alpha
+
+        target_cam_x = self.visual_x * self.ts + self.ts * 0.5
+        target_cam_y = self.visual_y * self.ts + self.ts * 0.5
+        cam_alpha = min(1.0, dt * 8.5)
+        self.cam_x += (target_cam_x - self.cam_x) * cam_alpha
+        self.cam_y += (target_cam_y - self.cam_y) * cam_alpha
+
+    def screen_to_tile(self, viewport: pygame.Rect, screen_pos: tuple[int, int]) -> tuple[int, int] | None:
+        """Convert a mouse pixel position inside `viewport` into a dungeon tile (tx, ty)."""
+        if not viewport.collidepoint(screen_pos):
+            return None
+        world_x = (screen_pos[0] - viewport.centerx) + self.cam_x
+        world_y = (screen_pos[1] - viewport.centery) + self.cam_y
+        return int(math.floor(world_x / self.ts)), int(math.floor(world_y / self.ts))
+
+    def tile_to_screen(self, viewport: pygame.Rect, tx: float, ty: float) -> tuple[int, int]:
+        """Convert world tile coordinates into top-left pixel coordinates inside `viewport`."""
+        sx = int(round(tx * self.ts - self.cam_x + viewport.centerx))
+        sy = int(round(ty * self.ts - self.cam_y + viewport.centery))
+        return sx, sy
+
+    def draw(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        engine: GameEngine,
+        *,
+        path_queue: list[tuple[int, int]] | None = None,
+        hover_tile: tuple[int, int] | None = None,
+        show_automap: bool = False,
+        floating_fx: list[dict[str, Any]] | None = None,
+    ) -> None:
+        """Render the complete 2.5D claustrophobic dungeon into `viewport`."""
+        if engine.player is None or engine.floor is None:
+            return
+
+        floor = engine.floor
+        p = engine.player
+        _, bcfg = engine.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
+        pal = bcfg["palette"]
+        ts = self.ts
+
+        old_clip = surface.get_clip()
+        surface.set_clip(viewport)
+        surface.fill(tuple(pal["bg"]), viewport)
+
+        visible = engine.visible_tiles
+        explored = engine.explored_set()
+
+        # Viewport-culled tile bounds (keeps 60 FPS even on 44x44+ maps)
+        half_w = viewport.width // 2 + ts
+        half_h = viewport.height // 2 + ts
+        min_tx = max(0, int((self.cam_x - half_w) // ts))
+        max_tx = min(floor.width - 1, int((self.cam_x + half_w) // ts) + 1)
+        min_ty = max(0, int((self.cam_y - half_h) // ts))
+        max_ty = min(floor.height - 1, int((self.cam_y + half_h) // ts) + 1)
+
+        # Torchlight flicker parameters
+        torch_radius = float(bcfg["torch_radius"]) + 0.12 * math.sin(self._time * 7.3) + 0.08 * math.cos(self._time * 13.1)
+        dim_overlay = pygame.Surface((ts, ts), pygame.SRCALPHA)
+        dim_overlay.fill((6, 6, 12, 165))  # Shrouded memory fog
+
+        # 1. Draw Floor & 2.5D Masonry Walls (top-to-bottom painter's order)
+        for ty in range(min_ty, max_ty + 1):
+            for tx in range(min_tx, max_tx + 1):
+                in_vis = (tx, ty) in visible
+                in_exp = (tx, ty) in explored
+                if not in_vis and not in_exp:
+                    continue
+
+                sx, sy = self.tile_to_screen(viewport, tx, ty)
+                if floor.is_walkable(tx, ty):
+                    tile_surf = self.assets.get_floor_tile(floor.biome_id, variant=(tx + ty))
+                    surface.blit(tile_surf, (sx, sy))
+                    # Cast heavy top-edge shadow from any solid wall directly north
+                    if ty > 0 and not floor.is_walkable(tx, ty - 1):
+                        sh = pygame.Surface((ts, 12), pygame.SRCALPHA)
+                        sh.fill((0, 0, 0, 115))
+                        surface.blit(sh, (sx, sy))
+                else:
+                    has_floor_below = (ty + 1 < floor.height) and floor.is_walkable(tx, ty + 1)
+                    wall_surf = self.assets.get_wall_tile(floor.biome_id, has_floor_below=has_floor_below)
+                    surface.blit(wall_surf, (sx, sy))
+
+                # Distance-based torchlight darkening for claustrophobic dread
+                if not in_vis:
+                    surface.blit(dim_overlay, (sx, sy))
+                else:
+                    dist = math.hypot(tx - self.visual_x, ty - self.visual_y)
+                    shade_ratio = max(0.0, min(0.76, (dist / max(1.0, torch_radius)) ** 1.65 * 0.78))
+                    if shade_ratio > 0.04:
+                        d_ov = pygame.Surface((ts, ts), pygame.SRCALPHA)
+                        d_ov.fill((8, 6, 10, int(255 * shade_ratio)))
+                        surface.blit(d_ov, (sx, sy))
+
+        # 2. Draw Hover Reticle & Queued 4-Way A* Path Dots (Exploration only)
+        if engine.mode == GameMode.EXPLORING:
+            if hover_tile is not None and hover_tile in (explored | visible) and floor.is_walkable(*hover_tile):
+                hx, hy = self.tile_to_screen(viewport, hover_tile[0], hover_tile[1])
+                pygame.draw.rect(surface, (195, 165, 105), (hx + 3, hy + 3, ts - 6, ts - 6), 2, border_radius=4)
+            if path_queue:
+                for px_t, py_t in path_queue:
+                    sx, sy = self.tile_to_screen(viewport, px_t, py_t)
+                    pygame.draw.circle(surface, (215, 185, 115), (sx + ts // 2, sy + ts // 2), 4)
+
+        # 3. Draw Landmarks / Props (only if explored or visible)
+        discovered = set(p.discovered_interactives)
+        for lkey, (lx, ly) in floor.landmarks.items():
+            if lkey in ("teleporter_landing", "elevator_landing", "pit_landing", "deaf_one_portal_gate"):
+                continue
+            if (lx, ly) not in (visible | explored):
+                continue
+            # Hide already-opened chests / demolished altars / vanquished one-time bosses
+            if lkey == "treasure_chest" and f"level {floor.level} {'pit ' if floor.is_pit else ''}treasure chest" in discovered:
+                continue
+            if lkey == "quantum_treasure_chest" and f"level {floor.level} quantum treasure chest" in discovered:
+                continue
+            if lkey == "altar" and f"level {floor.level} altar" in discovered:
+                continue
+            if lkey in ("elite_monster", "legendary_monster", "wicked_queen"):
+                tag = "wicked_queen" if lkey == "wicked_queen" else f"level {floor.level} {'elite' if lkey == 'elite_monster' else 'legendary'}"
+                if tag in discovered or (lx, ly) not in visible:
+                    continue
+                sx, sy = self.tile_to_screen(viewport, lx, ly)
+                surface.blit(self.assets.get_entity("boss"), (sx, sy))
+                continue
+
+            sx, sy = self.tile_to_screen(viewport, lx, ly)
+            prop_surf = self.assets.get_prop(lkey)
+            surface.blit(prop_surf, (sx, sy))
+            if (lx, ly) not in visible:
+                surface.blit(dim_overlay, (sx, sy))
+
+        # 4. Draw Visible OSR Stocked Room Guardians
+        for (gx, gy), ginfo in floor.guardians.items():
+            if (gx, gy) not in visible:
+                continue
+            sx, sy = self.tile_to_screen(viewport, gx, gy)
+            bob = int(round(math.sin(self._time * 3.5 + gx) * 2))
+            surface.blit(self.assets.get_entity("guardian"), (sx, sy + bob))
+
+        # 5. Draw Player & Active Allies & Active Combat Monster
+        psx, psy = self.tile_to_screen(viewport, self.visual_x, self.visual_y)
+        # Smooth radial torch halo around player (14 soft concentric falloff steps)
+        torch_col = tuple(pal["torch"])
+        halo_r = int(ts * 2.1)
+        halo = pygame.Surface((halo_r * 2, halo_r * 2), pygame.SRCALPHA)
+        for step in range(14, 0, -1):
+            frac = step / 14.0
+            r = int(halo_r * frac)
+            alpha = int(5 * (1.0 - frac * 0.72) + 2)
+            pygame.draw.circle(halo, (*torch_col, alpha), (halo_r, halo_r), r)
+        surface.blit(halo, (psx + ts // 2 - halo_r, psy + ts // 2 - halo_r))
+
+        # Allies trailing closely beside player
+        ally_offsets = [(-18, 10), (18, 10), (-18, -10), (18, -10)]
+        for idx, ally in enumerate(p.active_allies()):
+            ox, oy = ally_offsets[idx % len(ally_offsets)]
+            tok = self.assets.get_entity(f"ally.{ally.id}")
+            small = pygame.transform.smoothscale(tok, (int(ts * 0.65), int(ts * 0.65)))
+            if ally.retreating:
+                small.set_alpha(110)
+            surface.blit(small, (psx + ox + 10, psy + oy + 10))
+
+        surface.blit(self.assets.get_entity("player"), (psx, psy))
+
+        # During combat, place the active enemy directly opposite the player with menacing pulse
+        if engine.mode == GameMode.COMBAT and engine.active_monster is not None:
+            m = engine.active_monster
+            mx, my = psx + ts, psy - 6
+            if mx + ts > viewport.right - 20:
+                mx = psx - ts
+            pulse = int(round(math.sin(self._time * 5.0) * 3))
+            m_tok = self.assets.get_entity("boss" if m.is_boss else "guardian")
+            surface.blit(m_tok, (mx, my + pulse))
+
+        # 6. Floating Combat VFX (damage numbers, crits, spell pulses)
+        if floating_fx:
+            font = self._get_font()
+            for fx in floating_fx:
+                target = fx["target"]
+                fx_x = psx + ts // 2 if target == "player" else psx + ts + ts // 2
+                fx_y = psy - int(fx["age"] * 38)
+                txt = font.render(fx["label"], True, fx["color"])
+                shadow = font.render(fx["label"], True, (0, 0, 0))
+                surface.blit(shadow, (fx_x - txt.get_width() // 2 + 1, fx_y + 1))
+                surface.blit(txt, (fx_x - txt.get_width() // 2, fx_y))
+
+        # 7. Claustrophobic Dark Edge Vignette
+        vignette = self._get_vignette(viewport.width, viewport.height)
+        surface.blit(vignette, viewport.topleft)
+
+        # 8. Optional Tab Automap Overlay
+        if show_automap:
+            self._draw_automap(surface, viewport, engine)
+
+        surface.set_clip(old_clip)
+
+    def _get_vignette(self, w: int, h: int) -> pygame.Surface:
+        key = (w, h)
+        if key in self._vignette_cache:
+            return self._vignette_cache[key]
+        surf = pygame.Surface((w, h), pygame.SRCALPHA)
+        # Layered dark frame edges for oppressive dungeon atmosphere
+        for i in range(18):
+            alpha = int(170 * ((18 - i) / 18) ** 2)
+            pad = i * 6
+            rect = pygame.Rect(pad, pad, max(1, w - pad * 2), max(1, h - pad * 2))
+            pygame.draw.rect(surf, (4, 3, 6, alpha), rect, 8)
+        self._vignette_cache[key] = surf
+        return surf
+
+    def _draw_automap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> None:
+        assert engine.floor is not None and engine.player is not None
+        floor = engine.floor
+        p = engine.player
+        font = self._get_font()
+
+        if floor.is_pit:
+            box = pygame.Rect(viewport.right - 250, viewport.top + 14, 236, 46)
+            ov = pygame.Surface(box.size, pygame.SRCALPHA)
+            ov.fill((12, 10, 14, 210))
+            surface.blit(ov, box.topleft)
+            pygame.draw.rect(surface, (110, 95, 70), box, 1)
+            msg = font.render("UNCHARTED PIT — MAP FAILED", True, (205, 165, 110))
+            surface.blit(msg, (box.x + 12, box.y + 14))
+            return
+
+        cell = max(4, min(7, 210 // max(floor.width, floor.height)))
+        mw, mh = floor.width * cell, floor.height * cell
+        box = pygame.Rect(viewport.right - mw - 24, viewport.top + 14, mw + 12, mh + 26)
+        ov = pygame.Surface(box.size, pygame.SRCALPHA)
+        ov.fill((10, 9, 14, 205))
+        surface.blit(ov, box.topleft)
+        pygame.draw.rect(surface, (125, 110, 88), box, 1)
+
+        explored = engine.explored_set()
+        ox, oy = box.x + 6, box.y + 20
+        title = font.render(f"MAP — DEPTH {floor.level}", True, (205, 190, 160))
+        surface.blit(title, (box.x + 8, box.y + 3))
+
+        for (tx, ty) in explored:
+            if floor.is_walkable(tx, ty):
+                pygame.draw.rect(surface, (90, 86, 98), (ox + tx * cell, oy + ty * cell, cell, cell))
+            else:
+                pygame.draw.rect(surface, (36, 32, 40), (ox + tx * cell, oy + ty * cell, cell, cell))
+
+        # Highlight staircase (amber), exit (cyan), and player (crimson)
+        if "staircase" in floor.landmarks and floor.landmarks["staircase"] in explored:
+            sx, sy = floor.landmarks["staircase"]
+            pygame.draw.rect(surface, (210, 170, 75), (ox + sx * cell, oy + sy * cell, cell, cell))
+        if "exit" in floor.landmarks and floor.landmarks["exit"] in explored:
+            ex, ey = floor.landmarks["exit"]
+            pygame.draw.rect(surface, (105, 220, 235), (ox + ex * cell, oy + ey * cell, cell, cell))
+        pygame.draw.rect(surface, (240, 65, 65), (ox + p.x * cell, oy + p.y * cell, cell, cell))

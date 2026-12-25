@@ -1,0 +1,323 @@
+"""Manifest-driven AssetManager with procedural grimdark 3/4 top-down 2.5D placeholders.
+
+How extensibility works:
+- Every tile, prop, entity token, portrait, and cutscene is resolved by logical
+  key through `assets/manifest.json`.
+- If the real PNG file exists on disk, it is loaded, converted with alpha, and
+  cached automatically.
+- If the PNG file does not exist yet, this module procedurally generates crisp,
+  moody 2.5D stonework, extruded walls, carved dungeon props, and grimdark tokens
+  so the game looks atmospheric right out of the box—and dropping in real art
+  later requires ZERO changes to rendering code.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import pygame
+
+from sauengard.core.data_loader import GameData
+
+
+def _clamp(v: float) -> int:
+    return max(0, min(255, int(v)))
+
+
+def _shade(rgb: tuple[int, int, int], factor: float) -> tuple[int, int, int]:
+    return (_clamp(rgb[0] * factor), _clamp(rgb[1] * factor), _clamp(rgb[2] * factor))
+
+
+class AssetManager:
+    """Loads drop-in PNG assets from assets/manifest.json with grimdark 2.5D fallbacks."""
+
+    def __init__(self, data: GameData) -> None:
+        self.data = data
+        self.root = data.root
+        manifest_path = self.root / "assets" / "manifest.json"
+        self.manifest: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.tile_size: int = int(self.manifest.get("tile_size", 56))
+        self.wall_height: int = int(self.manifest.get("wall_height", 22))
+
+        self._surface_cache: dict[str, pygame.Surface] = {}
+        self._image_cache: dict[tuple[str, int, int], pygame.Surface | None] = {}
+
+    def _try_load_png(self, rel_path: str | None) -> pygame.Surface | None:
+        if not rel_path:
+            return None
+        path = self.root / rel_path
+        if not path.is_file():
+            return None
+        try:
+            surf = pygame.image.load(str(path))
+            return surf.convert_alpha() if pygame.display.get_surface() else surf
+        except pygame.error:
+            return None
+
+    # -----------------------------------------------------------------------
+    # Portraits & Cutscene Plates (loads real generated PNGs if present!)
+    # -----------------------------------------------------------------------
+
+    def get_artwork(self, key: str, max_w: int, max_h: int) -> pygame.Surface | None:
+        """Load and aspect-fit a portrait or cutscene image by manifest key."""
+        cache_key = (key, max_w, max_h)
+        if cache_key in self._image_cache:
+            return self._image_cache[cache_key]
+
+        rel = self.manifest.get("portraits", {}).get(key) or self.manifest.get("cutscenes", {}).get(key)
+        raw = self._try_load_png(rel)
+        if raw is None:
+            self._image_cache[cache_key] = None
+            return None
+
+        rw, rh = raw.get_size()
+        scale = min(max_w / max(1, rw), max_h / max(1, rh))
+        nw, nh = max(1, int(rw * scale)), max(1, int(rh * scale))
+        fitted = pygame.transform.smoothscale(raw, (nw, nh))
+        self._image_cache[cache_key] = fitted
+        return fitted
+
+    # -----------------------------------------------------------------------
+    # 3/4 Top-Down 2.5D Tiles (Floors + Tall Extruded Masonry Walls)
+    # -----------------------------------------------------------------------
+
+    def get_floor_tile(self, biome_id: str, variant: int = 0) -> pygame.Surface:
+        """Return a floor tile surface (PNG override or procedural weathered stone)."""
+        key = f"tile:{biome_id}:floor:{variant % 2}"
+        if key in self._surface_cache:
+            return self._surface_cache[key]
+
+        ts = self.tile_size
+        png = self._try_load_png(self.manifest.get("tiles", {}).get(f"{biome_id}.floor"))
+        if png is not None:
+            surf = pygame.transform.smoothscale(png, (ts, ts))
+            self._surface_cache[key] = surf
+            return surf
+
+        pal = self.data.biomes_data["biomes"][biome_id]["palette"]
+        base = tuple(pal["floor"] if variant % 2 == 0 else pal["floor_alt"])
+        surf = pygame.Surface((ts, ts))
+        surf.fill(base)
+
+        # Mortar grid lines + weathered stone seams for tactile grimdark floor
+        mortar = _shade(base, 0.65)
+        hi = _shade(base, 1.16)
+        pygame.draw.rect(surf, mortar, (0, 0, ts, ts), 1)
+        mid = ts // 2
+        pygame.draw.line(surf, mortar, (0, mid), (ts, mid), 1)
+        seam_x = (ts // 3) if variant % 2 == 0 else (2 * ts // 3)
+        pygame.draw.line(surf, mortar, (seam_x, 0), (seam_x, mid), 1)
+        pygame.draw.line(surf, mortar, (ts - seam_x, mid), (ts - seam_x, ts), 1)
+        # Subtle bevel highlight on top-left stone edge
+        pygame.draw.line(surf, hi, (1, 1), (ts - 2, 1), 1)
+        # Tiny dark crack
+        pygame.draw.line(surf, _shade(base, 0.45), (mid - 4, mid + 5), (mid + 3, mid + 11), 1)
+
+        self._surface_cache[key] = surf
+        return surf
+
+    def get_wall_tile(self, biome_id: str, has_floor_below: bool) -> pygame.Surface:
+        """Return a 3/4 top-down 2.5D extruded wall surface.
+
+        When `has_floor_below` is True, renders the tall stone masonry front face
+        facing south (toward the viewer), creating a claustrophobic 2.5D depth effect.
+        """
+        key = f"tile:{biome_id}:wall:{int(has_floor_below)}"
+        if key in self._surface_cache:
+            return self._surface_cache[key]
+
+        ts = self.tile_size
+        wh = self.wall_height
+        png = self._try_load_png(self.manifest.get("tiles", {}).get(f"{biome_id}.wall"))
+        if png is not None:
+            surf = pygame.transform.smoothscale(png, (ts, ts))
+            self._surface_cache[key] = surf
+            return surf
+
+        pal = self.data.biomes_data["biomes"][biome_id]["palette"]
+        w_top = tuple(pal["wall_top"])
+        w_face = tuple(pal["wall_face"])
+        w_trim = tuple(pal["wall_trim"])
+
+        surf = pygame.Surface((ts, ts))
+        surf.fill(w_top)
+
+        # Subtle dark stone cap texture
+        pygame.draw.rect(surf, _shade(w_top, 0.72), (0, 0, ts, ts), 1)
+
+        if has_floor_below:
+            # Extruded 3/4 south-facing stone masonry wall
+            face_top = ts - wh
+            pygame.draw.rect(surf, w_face, (0, face_top, ts, wh))
+            # Top ridge highlight separating roof cap from vertical masonry
+            pygame.draw.line(surf, w_trim, (0, face_top), (ts, face_top), 2)
+            # Horizontal & staggered vertical stone courses
+            course_y = face_top + wh // 2
+            dark_line = _shade(w_face, 0.50)
+            pygame.draw.line(surf, dark_line, (0, course_y), (ts, course_y), 1)
+            pygame.draw.line(surf, dark_line, (ts // 3, face_top + 1), (ts // 3, course_y), 1)
+            pygame.draw.line(surf, dark_line, (2 * ts // 3, course_y), (2 * ts // 3, ts - 1), 1)
+            # Dark base shadow where wall meets floor
+            pygame.draw.line(surf, _shade(w_face, 0.35), (0, ts - 1), (ts, ts - 1), 2)
+        else:
+            # Deep interior wall mass — subtle inner frame so wall edges stay legible
+            pygame.draw.rect(surf, _shade(w_top, 1.15), (3, 3, ts - 6, ts - 6), 1)
+
+        self._surface_cache[key] = surf
+        return surf
+
+    # -----------------------------------------------------------------------
+    # Dungeon Props (Altars, Thrones, Fountains, Chests, Stairs, Pits, etc.)
+    # -----------------------------------------------------------------------
+
+    def get_prop(self, prop_id: str) -> pygame.Surface:
+        """Return a transparent 2.5D prop surface for a dungeon landmark."""
+        key = f"prop:{prop_id}"
+        if key in self._surface_cache:
+            return self._surface_cache[key]
+
+        ts = self.tile_size
+        png = self._try_load_png(self.manifest.get("props", {}).get(prop_id))
+        if png is not None:
+            surf = pygame.transform.smoothscale(png, (ts, ts))
+            self._surface_cache[key] = surf
+            return surf
+
+        surf = pygame.Surface((ts, ts), pygame.SRCALPHA)
+        cx, cy = ts // 2, ts // 2
+
+        if prop_id == "staircase":
+            # Barred iron stone stairs ascending
+            pygame.draw.rect(surf, (80, 75, 85), (10, 10, ts - 20, ts - 20), border_radius=4)
+            for i in range(4):
+                y = 14 + i * 7
+                pygame.draw.line(surf, (130, 125, 138), (13, y), (ts - 14, y), 2)
+            pygame.draw.rect(surf, (160, 145, 110), (10, 10, ts - 20, ts - 20), 2, border_radius=4)
+
+        elif prop_id == "exit":
+            # Dark descending spiral abyss with ominous cold rim
+            pygame.draw.circle(surf, (10, 10, 14), (cx, cy), ts // 3)
+            pygame.draw.circle(surf, (125, 165, 185), (cx, cy), ts // 3, 2)
+            for i in range(3):
+                r = ts // 3 - 4 - i * 4
+                pygame.draw.arc(surf, (95, 115, 130), (cx - r, cy - r, r * 2, r * 2), 0.3 + i, 3.8 + i, 2)
+
+        elif prop_id == "treasure_chest":
+            # Iron-bound grim wooden chest
+            pygame.draw.rect(surf, (92, 58, 30), (12, 18, ts - 24, ts - 30), border_radius=3)
+            pygame.draw.rect(surf, (140, 92, 46), (12, 18, ts - 24, 9), border_radius=2)
+            pygame.draw.rect(surf, (185, 155, 75), (12, 18, ts - 24, ts - 30), 2, border_radius=3)
+            pygame.draw.rect(surf, (220, 190, 95), (cx - 3, cy - 1, 6, 7))
+
+        elif prop_id == "quantum_treasure_chest":
+            # Crackling violet-silver arcane chest
+            pygame.draw.circle(surf, (125, 70, 215, 75), (cx, cy), ts // 2 - 4)
+            pygame.draw.rect(surf, (46, 36, 68), (12, 18, ts - 24, ts - 30), border_radius=3)
+            pygame.draw.rect(surf, (150, 110, 245), (12, 18, ts - 24, ts - 30), 2, border_radius=3)
+            pygame.draw.circle(surf, (195, 165, 255), (cx, cy + 2), 4)
+
+        elif prop_id == "altar":
+            # Blood-stained obsidian altar slab
+            pygame.draw.rect(surf, (38, 34, 42), (9, 15, ts - 18, ts - 26), border_radius=2)
+            pygame.draw.rect(surf, (95, 86, 102), (9, 15, ts - 18, ts - 26), 2, border_radius=2)
+            pygame.draw.ellipse(surf, (155, 24, 32), (cx - 8, cy - 4, 16, 10))
+            pygame.draw.circle(surf, (235, 195, 90), (14, 19), 2)
+            pygame.draw.circle(surf, (235, 195, 90), (ts - 15, 19), 2)
+
+        elif prop_id == "throne":
+            # High-backed carved stone throne with dull crimson cushion
+            pygame.draw.rect(surf, (78, 72, 82), (14, 8, ts - 28, ts - 16), border_radius=2)
+            pygame.draw.rect(surf, (125, 32, 42), (18, 22, ts - 36, ts - 34))
+            pygame.draw.rect(surf, (185, 155, 85), (14, 8, ts - 28, ts - 16), 2, border_radius=2)
+
+        elif prop_id == "fountain":
+            # Cracked stone basin with shimmering eerie water
+            pygame.draw.circle(surf, (82, 82, 90), (cx, cy), ts // 3 + 2)
+            pygame.draw.circle(surf, (58, 125, 155), (cx, cy), ts // 3 - 3)
+            pygame.draw.circle(surf, (130, 210, 235), (cx - 3, cy - 3), 4)
+
+        elif prop_id == "pit":
+            # Jagged black chasm opening
+            pts = [(12, 16), (cx, 10), (ts - 12, 18), (ts - 10, ts - 15), (cx + 3, ts - 10), (14, ts - 16)]
+            pygame.draw.polygon(surf, (6, 8, 6), pts)
+            pygame.draw.polygon(surf, (96, 98, 68), pts, 2)
+
+        elif prop_id == "elevator":
+            # Rusted iron cage shaft
+            pygame.draw.rect(surf, (65, 52, 44), (11, 11, ts - 22, ts - 22), 3)
+            for x in range(17, ts - 14, 7):
+                pygame.draw.line(surf, (118, 92, 74), (x, 12), (x, ts - 13), 2)
+
+        elif prop_id == "teleporter":
+            # Concentric Quantum Weirdness rings
+            pygame.draw.circle(surf, (95, 220, 215, 70), (cx, cy), ts // 3 + 2)
+            pygame.draw.circle(surf, (110, 245, 235), (cx, cy), ts // 3, 2)
+            pygame.draw.circle(surf, (185, 125, 255), (cx, cy), ts // 5, 2)
+
+        else:
+            # Generic rune marker (story encounter / boss lair)
+            pygame.draw.circle(surf, (180, 60, 70, 140), (cx, cy), ts // 4)
+            pygame.draw.circle(surf, (230, 110, 110), (cx, cy), ts // 4, 2)
+
+        self._surface_cache[key] = surf
+        return surf
+
+    # -----------------------------------------------------------------------
+    # Entity Tokens (Player, OSR Guardians, Bosses, Allies)
+    # -----------------------------------------------------------------------
+
+    def get_entity(self, entity_id: str, label: str = "") -> pygame.Surface:
+        """Return a 2.5D character/monster token with ground drop-shadow."""
+        key = f"entity:{entity_id}:{label}"
+        if key in self._surface_cache:
+            return self._surface_cache[key]
+
+        ts = self.tile_size
+        png = self._try_load_png(self.manifest.get("entities", {}).get(entity_id))
+        if png is not None:
+            surf = pygame.transform.smoothscale(png, (ts, ts))
+            self._surface_cache[key] = surf
+            return surf
+
+        surf = pygame.Surface((ts, ts), pygame.SRCALPHA)
+        cx, cy = ts // 2, ts // 2
+        # Soft ground shadow
+        pygame.draw.ellipse(surf, (0, 0, 0, 140), (cx - 15, cy + 8, 30, 12))
+
+        if entity_id == "player":
+            # Cloaked grim warrior silhouette with steel glint & warm lantern core
+            pygame.draw.polygon(surf, (58, 66, 84), [(cx, cy - 18), (cx - 14, cy + 12), (cx + 14, cy + 12)])
+            pygame.draw.circle(surf, (205, 195, 175), (cx, cy - 12), 7)
+            pygame.draw.polygon(surf, (180, 190, 210), [(cx, cy - 18), (cx - 14, cy + 12), (cx + 14, cy + 12)], 2)
+            # Blade glint
+            pygame.draw.line(surf, (220, 230, 245), (cx + 10, cy + 6), (cx + 17, cy - 12), 2)
+        elif entity_id == "boss":
+            # Towering crimson-crowned horror silhouette
+            pygame.draw.polygon(surf, (85, 18, 28), [(cx, cy - 22), (cx - 18, cy + 14), (cx + 18, cy + 14)])
+            pygame.draw.polygon(surf, (220, 65, 75), [(cx, cy - 22), (cx - 18, cy + 14), (cx + 18, cy + 14)], 2)
+            # Glowing eyes
+            pygame.draw.circle(surf, (255, 225, 110), (cx - 5, cy - 7), 2)
+            pygame.draw.circle(surf, (255, 225, 110), (cx + 5, cy - 7), 2)
+        elif entity_id == "guardian":
+            # Ominous shadowy OSR lair guardian with glowing red eyes
+            pygame.draw.circle(surf, (35, 20, 26), (cx, cy - 2), 14)
+            pygame.draw.circle(surf, (175, 48, 56), (cx, cy - 2), 14, 2)
+            pygame.draw.circle(surf, (255, 70, 60), (cx - 5, cy - 4), 2)
+            pygame.draw.circle(surf, (255, 70, 60), (cx + 5, cy - 4), 2)
+        else:
+            # Ally token with distinct grimdark color accent
+            ally_colors = {
+                "ally.sikira": (165, 55, 85),
+                "ally.torbron": (150, 115, 65),
+                "ally.magnus": (105, 125, 155),
+                "ally.vozzbozz": (135, 85, 195),
+            }
+            col = ally_colors.get(entity_id, (130, 140, 150))
+            pygame.draw.circle(surf, _shade(col, 0.55), (cx, cy - 2), 12)
+            pygame.draw.circle(surf, col, (cx, cy - 2), 12, 2)
+
+        self._surface_cache[key] = surf
+        return surf

@@ -67,6 +67,8 @@ class GameHUD:
         *,
         muted: bool,
         show_automap: bool,
+        fullscreen: bool = False,
+        menu_open: bool = False,
         mouse_pos: tuple[int, int],
     ) -> pygame.Rect:
         """Draw the cohesive HUD chrome and return the central dungeon viewport Rect."""
@@ -80,7 +82,16 @@ class GameHUD:
         side_rect = pygame.Rect(screen_w - sidebar_w, top_h, sidebar_w, screen_h - top_h)
         bot_rect = pygame.Rect(0, screen_h - bottom_h, screen_w - sidebar_w, bottom_h)
 
-        self._draw_top_bar(surface, top_rect, engine, muted=muted, show_automap=show_automap, mouse_pos=mouse_pos)
+        self._draw_top_bar(
+            surface,
+            top_rect,
+            engine,
+            muted=muted,
+            show_automap=show_automap,
+            fullscreen=fullscreen,
+            menu_open=menu_open,
+            mouse_pos=mouse_pos,
+        )
         self._draw_sidebar(surface, side_rect, engine)
         self._draw_action_bar(surface, bot_rect, engine, mouse_pos=mouse_pos)
         return viewport
@@ -114,28 +125,45 @@ class GameHUD:
         *,
         muted: bool,
         show_automap: bool,
+        fullscreen: bool,
+        menu_open: bool,
         mouse_pos: tuple[int, int],
     ) -> None:
         draw_stone_panel(surface, rect, bg=(15, 13, 19), border=BORDER_IRON)
         p = engine.player
-        if p is not None:
-            if p.in_town:
-                loc = "Town of Fieldenberg"
-            elif engine.floor is not None:
-                loc = f"{engine.floor.name}  ({p.x}, {p.y})" if not engine.floor.is_pit else engine.floor.name
-            else:
-                loc = f"Depth {p.dungeon_level}"
-            draw_text_shadow(surface, self.fonts.body_bold, f"SAUENGARD   •   {loc}", TEXT_GOLD, (16, rect.y + 12))
 
-            # Right-aligned gold & kills pill well clear of buttons
-            right_edge = rect.right - (270 if not p.in_town else 142)
-            stats_txt = f"Gold: {p.gold} GP   |   Foes Slain: {p.vanquished_foes}"
-            st_surf = self.fonts.small_bold.render(stats_txt, True, TEXT_BONE)
-            surface.blit(st_surf, (right_edge - st_surf.get_width(), rect.y + 13))
+        # Right-to-left utility buttons: [Esc MENU] [F11 FULL/WIN] [M MUTE] [Tab MAP]
+        cursor_x = rect.right - 10
+        gap = 6
 
-        # Global Instant Mute Button
+        menu_w = 104
+        cursor_x -= menu_w
+        menu_btn = UIButton(
+            rect=pygame.Rect(cursor_x, rect.y + 7, menu_w, 30),
+            action_id="toggle_system_menu",
+            label="MENU",
+            hotkey="Esc",
+            accent=BORDER_GOLD if menu_open else BLOOD_RED,
+        )
+        self.buttons.append(menu_btn)
+        draw_button(surface, menu_btn, self.fonts, mouse_pos)
+
+        fs_w = 104
+        cursor_x -= (fs_w + gap)
+        fs_btn = UIButton(
+            rect=pygame.Rect(cursor_x, rect.y + 7, fs_w, 30),
+            action_id="toggle_fullscreen",
+            label="WIN" if fullscreen else "FULL",
+            hotkey="F11",
+            accent=BORDER_GOLD if fullscreen else BORDER_IRON,
+        )
+        self.buttons.append(fs_btn)
+        draw_button(surface, fs_btn, self.fonts, mouse_pos)
+
+        mute_w = 112
+        cursor_x -= (mute_w + gap)
         mute_btn = UIButton(
-            rect=pygame.Rect(rect.right - 126, rect.y + 7, 114, 30),
+            rect=pygame.Rect(cursor_x, rect.y + 7, mute_w, 30),
             action_id="toggle_mute",
             label="UNMUTE" if muted else "MUTE",
             hotkey="M",
@@ -145,8 +173,10 @@ class GameHUD:
         draw_button(surface, mute_btn, self.fonts, mouse_pos)
 
         if p is not None and not p.in_town:
+            map_w = 112
+            cursor_x -= (map_w + gap)
             map_btn = UIButton(
-                rect=pygame.Rect(rect.right - 254, rect.y + 7, 120, 30),
+                rect=pygame.Rect(cursor_x, rect.y + 7, map_w, 30),
                 action_id="toggle_map",
                 label="MAP ON" if show_automap else "MAP",
                 hotkey="Tab",
@@ -154,6 +184,24 @@ class GameHUD:
             )
             self.buttons.append(map_btn)
             draw_button(surface, map_btn, self.fonts, mouse_pos)
+
+        if p is not None:
+            if p.in_town:
+                loc = "Town of Fieldenberg"
+            elif engine.floor is not None:
+                loc = f"{engine.floor.name}  ({p.x}, {p.y})" if not engine.floor.is_pit else engine.floor.name
+            else:
+                loc = f"Depth {p.dungeon_level}"
+            title_surf = self.fonts.body_bold.render(f"SAUENGARD   •   {loc}", True, TEXT_GOLD)
+            draw_text_shadow(surface, self.fonts.body_bold, f"SAUENGARD   •   {loc}", TEXT_GOLD, (16, rect.y + 12))
+
+            # Right-aligned gold & kills summary positioned cleanly clear of utility buttons & title
+            stats_txt = f"Gold: {p.gold} GP   |   Foes Slain: {p.vanquished_foes}"
+            st_surf = self.fonts.small_bold.render(stats_txt, True, TEXT_BONE)
+            stats_x = cursor_x - 16 - st_surf.get_width()
+            if stats_x > 24 + title_surf.get_width():
+                surface.blit(st_surf, (stats_x, rect.y + 13))
+
 
     def _draw_sidebar(self, surface: pygame.Surface, rect: pygame.Rect, engine: GameEngine) -> None:
         draw_stone_panel(surface, rect, bg=PANEL_DARK, border=BORDER_IRON, ornate=True)

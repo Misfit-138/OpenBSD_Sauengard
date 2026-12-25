@@ -119,6 +119,35 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         app.render_frame()
         if engine.mode == GameMode.PROMPT and engine.current_prompt and engine.current_prompt.kind == "death_save":
             assert engine.current_prompt.context.get("last_roll"), "Death save last_roll should update after rolling"
+
+        # 10. Fullscreen toggle (F11 & Alt+Enter) + In-Game Expedition Menu (Esc -> Save & Title)
+        engine.current_prompt = None
+        engine.player.hit_points = engine.player.maximum_hit_points
+        engine.mode = GameMode.EXPLORING
+        assert app.fullscreen is False
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_F11, mod=0, unicode=""))
+        assert app.fullscreen is True
+        app.render_frame()
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=pygame.KMOD_ALT, unicode=""))
+        assert app.fullscreen is False
+        app.render_frame()
+
+        # Open Expedition Menu with Esc, verify all buttons anchor strictly inside viewport
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
+        assert app.modals.system_menu_open is True
+        app.render_frame()
+        assert len(app.modals.buttons) == 5
+        for btn in app.modals.buttons:
+            assert app.viewport.contains(btn.rect), f"Expedition Menu button {btn.action_id} obscured sidebar!"
+
+        # Save & Return to Title cleanly writes JSON save and resets back to TITLE
+        app._dispatch_button("menu_save_title")
+        assert engine.mode == GameMode.TITLE
+        assert app.modals.system_menu_open is False
+        assert engine.player is None
+        assert list(tmp_path.glob("*.json")), "Save & Return to Title should persist a JSON save file"
+        app.render_frame()
     finally:
         pygame.quit()
+
 

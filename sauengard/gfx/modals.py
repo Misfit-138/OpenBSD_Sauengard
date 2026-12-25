@@ -53,6 +53,7 @@ class ModalRenderer:
         self.grimoire_open: bool = False
         self.grimoire_tier: int = 1
         self.hovered_spell_desc: str = ""
+        self.system_menu_open: bool = False
 
         self.name_input: str = ""
         self.custom_stats_mode: bool = False
@@ -83,6 +84,7 @@ class ModalRenderer:
         engine: GameEngine,
         *,
         muted: bool,
+        fullscreen: bool = False,
         mouse_pos: tuple[int, int],
     ) -> None:
         self.buttons.clear()
@@ -96,11 +98,27 @@ class ModalRenderer:
             shade.fill((8, 6, 10, 170))
             surface.blit(shade, (0, 0))
 
-        mute_btn = UIButton(pygame.Rect(w - 130, 14, 114, 32), "toggle_mute", "UNMUTE" if muted else "MUTE", hotkey="M")
-        self.buttons.append(mute_btn)
-        draw_button(surface, mute_btn, self.fonts, mouse_pos)
+        # Top-right Title controls: [M MUTE] [F11 FULL/WIN] [QUIT]
+        quit_btn = UIButton(pygame.Rect(w - 104, 14, 90, 32), "quit_app", "QUIT", accent=BLOOD_BRIGHT)
+        fs_btn = UIButton(
+            pygame.Rect(w - 216, 14, 104, 32),
+            "toggle_fullscreen",
+            "WIN" if fullscreen else "FULL",
+            hotkey="F11",
+            accent=BORDER_GOLD if fullscreen else BORDER_IRON,
+        )
+        mute_btn = UIButton(
+            pygame.Rect(w - 338, 14, 114, 32),
+            "toggle_mute",
+            "UNMUTE" if muted else "MUTE",
+            hotkey="M",
+            accent=BLOOD_BRIGHT if muted else BORDER_IRON,
+        )
+        for btn in (mute_btn, fs_btn, quit_btn):
+            self.buttons.append(btn)
+            draw_button(surface, btn, self.fonts, mouse_pos)
 
-        box = pygame.Rect((w - 660) // 2, max(40, (h - 540) // 2), 660, 535)
+        box = pygame.Rect((w - 660) // 2, max(54, (h - 540) // 2), 660, 535)
         draw_stone_panel(surface, box, bg=(18, 15, 22), border=BORDER_GOLD, ornate=True)
 
         title = self.fonts.title.render("S A U E N G A R D", True, TEXT_GOLD)
@@ -496,3 +514,91 @@ class ModalRenderer:
         )
         self.buttons.append(cont_btn)
         draw_button(surface, cont_btn, self.fonts, mouse_pos)
+
+    # -----------------------------------------------------------------------
+    # 6. In-Game System / Pause / Title / Exit Menu (Anchored inside Viewport!)
+    # -----------------------------------------------------------------------
+
+    def draw_system_menu(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        engine: GameEngine,
+        *,
+        fullscreen: bool,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        """Render the in-game Expedition Menu cleanly inside `viewport` without obscuring the Chronicle Log."""
+        self.buttons.clear()
+
+        dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 175))
+        surface.blit(dim, viewport.topleft)
+
+        # Saving is safe anytime the hero is alive and outside an active combat / death-save prompt
+        in_death_save = (
+            engine.mode == GameMode.PROMPT
+            and engine.current_prompt is not None
+            and engine.current_prompt.kind == "death_save"
+        )
+        can_save = (
+            engine.player is not None
+            and engine.player.hit_points > 0
+            and engine.mode != GameMode.COMBAT
+            and not in_death_save
+        )
+
+        box_w = min(460, viewport.width - 40)
+        box_h = 382
+        box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
+        draw_stone_panel(surface, box, bg=PANEL_DARK, border=BORDER_GOLD, ornate=True)
+
+        hdr = "EXPEDITION MENU"
+        hdr_w = self.fonts.heading.size(hdr)[0]
+        draw_text_shadow(surface, self.fonts.heading, hdr, TEXT_GOLD, (box.centerx - hdr_w // 2, box.y + 18))
+
+        sub_txt = (
+            "Save before leaving so your descent is preserved."
+            if can_save
+            else "Saving is unavailable during combat or death saves."
+        )
+        sub_surf = self.fonts.small.render(sub_txt, True, TEXT_SOFT if can_save else BLOOD_BRIGHT)
+        surface.blit(sub_surf, (box.centerx - sub_surf.get_width() // 2, box.y + 48))
+        draw_divider(surface, box.x + 24, box.y + 74, box.width - 48, BORDER_GOLD)
+
+        fs_lbl = "Switch to Windowed Mode" if fullscreen else "Switch to Fullscreen"
+        specs = [
+            ("close_system_menu", "Resume Expedition", "Esc", True, BORDER_GOLD),
+            ("toggle_fullscreen", fs_lbl, "F11", True, BORDER_IRON),
+            (
+                "menu_save_title",
+                "Save & Return to Title" if can_save else "Save & Return to Title (Unavailable)",
+                "S",
+                can_save,
+                (110, 185, 220),
+            ),
+            ("return_title", "Return to Title (Without Saving)", "T", True, BORDER_IRON),
+            (
+                "menu_save_quit" if can_save else "quit_app",
+                "Save & Quit Sauengard" if can_save else "Quit Sauengard (Without Saving)",
+                "Q",
+                True,
+                BLOOD_BRIGHT,
+            ),
+        ]
+
+        y = box.y + 92
+        btn_w = box.width - 48
+        for aid, lbl, hk, en, acc in specs:
+            btn = UIButton(
+                pygame.Rect(box.x + 24, y, btn_w, 44),
+                aid,
+                lbl,
+                enabled=en,
+                hotkey=hk,
+                accent=acc if en else BORDER_IRON,
+            )
+            self.buttons.append(btn)
+            draw_button(surface, btn, self.fonts, mouse_pos)
+            y += 54
+

@@ -131,6 +131,12 @@ class AudioManager:
         if self._ready and self._voice_channel is not None:
             self._voice_channel.stop()
 
+    def stop_music(self) -> None:
+        """Stop active background music and clear the active track ID (e.g., returning to Title)."""
+        self._current_music_id = None
+        if self._ready:
+            pygame.mixer.music.stop()
+
     def toggle_mute(self) -> bool:
         """Instantly toggle global audio mute across music, SFX, and voice."""
         self.muted = not self.muted

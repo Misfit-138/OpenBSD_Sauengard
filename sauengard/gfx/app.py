@@ -54,13 +54,68 @@ class SauengardApp:
         self.hud = GameHUD(self.fonts, self.assets)
         self.modals = ModalRenderer(self.fonts, self.assets)
 
-        # Navigation & animation state
+        # Navigation, window, & animation state
         self.running: bool = True
+        self.fullscreen: bool = False
+        self.windowed_size: tuple[int, int] = (width, height)
         self.show_automap: bool = True
         self.path_queue: list[tuple[int, int]] = []
         self.step_cooldown: float = 0.0
         self.viewport: pygame.Rect = pygame.Rect(0, 40, width - 360, height - 108)
         self.floating_fx: list[dict[str, Any]] = []
+
+    def toggle_fullscreen(self) -> None:
+        """Toggle seamlessly between Fullscreen and Resizable Windowed mode (F11 / Alt+Enter)."""
+        if not self.fullscreen:
+            cur_w, cur_h = self.screen.get_size()
+            if cur_w >= 640 and cur_h >= 480:
+                self.windowed_size = (cur_w, cur_h)
+            try:
+                surf = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                if surf.get_width() < 640 or surf.get_height() < 480:
+                    surf = pygame.display.set_mode(self.windowed_size, pygame.FULLSCREEN)
+                self.screen = surf
+            except pygame.error:
+                self.screen = pygame.display.set_mode(self.windowed_size, pygame.FULLSCREEN)
+            self.fullscreen = True
+        else:
+            self.screen = pygame.display.set_mode(self.windowed_size, pygame.RESIZABLE)
+            self.fullscreen = False
+
+    def _can_save_now(self) -> bool:
+        """Return True when saving to JSON is safe (alive, outside combat and death saves)."""
+        in_death_save = (
+            self.engine.mode == GameMode.PROMPT
+            and self.engine.current_prompt is not None
+            and self.engine.current_prompt.kind == "death_save"
+        )
+        return (
+            self.engine.player is not None
+            and self.engine.player.hit_points > 0
+            and self.engine.mode != GameMode.COMBAT
+            and not in_death_save
+        )
+
+    def _return_to_title(self, *, save_first: bool = False) -> None:
+        """Optionally save progress, stop active audio, and reset cleanly back to the Title Screen."""
+        if save_first and self._can_save_now():
+            self.engine.save_current_game()
+        self.audio.stop_voice()
+        self.audio.stop_music()
+        self.engine.mode = GameMode.TITLE
+        self.engine.player = None
+        self.engine.floor = None
+        self.engine.active_monster = None
+        self.engine.active_guardian_pos = None
+        self.engine.last_combat_tile = None
+        self.engine.current_prompt = None
+        self.engine.current_cutscene = None
+        self.engine.current_location_note = ""
+        self.path_queue.clear()
+        self.floating_fx.clear()
+        self.modals.grimoire_open = False
+        self.modals.system_menu_open = False
+        self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
 
     def _consume_result(self, res: StepResult) -> None:
         """Process audio cues, floating combat VFX, and path cancellations from a StepResult."""
@@ -111,6 +166,7 @@ class SauengardApp:
         if (
             self.engine.mode == GameMode.EXPLORING
             and not self.modals.grimoire_open
+            and not self.modals.system_menu_open
             and self.path_queue
             and self.step_cooldown <= 0.0
         ):
@@ -125,7 +181,13 @@ class SauengardApp:
         mouse_pos = pygame.mouse.get_pos()
 
         if self.engine.mode == GameMode.TITLE:
-            self.modals.draw_title_screen(self.screen, self.engine, muted=self.audio.muted, mouse_pos=mouse_pos)
+            self.modals.draw_title_screen(
+                self.screen,
+                self.engine,
+                muted=self.audio.muted,
+                fullscreen=self.fullscreen,
+                mouse_pos=mouse_pos,
+            )
             pygame.display.flip()
             return
 
@@ -141,9 +203,14 @@ class SauengardApp:
 
         # Standard HUD layout (Town, Exploring, Combat, Prompt)
         self.viewport = self.hud.draw(
-            self.screen, w, h, self.engine,
+            self.screen,
+            w,
+            h,
+            self.engine,
             muted=self.audio.muted,
             show_automap=self.show_automap,
+            fullscreen=self.fullscreen,
+            menu_open=self.modals.system_menu_open,
             mouse_pos=mouse_pos,
         )
 
@@ -163,7 +230,15 @@ class SauengardApp:
             self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
 
         # Gameplay overlays anchor cleanly inside self.viewport so the right-hand Hero Sheet & Chronicle Log stay visible!
-        if self.modals.grimoire_open:
+        if self.modals.system_menu_open:
+            self.modals.draw_system_menu(
+                self.screen,
+                self.viewport,
+                self.engine,
+                fullscreen=self.fullscreen,
+                mouse_pos=mouse_pos,
+            )
+        elif self.modals.grimoire_open:
             self.modals.draw_grimoire(self.screen, self.viewport, self.engine, mouse_pos)
         elif self.engine.mode == GameMode.PROMPT and self.engine.current_prompt is not None:
             self.modals.draw_prompt(self.screen, self.viewport, self.engine.current_prompt, mouse_pos)
@@ -196,12 +271,16 @@ class SauengardApp:
         draw_button(self.screen, b2, self.fonts, mouse_pos)
 
     # -----------------------------------------------------------------------
-    # Input Handling (Global Mute, Keyboard Shortcuts, & Click-to-Move A*)
+    # Input Handling (Global Mute, Fullscreen, System Menu, & Click-to-Move A*)
     # -----------------------------------------------------------------------
 
     def handle_event(self, ev: pygame.event.Event) -> None:
         if ev.type == pygame.QUIT:
             self.running = False
+            return
+
+        if ev.type == pygame.VIDEORESIZE and not self.fullscreen:
+            self.windowed_size = (max(800, ev.w), max(600, ev.h))
             return
 
         if ev.type == pygame.MOUSEWHEEL:
@@ -220,26 +299,35 @@ class SauengardApp:
             self._handle_key(ev)
 
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
-        # 1. Check active modal/title/cutscene/town buttons first
+        # 1. Check active modal/title/cutscene/town/system-menu buttons first
         m_btn = self.modals.button_at(pos)
         if m_btn is not None:
             self._dispatch_button(m_btn.action_id)
             return
 
-        # 2. Check HUD buttons (including global Mute & combat bar)
-        if self.engine.mode not in (GameMode.TITLE, GameMode.CUTSCENE, GameMode.GAME_OVER, GameMode.VICTORY) and not self.modals.grimoire_open and self.engine.mode != GameMode.PROMPT:
+        # 2. Always allow clicking top-bar global utility buttons (Mute, Fullscreen, Menu) even when a modal/prompt is open
+        if self.engine.mode not in (GameMode.TITLE, GameMode.CUTSCENE, GameMode.GAME_OVER, GameMode.VICTORY):
+            for btn in self.hud.buttons:
+                if btn.action_id in ("toggle_mute", "toggle_fullscreen", "toggle_system_menu") and btn.rect.collidepoint(pos):
+                    self._dispatch_button(btn.action_id)
+                    return
+
+        # Block clicks underneath the Expedition Menu when it is open
+        if self.modals.system_menu_open:
+            return
+
+        # 3. Check remaining HUD buttons (automap & bottom action bar)
+        if (
+            self.engine.mode not in (GameMode.TITLE, GameMode.CUTSCENE, GameMode.GAME_OVER, GameMode.VICTORY)
+            and not self.modals.grimoire_open
+            and self.engine.mode != GameMode.PROMPT
+        ):
             h_btn = self.hud.button_at(pos)
             if h_btn is not None:
                 self._dispatch_button(h_btn.action_id)
                 return
 
-        # Always allow clicking the top-right global Mute button even when a prompt is open
-        for btn in self.hud.buttons:
-            if btn.action_id == "toggle_mute" and btn.rect.collidepoint(pos):
-                self.audio.toggle_mute()
-                return
-
-        # 3. Left-click inside dungeon viewport -> 4-way cardinal A* Click-to-Move!
+        # 4. Left-click inside dungeon viewport -> 4-way cardinal A* Click-to-Move!
         if self.engine.mode == GameMode.EXPLORING and not self.modals.grimoire_open:
             tile = self.renderer.screen_to_tile(self.viewport, pos)
             if tile is not None:
@@ -250,14 +338,26 @@ class SauengardApp:
     def _dispatch_button(self, action_id: str) -> None:
         if action_id == "toggle_mute":
             self.audio.toggle_mute()
+        elif action_id == "toggle_fullscreen":
+            self.toggle_fullscreen()
+        elif action_id == "toggle_system_menu":
+            self.modals.system_menu_open = not self.modals.system_menu_open
+            if self.modals.system_menu_open:
+                self.path_queue.clear()
+        elif action_id == "close_system_menu":
+            self.modals.system_menu_open = False
         elif action_id == "toggle_map":
             self.show_automap = not self.show_automap
         elif action_id == "quit_app":
             self.running = False
+        elif action_id == "menu_save_quit":
+            if self._can_save_now():
+                self.engine.save_current_game()
+            self.running = False
+        elif action_id == "menu_save_title":
+            self._return_to_title(save_first=True)
         elif action_id == "return_title":
-            self.engine.mode = GameMode.TITLE
-            self.engine.player = None
-            self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
+            self._return_to_title(save_first=False)
         elif action_id == "toggle_custom_stats":
             if self.modals.custom_stats_mode:
                 self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
@@ -314,6 +414,12 @@ class SauengardApp:
             self._consume_result(self.engine.use_consumable(action_id.split("_")[1]))
 
     def _handle_key(self, ev: pygame.event.Event) -> None:
+        # GLOBAL FULLSCREEN TOGGLE — works everywhere via F11 or Alt+Enter!
+        mods = getattr(ev, "mod", 0)
+        if ev.key == pygame.K_F11 or (ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and (mods & pygame.KMOD_ALT)):
+            self.toggle_fullscreen()
+            return
+
         # Title screen text input for character name
         if self.engine.mode == GameMode.TITLE:
             if ev.key == pygame.K_BACKSPACE:
@@ -330,6 +436,18 @@ class SauengardApp:
         # GLOBAL INSTANT MUTE — works anywhere outside title name entry!
         if ev.key == pygame.K_m:
             self.audio.toggle_mute()
+            return
+
+        # In-Game Expedition Menu hotkeys when open
+        if self.modals.system_menu_open:
+            if ev.key == pygame.K_ESCAPE:
+                self.modals.system_menu_open = False
+            elif ev.unicode and ev.unicode.lower() == "s" and self._can_save_now():
+                self._dispatch_button("menu_save_title")
+            elif ev.unicode and ev.unicode.lower() == "t":
+                self._dispatch_button("return_title")
+            elif ev.unicode and ev.unicode.lower() == "q":
+                self._dispatch_button("menu_save_quit" if self._can_save_now() else "quit_app")
             return
 
         if self.engine.mode == GameMode.CUTSCENE:
@@ -355,9 +473,13 @@ class SauengardApp:
             return
 
         if self.engine.mode == GameMode.PROMPT and self.engine.current_prompt is not None:
-            if ev.key == pygame.K_ESCAPE and self.engine.current_prompt.allow_cancel:
-                # Pick last option (exit/ignore/back) cleanly
-                self._consume_result(self.engine.respond(self.engine.current_prompt.options[-1].key))
+            if ev.key == pygame.K_ESCAPE:
+                if self.engine.current_prompt.allow_cancel:
+                    # Pick last option (exit/ignore/back) cleanly
+                    self._consume_result(self.engine.respond(self.engine.current_prompt.options[-1].key))
+                else:
+                    # Non-cancelable prompts (e.g. Death Saves) still allow opening the Expedition Menu
+                    self._dispatch_button("toggle_system_menu")
                 return
             if ev.unicode:
                 ch = ev.unicode.lower()
@@ -368,12 +490,16 @@ class SauengardApp:
             return
 
         if self.engine.mode == GameMode.TOWN:
-            if ev.unicode and ev.unicode.lower() in ("e", "t", "b", "c", "i", "s"):
+            if ev.key == pygame.K_ESCAPE:
+                self._dispatch_button("toggle_system_menu")
+            elif ev.unicode and ev.unicode.lower() in ("e", "t", "b", "c", "i", "s"):
                 self._dispatch_button(f"town:{ev.unicode.lower()}")
             return
 
         if self.engine.mode == GameMode.EXPLORING:
-            if ev.key == pygame.K_TAB:
+            if ev.key == pygame.K_ESCAPE:
+                self._dispatch_button("toggle_system_menu")
+            elif ev.key == pygame.K_TAB:
                 self.show_automap = not self.show_automap
             elif ev.key in (pygame.K_w, pygame.K_UP):
                 self.path_queue.clear()
@@ -399,7 +525,9 @@ class SauengardApp:
             return
 
         if self.engine.mode == GameMode.COMBAT:
-            if ev.key == pygame.K_f:
+            if ev.key == pygame.K_ESCAPE:
+                self._dispatch_button("toggle_system_menu")
+            elif ev.key == pygame.K_f:
                 self._dispatch_button("combat_attack")
             elif ev.key == pygame.K_q:
                 self._dispatch_button("open_grimoire")

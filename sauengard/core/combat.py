@@ -558,7 +558,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
         player.dot_turns = monster.dot_turns
         player.poisoned = True
         player.poisoned_turns = 0
-        events.append(LogEvent(f"You have been POISONED! ({player.dot_multiplier} dmg/turn for {player.dot_turns} turns)", "status"))
+        events.append(LogEvent("Venom bites deep — you have been POISONED!", "status"))
         events.append(CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED"))
     else:
         events.append(LogEvent(f"You resist the {monster.display_name}'s poison ({p_total} vs {m_total})!", "combat"))
@@ -582,7 +582,7 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
         player.dot_turns = monster.dot_turns
         player.necrotic = True
         player.necrotic_turns = 0
-        events.append(LogEvent(f"NECROTIC forces ravage your body! ({player.dot_multiplier} dmg/turn for {player.dot_turns} turns)", "status"))
+        events.append(LogEvent("NECROTIC rot seeps into your flesh!", "status"))
         events.append(CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC"))
     else:
         events.append(LogEvent(f"You ward off the {monster.display_name}'s necrotic rot ({p_total} vs {m_total})!", "combat"))

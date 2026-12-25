@@ -97,9 +97,16 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         app.render_frame()
         app._dispatch_button("close_grimoire")
 
-        # 7. Trigger turn-based combat & verify killing-blow FX stays on the slain monster's tile
+        # 7. Trigger turn-based combat -> Option A Encounter Intro Card -> Engage -> Combat Ticker & killing-blow FX
         engine._start_encounter("regular")
+        assert engine.mode == GameMode.PROMPT and engine.current_prompt is not None
+        assert engine.current_prompt.kind == "encounter_intro"
+        app.render_frame()
+        for btn in app.modals.buttons:
+            assert app.viewport.contains(btn.rect), "Encounter Intro button overflowed viewport!"
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, unicode=" "))
         assert engine.mode == GameMode.COMBAT
+        assert engine.last_combat_summary, "Combat ticker should display opening initiative/turn"
         m_tile = app.renderer._resolve_combat_monster_tile(engine)
         assert engine.floor.is_walkable(*m_tile), "Combat monster must never render inside a wall"
         assert m_tile != (engine.player.x, engine.player.y)
@@ -168,6 +175,16 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert engine.player is None
         assert list(tmp_path.glob("*.json")), "Save & Return to Title should persist a JSON save file"
         app.render_frame()
+
+        # 11. End screen hotkeys: R returns to Title, Q quits Sauengard cleanly
+        engine.mode = GameMode.GAME_OVER
+        app.render_frame()
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_r, mod=0, unicode="r"))
+        assert engine.mode == GameMode.TITLE
+        engine.mode = GameMode.VICTORY
+        app.render_frame()
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_q, mod=0, unicode="q"))
+        assert app.running is False
     finally:
         pygame.quit()
 

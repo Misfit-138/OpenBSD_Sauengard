@@ -140,7 +140,31 @@ class GameHUD:
         return viewport
 
     def draw_location_banner(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> None:
-        """Draw a sleek translucent room/passage strip along the bottom edge of the dungeon viewport."""
+        """Draw the bottom-of-viewport prose strip: Room/Passages while exploring, or Live Combat Ticker in battle!"""
+        # Option A Eye-Flow: during Combat, show the latest exchange right above the Melee/Quantum bar!
+        if engine.mode == GameMode.COMBAT and engine.last_combat_summary:
+            wrapped_rows: list[tuple[str, tuple[int, int, int]]] = []
+            max_w = viewport.width - 46
+            for cat, txt in engine.last_combat_summary[-4:]:
+                col = LOG_COLORS.get(cat, TEXT_BONE)
+                for ln in wrap_text(txt, self.fonts.body, max_w):
+                    wrapped_rows.append((ln, col))
+            # Keep the most recent 4 wrapped lines so the ticker stays sleek and uncrowded
+            rows = wrapped_rows[-4:]
+            if rows:
+                bar_h = 18 + len(rows) * 23
+                bar_rect = pygame.Rect(viewport.x + 10, viewport.bottom - bar_h - 8, viewport.width - 20, bar_h)
+                ov = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
+                ov.fill((22, 11, 15, 232))
+                surface.blit(ov, bar_rect.topleft)
+                pygame.draw.rect(surface, BLOOD_RED, bar_rect, 1, border_radius=4)
+                pygame.draw.rect(surface, BLOOD_BRIGHT, (bar_rect.x + 1, bar_rect.y + 4, 4, bar_rect.height - 8), border_radius=1)
+                ly = bar_rect.y + 8
+                for ln, col in rows:
+                    surface.blit(self.fonts.body.render(ln, True, col), (bar_rect.x + 15, ly))
+                    ly += 23
+            return
+
         if not engine.current_location_note or engine.mode != GameMode.EXPLORING:
             return
         # Top bar already shows Biome + (x, y), so strip the redundant bracket prefix for cleaner prose
@@ -353,9 +377,9 @@ class GameHUD:
         if engine.pursuer is not None:
             badges.append(("TRACKED!", BLOOD_BRIGHT))
         if p.poisoned:
-            badges.append((f"POISON {p.poisoned_turns}/{p.dot_turns}", POISON_GREEN))
+            badges.append(("POISONED", POISON_GREEN))
         if p.necrotic:
-            badges.append((f"NECRO {p.necrotic_turns}/{p.dot_turns}", NECRO_PURPLE))
+            badges.append(("NECROTIC", NECRO_PURPLE))
         if p.quantum_strength_effect:
             badges.append(("Q-STR 2x", BLOOD_BRIGHT))
         elif p.potion_of_strength_effect:

@@ -247,7 +247,7 @@ class DungeonRenderer:
                 surface.blit(dim_overlay, (sx, sy))
 
         # 4. Draw Visible OSR Stocked Room Guardians (skip active combat guardian; distant unidentified guardians render as ambiguous shadow!)
-        active_gpos = engine.active_guardian_pos if engine.mode == GameMode.COMBAT else None
+        active_gpos = engine.active_guardian_pos if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) else None
         for (gx, gy), ginfo in floor.guardians.items():
             if (gx, gy) not in visible or (gx, gy) == active_gpos:
                 continue
@@ -295,9 +295,9 @@ class DungeonRenderer:
 
         surface.blit(self.assets.get_entity("player"), (psx, psy))
 
-        # Resolve the single exact tile for the active combat monster (never duplicated, never inside a wall!)
+        # Resolve the single exact tile for the active combat monster (never duplicated, never overlapping player!)
         monster_screen_pos: tuple[int, int] | None = None
-        if engine.mode == GameMode.COMBAT and engine.active_monster is not None:
+        if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
             m = engine.active_monster
             m_tile = self._resolve_combat_monster_tile(engine)
             mx, my = self.tile_to_screen(viewport, m_tile[0], m_tile[1])

@@ -289,8 +289,8 @@ class SauengardApp:
             s_surf = self.fonts.body.render(stat_txt, True, TEXT_BONE)
             self.screen.blit(s_surf, (box.centerx - s_surf.get_width() // 2, box.y + 104))
 
-        b1 = UIButton(pygame.Rect(box.centerx - 120, box.y + 170, 240, 40), "return_title", "Return to Title", accent=BORDER_GOLD)
-        b2 = UIButton(pygame.Rect(box.centerx - 120, box.y + 224, 240, 40), "quit_app", "Quit Sauengard", accent=BLOOD_BRIGHT)
+        b1 = UIButton(pygame.Rect(box.centerx - 135, box.y + 170, 270, 42), "return_title", "Return to Title", hotkey="R", accent=BORDER_GOLD)
+        b2 = UIButton(pygame.Rect(box.centerx - 135, box.y + 226, 270, 42), "quit_app", "Quit Sauengard", hotkey="Q", accent=BLOOD_BRIGHT)
         self.modals.buttons.extend([b1, b2])
         draw_button(self.screen, b1, self.fonts, mouse_pos)
         draw_button(self.screen, b2, self.fonts, mouse_pos)
@@ -488,6 +488,14 @@ class SauengardApp:
                 self._dispatch_button("return_title")
             elif ev.unicode and ev.unicode.lower() == "q":
                 self._dispatch_button("menu_save_quit" if self._can_save_now() else "quit_app")
+            return
+
+        # End-of-game screen hotkeys (R = Return to Title, Q = Quit Sauengard)
+        if self.engine.mode in (GameMode.GAME_OVER, GameMode.VICTORY):
+            if ev.key == pygame.K_r or (ev.unicode and ev.unicode.lower() == "r"):
+                self._dispatch_button("return_title")
+            elif ev.key == pygame.K_q or (ev.unicode and ev.unicode.lower() == "q"):
+                self._dispatch_button("quit_app")
             return
 
         if self.engine.mode == GameMode.CUTSCENE:

@@ -327,13 +327,19 @@ def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> Non
     assert engine.is_exit_cleared(1) is False
 
     ex, ey = engine.floor.landmarks["exit"]
-    engine.player.x, engine.player.y = ex, ey
-    evs, triggered = engine._handle_landmarks(engine.floor, ex, ey)
-    engine._finish(evs)
-    assert triggered is True
+    # Step north from (10, 1) onto Level 1 exit (10, 0): player MUST stay at (10, 1) while boss guards (10, 0)!
+    engine.player.x, engine.player.y = ex, ey + 1
+    res_step = engine.move("north")
     assert engine.player.dungeon_level == 1, "Must fight exit guardian on Depth 1 BEFORE descending!"
-    assert engine.mode == GameMode.COMBAT and engine.active_monster is not None
-    assert engine.active_monster.boss_kind == "exit"
+    assert (engine.player.x, engine.player.y) == (ex, ey + 1), "Hero must NOT swap places past the exit boss!"
+    assert engine.last_combat_tile == (ex, ey), "Exit boss must stay anchored on the exit tile in front of the hero!"
+    assert res_step.prompt is not None and res_step.prompt.kind == "encounter_intro"
+    assert engine.active_monster is not None and engine.active_monster.boss_kind == "exit"
+
+    # Engage from Encounter Intro Card -> transitions cleanly to COMBAT & populates Live Combat Ticker
+    res_eng = engine.respond("f")
+    assert res_eng.mode == GameMode.COMBAT
+    assert engine.last_combat_summary, "Live Combat Ticker should show initiative/opening action"
 
     # Slay the exit guardian
     engine.active_monster.hit_points = 1
@@ -341,16 +347,20 @@ def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> Non
     assert engine.player.dungeon_level == 1, "Must remain on Depth 1 after slaying exit guardian!"
     assert engine.is_exit_cleared(1) is True
 
-    # Dismiss Victory modal -> should receive Unsealed Exit prompt offering Descend or Remain
+    # Dismiss Victory modal -> player stays on (10, 1) and can freely keep exploring Depth 1!
     res = engine.respond("c")
-    assert res.prompt is not None and res.prompt.kind == "exit_descend"
-    # Choose Remain -> stay on Depth 1 to explore!
-    res_stay = engine.respond("r")
-    assert res_stay.mode == GameMode.EXPLORING
+    assert res.mode == GameMode.EXPLORING
     assert engine.player.dungeon_level == 1
     assert engine.is_exit_cleared(1) is True
 
-    # Step onto exit again later -> offered Descend -> choose Descend -> moves cleanly to Depth 2!
+    # Step onto the now-unsealed exit -> offered Descend vs Remain -> choose Remain first, then Descend!
+    res_open = engine.move("north")
+    assert res_open.prompt is not None and res_open.prompt.kind == "exit_descend"
+    res_stay = engine.respond("r")
+    assert res_stay.mode == GameMode.EXPLORING
+    assert engine.player.dungeon_level == 1
+
+    # Re-trigger exit -> choose Descend -> moves cleanly to Depth 2!
     evs2, _ = engine._handle_landmarks(engine.floor, ex, ey)
     res_again = engine._finish(evs2)
     assert res_again.prompt is not None and res_again.prompt.kind == "exit_descend"
@@ -371,6 +381,21 @@ def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> Non
     res_done = engine.respond("1")
     assert res_done.mode == GameMode.EXPLORING
     assert engine._pending_augment_points == 0
+
+    # 5. Clean noun-first loot bullets (zero awkward 'You found...' / 'Found a...' phrasing)
+    from sauengard.core.models import Item
+    sample_items = [
+        Item.from_catalog(data, "RingOfProtection"),
+        Item.from_catalog(data, "TownPortalImplements"),
+        Item.from_catalog(data, "RingOfProtection"),
+    ]
+    _, bullets, _ = engine._describe_found_items(sample_items)
+    assert len(bullets) == 3
+    for b in bullets:
+        assert not b.lower().startswith(("you found", "found a", "another "))
+    assert bullets[1] == "Scroll of Town Portal"
+    assert bullets[0].startswith("Ring of Protection — fuses")
+    assert bullets[2].startswith("Ring of Protection — merges")
 
 
 

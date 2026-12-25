@@ -403,6 +403,8 @@ class ModalRenderer:
         surface.blit(dim, viewport.topleft)
 
         is_death = (prompt.kind == "death_save")
+        is_encounter = (prompt.kind == "encounter_intro")
+        is_crimson = is_death or is_encounter
         box_w = min(680, viewport.width - 36)
 
         # Dynamically calculate crisp modal height so short prompts aren't giant empty slabs
@@ -411,20 +413,25 @@ class ModalRenderer:
         max_body = 12 if len(prompt.options) <= 2 else 10
         body_lines = wrap_text(prompt.body, self.fonts.body, text_w)[:max_body]
 
+        enc_stats = str((prompt.context or {}).get("stats_line", "")) if is_encounter else ""
+        enc_traits = str((prompt.context or {}).get("traits_line", "")) if is_encounter else ""
+        enc_extra_h = (34 if enc_stats else 0) + (22 if enc_traits else 0)
+
         btn_h = 36 if len(prompt.options) > 6 else 40
         gap = 7
         header_block = max(
             (art.get_height() + 10) if art is not None else 0,
-            len(body_lines) * 22 + (112 if is_death else 16),
+            len(body_lines) * 23 + enc_extra_h + (112 if is_death else 16),
         )
         options_block = len(prompt.options) * (btn_h + gap)
-        box_h = min(viewport.height - 28, max(240, 74 + header_block + options_block + 22))
+        box_h = min(viewport.height - 28, max(240, 74 + header_block + options_block + 24))
 
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
-        border = BLOOD_BRIGHT if is_death else BORDER_GOLD
-        draw_stone_panel(surface, box, bg=PANEL_DARK, border=border, ornate=True)
+        border = BLOOD_BRIGHT if is_crimson else BORDER_GOLD
+        panel_bg = (24, 13, 17) if is_encounter else PANEL_DARK
+        draw_stone_panel(surface, box, bg=panel_bg, border=border, ornate=True)
 
-        draw_text_shadow(surface, self.fonts.heading, prompt.title, BLOOD_BRIGHT if is_death else TEXT_GOLD, (box.x + 22, box.y + 16))
+        draw_text_shadow(surface, self.fonts.heading, prompt.title, BLOOD_BRIGHT if is_crimson else TEXT_GOLD, (box.x + 22, box.y + 16))
         draw_divider(surface, box.x + 22, box.y + 48, box.width - 44, border)
 
         content_top = box.y + 60
@@ -436,9 +443,19 @@ class ModalRenderer:
             text_x = pr.right + 20
 
         by = content_top + 2
+        if is_encounter and enc_stats:
+            pill = pygame.Rect(text_x, by, box.right - text_x - 22, 26)
+            pygame.draw.rect(surface, (38, 16, 22), pill, border_radius=3)
+            pygame.draw.rect(surface, BLOOD_RED, pill, 1, border_radius=3)
+            surface.blit(self.fonts.small_bold.render(enc_stats, True, TEXT_GOLD), (pill.x + 10, pill.y + 4))
+            by += 34
+            if enc_traits:
+                surface.blit(self.fonts.small_bold.render(enc_traits, True, (235, 170, 120)), (text_x, by))
+                by += 22
+
         for ln in body_lines:
             surface.blit(self.fonts.body.render(ln, True, TEXT_BONE), (text_x, by))
-            by += 22
+            by += 23
 
         # Dedicated Death Save Pips & Live Roll Readout right inside the modal!
         if is_death:
@@ -490,7 +507,7 @@ class ModalRenderer:
                 opt.label,
                 enabled=opt.enabled,
                 hotkey=opt.key.upper(),
-                accent=(BLOOD_BRIGHT if is_death else BORDER_GOLD) if opt.enabled else BORDER_IRON,
+                accent=(BLOOD_BRIGHT if is_crimson else BORDER_GOLD) if opt.enabled else BORDER_IRON,
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)

@@ -136,8 +136,21 @@ class GameEngine:
         # Ability augmentation points currently waiting to be spent (shown clearly in modal!)
         self._pending_augment_points: int = 0
 
+        # Option A Eye-Flow: latest combat turn lines shown right in the main viewport ticker
+        self.last_combat_summary: list[tuple[str, str]] = []
+
         # Persistent recent adventure log (last 200 entries)
         self.log_history: list[LogEvent] = []
+
+    def _record_combat_ticker(self, events: list[LogEvent | AudioEvent | CombatFxEvent]) -> None:
+        """Snapshot the current combat turn's prose into the main-viewport Live Combat Ticker."""
+        lines = [
+            (ev.category, ev.text)
+            for ev in events
+            if isinstance(ev, LogEvent) and ev.text.strip()
+        ]
+        if lines:
+            self.last_combat_summary = lines[-4:]
 
     # -----------------------------------------------------------------------
     # Internal Helpers
@@ -907,16 +920,54 @@ class GameEngine:
             return self._finish(events)
 
         old_x, old_y = p.x, p.y
-        p.x, p.y = nx, ny
-        p.steps_since_wandering_check += 1
-        self._update_fov()
 
-        # 0. Check if player walked straight into an active pursuer's tile
+        # 0a. Walking directly into an active pursuer's tile: hold position facing it (never swap places!)
         if self.pursuer is not None and self.pursuer["pos"] == (nx, ny):
             events.extend(self._start_pursuer_ambush())
             return self._finish(events)
 
-        # 1. Check OSR stocked room guardians (stepping onto or adjacent inside their room)
+        # 0b. Walking directly onto a stocked guardian's tile: engage from (old_x, old_y) so tokens never overlap/swap!
+        if (nx, ny) in floor.guardians:
+            ginfo = floor.guardians[(nx, ny)]
+            events.append(LogEvent("A lurking guardian steps out from the shadows of the chamber!", "warning"))
+            events.extend(
+                self._start_encounter(
+                    ginfo.get("kind", "regular"),
+                    guardian_pos=(nx, ny),
+                    bonus_chest=bool(ginfo.get("bonus_chest", False)),
+                )
+            )
+            return self._finish(events)
+
+        # 0c. Walking directly onto an undefeated Exit Guardian or stationary floor boss:
+        # keep player on (old_x, old_y) facing the boss anchored squarely on (nx, ny) (prevents dead-end icon swaps!).
+        max_lvl = int(self.data.rules["progression"]["max_dungeon_level"])
+        if floor.landmarks.get("exit") == (nx, ny) and p.dungeon_level < max_lvl and not self.is_exit_cleared(floor.level):
+            events.append(LogEvent("A dreadful guardian bars the descending passage!", "warning"))
+            events.extend(self._start_encounter("exit", guardian_pos=(nx, ny)))
+            return self._finish(events)
+        for bkey, bkind in (("elite_monster", "elite"), ("legendary_monster", "legendary")):
+            if floor.landmarks.get(bkey) == (nx, ny):
+                tag = f"level {floor.level} {bkind}"
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                    events.extend(self._start_encounter(bkind, guardian_pos=(nx, ny)))
+                    return self._finish(events)
+        if floor.landmarks.get("wicked_queen") == (nx, ny) and "wicked_queen" not in p.discovered_interactives:
+            p.discovered_interactives.append("wicked_queen")
+            events.extend(
+                self._queue_cutscene(
+                    "queen_confrontation",
+                    after=lambda pos=(nx, ny): self._start_encounter("queen", guardian_pos=pos),
+                )
+            )
+            return self._finish(events)
+
+        p.x, p.y = nx, ny
+        p.steps_since_wandering_check += 1
+        self._update_fov()
+
+        # 1. Check OSR stocked room guardians (stepping cardinally adjacent inside their room)
         guardian_trigger = self._find_triggered_guardian(floor, nx, ny)
         if guardian_trigger is not None:
             gpos, ginfo = guardian_trigger
@@ -1117,19 +1168,14 @@ class GameEngine:
         self.active_guardian_pos = None
         self.active_guardian_bonus_chest = bonus_chest
         self.last_combat_tile = m_pos if m_pos != (p.x, p.y) else self._pick_combat_tile(None)
-        self.mode = GameMode.COMBAT
+        self.last_combat_summary.clear()
 
+        ambush_line = f"The pursuing {m.display_name} catches up to you out of the darkness!"
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
-            LogEvent(f"The pursuing {m.display_name} catches up to you out of the darkness!", "warning"),
+            LogEvent(f"ENCOUNTER: {m.display_name} (Challenge Lv {m.level}, AC {m.armor_class})!", "encounter"),
+            LogEvent(ambush_line, "warning"),
         ]
-        player_first, init_log = roll_initiative(p, m, self.rng)
-        events.append(init_log)
-        if not player_first:
-            events.extend(monster_turn_vs_player(m, p, self.rng))
-            if p.hit_points <= 0:
-                events.extend(self._begin_death_saves())
-            else:
-                events.extend(monster_turn_vs_allies(m, p, self.rng))
+        self._present_encounter_intro(m, stealth_bonus=0, opening_note=ambush_line)
         return events
 
     def _find_triggered_guardian(self, floor: DungeonFloor, px: int, py: int) -> tuple[tuple[int, int], dict[str, Any]] | None:
@@ -1535,20 +1581,61 @@ class GameEngine:
     def _describe_found_items(
         self, items: list[Item]
     ) -> tuple[list[LogEvent], list[str], list[Item]]:
-        """Apply auto-looted items, returning (log_events, modal_summary_lines, equip_prompt_items)."""
+        """Apply auto-looted items, returning (chronicle_logs, clean_modal_bullets, equip_prompt_items)."""
         assert self.player is not None
+        p = self.player
         logs: list[LogEvent] = []
         summaries: list[str] = []
         equip_items: list[Item] = []
+
+        belt_labels = {
+            "Healing": "Potion of Healing",
+            "Potions of Strength": "Potion of Strength",
+            "Antidotes": "Vial of Antidote",
+            "Elixirs": "Clarifying Elixir",
+            "Town Portal Implements": "Scroll of Town Portal",
+        }
+
         for it in items:
-            needs_prompt, auto_logs = apply_found_item_auto(self.player, it)
+            # Capture pre-apply state so ring fusion / merge bullets read naturally
+            had_reg = p.ring_of_reg.name != "No Ring of Regeneration"
+            prev_reg = p.ring_of_reg.regenerate
+            had_prot = p.ring_of_prot.name != "No Ring of Protection"
+            prev_prot = p.ring_of_prot.protect
+
+            needs_prompt, auto_logs = apply_found_item_auto(p, it)
             logs.extend(auto_logs)
+
             if needs_prompt:
                 equip_items.append(it)
-                summaries.append(f"{it.summary()} (equip choice next)")
+                summaries.append(f"{it.summary()} — equip choice next")
+            elif it.item_type in belt_labels:
+                summaries.append(belt_labels[it.item_type])
+            elif it.item_type == "Rings of Regeneration":
+                if not had_reg:
+                    summaries.append(f"Ring of Regeneration — fuses to your finger (+{p.ring_of_reg.regenerate} HP/turn)")
+                elif p.ring_of_reg.regenerate > prev_reg:
+                    summaries.append(f"Ring of Regeneration — merges into yours (now +{p.ring_of_reg.regenerate} HP/turn)")
+                else:
+                    summaries.append("Ring of Regeneration — fused ring already at peak resonance")
+            elif it.item_type == "Rings of Protection":
+                if not had_prot:
+                    summaries.append(f"Ring of Protection — fuses to your finger (+{p.ring_of_prot.protect} Protection)")
+                elif p.ring_of_prot.protect > prev_prot:
+                    summaries.append(f"Ring of Protection — merges into yours (now +{p.ring_of_prot.protect} Protection)")
+                else:
+                    summaries.append("Ring of Protection — fused ring already at peak resonance")
             else:
-                for lg in auto_logs:
-                    summaries.append(lg.text)
+                # Weapon/cloak auto-enhancement or stowed gear
+                raw_txt = auto_logs[0].text if auto_logs else ""
+                if "Damage Bonus" in raw_txt:
+                    summaries.append(f"{it.name} — salvaged (+1 Damage Bonus to your equipped weapon)")
+                elif "To-Hit Bonus" in raw_txt:
+                    summaries.append(f"{it.name} — salvaged (+1 To-Hit Bonus to your equipped weapon)")
+                elif "Stealth" in raw_txt:
+                    summaries.append(f"{it.name} — woven into your cloak (+1 Stealth)")
+                else:
+                    summaries.append(f"{it.summary()} — stowed in pack")
         return logs, summaries, equip_items
 
     def _open_treasure_chest(
@@ -1846,7 +1933,7 @@ class GameEngine:
                 p.poisoned_turns = 0
                 evs = [
                     LogEvent(
-                        f"Vile toxin burns your throat! Poisoned ({p.dot_multiplier} dmg/turn for {p.dot_turns} turns).",
+                        "Vile toxin sears your throat — poison courses through your veins!",
                         "status",
                     )
                 ]
@@ -2118,6 +2205,7 @@ class GameEngine:
 
         if in_combat:
             events.extend(self._finish_player_combat_turn())
+            self._record_combat_ticker(events)
         else:
             for cat, msg in p.apply_end_of_turn_ticks():
                 events.append(LogEvent(msg, cat))
@@ -2157,11 +2245,82 @@ class GameEngine:
             return self._finish(events)
 
         events.extend(self._finish_player_combat_turn())
+        self._record_combat_ticker(events)
         return self._finish(events)
 
     # -----------------------------------------------------------------------
     # Turn-Based Combat Engine
     # -----------------------------------------------------------------------
+
+    def _present_encounter_intro(
+        self,
+        monster: MonsterInstance,
+        *,
+        stealth_bonus: int = 0,
+        opening_note: str = "",
+    ) -> None:
+        """Show Option A's crimson Main-Screen Encounter Card before initiative rolls."""
+        assert self.player is not None
+        p = self.player
+
+        tags = []
+        if monster.is_boss:
+            tags.append("[BOSS]")
+        if monster.undead:
+            tags.append("[UNDEAD]")
+        tag_str = ("   " + " ".join(tags)) if tags else ""
+        stats_line = (
+            f"Challenge Lv {monster.level}   •   AC {monster.armor_class}   •   "
+            f"{monster.number_of_hd}d{monster.hit_dice}{tag_str}"
+        )
+
+        trait_parts: list[str] = []
+        if monster.immunities:
+            trait_parts.append("Immune: " + ", ".join(monster.immunities))
+        if monster.resistances:
+            trait_parts.append("Resist: " + ", ".join(monster.resistances))
+        if monster.vulnerabilities:
+            trait_parts.append("Vulnerable: " + ", ".join(monster.vulnerabilities))
+        traits_line = "   |   ".join(trait_parts)
+
+        body_parts: list[str] = []
+        if opening_note:
+            body_parts.append(opening_note)
+        intro_txt = (monster.introduction or "").strip()
+        if intro_txt:
+            if body_parts:
+                body_parts.append("")
+            body_parts.append(intro_txt)
+        if not body_parts:
+            body_parts.append(f"A hostile {monster.display_name} emerges from the torchlit gloom!")
+
+        prompt = PendingPrompt(
+            kind="encounter_intro",
+            title=f"ENCOUNTER: {monster.display_name}",
+            body="\n".join(body_parts),
+            options=[PromptOption("f", "Engage in Combat")],
+            allow_cancel=False,
+            context={
+                "stats_line": stats_line,
+                "traits_line": traits_line,
+            },
+        )
+
+        def _engage(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.COMBAT)
+            evs: list[LogEvent | AudioEvent | CombatFxEvent] = []
+            player_first, init_log = roll_initiative(p, monster, self.rng, stealth_bonus=stealth_bonus)
+            evs.append(init_log)
+            if not player_first:
+                evs.extend(monster_turn_vs_player(monster, p, self.rng))
+                if p.hit_points <= 0:
+                    evs.extend(self._begin_death_saves())
+                else:
+                    evs.extend(monster_turn_vs_allies(monster, p, self.rng))
+            self._record_combat_ticker(evs)
+            return evs
+
+        self._set_prompt(prompt, _engage, return_mode=GameMode.COMBAT)
 
     def _start_encounter(
         self,
@@ -2196,39 +2355,34 @@ class GameEngine:
         if peaceful:
             if guardian_pos is not None:
                 self._mark_guardian_cleared(guardian_pos)
+            # Also show peaceful encounter outcomes cleanly in the main viewport!
+            self._queue_outcome_prompt(
+                f"Unexpected Encounter: {monster.display_name}",
+                [lg.text for lg in react_logs if isinstance(lg, LogEvent)],
+                kind="outcome",
+            )
             return events
 
-        # Lock exploration and begin strictly turn-based combat
+        # Lock exploration, anchor monster tile cleanly, and show the Main-Screen Encounter Card
         self.active_monster = monster
         self.active_guardian_pos = guardian_pos
         self.active_guardian_bonus_chest = bonus_chest
         self.last_combat_tile = self._pick_combat_tile(guardian_pos)
-        self.mode = GameMode.COMBAT
-
-        # Initiative roll
-        player_first, init_log = roll_initiative(p, monster, self.rng, stealth_bonus=stealth_bonus)
-        events.append(init_log)
-
-        if not player_first:
-            events.extend(monster_turn_vs_player(monster, p, self.rng))
-            if p.hit_points <= 0:
-                events.extend(self._begin_death_saves())
-            else:
-                events.extend(monster_turn_vs_allies(monster, p, self.rng))
-
+        self.last_combat_summary.clear()
+        self._present_encounter_intro(monster, stealth_bonus=stealth_bonus)
         return events
 
     def _pick_combat_tile(self, guardian_pos: tuple[int, int] | None) -> tuple[int, int]:
-        """Choose the exact walkable tile where the enemy stands for combat & VFX."""
+        """Choose the exact walkable tile where the enemy stands for combat & VFX (never player's tile!)."""
         assert self.player is not None
-        if guardian_pos is not None:
-            return guardian_pos
         px, py = self.player.x, self.player.y
+        if guardian_pos is not None and guardian_pos != (px, py):
+            return guardian_pos
         if self.floor is not None:
             for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
                 if self.floor.is_walkable(px + dx, py + dy):
                     return (px + dx, py + dy)
-        return (px, max(0, py - 1))
+        return (px, max(0, py - 1)) if py > 0 else (px, py + 1)
 
     def combat_attack(self) -> StepResult:
         """Execute a player melee attack during turn-based combat."""
@@ -2245,6 +2399,7 @@ class GameEngine:
             return self._finish(events)
 
         events.extend(self._finish_player_combat_turn())
+        self._record_combat_ticker(events)
         return self._finish(events)
 
     def combat_evade(self) -> StepResult:
@@ -2262,6 +2417,7 @@ class GameEngine:
             self.active_monster = None
             self.active_guardian_pos = None
             self.active_guardian_bonus_chest = False
+            self.last_combat_summary.clear()
             self.mode = GameMode.EXPLORING
 
             # Telengard-style pursuit roll for non-boss monsters (bosses NEVER pursue!)
@@ -2283,6 +2439,7 @@ class GameEngine:
             return self._finish(events)
 
         events.extend(self._finish_player_combat_turn())
+        self._record_combat_ticker(events)
         return self._finish(events)
 
     def _finish_player_combat_turn(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
@@ -2496,11 +2653,12 @@ class GameEngine:
     def _process_loot_items(self, items: list[Item], *, announce_auto: bool = False) -> list[LogEvent]:
         assert self.player is not None
         logs, summaries, equip_items = self._describe_found_items(items)
-        if announce_auto and logs:
+        auto_bullets = [s for s in summaries if "equip choice next" not in s]
+        if announce_auto and auto_bullets:
             self._queue_outcome_prompt(
                 "Spoils Recovered!",
                 ["Among the fallen foe's belongings you recover:", ""]
-                + [f"  - {lg.text}" for lg in logs],
+                + [f"  - {b}" for b in auto_bullets],
                 kind="chest_outcome",
             )
         for eq_it in equip_items:

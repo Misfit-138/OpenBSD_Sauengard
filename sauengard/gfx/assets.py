@@ -44,18 +44,34 @@ class AssetManager:
 
         self._surface_cache: dict[str, pygame.Surface] = {}
         self._image_cache: dict[tuple[str, int, int], pygame.Surface | None] = {}
+        self._raw_png_cache: dict[str, pygame.Surface | None] = {}
 
     def _try_load_png(self, rel_path: str | None) -> pygame.Surface | None:
         if not rel_path:
             return None
+        if rel_path in self._raw_png_cache:
+            return self._raw_png_cache[rel_path]
         path = self.root / rel_path
         if not path.is_file():
+            self._raw_png_cache[rel_path] = None
             return None
         try:
             surf = pygame.image.load(str(path))
-            return surf.convert_alpha() if pygame.display.get_surface() else surf
+            loaded = surf.convert_alpha() if pygame.display.get_surface() else surf
+            self._raw_png_cache[rel_path] = loaded
+            return loaded
         except pygame.error:
+            self._raw_png_cache[rel_path] = None
             return None
+
+    def _slice_tile_quadrant(self, png: pygame.Surface, qx: int, qy: int, target_size: int) -> pygame.Surface:
+        """Extract a seamless 2x2 quadrant from a tile sheet, or scale a single-tile PNG directly."""
+        w, h = png.get_size()
+        if w >= target_size * 3 and h >= target_size * 3:
+            hw, hh = w // 2, h // 2
+            sub = png.subsurface(pygame.Rect((qx % 2) * hw, (qy % 2) * hh, hw, hh)).copy()
+            return pygame.transform.smoothscale(sub, (target_size, target_size))
+        return pygame.transform.smoothscale(png, (target_size, target_size))
 
     # -----------------------------------------------------------------------
     # Portraits & Cutscene Plates (loads real generated PNGs if present!)
@@ -121,21 +137,30 @@ class AssetManager:
     # 3/4 Top-Down 2.5D Tiles (Floors + Tall Extruded Masonry Walls)
     # -----------------------------------------------------------------------
 
-    def get_floor_tile(self, biome_id: str, variant: int = 0) -> pygame.Surface:
-        """Return a floor tile surface (PNG override or procedural weathered stone)."""
-        key = f"tile:{biome_id}:floor:{variant % 2}"
+    def get_floor_tile(
+        self,
+        biome_id: str,
+        variant: int = 0,
+        *,
+        tx: int | None = None,
+        ty: int | None = None,
+    ) -> pygame.Surface:
+        """Return a seamless floor tile surface (PNG sheet quadrant or procedural stone)."""
+        qx = (tx % 2) if tx is not None else (variant % 2)
+        qy = (ty % 2) if ty is not None else ((variant // 2) % 2)
+        key = f"tile:{biome_id}:floor:{qx}:{qy}"
         if key in self._surface_cache:
             return self._surface_cache[key]
 
         ts = self.tile_size
         png = self._try_load_png(self.manifest.get("tiles", {}).get(f"{biome_id}.floor"))
         if png is not None:
-            surf = pygame.transform.smoothscale(png, (ts, ts))
+            surf = self._slice_tile_quadrant(png, qx, qy, ts)
             self._surface_cache[key] = surf
             return surf
 
         pal = self.data.biomes_data["biomes"][biome_id]["palette"]
-        base = tuple(pal["floor"] if variant % 2 == 0 else pal["floor_alt"])
+        base = tuple(pal["floor"] if (qx + qy) % 2 == 0 else pal["floor_alt"])
         surf = pygame.Surface((ts, ts))
         surf.fill(base)
 
@@ -145,7 +170,7 @@ class AssetManager:
         pygame.draw.rect(surf, mortar, (0, 0, ts, ts), 1)
         mid = ts // 2
         pygame.draw.line(surf, mortar, (0, mid), (ts, mid), 1)
-        seam_x = (ts // 3) if variant % 2 == 0 else (2 * ts // 3)
+        seam_x = (ts // 3) if (qx + qy) % 2 == 0 else (2 * ts // 3)
         pygame.draw.line(surf, mortar, (seam_x, 0), (seam_x, mid), 1)
         pygame.draw.line(surf, mortar, (ts - seam_x, mid), (ts - seam_x, ts), 1)
         # Subtle bevel highlight on top-left stone edge
@@ -156,28 +181,67 @@ class AssetManager:
         self._surface_cache[key] = surf
         return surf
 
-    def get_wall_tile(self, biome_id: str, has_floor_below: bool) -> pygame.Surface:
+    def get_wall_tile(
+        self,
+        biome_id: str,
+        has_floor_below: bool,
+        *,
+        tx: int | None = None,
+        ty: int | None = None,
+    ) -> pygame.Surface:
         """Return a 3/4 top-down 2.5D extruded wall surface.
 
-        When `has_floor_below` is True, renders the tall stone masonry front face
-        facing south (toward the viewer), creating a claustrophobic 2.5D depth effect.
+        When `has_floor_below` is True, composites a darkened stone wall cap over a
+        brighter south-facing vertical masonry face with a carved cornice ledge and
+        base contact shadow—creating true claustrophobic 2.5D depth from real wall art.
         """
-        key = f"tile:{biome_id}:wall:{int(has_floor_below)}"
+        qx = (tx % 2) if tx is not None else 0
+        qy = (ty % 2) if ty is not None else 0
+        key = f"tile:{biome_id}:wall:{int(has_floor_below)}:{qx}:{qy}"
         if key in self._surface_cache:
             return self._surface_cache[key]
 
         ts = self.tile_size
         wh = self.wall_height
-        png = self._try_load_png(self.manifest.get("tiles", {}).get(f"{biome_id}.wall"))
-        if png is not None:
-            surf = pygame.transform.smoothscale(png, (ts, ts))
-            self._surface_cache[key] = surf
-            return surf
-
         pal = self.data.biomes_data["biomes"][biome_id]["palette"]
         w_top = tuple(pal["wall_top"])
         w_face = tuple(pal["wall_face"])
         w_trim = tuple(pal["wall_trim"])
+
+        png = self._try_load_png(self.manifest.get("tiles", {}).get(f"{biome_id}.wall"))
+        if png is not None:
+            raw_tile = self._slice_tile_quadrant(png, qx, qy, ts).convert()
+            # Dark recessed wall-top cap mass so solid rock separates cleanly from corridors
+            cap = raw_tile.copy()
+            cap_tint = pygame.Surface((ts, ts), pygame.SRCALPHA)
+            cap_tint.fill((w_top[0] // 2, w_top[1] // 2, w_top[2] // 2, 168))
+            cap.blit(cap_tint, (0, 0))
+
+            if not has_floor_below:
+                self._surface_cache[key] = cap
+                return cap
+
+            # Extruded 3/4 south-facing vertical masonry wall face
+            face_top = ts - wh
+            surf = cap
+            # Sample clean masonry courses from the wall texture for the vertical front face
+            face_src_y = (ts - wh) // 2
+            surf.blit(raw_tile, (0, face_top), pygame.Rect(0, face_src_y, ts, wh))
+
+            # Subtle vertical ambient-occlusion gradient at base where wall meets floor
+            ao = pygame.Surface((ts, wh), pygame.SRCALPHA)
+            pygame.draw.rect(ao, (0, 0, 0, 48), (0, 0, ts, 3))          # Lip undercut
+            pygame.draw.rect(ao, (0, 0, 0, 55), (0, wh - 5, ts, 3))     # Lower grime
+            pygame.draw.rect(ao, (0, 0, 0, 140), (0, wh - 2, ts, 2))    # Contact shadow
+            surf.blit(ao, (0, face_top))
+
+            # Carved cornice ridge highlight separating roof cap from vertical masonry face
+            ridge = _shade(w_trim, 1.25)
+            pygame.draw.line(surf, _shade(w_top, 0.5), (0, face_top - 1), (ts, face_top - 1), 1)
+            pygame.draw.line(surf, ridge, (0, face_top), (ts, face_top), 2)
+
+            self._surface_cache[key] = surf
+            return surf
 
         surf = pygame.Surface((ts, ts))
         surf.fill(w_top)

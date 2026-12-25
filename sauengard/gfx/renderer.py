@@ -39,9 +39,26 @@ class DungeonRenderer:
         self._last_floor_key: str = ""
         self._time: float = 0.0
 
-        # Pre-built dark vignette & torch glow cache
+        # Pre-built dark vignette, ambient occlusion shadows, & torch glow cache
         self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._font_small: pygame.font.Font | None = None
+        self._dim_overlay = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
+        self._dim_overlay.fill((6, 6, 12, 165))
+        self._shade_scratch = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
+
+        # Directional wall-to-floor ambient occlusion shadows (soft multi-step gradient)
+        self._sh_north = pygame.Surface((self.ts, 14), pygame.SRCALPHA)
+        for row in range(14):
+            a = int(145 * ((14 - row) / 14.0) ** 1.5)
+            pygame.draw.line(self._sh_north, (0, 0, 0, a), (0, row), (self.ts, row))
+        self._sh_west = pygame.Surface((8, self.ts), pygame.SRCALPHA)
+        for col in range(8):
+            a = int(85 * ((8 - col) / 8.0) ** 1.4)
+            pygame.draw.line(self._sh_west, (0, 0, 0, a), (col, 0), (col, self.ts))
+        self._sh_east = pygame.Surface((8, self.ts), pygame.SRCALPHA)
+        for col in range(8):
+            a = int(85 * ((col + 1) / 8.0) ** 1.4)
+            pygame.draw.line(self._sh_east, (0, 0, 0, a), (col, 0), (col, self.ts))
 
     def _get_font(self) -> pygame.font.Font:
         if self._font_small is None:
@@ -149,8 +166,9 @@ class DungeonRenderer:
 
         # Torchlight flicker parameters
         torch_radius = float(bcfg["torch_radius"]) + 0.12 * math.sin(self._time * 7.3) + 0.08 * math.cos(self._time * 13.1)
-        dim_overlay = pygame.Surface((ts, ts), pygame.SRCALPHA)
-        dim_overlay.fill((6, 6, 12, 165))  # Shrouded memory fog
+        dim_overlay = self._dim_overlay
+        trim_col = tuple(pal["wall_trim"])
+        dark_edge = (8, 7, 10)
 
         # 1. Draw Floor & 2.5D Masonry Walls (top-to-bottom painter's order)
         for ty in range(min_ty, max_ty + 1):
@@ -162,17 +180,32 @@ class DungeonRenderer:
 
                 sx, sy = self.tile_to_screen(viewport, tx, ty)
                 if floor.is_walkable(tx, ty):
-                    tile_surf = self.assets.get_floor_tile(active_biome_id, variant=(tx + ty))
+                    tile_surf = self.assets.get_floor_tile(active_biome_id, tx=tx, ty=ty)
                     surface.blit(tile_surf, (sx, sy))
-                    # Cast heavy top-edge shadow from any solid wall directly north
+                    # Cast soft directional ambient-occlusion shadows from bordering walls
                     if ty > 0 and not floor.is_walkable(tx, ty - 1):
-                        sh = pygame.Surface((ts, 12), pygame.SRCALPHA)
-                        sh.fill((0, 0, 0, 115))
-                        surface.blit(sh, (sx, sy))
+                        surface.blit(self._sh_north, (sx, sy))
+                    if tx > 0 and not floor.is_walkable(tx - 1, ty):
+                        surface.blit(self._sh_west, (sx, sy))
+                    if tx + 1 < floor.width and not floor.is_walkable(tx + 1, ty):
+                        surface.blit(self._sh_east, (sx + ts - 8, sy))
                 else:
                     has_floor_below = (ty + 1 < floor.height) and floor.is_walkable(tx, ty + 1)
-                    wall_surf = self.assets.get_wall_tile(active_biome_id, has_floor_below=has_floor_below)
+                    wall_surf = self.assets.get_wall_tile(
+                        active_biome_id, has_floor_below=has_floor_below, tx=tx, ty=ty
+                    )
                     surface.blit(wall_surf, (sx, sy))
+                    # Sculpted 2.5D wall-cap bevel rims where solid masonry borders open corridors
+                    cap_h = (ts - self.assets.wall_height) if has_floor_below else ts
+                    if ty > 0 and floor.is_walkable(tx, ty - 1):
+                        pygame.draw.line(surface, dark_edge, (sx, sy), (sx + ts - 1, sy), 1)
+                        pygame.draw.line(surface, trim_col, (sx, sy + 1), (sx + ts - 1, sy + 1), 1)
+                    if tx > 0 and floor.is_walkable(tx - 1, ty):
+                        pygame.draw.line(surface, dark_edge, (sx, sy), (sx, sy + ts - 1), 1)
+                        pygame.draw.line(surface, trim_col, (sx + 1, sy), (sx + 1, sy + cap_h - 1), 1)
+                    if tx + 1 < floor.width and floor.is_walkable(tx + 1, ty):
+                        pygame.draw.line(surface, dark_edge, (sx + ts - 1, sy), (sx + ts - 1, sy + ts - 1), 1)
+                        pygame.draw.line(surface, trim_col, (sx + ts - 2, sy), (sx + ts - 2, sy + cap_h - 1), 1)
 
                 # Distance-based torchlight darkening for claustrophobic dread
                 if not in_vis:
@@ -181,9 +214,8 @@ class DungeonRenderer:
                     dist = math.hypot(tx - self.visual_x, ty - self.visual_y)
                     shade_ratio = max(0.0, min(0.76, (dist / max(1.0, torch_radius)) ** 1.65 * 0.78))
                     if shade_ratio > 0.04:
-                        d_ov = pygame.Surface((ts, ts), pygame.SRCALPHA)
-                        d_ov.fill((8, 6, 10, int(255 * shade_ratio)))
-                        surface.blit(d_ov, (sx, sy))
+                        self._shade_scratch.fill((8, 6, 10, int(255 * shade_ratio)))
+                        surface.blit(self._shade_scratch, (sx, sy))
 
         # 2. Draw Hover Reticle & Queued 4-Way A* Path Dots (Exploration only)
         if engine.mode == GameMode.EXPLORING:

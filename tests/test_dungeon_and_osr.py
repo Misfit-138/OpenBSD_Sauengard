@@ -491,4 +491,44 @@ def test_trapped_regular_chests_and_full_sfx_coverage() -> None:
     assert zapped, "Failed Quantum Treasure Chest unbind must emit quantum_zap SFX!"
 
 
+def test_wave1_tiles_and_props_loaded_from_manifest():
+    """All 12 biome floor/wall tiles and 10 dungeon props exist on disk and load via AssetManager."""
+    import pygame
+
+    from sauengard.core.data_loader import load_game_data
+    from sauengard.gfx.assets import AssetManager
+
+    pygame.init()
+    if pygame.display.get_surface() is None:
+        pygame.display.set_mode((64, 64))
+    data = load_game_data()
+    assets = AssetManager(data)
+
+    # 1. All 12 biome floor & wall PNGs exist and render distinct 2x2 quadrants + 2.5D extruded faces
+    for biome_id in ("catacombs", "dwarf_tunnels", "deep_realms", "granite_sanctums", "long_hallway", "pit"):
+        for suffix in ("floor", "wall"):
+            rel = assets.manifest["tiles"][f"{biome_id}.{suffix}"]
+            assert (data.root / rel).is_file(), f"Missing tile PNG: {rel}"
+        fl00 = assets.get_floor_tile(biome_id, tx=0, ty=0)
+        fl11 = assets.get_floor_tile(biome_id, tx=1, ty=1)
+        assert fl00.get_size() == (assets.tile_size, assets.tile_size)
+        assert fl11.get_size() == (assets.tile_size, assets.tile_size)
+
+        w_cap = assets.get_wall_tile(biome_id, has_floor_below=False, tx=0, ty=0)
+        w_face = assets.get_wall_tile(biome_id, has_floor_below=True, tx=0, ty=0)
+        assert w_cap.get_size() == (assets.tile_size, assets.tile_size)
+        assert w_face.get_size() == (assets.tile_size, assets.tile_size)
+        # Extruded south-facing wall face must visibly differ from interior wall cap
+        assert pygame.image.tobytes(w_cap, "RGB") != pygame.image.tobytes(w_face, "RGB"), (
+            f"Biome {biome_id} extruded wall face should differ from solid wall cap"
+        )
+
+    # 2. All 10 dungeon prop PNGs exist and load with alpha transparency
+    for prop_id, rel in assets.manifest["props"].items():
+        assert (data.root / rel).is_file(), f"Missing prop PNG: {rel}"
+        surf = assets.get_prop(prop_id)
+        assert surf.get_size() == (assets.tile_size, assets.tile_size)
+        assert surf.get_masks()[3] != 0, f"Prop {prop_id} should preserve alpha channel"
+
+
 

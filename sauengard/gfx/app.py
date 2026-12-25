@@ -413,7 +413,7 @@ class SauengardApp:
         elif action_id == "back_to_stats":
             self.modals.appearance_step = False
         elif action_id == "cycle_preview_gear":
-            self.modals.preview_gear_idx = (self.modals.preview_gear_idx + 1) % 4
+            self.modals.preview_gear_idx += 1
         elif action_id.startswith("set_app:"):
             _, fkey, fval = action_id.split(":", 2)
             self.modals.appearance[fkey] = fval

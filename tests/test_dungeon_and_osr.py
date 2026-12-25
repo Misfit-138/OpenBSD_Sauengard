@@ -696,6 +696,13 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     v_blonde = pygame.image.tobytes(assets.get_player_sprite(p, size=128), "RGBA")
     assert len({v_raven, v_auburn, v_blonde}) == 3, "All 3 female Valkyrie hair colors must visibly differ!"
 
+    # 11b. Verify ShortSword, BroadSword, GreatSword, ShortAxe, BattleAxe, GreatAxe all visibly differ!
+    wpn_renders = set()
+    for wid in ("ShortSword", "BroadSword", "GreatSword", "ShortAxe", "BattleAxe", "GreatAxe"):
+        p.wielded_weapon = Item.from_catalog(data, wid)
+        wpn_renders.add(pygame.image.tobytes(assets.get_player_sprite(p, size=128), "RGBA"))
+    assert len(wpn_renders) == 6, "Every sword & axe upgrade tier must visually update the 3D hero sprite!"
+
     # 12. Verify [I] Ignore works on Altar & logs 'quietly walk away' in the Chronicle
     eng._prompt_altar("level 1 altar")
     assert eng.current_prompt is not None

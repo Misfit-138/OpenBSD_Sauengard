@@ -359,22 +359,34 @@ class AssetManager:
             pygame.draw.circle(surf, (185, 125, 255), (cx, cy), ts // 5, 2)
 
         elif prop_id == "shadow_unknown":
-            # Ambiguous shifting shadow in dim outer gloom — indistinguishable between monster, chest, throne, or altar
-            pygame.draw.ellipse(surf, (4, 4, 7, 175), (8, ts - 18, ts - 16, 13))
-            pygame.draw.circle(surf, (22, 20, 30, 145), (cx, cy + 2), ts // 3 + 1)
-            pts = [
-                (cx - 12, ts - 12),
-                (cx - 10, cy - 4),
-                (cx - 4, 13),
-                (cx + 4, 13),
-                (cx + 10, cy - 3),
-                (cx + 12, ts - 12),
+            # Atmospheric dark lurking shadow in outer torchlight gloom (no foggy gray outline or white dot!)
+            # Feathered dark shadow pooling across the stone floor
+            for rad, alpha in ((22, 48), (17, 75), (12, 110)):
+                pygame.draw.ellipse(surf, (4, 3, 6, alpha), (cx - rad, ts - 18 - rad // 4, rad * 2, max(8, rad)))
+            # Organic crouching/looming dark mass barely separating from dungeon darkness
+            mass_outer = [
+                (cx - 13, ts - 11),
+                (cx - 12, cy + 2),
+                (cx - 8, cy - 8),
+                (cx - 2, 13),
+                (cx + 4, 14),
+                (cx + 10, cy - 6),
+                (cx + 13, cy + 3),
+                (cx + 11, ts - 11),
             ]
-            pygame.draw.polygon(surf, (12, 11, 16, 235), pts)
-            pygame.draw.polygon(surf, (92, 88, 108, 185), pts, 2)
-            # Subtle pale-smoke '?' / shimmer wisp at the center of the gloom
-            pygame.draw.circle(surf, (155, 148, 172, 120), (cx, cy - 4), 4)
-            pygame.draw.circle(surf, (195, 188, 212, 150), (cx, cy - 4), 2)
+            pygame.draw.polygon(surf, (6, 5, 9, 175), mass_outer)
+            mass_core = [
+                (cx - 9, ts - 12),
+                (cx - 8, cy + 1),
+                (cx - 5, cy - 6),
+                (cx + 1, 16),
+                (cx + 6, cy - 4),
+                (cx + 8, cy + 2),
+                (cx + 7, ts - 12),
+            ]
+            pygame.draw.polygon(surf, (3, 2, 5, 235), mass_core)
+            # Whisper-faint warm torch catchlight grazing just the upper edge (hints "something is there" without fog!)
+            pygame.draw.arc(surf, (86, 76, 68, 95), (cx - 10, 14, 20, 16), 0.55, 2.55, 1)
 
         elif prop_id in ("encounter_deaf_one_1", "encounter_deaf_one_2", "encounter_sikira", "encounter_the_party"):
             # Distinct eerie pale-silver mist lantern sigil for friendly/mysterious NPCs (never looks like a monster!)

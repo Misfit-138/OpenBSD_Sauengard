@@ -166,28 +166,28 @@ def _resolve_boots_layer(boots_id: str) -> tuple[str, tuple[int, int, int] | Non
 def _resolve_weapon_layer(
     weapon_id: str,
 ) -> tuple[str, tuple[int, int, int] | None, tuple[int, int, int] | None]:
-    """Map Sauengard's 11 weapons onto Flare 3D (layer, tint_rgb, arcane_glow_rgb)."""
+    """Map Sauengard's 11 weapons onto bold Flare 3D (layer, tint_rgb, arcane_glow_rgb)."""
     wl = weapon_id.lower()
     if "quantum" in wl and "axe" in wl:
-        return ("infantry_axe", (210, 195, 255), (155, 92, 255))
+        return ("great_axe", (212, 196, 255), (155, 92, 255))
     if "quantum" in wl:
         return ("zweihander", (208, 218, 255), (145, 115, 255))
     if "weird" in wl:
-        return ("greatsword", (214, 178, 255), (172, 72, 240))
+        return ("greatsword_clean", (214, 178, 255), (172, 72, 240))
     if "elvish" in wl and "axe" in wl:
-        return ("infantry_axe", (210, 242, 242), (105, 220, 215))
+        return ("great_axe", (210, 244, 244), (105, 220, 215))
     if "elvish" in wl:
         return ("zweihander", (215, 244, 245), (110, 225, 220))
     if "greataxe" in wl:
-        return ("infantry_axe", None, None)
+        return ("great_axe", None, None)
     if "battleaxe" in wl:
-        return ("battle_axe", None, None)
+        return ("battle_axe_bling", None, None)
     if "axe" in wl:
-        return ("hand_axe", None, None)
+        return ("short_axe", None, None)
     if "greatsword" in wl:
-        return ("greatsword", None, None)
+        return ("greatsword_clean", None, None)
     if "broadsword" in wl:
-        return ("longsword", None, None)
+        return ("broadsword", None, None)
     return ("shortsword", None, None)
 
 
@@ -270,14 +270,14 @@ def render_player_paperdoll(
     )
     shd_name, shd_tint, shd_glow = _resolve_shield_layer(shield_id)
 
-    # Exact Flare SE (`direction=5`) composite order: feet -> legs -> hands -> main -> chest -> head -> off
+    # Composite order: body/armor first, then weapon cleanly in front of arm/thigh so axes & broadswords pop!
     ordered_slots: list[tuple[str | None, tuple[int, int, int] | None, tuple[int, int, int] | None]] = [
         (feet_name, feet_tint, None),
         (legs_name, armor_tint, None),
         (hands_name, armor_tint, None),
-        (wpn_name, wpn_tint, wpn_glow),
         (chest_name, armor_tint, None),
         (head_name, head_tint, None),
+        (wpn_name, wpn_tint, wpn_glow),
         (shd_name, shd_tint, shd_glow),
     ]
 

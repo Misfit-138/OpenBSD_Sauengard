@@ -272,7 +272,8 @@ class ModalRenderer:
 
         preview_loadouts = (
             ("Starting: Padded + Short Sword", "PaddedArmor", "ShortSword", "NoShield", "LeatherBoots", "CanvasCloak"),
-            ("Scout: Leather + Short Axe", "LeatherArmor", "ShortAxe", "Buckler", "LeatherBoots", "CanvasCloak"),
+            ("Mercenary: Leather + Broad Sword", "LeatherArmor", "BroadSword", "Buckler", "LeatherBoots", "CanvasCloak"),
+            ("Raider: Studded + Short Axe", "StuddedLeatherArmor", "ShortAxe", "Buckler", "LeatherBoots", "CanvasCloak"),
             ("Veteran: Scale + Battle Axe", "ScaleMail", "BattleAxe", "KiteShield", "ElvenBoots", "ElvenCloak"),
             ("Legend: Full Plate + Quantum", "FullPlate", "QuantumSword", "QuantumTowerShield", "AncestralFootsteps", "CanvasCloak"),
         )

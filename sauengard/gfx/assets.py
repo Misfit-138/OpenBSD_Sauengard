@@ -359,34 +359,17 @@ class AssetManager:
             pygame.draw.circle(surf, (185, 125, 255), (cx, cy), ts // 5, 2)
 
         elif prop_id == "shadow_unknown":
-            # Atmospheric dark lurking shadow in outer torchlight gloom (no foggy gray outline or white dot!)
-            # Feathered dark shadow pooling across the stone floor
-            for rad, alpha in ((22, 48), (17, 75), (12, 110)):
-                pygame.draw.ellipse(surf, (4, 3, 6, alpha), (cx - rad, ts - 18 - rad // 4, rad * 2, max(8, rad)))
-            # Organic crouching/looming dark mass barely separating from dungeon darkness
-            mass_outer = [
-                (cx - 13, ts - 11),
-                (cx - 12, cy + 2),
-                (cx - 8, cy - 8),
-                (cx - 2, 13),
-                (cx + 4, 14),
-                (cx + 10, cy - 6),
-                (cx + 13, cy + 3),
-                (cx + 11, ts - 11),
-            ]
-            pygame.draw.polygon(surf, (6, 5, 9, 175), mass_outer)
-            mass_core = [
-                (cx - 9, ts - 12),
-                (cx - 8, cy + 1),
-                (cx - 5, cy - 6),
-                (cx + 1, 16),
-                (cx + 6, cy - 4),
-                (cx + 8, cy + 2),
-                (cx + 7, ts - 12),
-            ]
-            pygame.draw.polygon(surf, (3, 2, 5, 235), mass_core)
-            # Whisper-faint warm torch catchlight grazing just the upper edge (hints "something is there" without fog!)
-            pygame.draw.arc(surf, (86, 76, 68, 95), (cx - 10, 14, 20, 16), 0.55, 2.55, 1)
+            # Soft, natural cast-shadow darkness hanging over a section of the floor texture
+            # (organic feathered dark blotch — lets stone texture faintly breathe underneath, zero igloo/arch outline!)
+            offsets = (
+                (0, 2, 23, 18, 44),
+                (-2, 1, 19, 15, 62),
+                (3, 3, 17, 13, 68),
+                (-1, 2, 14, 11, 88),
+                (1, 3, 10, 8, 96),
+            )
+            for ox, oy, rx, ry, alpha in offsets:
+                pygame.draw.ellipse(surf, (3, 2, 5, alpha), (cx + ox - rx, cy + oy - ry, rx * 2, ry * 2))
 
         elif prop_id in ("encounter_deaf_one_1", "encounter_deaf_one_2", "encounter_sikira", "encounter_the_party"):
             # Distinct eerie pale-silver mist lantern sigil for friendly/mysterious NPCs (never looks like a monster!)

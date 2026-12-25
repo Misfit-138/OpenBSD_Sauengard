@@ -38,6 +38,9 @@ class DungeonRenderer:
         self._initialized: bool = False
         self._last_floor_key: str = ""
         self._time: float = 0.0
+        # Horizontal sprite facing: False = facing right (default SE), True = mirrored facing left (SW)
+        self.facing_left: bool = False
+        self._prev_player_x: int | None = None
 
         # Pre-built dark vignette, ambient occlusion shadows, & torch glow cache
         self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
@@ -80,6 +83,7 @@ class DungeonRenderer:
             return
         self.visual_x = float(engine.player.x)
         self.visual_y = float(engine.player.y)
+        self._prev_player_x = engine.player.x
         self.cam_x = self.visual_x * self.ts + self.ts * 0.5
         self.cam_y = self.visual_y * self.ts + self.ts * 0.5
         self._initialized = True
@@ -91,6 +95,14 @@ class DungeonRenderer:
         self._time += dt
         if engine.player is None or engine.floor is None:
             return
+
+        # Mirror hero left when walking West, right when walking East (preserve facing on North/South)
+        if self._prev_player_x is not None:
+            if engine.player.x < self._prev_player_x:
+                self.facing_left = True
+            elif engine.player.x > self._prev_player_x:
+                self.facing_left = False
+        self._prev_player_x = engine.player.x
 
         # Snap instantaneously on floor transitions or teleports (> 2 tiles jump)
         dist = abs(engine.player.x - self.visual_x) + abs(engine.player.y - self.visual_y)
@@ -290,15 +302,7 @@ class DungeonRenderer:
             if (lx, ly) not in visible:
                 surface.blit(dim_overlay, (sx, sy))
 
-        # 4. Draw Visible OSR Stocked Room Guardians (skip active combat guardian; distant unidentified guardians render as ambiguous shadow!)
-        biome_guardian_pool = {
-            "catacombs": ("goblin", "gnoll", "skeleton", "zombie", "ghoul"),
-            "pit": ("goblin", "ghoul", "spider", "zombie", "gnoll"),
-            "dwarf_tunnels": ("orc_warrior", "dark_warrior", "goblin_elite", "bolt_thrower", "skeleton_archer"),
-            "deep_realms": ("minotaur", "cultist", "gargoyle", "wraith", "giant_ogre"),
-            "granite_sanctums": ("dark_warrior", "wyvern_red", "wyvern_black", "skeleton_king", "cultist"),
-            "long_hallway": ("skeleton_king", "dark_warrior", "wyvern_black", "wraith"),
-        }.get(active_biome_id, ("orc_warrior", "skeleton", "gnoll", "ghoul"))
+        # 4. Draw Visible OSR Stocked Room Guardians (100% exact monster_id when identified; dark silhouette when far!)
         active_gpos = engine.active_guardian_pos if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) else None
         for (gx, gy), ginfo in floor.guardians.items():
             if (gx, gy) not in visible or (gx, gy) == active_gpos:
@@ -306,8 +310,9 @@ class DungeonRenderer:
             sx, sy = self.tile_to_screen(viewport, gx, gy)
             if engine.is_tile_identified(gx, gy):
                 bob = int(round(math.sin(self._time * 3.5 + gx) * 2))
-                g_key = biome_guardian_pool[(gx * 7 + gy * 13 + floor.level) % len(biome_guardian_pool)]
-                surface.blit(self.assets.get_monster_sprite(g_key), (sx, sy + bob))
+                g_mid = ginfo.get("monster_id") or "orc_warrior"
+                g_flip = (p.x < gx)
+                surface.blit(self.assets.get_monster_sprite(g_mid, flip_x=g_flip), (sx, sy + bob))
             else:
                 shimmer = int(round(math.sin(self._time * 2.4 + gx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
@@ -319,7 +324,8 @@ class DungeonRenderer:
                 sx, sy = self.tile_to_screen(viewport, px_m, py_m)
                 bob = int(round(math.sin(self._time * 5.0) * 2))
                 if engine.is_tile_identified(px_m, py_m):
-                    surface.blit(self.assets.get_monster_sprite(engine.pursuer["monster"]), (sx, sy + bob))
+                    p_flip = (p.x < px_m)
+                    surface.blit(self.assets.get_monster_sprite(engine.pursuer["monster"], flip_x=p_flip), (sx, sy + bob))
                 else:
                     surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + bob))
 
@@ -336,29 +342,40 @@ class DungeonRenderer:
             pygame.draw.circle(halo, (*torch_col, alpha), (halo_r, halo_r), r)
         surface.blit(halo, (psx + ts // 2 - halo_r, psy + ts // 2 - halo_r))
 
-        # Allies trailing closely beside player
+        # Resolve combat monster tile first so player & foe face each other cleanly in battle
+        m_tile: tuple[int, int] | None = None
+        if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
+            m_tile = self._resolve_combat_monster_tile(engine)
+            if m_tile[0] < p.x:
+                self.facing_left = True
+            elif m_tile[0] > p.x:
+                self.facing_left = False
+
+        # Allies trailing closely beside player (mirrored cleanly with party facing)
         ally_offsets = [(-22, 10), (22, 10), (-22, -12), (22, -12)]
         for idx, ally in enumerate(p.active_allies()):
             ox, oy = ally_offsets[idx % len(ally_offsets)]
             tok = self.assets.get_entity(f"ally.{ally.id}")
             small = pygame.transform.smoothscale(tok, (int(ts * 0.80), int(ts * 0.80)))
+            if self.facing_left:
+                small = pygame.transform.flip(small, True, False)
             if ally.retreating:
                 small.set_alpha(110)
             surface.blit(small, (psx + ox + 5, psy + oy + 6))
 
-        surface.blit(self.assets.get_player_sprite(p), (psx, psy))
+        surface.blit(self.assets.get_player_sprite(p, flip_x=self.facing_left), (psx, psy))
 
         # Resolve the single exact tile for the active combat monster (never duplicated, never overlapping player!)
         monster_screen_pos: tuple[int, int] | None = None
-        if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
+        if m_tile is not None and engine.active_monster is not None:
             m = engine.active_monster
-            m_tile = self._resolve_combat_monster_tile(engine)
             mx, my = self.tile_to_screen(viewport, m_tile[0], m_tile[1])
             monster_screen_pos = (mx, my)
             pulse = int(round(math.sin(self._time * 5.0) * 3))
             # Subtle crimson engagement ring beneath the active enemy
             pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
-            m_tok = self.assets.get_monster_sprite(m)
+            mon_flip = (p.x < m_tile[0])
+            m_tok = self.assets.get_monster_sprite(m, flip_x=mon_flip)
             surface.blit(m_tok, (mx, my + pulse))
 
         # 6. Floating Combat VFX (anchored to each event's snapshotted world tile — works even on killing blows!)

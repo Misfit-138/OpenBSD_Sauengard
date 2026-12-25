@@ -46,6 +46,8 @@ def spawn_monster_for_encounter(
     player: PlayerState,
     kind: str,
     rng: DiceRoller,
+    *,
+    monster_id: str | None = None,
 ) -> MonsterInstance:
     """Spawn a regular, elite, legendary, prophet, king, exit, or final boss."""
     table = data.monsters_data["challenge_table"]
@@ -83,19 +85,23 @@ def spawn_monster_for_encounter(
         boost_monster_for_allies(m, player)
         return m
 
-    # Challenge tier for regular / elite / legendary / exit bosses
-    if kind == "regular":
-        if rng.d20() == 1:
-            tier = min(20, max(1, player.level + 1))
-        else:
-            # Blend player level and dungeon depth so deeper levels stay perilous
-            center = max(player.level, min(20, player.dungeon_level))
-            low = max(1, center - 2) if center > 2 else 1
-            tier = rng.randint(low, min(20, center))
+    # Use pre-assigned stocked-room monster_id when provided (100% WYSIWYG map-to-combat match!)
+    if monster_id and monster_id in data.monsters:
+        mid = monster_id
     else:
-        tier = min(20, max(1, max(player.level, player.dungeon_level) + 1))
+        # Challenge tier for regular / elite / legendary / exit bosses
+        if kind == "regular":
+            if rng.d20() == 1:
+                tier = min(20, max(1, player.level + 1))
+            else:
+                # Blend player level and dungeon depth so deeper levels stay perilous
+                center = max(player.level, min(20, player.dungeon_level))
+                low = max(1, center - 2) if center > 2 else 1
+                tier = rng.randint(low, min(20, center))
+        else:
+            tier = min(20, max(1, max(player.level, player.dungeon_level) + 1))
+        mid = rng.choice(table[str(tier)])
 
-    mid = rng.choice(table[str(tier)])
     m = MonsterInstance.spawn(data, mid, rng)
 
     if kind == "elite":

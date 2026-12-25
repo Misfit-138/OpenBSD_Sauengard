@@ -61,6 +61,7 @@
     "wyvern_blue": "assets/sprites/monsters/wyvern_blue.png",
     "wyvern_green": "assets/sprites/monsters/wyvern_green.png",
     "wyvern_red": "assets/sprites/monsters/wyvern_red.png",
+    "wyvern_white": "assets/sprites/monsters/wyvern_white.png",
     "zombie": "assets/sprites/monsters/zombie.png"
   },
   "portraits": {

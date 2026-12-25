@@ -4,20 +4,13 @@ Composites pixel-aligned 160x160 pre-rendered 3D dark-fantasy hero layers from
 `assets/sprites/hero/{male,female}/*.png` in exact Flare SE (`direction=5`) draw order:
     feet -> legs -> hands -> main (weapon) -> chest -> head -> off (shield)
 
-Reflects BOTH:
-1. The player's chosen grimdark Hero Portrait & customization (Warrior M / Valkyrie F,
-   Headgear/Hair style, Hair Tone, Tunic/Cloak Accent).
-2. Every equipped piece of gear live on the dungeon map:
-   - All 6 Armors: Padded Armor (starting default), Leather, Studded Leather, Scale Mail,
-     Half Plate, Full Plate.
-   - All 11 Weapons: Short Sword, Broad Sword, Great Sword, Elvish Great Sword, Weird Sword,
-     Quantum Sword, Short Axe, Battle Axe, Great Axe, Elvish Great Axe, Quantum Axe.
-   - All 4 Shields: None, Buckler, Kite Shield, Quantum Tower Shield.
-   - All 3 Boots: Leather Boots, Elven Boots, Ancestral Footsteps.
-   - All 2 Cloaks: Canvas Cloak, Elven Cloak.
-
-Pure Python 3 + pygame-ce + pathlib (zero Pillow runtime dependency — 100% portable across
-Windows, Linux, OpenBSD, Steam Deck, and future Web/PWA builds).
+Clean, simple customization:
+- Male (`warrior`): No Hood (Scarred Warrior or Bald Veteran) or Hooded (`leather_hood`).
+- Female (`valkyrie`): 3 Valkyries with true hair-only recolored 3D heads (skin tone never tinted!):
+  Raven Valkyrie, Auburn Valkyrie, Blonde Shieldmaiden.
+- Tunic & Hood Trim accent color.
+- Horizontal mirror flip (`flip_x=True`) when walking West or facing a foe to the left!
+- Dynamically reflects all 6 Armors, 11 Weapons, 4 Shields, 3 Boots, and Elven Cloak.
 """
 
 from __future__ import annotations
@@ -28,39 +21,37 @@ from typing import Mapping
 import pygame
 
 # ---------------------------------------------------------------------------
-# Grimdark Hero Portraits & Customization Choices (Matches Tor'Bron & Magnus)
+# Simple Grimdark Hero Presets (3 Male + 3 Female; portraits used in-game only)
 # ---------------------------------------------------------------------------
 
 # portrait_id -> (display_label, build, default_hair_style, default_hair_color, manifest_portrait_key)
 HERO_PORTRAITS: dict[str, tuple[str, str, str, str, str]] = {
-    "warrior_grim": ("Scarred Warrior", "warrior", "short", "raven", "portrait.hero_warrior_grim"),
-    "warrior_veteran": ("Bald Veteran", "warrior", "shaved", "iron", "portrait.hero_warrior_veteran"),
-    "warrior_hooded": ("Hooded Rogue", "warrior", "hooded", "raven", "portrait.hero_warrior_hooded"),
+    "warrior_grim": ("No Hood (Warrior)", "warrior", "short", "raven", "portrait.hero_warrior_grim"),
+    "warrior_veteran": ("No Hood (Bald)", "warrior", "shaved", "iron", "portrait.hero_warrior_veteran"),
+    "warrior_hooded": ("Hooded", "warrior", "hooded", "raven", "portrait.hero_warrior_hooded"),
     "valkyrie_raven": ("Raven Valkyrie", "valkyrie", "long", "raven", "portrait.hero_valkyrie_raven"),
     "valkyrie_auburn": ("Auburn Valkyrie", "valkyrie", "long", "blood", "portrait.hero_valkyrie_auburn"),
-    "valkyrie_blonde": ("Shieldmaiden", "valkyrie", "long", "blonde", "portrait.hero_valkyrie_blonde"),
+    "valkyrie_blonde": ("Blonde Shieldmaiden", "valkyrie", "long", "blonde", "portrait.hero_valkyrie_blonde"),
 }
 
+MALE_PRESETS: tuple[tuple[str, str], ...] = (
+    ("warrior_grim", "No Hood (Warrior)"),
+    ("warrior_veteran", "No Hood (Bald)"),
+    ("warrior_hooded", "Hooded"),
+)
+
+FEMALE_PRESETS: tuple[tuple[str, str], ...] = (
+    ("valkyrie_raven", "Raven Valkyrie"),
+    ("valkyrie_auburn", "Auburn Valkyrie"),
+    ("valkyrie_blonde", "Blonde Shieldmaiden"),
+)
+
 APPEARANCE_OPTIONS: dict[str, tuple[tuple[str, str], ...]] = {
-    "portrait": tuple((pid, meta[0]) for pid, meta in HERO_PORTRAITS.items()),
     "build": (
-        ("warrior", "Warrior (M)"),
-        ("valkyrie", "Valkyrie (F)"),
+        ("warrior", "Male"),
+        ("valkyrie", "Female"),
     ),
-    "hair_style": (
-        ("short", "Bare"),
-        ("long", "Long"),
-        ("shaved", "Shaved"),
-        ("hooded", "Hooded"),
-        ("helm", "Iron Helm"),
-    ),
-    "hair_color": (
-        ("raven", "Raven"),
-        ("blood", "Auburn"),
-        ("blonde", "Blonde"),
-        ("iron", "Iron"),
-        ("bone", "Bone"),
-    ),
+    "portrait": tuple((pid, meta[0]) for pid, meta in HERO_PORTRAITS.items()),
     "cloak_color": (
         ("crimson", "Crimson"),
         ("charcoal", "Iron"),
@@ -68,15 +59,6 @@ APPEARANCE_OPTIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("violet", "Arcane"),
         ("ochre", "Bronze"),
     ),
-}
-
-# Subtle grimdark multiplicative tints (keeps realistic 3D shading intact — never neon/cartoon)
-_HAIR_TINTS: dict[str, tuple[int, int, int]] = {
-    "raven": (205, 202, 212),
-    "blood": (245, 188, 172),
-    "blonde": (255, 240, 198),
-    "iron": (215, 220, 228),
-    "bone": (248, 244, 236),
 }
 
 _CLOTH_TINTS: dict[str, tuple[int, int, int]] = {
@@ -87,17 +69,15 @@ _CLOTH_TINTS: dict[str, tuple[int, int, int]] = {
     "ochre": (236, 206, 162),
 }
 
-# Default repository root inferred from this module path (overridable via `root=` argument)
 _DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 _LAYER_CACHE: dict[tuple[str, str, str], pygame.Surface | None] = {}
 
 
 def portrait_key_for_appearance(appearance: Mapping[str, str]) -> str:
-    """Resolve the manifest portrait key for the hero's chosen appearance."""
+    """Resolve the in-game oil-painted portrait key for the hero's chosen appearance."""
     pid = appearance.get("portrait", "")
     if pid in HERO_PORTRAITS:
         return HERO_PORTRAITS[pid][4]
-    # Backwards-compatible fallback for older saves without an explicit `portrait` key
     if appearance.get("build") == "valkyrie":
         hc = appearance.get("hair_color", "raven")
         if hc == "blood":
@@ -146,7 +126,6 @@ def _add_arcane_glow(
     tint_rgb: tuple[int, int, int] | None = None,
 ) -> pygame.Surface:
     """Apply a crisp subtle magical aura behind an arcane weapon/shield layer (Elvish/Weird/Quantum)."""
-    # Build a soft colored silhouette halo from the item's own alpha mask (1-2px dilated)
     halo = layer.copy()
     halo.fill((0, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
     halo.fill((glow_rgb[0], glow_rgb[1], glow_rgb[2], 0), special_flags=pygame.BLEND_RGBA_ADD)
@@ -170,11 +149,9 @@ def _resolve_armor_layers(
     if "scale" in al:
         return ("chain_cuirass", "chain_greaves", "chain_gloves", None)
     if "studded" in al:
-        # Darkened iron-studded boiled leather + chain-reinforced gloves
         return ("leather_chest", "leather_pants", "chain_gloves", (188, 174, 168))
     if "leather" in al:
         return ("leather_chest", "leather_pants", "leather_gloves", None)
-    # Default starting Padded Armor: quilted tunic & breeches accented by chosen cloak/trim tone
     tint = (176, 214, 186) if is_elven_cloak else _CLOTH_TINTS.get(cloak_color, (218, 206, 198))
     return ("cloth_shirt", "cloth_pants", "cloth_gloves", tint)
 
@@ -233,27 +210,32 @@ def _resolve_shield_layer(
 
 def _resolve_head_layer(
     gender: str,
+    portrait_id: str,
     hair_style: str,
     hair_color: str,
     cloak_color: str,
     armor_id: str,
     is_elven_cloak: bool,
 ) -> tuple[str, tuple[int, int, int] | None]:
-    """Choose the authentic Flare 3D head/hood/helm layer."""
+    """Choose the authentic Flare 3D head/hood/helm layer — NEVER tinting skin pixels!"""
     al = armor_id.lower()
     if is_elven_cloak:
         return ("mage_hood_alt2", (170, 222, 186))
-    if hair_style == "hooded":
-        return ("leather_hood", _CLOTH_TINTS.get(cloak_color))
-    if hair_style == "helm" or "fullplate" in al:
-        if "scale" in al:
-            return ("chain_coif", None)
+    if "fullplate" in al and hair_style != "hooded":
         return ("plate_helm", None)
     if gender == "female":
-        return ("head_long", _HAIR_TINTS.get(hair_color))
-    if hair_style == "shaved":
+        # Dedicated hair-only recolored 3D female heads (face skin untouched!)
+        if portrait_id == "valkyrie_auburn" or hair_color == "blood":
+            return ("head_long_auburn", None)
+        if portrait_id == "valkyrie_blonde" or hair_color in ("blonde", "bone"):
+            return ("head_long_blonde", None)
+        return ("head_long_raven", None)
+    # Male: Hooded, Bald, or Short Hair (natural skin untouched!)
+    if portrait_id == "warrior_hooded" or hair_style == "hooded":
+        return ("leather_hood", _CLOTH_TINTS.get(cloak_color))
+    if portrait_id == "warrior_veteran" or hair_style == "shaved":
         return ("head_bald", None)
-    return ("head_short", _HAIR_TINTS.get(hair_color))
+    return ("head_short", None)
 
 
 def render_player_paperdoll(
@@ -265,29 +247,33 @@ def render_player_paperdoll(
     boots_id: str = "LeatherBoots",
     cloak_id: str = "CanvasCloak",
     size: int = 56,
+    flip_x: bool = False,
     root: Path | None = None,
 ) -> pygame.Surface:
     """Composite a pre-rendered 3D Diablo-1 hero sprite matching appearance + equipped gear."""
     base_root = root or _DEFAULT_ROOT
+    portrait_id = appearance.get("portrait", "")
     build = appearance.get("build", "warrior")
+    if portrait_id in HERO_PORTRAITS:
+        build = HERO_PORTRAITS[portrait_id][1]
     gender = "female" if build == "valkyrie" else "male"
     hair_style = appearance.get("hair_style", "long" if gender == "female" else "short")
     hair_color = appearance.get("hair_color", "raven")
     cloak_color = appearance.get("cloak_color", "crimson")
     is_elven_cloak = "elven" in (cloak_id or "").lower()
 
-    # All Flare layers share exact 160x160 pixel alignment (feet anchored at (80, 152))
     canvas = pygame.Surface((160, 160), pygame.SRCALPHA)
 
     # Soft grounded contact shadow beneath the hero's boots
     pygame.draw.ellipse(canvas, (0, 0, 0, 130), (50, 138, 60, 18))
     pygame.draw.ellipse(canvas, (0, 0, 0, 90), (58, 141, 44, 12))
 
-    # Resolve each Flare equipment slot
     feet_name, feet_tint = _resolve_boots_layer(boots_id)
     chest_name, legs_name, hands_name, armor_tint = _resolve_armor_layers(armor_id, cloak_color, is_elven_cloak)
     wpn_name, wpn_tint, wpn_glow = _resolve_weapon_layer(weapon_id)
-    head_name, head_tint = _resolve_head_layer(gender, hair_style, hair_color, cloak_color, armor_id, is_elven_cloak)
+    head_name, head_tint = _resolve_head_layer(
+        gender, portrait_id, hair_style, hair_color, cloak_color, armor_id, is_elven_cloak
+    )
     shd_name, shd_tint, shd_glow = _resolve_shield_layer(shield_id)
 
     # Exact Flare SE (`direction=5`) composite order: feet -> legs -> hands -> main -> chest -> head -> off
@@ -313,7 +299,11 @@ def render_player_paperdoll(
             layer_surf = _tint_surface(layer_surf, tint_rgb)
         canvas.blit(layer_surf, (0, 0))
 
-    # Tight canonical framing around the standing 3D hero (clean headroom for Plate helms & greatswords)
-    framed = pygame.Surface((136, 136), pygame.SRCALPHA)
-    framed.blit(canvas, (0, 0), pygame.Rect(12, 18, 136, 136))
-    return pygame.transform.smoothscale(framed, (size, size))
+    # Balanced framing (150x150 out of 160x160) so Hero stands eye-to-eye with Skeletons/Cultists
+    # while large foes (Gnolls, Half-Ogres, Minotaurs, Gargoyles, Dragons) visibly tower larger!
+    framed = pygame.Surface((150, 150), pygame.SRCALPHA)
+    framed.blit(canvas, (0, 0), pygame.Rect(5, 10, 150, 150))
+    scaled = pygame.transform.smoothscale(framed, (size, size))
+    if flip_x:
+        return pygame.transform.flip(scaled, True, False)
+    return scaled

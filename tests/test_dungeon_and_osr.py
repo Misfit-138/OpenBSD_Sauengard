@@ -662,6 +662,42 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
         ms = assets.get_monster_sprite(m)
         assert ms.get_size() == (assets.tile_size, assets.tile_size)
 
+    # 9. Verify specific monster sprite fixes (WhiteDragonWyrmling, Shadow, Ghoul, Gargoyle, HalfOgre)
+    assert pick_monster_sprite_key("WhiteDragonWyrmling") == "wyvern_white"
+    assert pick_monster_sprite_key("Shadow") == "cultist"
+    assert pick_monster_sprite_key("Ghoul") == "ghoul"
+    assert pick_monster_sprite_key("Gargoyle") == "gargoyle"
+    assert pick_monster_sprite_key("HalfOgre") == "giant_ogre"
+
+    # 10. Verify stocked guardians store exact monster_id so map sprite matches combat 100%
+    for ginfo in f2.guardians.values():
+        assert ginfo.get("monster_id") in data.monsters
+
+    # 11. Verify horizontal mirror flip visibly mirrors the 3D hero sprite & all 3 Valkyrie hair colors differ
+    p.armor = Item.from_catalog(data, "PaddedArmor")
+    p.wielded_weapon = Item.from_catalog(data, "ShortSword")
+    p.shield = Item.from_catalog(data, "NoShield")
+    tok_right = pygame.image.tobytes(assets.get_player_sprite(p, flip_x=False), "RGBA")
+    tok_left = pygame.image.tobytes(assets.get_player_sprite(p, flip_x=True), "RGBA")
+    assert tok_right != tok_left, "Mirror-flipped hero sprite must differ when walking West vs East!"
+
+    p.appearance = {"portrait": "valkyrie_raven", "build": "valkyrie", "hair_style": "long", "hair_color": "raven", "cloak_color": "crimson"}
+    v_raven = pygame.image.tobytes(assets.get_player_sprite(p, size=128), "RGBA")
+    p.appearance = {"portrait": "valkyrie_auburn", "build": "valkyrie", "hair_style": "long", "hair_color": "blood", "cloak_color": "crimson"}
+    v_auburn = pygame.image.tobytes(assets.get_player_sprite(p, size=128), "RGBA")
+    p.appearance = {"portrait": "valkyrie_blonde", "build": "valkyrie", "hair_style": "long", "hair_color": "blonde", "cloak_color": "crimson"}
+    v_blonde = pygame.image.tobytes(assets.get_player_sprite(p, size=128), "RGBA")
+    assert len({v_raven, v_auburn, v_blonde}) == 3, "All 3 female Valkyrie hair colors must visibly differ!"
+
+    # 12. Verify [I] Ignore works on Altar & logs 'quietly walk away' in the Chronicle
+    eng._prompt_altar("level 1 altar")
+    assert eng.current_prompt is not None
+    assert any(o.key == "i" and o.label == "Ignore" for o in eng.current_prompt.options)
+    res_ign = eng.respond("i")
+    assert res_ign.mode == GameMode.EXPLORING
+    assert any("quietly walk away" in getattr(e, "text", "").lower() for e in res_ign.events)
+
+
 
 
 

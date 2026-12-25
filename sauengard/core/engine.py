@@ -936,6 +936,7 @@ class GameEngine:
                     ginfo.get("kind", "regular"),
                     guardian_pos=(nx, ny),
                     bonus_chest=bool(ginfo.get("bonus_chest", False)),
+                    monster_id=ginfo.get("monster_id"),
                 )
             )
             return self._finish(events)
@@ -978,6 +979,7 @@ class GameEngine:
                     ginfo.get("kind", "regular"),
                     guardian_pos=gpos,
                     bonus_chest=bool(ginfo.get("bonus_chest", False)),
+                    monster_id=ginfo.get("monster_id"),
                 )
             )
             return self._finish(events)
@@ -1104,7 +1106,9 @@ class GameEngine:
                 continue
             self._stalk_rolled.add(key)
 
-            m = spawn_monster_for_encounter(self.data, p, "regular", self.rng)
+            m = spawn_monster_for_encounter(
+                self.data, p, "regular", self.rng, monster_id=ginfo.get("monster_id")
+            )
             if m.is_boss:
                 continue
             roll = self.rng.d20()
@@ -1713,9 +1717,9 @@ class GameEngine:
                 f"{gut}"
             ),
             options=[
-                PromptOption("i", "Inspect and disarm before opening"),
+                PromptOption("e", "Examine and disarm before opening"),
                 PromptOption("o", "Open the chest immediately"),
-                PromptOption("q", "Quietly walk away"),
+                PromptOption("i", "Ignore"),
             ],
             allow_cancel=True,
         )
@@ -1756,11 +1760,11 @@ class GameEngine:
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             self._clear_prompt(GameMode.EXPLORING)
-            if choice not in ("i", "o"):
+            if choice not in ("e", "o"):
                 return [LogEvent("You quietly walk away from the chest.", "info")]
 
             p.discovered_interactives.append(tag)
-            if choice == "i":
+            if choice == "e":
                 if not is_trapped:
                     safe_note = "Your careful inspection reveals no hidden triggers along the clasp."
                     return [LogEvent(safe_note, "info")] + self._open_treasure_chest(quantum=False, header_note=safe_note)
@@ -1806,7 +1810,7 @@ class GameEngine:
             ),
             options=[
                 PromptOption("u", "Unbind the Quantum seals"),
-                PromptOption("q", "Quietly walk away"),
+                PromptOption("i", "Ignore"),
             ],
             allow_cancel=True,
         )
@@ -1814,7 +1818,7 @@ class GameEngine:
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             self._clear_prompt(GameMode.EXPLORING)
             if choice != "u":
-                return [LogEvent("You leave the humming chest undisturbed.", "info")]
+                return [LogEvent("You quietly walk away, leaving the humming chest undisturbed.", "info")]
             dc = int(self.data.rules["loot"]["quantum_chest_unlock_dc"])
             total = self.rng.d20() + p.wisdom_modifier
             if total >= dc:
@@ -1858,7 +1862,7 @@ class GameEngine:
                 PromptOption("r", "Remove the gold offerings"),
                 PromptOption("d", "Demolish the unholy altar"),
                 PromptOption("v", "Vandalize the carved sigils"),
-                PromptOption("q", "Quietly walk away"),
+                PromptOption("i", "Ignore"),
             ],
             allow_cancel=True,
         )
@@ -1935,7 +1939,7 @@ class GameEngine:
                 PromptOption("p", "Pry loose the dull jewels", enabled=can_pry),
                 PromptOption("r", "Read the carved runes"),
                 PromptOption("s", "Sit upon the ancient throne"),
-                PromptOption("q", "Quietly walk away"),
+                PromptOption("i", "Ignore"),
             ],
             allow_cancel=True,
         )
@@ -2020,7 +2024,7 @@ class GameEngine:
             body=f"A cracked stone basin brims with {color} water. Dare you drink?",
             options=[
                 PromptOption("d", "Drink from the fountain"),
-                PromptOption("q", "Quietly walk away"),
+                PromptOption("i", "Ignore"),
             ],
             allow_cancel=True,
         )
@@ -2196,7 +2200,7 @@ class GameEngine:
             ),
             options=[
                 PromptOption("a", "Ascend to the Town of Fieldenberg"),
-                PromptOption("q", "Quietly walk away"),
+                PromptOption("i", "Ignore"),
             ],
             allow_cancel=True,
         )
@@ -2216,7 +2220,7 @@ class GameEngine:
                     ),
                 ]
             self._clear_prompt(GameMode.EXPLORING)
-            return [LogEvent("You step away from the surface stairwell and keep exploring.", "info")]
+            return [LogEvent("You quietly walk away from the surface stairwell and keep exploring.", "info")]
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
@@ -2492,10 +2496,11 @@ class GameEngine:
         guardian_pos: tuple[int, int] | None = None,
         bonus_chest: bool = False,
         stealth_bonus: int = 0,
+        monster_id: str | None = None,
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
-        monster = spawn_monster_for_encounter(self.data, p, kind, self.rng)
+        monster = spawn_monster_for_encounter(self.data, p, kind, self.rng, monster_id=monster_id)
         events: list[LogEvent | AudioEvent | CombatFxEvent] = []
 
         # Unique monster encounter sound cue + boss music/gong

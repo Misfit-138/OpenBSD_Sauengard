@@ -417,7 +417,18 @@ class SauengardApp:
         elif action_id.startswith("set_app:"):
             _, fkey, fval = action_id.split(":", 2)
             self.modals.appearance[fkey] = fval
-            if fkey == "portrait":
+            if fkey == "build":
+                if fval == "valkyrie":
+                    if not self.modals.appearance.get("portrait", "").startswith("valkyrie_"):
+                        self.modals.appearance["portrait"] = "valkyrie_raven"
+                        self.modals.appearance["hair_style"] = "long"
+                        self.modals.appearance["hair_color"] = "raven"
+                else:
+                    if not self.modals.appearance.get("portrait", "").startswith("warrior_"):
+                        self.modals.appearance["portrait"] = "warrior_grim"
+                        self.modals.appearance["hair_style"] = "short"
+                        self.modals.appearance["hair_color"] = "raven"
+            elif fkey == "portrait":
                 from sauengard.gfx.paperdoll import HERO_PORTRAITS
 
                 meta = HERO_PORTRAITS.get(fval)
@@ -593,8 +604,12 @@ class SauengardApp:
                 if only.enabled:
                     self._consume_result(self.engine.respond(only.key))
                 return
-            if ev.unicode:
-                ch = ev.unicode.lower()
+            ch = ev.unicode.lower() if ev.unicode else ""
+            if not ch:
+                kname = pygame.key.name(ev.key).lower()
+                if len(kname) == 1:
+                    ch = kname
+            if ch:
                 for opt in self.engine.current_prompt.options:
                     if opt.enabled and opt.key.lower() == ch:
                         self._consume_result(self.engine.respond(opt.key))

@@ -198,10 +198,21 @@ def _load_handcrafted_floor(
                     floor.guardians[(gx, gy)] = {
                         "room_id": rm.room_id,
                         "kind": "regular",
+                        "monster_id": _pick_guardian_monster_id(data, 1, rng),
                         "bonus_chest": rng.chance(0.5),
                     }
             floor.rooms.append(rm)
     return floor
+
+
+def _pick_guardian_monster_id(data: GameData, level: int, rng: DiceRoller) -> str:
+    """Choose a real monster_id from the floor's challenge band so map sprites match combat 100%."""
+    table = data.monsters_data["challenge_table"]
+    center = max(1, min(20, level))
+    low = max(1, center - 2) if center > 2 else 1
+    tier = rng.randint(low, center)
+    pool = table.get(str(tier)) or table["1"]
+    return str(rng.choice(pool))
 
 
 def _generate_procedural_floor(
@@ -389,6 +400,7 @@ def _generate_procedural_floor(
             guardians[(gx, gy)] = {
                 "room_id": rm.room_id,
                 "kind": "regular",
+                "monster_id": _pick_guardian_monster_id(data, level, rng),
                 "bonus_chest": rng.chance(bonus_chest_prob),
             }
         elif stock == "trap_or_cache":
@@ -398,6 +410,7 @@ def _generate_procedural_floor(
             guardians[(gx, gy)] = {
                 "room_id": rm.room_id,
                 "kind": "regular",
+                "monster_id": _pick_guardian_monster_id(data, level, rng),
                 "bonus_chest": True,
             }
         else:
@@ -413,6 +426,7 @@ def _generate_procedural_floor(
         guardians[(gx, gy)] = {
             "room_id": rm.room_id,
             "kind": "regular",
+            "monster_id": _pick_guardian_monster_id(data, level, rng),
             "bonus_chest": rng.chance(bonus_chest_prob),
         }
 
@@ -531,7 +545,12 @@ def _generate_pit_floor(
             rm.stock_type = "monster"
             rm.has_guardian = True
             rm.guardian_pos = (gx, gy)
-            guardians[(gx, gy)] = {"room_id": rm.room_id, "kind": "regular", "bonus_chest": rng.chance(0.5)}
+            guardians[(gx, gy)] = {
+                "room_id": rm.room_id,
+                "kind": "regular",
+                "monster_id": _pick_guardian_monster_id(data, level, rng),
+                "bonus_chest": rng.chance(0.5),
+            }
 
     return DungeonFloor(
         level=level,

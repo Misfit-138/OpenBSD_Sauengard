@@ -452,8 +452,9 @@ class AssetManager:
         player: Any,
         *,
         size: int | None = None,
+        flip_x: bool = False,
     ) -> pygame.Surface:
-        """Return a cached pre-rendered 3D Diablo-1 player token matching appearance & equipped gear."""
+        """Return a cached pre-rendered 3D Diablo-1 player token matching appearance, gear & facing."""
         from sauengard.gfx.paperdoll import render_player_paperdoll
 
         target = int(size or self.tile_size)
@@ -465,7 +466,7 @@ class AssetManager:
         clk_id = getattr(getattr(player, "cloak", None), "id", "CanvasCloak")
 
         key = (
-            f"player_3d:{target}:{app.get('portrait','warrior_grim')}:{app.get('build','warrior')}:"
+            f"player_3d:{target}:{int(flip_x)}:{app.get('portrait','warrior_grim')}:{app.get('build','warrior')}:"
             f"{app.get('hair_style','short')}:{app.get('hair_color','raven')}:"
             f"{app.get('cloak_color','crimson')}:{arm_id}:{wpn_id}:{shd_id}:{bts_id}:{clk_id}"
         )
@@ -481,6 +482,7 @@ class AssetManager:
             boots_id=bts_id,
             cloak_id=clk_id,
             size=target,
+            flip_x=flip_x,
             root=self.root,
         )
         self._surface_cache[key] = surf
@@ -511,7 +513,7 @@ class AssetManager:
             self._image_cache[cache_key] = None
             return None
         rw, rh = raw.get_size()
-        # Focus upper bust/face region (top ~8%..80% of vertical portrait) for crisp Baldur's-Gate-style HUD framing
+        # Focus upper bust/face region (top ~5%..75% of vertical portrait) for crisp HUD framing
         side = min(rw, rh)
         crop_x = max(0, (rw - side) // 2)
         crop_y = max(0, min(rh - side, int(rh * 0.05)))
@@ -525,11 +527,16 @@ class AssetManager:
         monster_or_key: Any,
         *,
         size: int | None = None,
+        flip_x: bool = False,
     ) -> pygame.Surface:
         """Return the pre-rendered 3D Diablo-1 sprite for any Sauengard monster or sprite key."""
         target = int(size or self.tile_size)
         if isinstance(monster_or_key, str):
-            mkey = monster_or_key
+            # Allow passing either a manifest sprite key ('gnoll') OR a catalog monster_id ('WhiteDragonWyrmling')!
+            if monster_or_key in self.manifest.get("monsters", {}) or monster_or_key in self.manifest.get("entities", {}):
+                mkey = monster_or_key
+            else:
+                mkey = pick_monster_sprite_key(monster_or_key)
             fallback_ent = "queen_jannbrielle" if mkey == "queen_jannbrielle" else "guardian"
         else:
             mid = getattr(monster_or_key, "id", "")
@@ -539,7 +546,7 @@ class AssetManager:
             mkey = pick_monster_sprite_key(mid, mname, is_boss=is_boss, boss_kind=boss_kind)
             fallback_ent = "queen_jannbrielle" if mkey == "queen_jannbrielle" else ("boss" if is_boss else "guardian")
 
-        cache_key = f"monster:{mkey}:{target}"
+        cache_key = f"monster:{mkey}:{target}:{int(flip_x)}"
         cached = self._surface_cache.get(cache_key)
         if cached is not None:
             return cached
@@ -548,9 +555,12 @@ class AssetManager:
         png = self._try_load_png(rel)
         if png is not None:
             surf = pygame.transform.smoothscale(png, (target, target))
+            if flip_x:
+                surf = pygame.transform.flip(surf, True, False)
             self._surface_cache[cache_key] = surf
             return surf
-        return self.get_entity(fallback_ent)
+        base = self.get_entity(fallback_ent)
+        return pygame.transform.flip(base, True, False) if flip_x else base
 
 
 def pick_monster_sprite_key(
@@ -569,9 +579,11 @@ def pick_monster_sprite_key(
 
     # Dragons, Wyverns, & Draconic Titans
     if any(k in s for k in ("dragon", "wyvern", "reptoranicus", "gojira", "leviathan")):
+        if "white" in s:
+            return "wyvern_white"
         if "red" in s:
             return "wyvern_red"
-        if "blue" in s or "white" in s or "leviathan" in s:
+        if "blue" in s or "leviathan" in s:
             return "wyvern_blue"
         if "green" in s or "wyvern" in s or "reptoranicus" in s:
             return "wyvern_green"
@@ -585,8 +597,10 @@ def pick_monster_sprite_key(
     if "skeleton" in s or "skeletal" in s:
         return "skeleton"
 
-    # Spectral Undead
-    if any(k in s for k in ("wraith", "specter", "ghost", "shadow")):
+    # Spectral Undead & Living Shadows (Shadow uses the eerie shadowy silhouette!)
+    if "shadow" in s or "crimsonghost" in s or "crimson ghost" in s:
+        return "cultist"
+    if any(k in s for k in ("wraith", "specter", "ghost")):
         return "wraith"
 
     # Rotting Undead (Zombies, Ghouls, Mummies, Corpsegrinders)

@@ -475,6 +475,32 @@ def monster_turn_vs_player(
     return events
 
 
+def pick_monster_attack_sfx(phrase: str, *, is_quantum: bool = False) -> str:
+    """Select the most fitting grimdark foley SFX for a monster's attack phrase."""
+    p = (phrase or "").lower()
+    if any(k in p for k in ("lightning", "shock", "thunder", "bolt", "electric")):
+        return "monster_lightning"
+    if any(k in p for k in ("ice", "cold", "frost", "freez")):
+        return "monster_ice"
+    if any(k in p for k in ("acid", "slime", "ooze", "sting", "venom", "poison")):
+        return "monster_acid"
+    if any(k in p for k in ("fire", "flame", "burn", "scorch", "breath")):
+        return "monster_fire"
+    if any(k in p for k in ("necrot", "drain", "wither", "soul", "rot")):
+        return "status_necrotic"
+    if any(k in p for k in ("scream", "shriek", "wail", "howl", "gaze")):
+        return "monster_shriek"
+    if any(k in p for k in ("tail", "whip", "tentacle", "lash")):
+        return "monster_tail"
+    if any(k in p for k in ("bite", "fang", "teeth", "tooth", "jaw", "chomp")):
+        return "monster_bite"
+    if any(k in p for k in ("claw", "talon", "rake", "scratch", "rend", "slash")):
+        return "monster_claw"
+    if any(k in p for k in ("sword", "axe", "blade", "dagger", "spear", "halberd", "scythe")):
+        return "monster_weapon"
+    return "quantum_zap" if is_quantum else "monster_hit"
+
+
 def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)
@@ -497,7 +523,7 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
         if dmg > 0:
             player.hit_points -= dmg
             crit_txt = "CRITICAL HIT! " if is_crit else ""
-            events.append(AudioEvent("sfx", "monster_hit", loop=False))
+            events.append(AudioEvent("sfx", pick_monster_attack_sfx(phrase, is_quantum=False), loop=False))
             if phrase:
                 events.append(LogEvent(phrase, "combat"))
             events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
@@ -512,8 +538,8 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
     return events
 
 
-def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | CombatFxEvent]:
-    events: list[LogEvent | CombatFxEvent] = []
+def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     atk_bonus, phrase = _pick_attack_slot(monster.quantum_attacks or monster.attacks, rng)
     roll = rng.d20()
     if roll == 1:
@@ -529,6 +555,7 @@ def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: 
         dmg = round(dmg_roll + monster.wisdom_modifier + atk_bonus)
         if dmg > 0:
             player.hit_points -= dmg
+            events.append(AudioEvent("sfx", pick_monster_attack_sfx(phrase, is_quantum=True), loop=False))
             if phrase:
                 events.append(LogEvent(phrase, "quantum"))
             crit_txt = "CRITICAL! " if crit == 2 else ""
@@ -541,8 +568,8 @@ def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: 
     return events
 
 
-def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | CombatFxEvent]:
-    events: list[LogEvent | CombatFxEvent] = []
+def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if monster.poison_phrase:
         events.append(LogEvent(monster.poison_phrase, "status"))
     roll = rng.d20()
@@ -558,6 +585,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
         player.dot_turns = monster.dot_turns
         player.poisoned = True
         player.poisoned_turns = 0
+        events.append(AudioEvent("sfx", "status_poison", loop=False))
         events.append(LogEvent("Venom bites deep — you have been POISONED!", "status"))
         events.append(CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED"))
     else:
@@ -565,8 +593,8 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
     return events
 
 
-def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | CombatFxEvent]:
-    events: list[LogEvent | CombatFxEvent] = []
+def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if monster.necrotic_phrase:
         events.append(LogEvent(monster.necrotic_phrase, "status"))
     roll = rng.d20()
@@ -582,6 +610,7 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
         player.dot_turns = monster.dot_turns
         player.necrotic = True
         player.necrotic_turns = 0
+        events.append(AudioEvent("sfx", "status_necrotic", loop=False))
         events.append(LogEvent("NECROTIC rot seeps into your flesh!", "status"))
         events.append(CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC"))
     else:
@@ -589,8 +618,8 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
     return events
 
 
-def _monster_paralyze(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | CombatFxEvent]:
-    events: list[LogEvent | CombatFxEvent] = []
+def _monster_paralyze(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if rng.d20() <= 10:
         return events
     if monster.paralyze_phrase:
@@ -598,6 +627,7 @@ def _monster_paralyze(monster: MonsterInstance, player: PlayerState, rng: DiceRo
     m_total = rng.d20() + monster.wisdom_modifier
     p_total = rng.d20() + player.ring_of_prot.protect + player.protection_effect_value
     if m_total >= p_total:
+        events.append(AudioEvent("sfx", "status_paralyze", loop=False))
         events.append(LogEvent("YOU ARE PARALYZED!", "warning"))
         if monster.paralyze_free_attack_phrase:
             events.append(LogEvent(monster.paralyze_free_attack_phrase, "combat"))
@@ -606,6 +636,7 @@ def _monster_paralyze(monster: MonsterInstance, player: PlayerState, rng: DiceRo
             if dmg < 1:
                 dmg = max(1, monster.level)
             player.hit_points -= dmg
+            events.append(AudioEvent("sfx", pick_monster_attack_sfx(monster.paralyze_free_attack_phrase, is_quantum=False), loop=False))
             events.append(LogEvent(f"While paralyzed, you suffer {dmg} brutal damage!", "damage"))
             events.append(CombatFxEvent("crit", "player", dmg, (220, 45, 75), f"PARALYZED -{dmg}"))
         if player.hit_points > 0:
@@ -619,9 +650,9 @@ def monster_turn_vs_allies(
     monster: MonsterInstance,
     player: PlayerState,
     rng: DiceRoller,
-) -> list[LogEvent | CombatFxEvent]:
+) -> list[LogEvent | AudioEvent | CombatFxEvent]:
     """If the monster has multi-attack, let it strike active non-retreating allies."""
-    events: list[LogEvent | CombatFxEvent] = []
+    events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     standing = [a for a in player.active_allies() if not a.retreating]
     if not standing:
         return events
@@ -635,7 +666,7 @@ def monster_turn_vs_allies(
 
     for ally in targets:
         if monster.quantum_energy and rng.d20() > 10:
-            atk_bonus, _ = _pick_attack_slot(monster.quantum_attacks or monster.attacks, rng)
+            atk_bonus, phrase = _pick_attack_slot(monster.quantum_attacks or monster.attacks, rng)
             roll = rng.d20()
             m_tot = roll + monster.wisdom_modifier + monster.evil_bonus
             a_tot = rng.d20() + ally.wisdom_modifier + ally.protect
@@ -643,15 +674,17 @@ def monster_turn_vs_allies(
                 crit = 2 if roll == 20 else 1
                 dmg = max(0, round(rng.roll(monster.number_of_hd * crit, monster.hit_dice) + monster.wisdom_modifier + atk_bonus))
                 ally.hit_points -= dmg
+                events.append(AudioEvent("sfx", pick_monster_attack_sfx(phrase, is_quantum=True), loop=False))
                 events.append(LogEvent(f"The {monster.display_name} blasts {ally.name} with Quantum Energy for {dmg} damage!", "combat"))
         else:
-            atk_bonus, _ = _pick_attack_slot(monster.attacks, rng)
+            atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)
             roll = rng.d20()
             m_tot = roll + monster.dexterity_modifier + monster.to_hit_bonus + monster.evil_bonus
             if roll != 1 and m_tot >= ally.armor_class:
                 crit = 2 if (roll == 20 or (m_tot - ally.armor_class) >= 10) else 1
                 dmg = max(1 if roll == 20 else 0, round(rng.roll(monster.number_of_hd * crit, monster.hit_dice) + monster.strength_modifier + atk_bonus + monster.weapon_bonus))
                 ally.hit_points -= dmg
+                events.append(AudioEvent("sfx", pick_monster_attack_sfx(phrase, is_quantum=False), loop=False))
                 events.append(LogEvent(f"The {monster.display_name} strikes {ally.name} for {dmg} damage!", "combat"))
 
         if ally.hit_points < 1:

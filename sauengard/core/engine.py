@@ -1254,8 +1254,7 @@ class GameEngine:
             elif key == "treasure_chest":
                 tag = f"level {floor.level} {'pit ' if floor.is_pit else ''}treasure chest"
                 if tag not in p.discovered_interactives:
-                    p.discovered_interactives.append(tag)
-                    events.extend(self._open_treasure_chest(quantum=False))
+                    self._prompt_regular_chest(tag, floor.level, is_pit=floor.is_pit)
                     triggered = True
 
             elif key == "quantum_treasure_chest":
@@ -1282,6 +1281,7 @@ class GameEngine:
                 landing = floor.landmarks.get("teleporter_landing", floor.landmarks["staircase"])
                 p.x, p.y = landing
                 self._update_fov()
+                events.append(AudioEvent("sfx", "portal_warp", loop=False))
                 events.append(LogEvent("A flash of Quantum Weirdness hurls you across the dungeon!", "quantum"))
                 triggered = True
 
@@ -1651,7 +1651,8 @@ class GameEngine:
         label = "Quantum Treasure Chest" if quantum else "Treasure Chest"
         claim_line = f"You open the {label} and claim {gold} GP!"
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
-            LogEvent(claim_line, "loot")
+            AudioEvent("sfx", "chest_open", loop=False),
+            LogEvent(claim_line, "loot"),
         ]
 
         modal_lines: list[str] = []
@@ -1681,6 +1682,110 @@ class GameEngine:
             for eq_it in equip_items:
                 self._post_prompt_queue.append(lambda item=eq_it: self._open_equip_prompt(item))
         return events
+
+    def _prompt_regular_chest(self, tag: str, level: int, *, is_pit: bool = False) -> None:
+        """OSR regular treasure chest prompt: inspect & disarm, open immediately, or walk away."""
+        assert self.player is not None
+        p = self.player
+        lcfg = self.data.rules["loot"]
+        trap_chance = float(lcfg.get("regular_chest_trap_chance", 0.40))
+        disarm_dc = int(lcfg.get("regular_chest_disarm_dc", 12))
+
+        # Deterministic per-chest trap state so walking away & returning stays consistent
+        trap_rng = DiceRoller(seed=p.world_seed * 97 + level * 19 + (7 if is_pit else 0))
+        is_trapped = (trap_rng.randint(1, 100) <= int(round(trap_chance * 100)))
+        trap_kind = trap_rng.choice(("blade", "dart", "powder", "poison_needle"))
+
+        # Stat-reactive gut feeling based on hero's DEX & INT (zero mechanical DC spoilers!)
+        skill_stat = (p.dexterity + p.intelligence) // 2
+        gut = self._stat_gut_feeling(skill_stat, aspect="mind")
+        prompt = PendingPrompt(
+            kind="treasure_chest",
+            title="Ironbound Treasure Chest",
+            body=(
+                "A heavy, iron-banded chest sits waiting in the gloom. Deep tool marks around "
+                "the rusted hasp suggest its former owner did not leave its contents unguarded.\n\n"
+                f"{gut}"
+            ),
+            options=[
+                PromptOption("i", "Inspect and disarm before opening"),
+                PromptOption("o", "Open the chest immediately"),
+                PromptOption("q", "Quietly walk away"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _spring_trap() -> tuple[list[LogEvent | AudioEvent | CombatFxEvent], str]:
+            evs: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("sfx", "chest_trap", loop=False)]
+            if trap_kind == "poison_needle":
+                dmg = max(1, self.rng.randint(1, 4) * max(1, level))
+                p.hit_points -= dmg
+                p.dot_multiplier = max(1, level)
+                p.dot_turns = self.rng.randint(2, 4)
+                p.poisoned = True
+                p.poisoned_turns = 0
+                evs.append(AudioEvent("sfx", "status_poison", loop=False))
+                note = f"A concealed poisoned needle springs from the lock for {dmg} damage — venom seeps into your hand!"
+                evs.append(LogEvent(note, "damage"))
+                evs.append(CombatFxEvent("damage", "player", dmg, (110, 210, 80), f"TRAP -{dmg}"))
+            elif trap_kind == "powder":
+                dmg = max(2, self.rng.roll(max(1, level), 6) + level)
+                p.hit_points -= dmg
+                evs.append(AudioEvent("sfx", "spell_fire", loop=False))
+                note = f"A black-powder flash charge detonates inside the clasp for {dmg} scorching damage!"
+                evs.append(LogEvent(note, "damage"))
+                evs.append(CombatFxEvent("damage", "player", dmg, (240, 120, 50), f"BLAST -{dmg}"))
+            elif trap_kind == "dart":
+                dmg = max(2, self.rng.roll(max(1, level), 6))
+                p.hit_points -= dmg
+                note = f"A spring-loaded iron dart snaps from the keyhole, piercing you for {dmg} damage!"
+                evs.append(LogEvent(note, "damage"))
+                evs.append(CombatFxEvent("damage", "player", dmg, (225, 65, 65), f"TRAP -{dmg}"))
+            else:
+                dmg = max(2, self.rng.roll(max(1, level), 6) + 1)
+                p.hit_points -= dmg
+                note = f"A rusted scythe blade whips out from beneath the lid, slashing you for {dmg} damage!"
+                evs.append(LogEvent(note, "damage"))
+                evs.append(CombatFxEvent("damage", "player", dmg, (225, 65, 65), f"TRAP -{dmg}"))
+            return evs, note
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice not in ("i", "o"):
+                return [LogEvent("You quietly walk away from the chest.", "info")]
+
+            p.discovered_interactives.append(tag)
+            if choice == "i":
+                if not is_trapped:
+                    safe_note = "Your careful inspection reveals no hidden triggers along the clasp."
+                    return [LogEvent(safe_note, "info")] + self._open_treasure_chest(quantum=False, header_note=safe_note)
+                roll = self.rng.d20() + max(p.dexterity_modifier, p.intelligence_modifier)
+                if roll >= disarm_dc:
+                    trap_names = {
+                        "poison_needle": "poisoned needle trap",
+                        "powder": "black-powder flash charge",
+                        "dart": "spring-loaded iron dart",
+                        "blade": "concealed scythe blade",
+                    }
+                    disarm_note = f"Your steady hands spot and disarm a {trap_names[trap_kind]} before lifting the lid!"
+                    return [LogEvent(disarm_note, "loot")] + self._open_treasure_chest(quantum=False, header_note=disarm_note)
+                # Failed disarm springs the trap!
+                trap_evs, trap_note = _spring_trap()
+                if p.hit_points <= 0:
+                    trap_evs.extend(self._begin_death_saves())
+                    return trap_evs
+                return trap_evs + self._open_treasure_chest(quantum=False, header_note=trap_note)
+
+            # choice == "o": reckless immediate open
+            if is_trapped:
+                trap_evs, trap_note = _spring_trap()
+                if p.hit_points <= 0:
+                    trap_evs.extend(self._begin_death_saves())
+                    return trap_evs
+                return trap_evs + self._open_treasure_chest(quantum=False, header_note=trap_note)
+            return self._open_treasure_chest(quantum=False)
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _prompt_quantum_chest(self, tag: str) -> None:
         assert self.player is not None
@@ -1714,6 +1819,7 @@ class GameEngine:
             p.hit_points -= dmg
             det_line = f"The unstable Quantum seals flare violet and detonate for {dmg} damage!"
             evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                AudioEvent("sfx", "quantum_zap", loop=False),
                 LogEvent(det_line, "damage"),
                 CombatFxEvent("damage", "player", dmg, (180, 90, 255), f"-{dmg}"),
             ]
@@ -1921,34 +2027,39 @@ class GameEngine:
             roll = self.rng.randint(1, 10)
             if roll <= 2:
                 evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
-                    LogEvent("The water tastes stale and metallic. Nothing happens.", "info")
+                    AudioEvent("sfx", "potion_drink", loop=False),
+                    LogEvent("The water tastes stale and metallic. Nothing happens.", "info"),
                 ]
             elif roll == 3:
                 p.quantum_units = p.maximum_quantum_units
-                evs = [LogEvent("Weird luminescence refills your Quantum Units completely!", "quantum")]
+                evs = [
+                    AudioEvent("sfx", "spell_heal", loop=False),
+                    LogEvent("Weird luminescence refills your Quantum Units completely!", "quantum"),
+                ]
             elif roll == 4:
                 p.dot_multiplier = max(1, p.dungeon_level)
                 p.dot_turns = self.rng.randint(1, 5)
                 p.poisoned = True
                 p.poisoned_turns = 0
                 evs = [
+                    AudioEvent("sfx", "status_poison", loop=False),
                     LogEvent(
                         "Vile toxin sears your throat — poison courses through your veins!",
                         "status",
-                    )
+                    ),
                 ]
             elif roll == 5:
-                evs = self._apply_heal_event()
+                evs = [AudioEvent("sfx", "spell_heal", loop=False)] + self._apply_heal_event()
             elif roll == 6:
-                evs = self._lose_random_item()
+                evs = [AudioEvent("sfx", "potion_drink", loop=False)] + self._lose_random_item()
             elif roll == 7:
-                evs = self._adjust_random_ability(1)
+                evs = [AudioEvent("sfx", "spell_buff", loop=False)] + self._adjust_random_ability(1)
             elif roll == 8:
-                evs = self._adjust_random_ability(-1)
+                evs = [AudioEvent("sfx", "status_necrotic", loop=False)] + self._adjust_random_ability(-1)
             elif roll == 9:
-                evs = self._adjust_lowest_ability(1)
+                evs = [AudioEvent("sfx", "spell_buff", loop=False)] + self._adjust_lowest_ability(1)
             else:
-                evs = self._adjust_lowest_ability(-1)
+                evs = [AudioEvent("sfx", "status_necrotic", loop=False)] + self._adjust_lowest_ability(-1)
             self._queue_outcome_prompt(
                 "Waters of the Fountain",
                 [e.text for e in evs if isinstance(e, LogEvent)],
@@ -2151,6 +2262,7 @@ class GameEngine:
             p.in_town = True
             p.town_portal_exists = True
             self.mode = GameMode.TOWN
+            events.append(AudioEvent("sfx", "portal_warp", loop=False))
             events.append(LogEvent("You read a Scroll of Town Portal and step back into Fieldenberg!", "quantum"))
             events.append(AudioEvent("music", "town", loop=True))
             return self._finish(events)
@@ -2165,6 +2277,7 @@ class GameEngine:
             before = p.hit_points
             p.hit_points = min(p.maximum_hit_points, p.hit_points + math.ceil(p.maximum_hit_points * 0.66))
             gained = p.hit_points - before
+            events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent(f"You drink a Potion of Healing and recover {gained} HP!", "heal"))
             events.append(CombatFxEvent("heal", "player", gained, (90, 230, 120), f"+{gained} HP"))
             used = True
@@ -2176,6 +2289,7 @@ class GameEngine:
             p.potion_of_strength_uses = -1
             if p.hit_points < p.maximum_hit_points:
                 p.hit_points = p.maximum_hit_points
+            events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent("Giant strength surges through your arms (1.33x melee damage)!", "quantum"))
             events.append(CombatFxEvent("spell", "player", 0, (240, 150, 70), "STR POTION"))
             used = True
@@ -2187,6 +2301,7 @@ class GameEngine:
             p.antidotes -= 1
             p.poisoned = False
             p.poisoned_turns = 0
+            events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent("The Antidote neutralizes the poison in your veins!", "heal"))
             used = True
         elif k in ("c", "elixir"):
@@ -2197,6 +2312,7 @@ class GameEngine:
             p.elixirs -= 1
             p.necrotic = False
             p.necrotic_turns = 0
+            events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent("The Clarifying Elixir banishes the necrotic rot!", "heal"))
             used = True
 

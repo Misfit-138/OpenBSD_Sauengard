@@ -408,4 +408,87 @@ def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> Non
     assert bullets[2].startswith("Ring of Protection — merges")
 
 
+def test_trapped_regular_chests_and_full_sfx_coverage() -> None:
+    from sauengard.core.combat import pick_monster_attack_sfx
+    from sauengard.core.events import AudioEvent
+    from sauengard.core.spells import SPELL_SFX
+
+    data = load_game_data()
+
+    # 1. Every single one of the 29 player Quantum spells has a dedicated SFX in SPELL_SFX -> valid OGG in rules.json
+    for sp in data.spells_by_id.values():
+        sid = sp["id"]
+        assert sid in SPELL_SFX, f"Missing SFX mapping for Quantum spell {sid}"
+        track_id = SPELL_SFX[sid]
+        assert track_id in data.rules["audio_tracks"], f"Track {track_id} missing from data/rules.json"
+        ogg_path = data.root / data.rules["audio_tracks"][track_id]
+        assert ogg_path.is_file() and ogg_path.stat().st_size > 1000, f"Invalid OGG for {track_id}"
+
+    # 2. Monster foley routing covers teeth/bite, claws, tail, lightning, fire, ice, acid, shriek, and weapons
+    assert pick_monster_attack_sfx("It bites with razor-sharp teeth!") == "monster_bite"
+    assert pick_monster_attack_sfx("It rakes at you with wicked claws!") == "monster_claw"
+    assert pick_monster_attack_sfx("It whips its spiked tail!") == "monster_tail"
+    assert pick_monster_attack_sfx("Crackling lightning arcs from its jaws!") == "monster_lightning"
+    assert pick_monster_attack_sfx("Scorching flame erupts from its throat!") == "monster_fire"
+    assert pick_monster_attack_sfx("A blast of freezing ice shards hits you!") == "monster_ice"
+    assert pick_monster_attack_sfx("Corrosive acid splashes across your armor!") == "monster_acid"
+    assert pick_monster_attack_sfx("A banshee shriek pierces your mind!") == "monster_shriek"
+    assert pick_monster_attack_sfx("It swings a notched battle axe!") == "monster_weapon"
+
+    # 3. Stepping onto a floor Treasure Chest presents a trapped-chest choice prompt (I/O/Q), never auto-opening!
+    engine = GameEngine(data=data, rng=DiceRoller(seed=10))
+    engine.new_game("Delver", world_seed=10, skip_intro=True)
+    engine.enter_dungeon()
+    engine.dismiss_cutscene()
+    assert engine.player is not None and engine.floor is not None
+    cx, cy = engine.floor.landmarks["treasure_chest"]
+    evs, triggered = engine._handle_landmarks(engine.floor, cx, cy)
+    res = engine._finish(evs)
+    assert triggered is True
+    assert res.prompt is not None and res.prompt.kind == "treasure_chest"
+    for opt in res.prompt.options:
+        assert opt.label.lower().startswith(opt.key.lower())
+    assert "DC " not in res.prompt.body
+
+    # Walking away keeps the chest unopened on the floor!
+    res_q = engine.respond("q")
+    assert res_q.mode == GameMode.EXPLORING
+    assert "level 1 treasure chest" not in engine.player.discovered_interactives
+
+    # Force a trapped chest seed & open recklessly -> must emit chest_trap SFX!
+    found_trap_sfx = False
+    for wseed in range(1, 30):
+        eng2 = GameEngine(data=data, rng=DiceRoller(seed=wseed))
+        eng2.new_game("Reckless", world_seed=wseed, skip_intro=True)
+        eng2.enter_dungeon()
+        eng2.dismiss_cutscene()
+        assert eng2.player is not None and eng2.floor is not None
+        eng2.player.hit_points = 50
+        eng2.player.maximum_hit_points = 50
+        eng2._prompt_regular_chest("level 2 treasure chest", 2, is_pit=False)
+        res_open = eng2.respond("o")
+        if any(isinstance(e, AudioEvent) and e.track_id == "chest_trap" for e in res_open.events):
+            found_trap_sfx = True
+            break
+    assert found_trap_sfx, "Trapped regular chests must emit chest_trap SFX when sprung!"
+
+    # 4. Failed Quantum Chest unbind emits quantum_zap SFX!
+    eng3 = GameEngine(data=data, rng=DiceRoller(seed=1))
+    eng3.new_game("ZapTest", world_seed=1, skip_intro=True)
+    eng3.enter_dungeon()
+    eng3.dismiss_cutscene()
+    assert eng3.player is not None
+    eng3.player.wisdom = 1  # WIS mod -5 guarantees failed DC 10 check on low rolls
+    zapped = False
+    for s in range(1, 25):
+        eng3.rng = DiceRoller(seed=s)
+        eng3.player.hit_points = 50
+        eng3._prompt_quantum_chest("level 2 quantum treasure chest")
+        res_z = eng3.respond("u")
+        if any(isinstance(e, AudioEvent) and e.track_id == "quantum_zap" for e in res_z.events):
+            zapped = True
+            break
+    assert zapped, "Failed Quantum Treasure Chest unbind must emit quantum_zap SFX!"
+
+
 

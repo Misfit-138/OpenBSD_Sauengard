@@ -14,8 +14,42 @@ from typing import Callable
 
 from sauengard.core.data_loader import GameData
 from sauengard.core.dice import DiceRoller, ability_modifier
-from sauengard.core.events import CombatFxEvent, LogEvent
+from sauengard.core.events import AudioEvent, CombatFxEvent, LogEvent
 from sauengard.core.models import Ally, MonsterInstance, PlayerState
+
+
+# Dedicated grimdark SFX for every single Quantum Weirdness spell (extensible via data/rules.json)
+SPELL_SFX: dict[str, str] = {
+    "quantum_missile": "spell_missile",
+    "quantum_sleep": "spell_mind",
+    "quantum_medicine": "spell_heal",
+    "protection_from_evil": "spell_buff",
+    "turn_undead": "spell_death",
+    "quantum_web": "spell_bind",
+    "quantum_purify": "spell_heal",
+    "quantum_strength": "spell_buff",
+    "quantum_blaze": "spell_fire",
+    "quantum_charm": "spell_mind",
+    "quantum_lightning": "spell_lightning",
+    "hold_monster": "spell_bind",
+    "phantasm": "spell_mind",
+    "immolation": "spell_fire",
+    "vortex": "spell_void",
+    "quantum_medicine_enhanced": "spell_heal",
+    "firewall": "spell_fire",
+    "quantum_petrifaction": "spell_stone",
+    "fear": "spell_mind",
+    "finger_of_death": "spell_death",
+    "banish": "spell_void",
+    "quantum_disentangle": "spell_void",
+    "ice_storm": "spell_ice",
+    "fire_storm": "spell_fire",
+    "gravity_well": "spell_void",
+    "quantum_spoken_word": "spell_death",
+    "moon_crusher": "spell_void",
+    "skeletal_remains": "spell_death",
+    "negative_energy_plague": "spell_death",
+}
 
 
 @dataclass
@@ -26,7 +60,7 @@ class SpellResult:
     damage: int = 0
     # True when spell removed the foe without gold/loot (Turn, Fear, Banish, Petrifaction, Gravity Well, Disentangle kill)
     banished_or_erased: bool = False
-    events: list[LogEvent | CombatFxEvent] = field(default_factory=list)
+    events: list[LogEvent | AudioEvent | CombatFxEvent] = field(default_factory=list)
 
 
 SpellHandler = Callable[[PlayerState, MonsterInstance | None, dict, DiceRoller], SpellResult]
@@ -78,7 +112,11 @@ def cast_player_spell(
     if handler is None:
         return SpellResult(consumed_turn=False, events=[LogEvent(f"No handler for {spell_id}.", "warning")])
 
-    return handler(player, monster, meta, rng)
+    result = handler(player, monster, meta, rng)
+    if result.consumed_turn:
+        sfx_id = SPELL_SFX.get(spell_id, "spell_missile")
+        result.events.insert(0, AudioEvent("sfx", sfx_id, loop=False))
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -809,11 +847,12 @@ def _spell_neg_plague(p: PlayerState, m: MonsterInstance | None, meta: dict, rng
 # 6. Vozzbozz Ally Spells (exact original formulas)
 # ---------------------------------------------------------------------------
 
-def cast_vozzbozz_spell(ally: Ally, monster: MonsterInstance, rng: DiceRoller) -> tuple[int, list[LogEvent | CombatFxEvent]]:
+def cast_vozzbozz_spell(ally: Ally, monster: MonsterInstance, rng: DiceRoller) -> tuple[int, list[LogEvent | AudioEvent | CombatFxEvent]]:
     """Execute Vozzbozz's Quantum Master attack on the active monster."""
-    events: list[LogEvent | CombatFxEvent] = []
+    events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if monster.hit_points < 100:
         dmg = monster.hit_points if monster.hit_points < 125 else 0
+        events.append(AudioEvent("sfx", "spell_death", loop=False))
         events.append(LogEvent(f"Vozzbozz speaks the Quantum Word of Kill—the {monster.display_name} falls dead!", "quantum"))
         events.append(CombatFxEvent("crit", "monster", dmg, (255, 235, 190), f"-{dmg}"))
         return dmg, events
@@ -843,6 +882,7 @@ def cast_vozzbozz_spell(ally: Ally, monster: MonsterInstance, rng: DiceRoller) -
         label = "Negative Energy Plague"
         color = (145, 55, 180)
 
+    events.append(AudioEvent("sfx", SPELL_SFX.get(spell_choice, "spell_void"), loop=False))
     events.append(LogEvent(f"Vozzbozz unleashes {label} upon the {monster.display_name} for {dmg} damage!", "quantum"))
     events.append(CombatFxEvent("spell", "monster", dmg, color, f"-{dmg}"))
     return dmg, events

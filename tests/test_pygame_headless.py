@@ -99,7 +99,26 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         engine._prompt_altar("level 1 altar")
         assert engine.mode == GameMode.PROMPT
         app.render_frame()
+        # Every prompt button must stay strictly inside the dungeon viewport (never obscuring HUD/Chronicle!)
+        assert app.modals.buttons, "Altar prompt should render clickable options"
+        for btn in app.modals.buttons:
+            assert app.viewport.contains(btn.rect), f"Prompt button {btn.action_id} overflowed viewport!"
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_m, unicode="m"))
         assert app.audio.muted is True
+
+        # 9. Death Save modal renders inside viewport with live roll context and updates cleanly on roll
+        engine.player.hit_points = 0
+        engine._begin_death_saves()
+        assert engine.mode == GameMode.PROMPT
+        assert engine.current_prompt is not None
+        assert engine.current_prompt.kind == "death_save"
+        app.render_frame()
+        for btn in app.modals.buttons:
+            assert app.viewport.contains(btn.rect), f"Death Save button {btn.action_id} obscured sidebar!"
+        app._dispatch_button("prompt:r")
+        app.render_frame()
+        if engine.mode == GameMode.PROMPT and engine.current_prompt and engine.current_prompt.kind == "death_save":
+            assert engine.current_prompt.context.get("last_roll"), "Death save last_roll should update after rolling"
     finally:
         pygame.quit()
+

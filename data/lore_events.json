@@ -98,6 +98,7 @@
     "death": {
       "title": "Claimed by the Dark",
       "text_file": "grim_reaper.txt",
+      "dialogue": "Another adventurer has fallen prey to the Sauengard Dungeon!\n\nYour torch sputters out upon the cold masonry. The shadows close in, and the ancient halls beneath Fieldenberg claim yet another soul.\n\nPress Space or click Continue to return to the Title Screen.",
       "portrait": "cutscene.grim_reaper",
       "music": "sad_cello",
       "voice_id": "narration_death"

@@ -1,8 +1,14 @@
-"""Graphical overlays & modals: Title/CharCreate, Town Hub, Quantum Grimoire, Prompts, & Cutscenes."""
+"""Cohesive gothic modals: Title, Town Hub, Quantum Grimoire, Non-Obscuring Prompts, Death Saves, & Cutscenes.
+
+Key UX improvement:
+- Gameplay modals (Death Saves, Altar, Throne, Fountain, Chests, Shops, Grimoire)
+  center cleanly inside the LEFT dungeon `viewport`, keeping the right-hand Hero
+  Sheet and Chronicle Log 100% visible at all times!
+- Death Save modal renders live 3-Success / 3-Failure pips and the exact last d20
+  roll directly inside the modal card alongside the Grim Reaper portrait.
+"""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import pygame
 
@@ -14,43 +20,46 @@ from sauengard.gfx.assets import AssetManager
 from sauengard.gfx.ui_theme import (
     BG_ABYSS,
     BLOOD_BRIGHT,
+    BLOOD_RED,
     BORDER_GOLD,
     BORDER_IRON,
+    EMERALD_OK,
     PANEL_DARK,
     PANEL_INNER,
+    PANEL_RAISED,
     QUANTUM_BRIGHT,
     TEXT_BONE,
     TEXT_GOLD,
     TEXT_MUTED,
+    TEXT_SOFT,
     FontSet,
     UIButton,
     draw_button,
+    draw_divider,
     draw_stone_panel,
+    draw_text_shadow,
     wrap_text,
 )
 
 
 class ModalRenderer:
-    """Draws full-screen screens and centered gothic modals, collecting clickable buttons."""
+    """Draws full-screen screens and viewport-anchored gothic modals."""
 
     def __init__(self, fonts: FontSet, assets: AssetManager) -> None:
         self.fonts = fonts
         self.assets = assets
         self.buttons: list[UIButton] = []
 
-        # Grimoire UI state
         self.grimoire_open: bool = False
         self.grimoire_tier: int = 1
         self.hovered_spell_desc: str = ""
 
-        # Title / Character creation input state
         self.name_input: str = ""
         self.custom_stats_mode: bool = False
         self.stat_pool: list[int] = [15, 14, 13, 12, 10, 9]
         self.stat_order: tuple[str, ...] = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
         self.assigned_stats: dict[str, int] = {}
 
-        # Cutscene scroll
         self.cutscene_scroll: int = 0
 
     def button_at(self, pos: tuple[int, int]) -> UIButton | None:
@@ -80,54 +89,49 @@ class ModalRenderer:
         w, h = surface.get_size()
         surface.fill(BG_ABYSS)
 
-        # Optional grimdark splash backdrop
         art = self.assets.get_artwork("cutscene.title_splash", w, h)
         if art is not None:
             surface.blit(art, ((w - art.get_width()) // 2, (h - art.get_height()) // 2))
             shade = pygame.Surface((w, h), pygame.SRCALPHA)
-            shade.fill((8, 6, 10, 175))
+            shade.fill((8, 6, 10, 170))
             surface.blit(shade, (0, 0))
 
-        # Global mute button top-right
-        mute_btn = UIButton(pygame.Rect(w - 124, 14, 110, 30), "toggle_mute", "UNMUTE" if muted else "MUTE", hotkey="M")
+        mute_btn = UIButton(pygame.Rect(w - 130, 14, 114, 32), "toggle_mute", "UNMUTE" if muted else "MUTE", hotkey="M")
         self.buttons.append(mute_btn)
         draw_button(surface, mute_btn, self.fonts, mouse_pos)
 
-        # Centered gothic title frame
-        box = pygame.Rect((w - 640) // 2, max(40, (h - 540) // 2), 640, 520)
-        draw_stone_panel(surface, box, bg=(18, 15, 22), border=BORDER_GOLD)
+        box = pygame.Rect((w - 660) // 2, max(40, (h - 540) // 2), 660, 535)
+        draw_stone_panel(surface, box, bg=(18, 15, 22), border=BORDER_GOLD, ornate=True)
 
         title = self.fonts.title.render("S A U E N G A R D", True, TEXT_GOLD)
+        draw_text_shadow(surface, self.fonts.title, "S A U E N G A R D", TEXT_GOLD, (box.centerx - title.get_width() // 2, box.y + 22))
         sub = self.fonts.body.render("Grimdark 2.5D Spiritual Successor to Telengard", True, TEXT_MUTED)
-        surface.blit(title, (box.centerx - title.get_width() // 2, box.y + 22))
-        surface.blit(sub, (box.centerx - sub.get_width() // 2, box.y + 62))
+        surface.blit(sub, (box.centerx - sub.get_width() // 2, box.y + 64))
+        draw_divider(surface, box.x + 40, box.y + 92, box.width - 80)
 
-        y = box.y + 104
-        # Hero Name Input Field
-        surface.blit(self.fonts.body_bold.render("Hero Name (type 3+ letters):", True, TEXT_BONE), (box.x + 36, y))
-        y += 24
-        inp_rect = pygame.Rect(box.x + 36, y, box.width - 72, 34)
-        pygame.draw.rect(surface, PANEL_INNER, inp_rect, border_radius=3)
-        pygame.draw.rect(surface, BORDER_GOLD, inp_rect, 2, border_radius=3)
-        display_name = self.name_input + "_"
-        surface.blit(self.fonts.body_bold.render(display_name, True, TEXT_GOLD), (inp_rect.x + 10, inp_rect.y + 7))
-        y += 48
+        y = box.y + 108
+        surface.blit(self.fonts.body_bold.render("Hero Name (3+ letters):", True, TEXT_BONE), (box.x + 36, y))
+        y += 26
+        inp_rect = pygame.Rect(box.x + 36, y, box.width - 72, 36)
+        pygame.draw.rect(surface, PANEL_INNER, inp_rect, border_radius=4)
+        pygame.draw.rect(surface, BORDER_GOLD, inp_rect, 2, border_radius=4)
+        surface.blit(self.fonts.body_bold.render(self.name_input + "_", True, TEXT_GOLD), (inp_rect.x + 12, inp_rect.y + 8))
+        y += 50
 
-        # Stat allocation toggle
         if not self.custom_stats_mode:
             defs = engine.data.rules["starting_stats"]["defaults"]
-            st_txt = f"Default Stats: STR {defs['strength']} DEX {defs['dexterity']} CON {defs['constitution']} INT {defs['intelligence']} WIS {defs['wisdom']} CHA {defs['charisma']}"
-            surface.blit(self.fonts.small.render(st_txt, True, TEXT_MUTED), (box.x + 36, y))
-            y += 24
+            st_txt = f"Default Stats: STR {defs['strength']}  DEX {defs['dexterity']}  CON {defs['constitution']}  INT {defs['intelligence']}  WIS {defs['wisdom']}  CHA {defs['charisma']}"
+            surface.blit(self.fonts.small.render(st_txt, True, TEXT_SOFT), (box.x + 36, y))
+            y += 26
             start_btn = UIButton(
-                pygame.Rect(box.x + 36, y, 270, 38),
+                pygame.Rect(box.x + 36, y, 282, 40),
                 "start_default",
-                "Begin Descent (Default Stats)",
+                "Begin Descent (Defaults)",
                 enabled=(len(self.name_input.strip()) >= 3),
                 accent=BLOOD_BRIGHT,
             )
             cust_btn = UIButton(
-                pygame.Rect(box.x + 324, y, 280, 38),
+                pygame.Rect(box.x + 334, y, 290, 40),
                 "toggle_custom_stats",
                 "Customize Stat Pool [15..9]",
                 accent=QUANTUM_BRIGHT,
@@ -135,26 +139,23 @@ class ModalRenderer:
             self.buttons.extend([start_btn, cust_btn])
             draw_button(surface, start_btn, self.fonts, mouse_pos)
             draw_button(surface, cust_btn, self.fonts, mouse_pos)
-            y += 56
+            y += 58
         else:
             next_idx = len(self.assigned_stats)
             if next_idx < len(self.stat_order):
                 cur_stat = self.stat_order[next_idx].upper()
-                surface.blit(
-                    self.fonts.body_bold.render(f"Assign value for {cur_stat}:", True, QUANTUM_BRIGHT),
-                    (box.x + 36, y),
-                )
+                surface.blit(self.fonts.body_bold.render(f"Assign value for {cur_stat}:", True, QUANTUM_BRIGHT), (box.x + 36, y))
                 y += 28
                 bx = box.x + 36
                 for idx, val in enumerate(self.stat_pool):
-                    b = UIButton(pygame.Rect(bx, y, 64, 34), f"pick_stat:{idx}", str(val), accent=BORDER_GOLD)
+                    b = UIButton(pygame.Rect(bx, y, 68, 36), f"pick_stat:{idx}", str(val), accent=BORDER_GOLD)
                     self.buttons.append(b)
                     draw_button(surface, b, self.fonts, mouse_pos)
-                    bx += 72
-                y += 44
+                    bx += 76
+                y += 46
             else:
                 start_btn = UIButton(
-                    pygame.Rect(box.x + 36, y, 300, 38),
+                    pygame.Rect(box.x + 36, y, 310, 40),
                     "start_custom",
                     "Begin Descent (Custom Stats)",
                     enabled=(len(self.name_input.strip()) >= 3),
@@ -162,35 +163,34 @@ class ModalRenderer:
                 )
                 self.buttons.append(start_btn)
                 draw_button(surface, start_btn, self.fonts, mouse_pos)
-                y += 46
+                y += 48
 
-            assigned_str = "  ".join(f"{k[:3].upper()}:{v}" for k, v in self.assigned_stats.items())
+            assigned_str = "   ".join(f"{k[:3].upper()} {v}" for k, v in self.assigned_stats.items())
             if assigned_str:
-                surface.blit(self.fonts.mono.render(assigned_str, True, TEXT_BONE), (box.x + 36, y))
-                y += 22
-            rst_btn = UIButton(pygame.Rect(box.x + 36, y, 170, 30), "toggle_custom_stats", "Reset / Use Defaults")
+                surface.blit(self.fonts.small_bold.render(assigned_str, True, TEXT_GOLD), (box.x + 36, y))
+                y += 24
+            rst_btn = UIButton(pygame.Rect(box.x + 36, y, 185, 32), "toggle_custom_stats", "Reset / Use Defaults")
             self.buttons.append(rst_btn)
             draw_button(surface, rst_btn, self.fonts, mouse_pos)
-            y += 42
+            y += 44
 
-        # Existing JSON Saves List
-        pygame.draw.line(surface, BORDER_IRON, (box.x + 30, y), (box.right - 30, y), 1)
-        y += 12
+        draw_divider(surface, box.x + 36, y, box.width - 72)
+        y += 14
         surface.blit(self.fonts.body_bold.render("Load Saved Expedition:", True, TEXT_GOLD), (box.x + 36, y))
-        y += 26
+        y += 28
         saves = list_saves(save_dir=engine.save_dir)[:4]
         if not saves:
             surface.blit(self.fonts.small.render("No saved characters found yet.", True, TEXT_MUTED), (box.x + 36, y))
         else:
             for s in saves:
-                lbl = f"{s['name']} — Level {s['level']}  |  Depth {s['dungeon_level']}  |  {s['gold']} GP"
-                b = UIButton(pygame.Rect(box.x + 36, y, box.width - 72, 32), f"load_save:{s['path']}", lbl)
+                lbl = f"{s['name']}  •  Level {s['level']}  •  Depth {s['dungeon_level']}  •  {s['gold']} GP"
+                b = UIButton(pygame.Rect(box.x + 36, y, box.width - 72, 34), f"load_save:{s['path']}", lbl)
                 self.buttons.append(b)
                 draw_button(surface, b, self.fonts, mouse_pos)
-                y += 38
+                y += 40
 
     # -----------------------------------------------------------------------
-    # 2. Town of Fieldenberg Hub (Drawn inside central viewport)
+    # 2. Town of Fieldenberg Hub
     # -----------------------------------------------------------------------
 
     def draw_town_hub(
@@ -201,44 +201,45 @@ class ModalRenderer:
         mouse_pos: tuple[int, int],
     ) -> None:
         self.buttons.clear()
-        surface.fill((14, 12, 18), viewport)
-        panel = pygame.Rect(viewport.x + 40, viewport.y + 32, viewport.width - 80, viewport.height - 64)
-        draw_stone_panel(surface, panel, bg=(20, 17, 24), border=BORDER_GOLD)
+        surface.fill((12, 10, 16), viewport)
+        panel = pygame.Rect(viewport.x + 28, viewport.y + 24, viewport.width - 56, viewport.height - 48)
+        draw_stone_panel(surface, panel, bg=(20, 17, 25), border=BORDER_GOLD, ornate=True)
 
-        title = self.fonts.title.render("Town of Fieldenberg", True, TEXT_GOLD)
+        draw_text_shadow(surface, self.fonts.title, "Town of Fieldenberg", TEXT_GOLD, (panel.x + 28, panel.y + 22))
         sub = self.fonts.body.render(
             "Gateway beneath the Black Mountain. Rest, resupply, and steel yourself before descending.",
             True,
             TEXT_MUTED,
         )
-        surface.blit(title, (panel.x + 28, panel.y + 24))
-        surface.blit(sub, (panel.x + 28, panel.y + 66))
+        surface.blit(sub, (panel.x + 28, panel.y + 64))
+        draw_divider(surface, panel.x + 28, panel.y + 94, panel.width - 56)
 
         p = engine.player
         enter_lbl = "Re-Enter Dungeon via Town Portal" if (p and p.town_portal_exists) else f"Descend into Sauengard (Depth {p.dungeon_level if p else 1})"
         choices = [
             ("town:e", enter_lbl, "E", BLOOD_BRIGHT),
-            ("town:t", "The Slumbering Bear Inn (Rest, Jenna, Story Hints, Save)", "T", BORDER_GOLD),
-            ("town:b", "Lucino's Blacksmith (Buy/Sell Weapons, Armor, Shields, Boots)", "B", BORDER_IRON),
-            ("town:c", "Jahns — Quantum Chemist (Potions, Antidotes, Elixirs, Portals)", "C", QUANTUM_BRIGHT),
+            ("town:t", "The Slumbering Bear Inn  (Rest, Jenna, Story Hints, Save)", "T", BORDER_GOLD),
+            ("town:b", "Lucino's Blacksmith  (Buy / Sell Weapons, Armor, Shields, Boots)", "B", BORDER_IRON),
+            ("town:c", "Jahns — Quantum Chemist  (Potions, Antidotes, Elixirs, Portals)", "C", QUANTUM_BRIGHT),
             ("town:i", "Manage Equipment & Pack", "I", BORDER_IRON),
-            ("town:s", "Quick Save Character (JSON)", "S", (100, 180, 210)),
+            ("town:s", "Quick Save Character (JSON)", "S", (110, 185, 220)),
         ]
         y = panel.y + 114
-        bw = min(560, panel.width - 56)
+        bw = min(620, panel.width - 56)
         for aid, lbl, hk, acc in choices:
-            btn = UIButton(pygame.Rect(panel.x + 28, y, bw, 44), aid, lbl, hotkey=hk, accent=acc)
+            btn = UIButton(pygame.Rect(panel.x + 28, y, bw, 46), aid, lbl, hotkey=hk, accent=acc)
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
-            y += 54
+            y += 56
 
     # -----------------------------------------------------------------------
-    # 3. Quantum Weirdness Grimoire Modal (Tiers 1-6)
+    # 3. Quantum Weirdness Grimoire Modal (Anchored inside Dungeon Viewport!)
     # -----------------------------------------------------------------------
 
     def draw_grimoire(
         self,
         surface: pygame.Surface,
+        viewport: pygame.Rect,
         engine: GameEngine,
         mouse_pos: tuple[int, int],
     ) -> None:
@@ -247,52 +248,50 @@ class ModalRenderer:
             return
         p = engine.player
         in_combat = (engine.mode == GameMode.COMBAT)
-        w, h = surface.get_size()
 
-        dim = pygame.Surface((w, h), pygame.SRCALPHA)
-        dim.fill((0, 0, 0, 185))
-        surface.blit(dim, (0, 0))
+        # Dim ONLY the viewport so the right-hand Hero Sheet & Chronicle remain 100% readable!
+        dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 175))
+        surface.blit(dim, viewport.topleft)
 
-        box = pygame.Rect((w - 740) // 2, (h - 520) // 2, 740, 520)
-        draw_stone_panel(surface, box, bg=(18, 15, 26), border=QUANTUM_BRIGHT)
+        box_w = min(740, viewport.width - 32)
+        box_h = min(530, viewport.height - 28)
+        box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
+        draw_stone_panel(surface, box, bg=(18, 15, 26), border=QUANTUM_BRIGHT, ornate=True)
 
-        hdr = self.fonts.heading.render(
-            f"QUANTUM WEIRDNESS GRIMOIRE  |  Knowledge Lv {p.quantum_level}  |  Units: {p.quantum_units}/{p.maximum_quantum_units}",
-            True,
-            QUANTUM_BRIGHT,
-        )
-        surface.blit(hdr, (box.x + 20, box.y + 16))
+        hdr = f"QUANTUM WEIRDNESS GRIMOIRE   •   QLv {p.quantum_level}   •   QU {p.quantum_units}/{p.maximum_quantum_units}"
+        draw_text_shadow(surface, self.fonts.heading, hdr, QUANTUM_BRIGHT, (box.x + 20, box.y + 16))
 
-        close_btn = UIButton(pygame.Rect(box.right - 104, box.y + 12, 88, 28), "close_grimoire", "Close", hotkey="Esc")
+        close_btn = UIButton(pygame.Rect(box.right - 108, box.y + 12, 90, 30), "close_grimoire", "Close", hotkey="Esc")
         self.buttons.append(close_btn)
         draw_button(surface, close_btn, self.fonts, mouse_pos)
 
         # Tier 1..6 Tabs
+        tab_w = (box.width - 40 - 30) // 6
         tx = box.x + 20
         ty = box.y + 54
         for tier in range(1, 7):
             unlocked = p.quantum_level >= tier
             active = (self.grimoire_tier == tier)
-            lbl = f"Tier {tier} ({tier} QU)"
             tab = UIButton(
-                pygame.Rect(tx, ty, 110, 32),
+                pygame.Rect(tx, ty, tab_w, 34),
                 f"grimoire_tier:{tier}",
-                lbl,
+                f"T{tier} ({tier} QU)",
                 enabled=unlocked,
                 accent=BORDER_GOLD if active else BORDER_IRON,
             )
             self.buttons.append(tab)
             draw_button(surface, tab, self.fonts, mouse_pos)
-            tx += 116
+            tx += tab_w + 6
 
         # Spells in active tier
         spells = engine.data.spells_by_tier.get(self.grimoire_tier, [])
-        sy = box.y + 102
+        sy = box.y + 100
         self.hovered_spell_desc = ""
         for sp in spells:
             ok, reason = can_cast_spell(p, sp, in_combat=in_combat)
             tag_txt = "BATTLE" if sp.get("battle_only") else "ANYTIME"
-            lbl = f"{sp['name']}  [{tag_txt} | Target: {sp['target']}]" + (f" — {reason}" if not ok else "")
+            lbl = f"{sp['name']}   [{tag_txt} • {sp['target']}]" + (f"  — {reason}" if not ok else "")
             btn = UIButton(
                 pygame.Rect(box.x + 20, sy, box.width - 40, 42),
                 f"cast_spell:{sp['id']}",
@@ -307,64 +306,113 @@ class ModalRenderer:
                 self.hovered_spell_desc = sp["description"]
             sy += 48
 
-        # Lore description box at bottom of grimoire
         desc_rect = pygame.Rect(box.x + 20, box.bottom - 108, box.width - 40, 92)
         draw_stone_panel(surface, desc_rect, bg=PANEL_INNER, border=BORDER_IRON)
-        desc = self.hovered_spell_desc or (spells[0]["description"] if spells else "Hover a Quantum Effect to inspect its weird mechanics.")
+        desc = self.hovered_spell_desc or (spells[0]["description"] if spells else "Hover a Quantum Effect to read its rules.")
         dy = desc_rect.y + 10
         for ln in wrap_text(desc, self.fonts.small, desc_rect.width - 20)[:4]:
-            surface.blit(self.fonts.small.render(ln, True, TEXT_BONE), (desc_rect.x + 10, dy))
-            dy += 18
+            surface.blit(self.fonts.small.render(ln, True, TEXT_SOFT), (desc_rect.x + 12, dy))
+            dy += 19
 
     # -----------------------------------------------------------------------
-    # 4. Non-Blocking Interactive Prompt Modal (Altar, Shops, Chests, Death Saves, etc.)
+    # 4. Non-Obscuring Interactive Prompt Modal (Anchored inside Viewport!)
     # -----------------------------------------------------------------------
 
     def draw_prompt(
         self,
         surface: pygame.Surface,
+        viewport: pygame.Rect,
         prompt: PendingPrompt,
         mouse_pos: tuple[int, int],
     ) -> None:
+        """Render interactive prompts cleanly inside `viewport` (never obscuring the Chronicle Log!)."""
         self.buttons.clear()
-        w, h = surface.get_size()
-        dim = pygame.Surface((w, h), pygame.SRCALPHA)
-        dim.fill((0, 0, 0, 175))
-        surface.blit(dim, (0, 0))
 
-        box_w = min(760, w - 80)
-        box_h = min(560, h - 70)
-        box = pygame.Rect((w - box_w) // 2, (h - box_h) // 2, box_w, box_h)
-        border = BLOOD_BRIGHT if prompt.kind == "death_save" else BORDER_GOLD
-        draw_stone_panel(surface, box, bg=PANEL_DARK, border=border)
+        # Dim ONLY the dungeon viewport — right-hand Hero Sheet & Chronicle Log stay crystal clear!
+        dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 155))
+        surface.blit(dim, viewport.topleft)
 
-        title = self.fonts.heading.render(prompt.title, True, TEXT_GOLD)
-        surface.blit(title, (box.x + 22, box.y + 18))
+        is_death = (prompt.kind == "death_save")
+        box_w = min(680, viewport.width - 36)
 
-        # Optional portrait on left side of modal
+        # Dynamically calculate crisp modal height so short prompts aren't giant empty slabs
+        art = self.assets.get_artwork(prompt.portrait, 165, 215) if prompt.portrait else None
+        text_w = box_w - 48 - ((art.get_width() + 20) if art is not None else 0)
+        body_lines = wrap_text(prompt.body, self.fonts.body, text_w)[:8]
+
+        btn_h = 36 if len(prompt.options) > 6 else 40
+        gap = 7
+        header_block = max(
+            (art.get_height() + 10) if art is not None else 0,
+            len(body_lines) * 22 + (112 if is_death else 16),
+        )
+        options_block = len(prompt.options) * (btn_h + gap)
+        box_h = min(viewport.height - 28, max(240, 74 + header_block + options_block + 22))
+
+        box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
+        border = BLOOD_BRIGHT if is_death else BORDER_GOLD
+        draw_stone_panel(surface, box, bg=PANEL_DARK, border=border, ornate=True)
+
+        draw_text_shadow(surface, self.fonts.heading, prompt.title, BLOOD_BRIGHT if is_death else TEXT_GOLD, (box.x + 22, box.y + 16))
+        draw_divider(surface, box.x + 22, box.y + 48, box.width - 44, border)
+
+        content_top = box.y + 60
         text_x = box.x + 22
-        text_w = box.width - 44
-        if prompt.portrait:
-            art = self.assets.get_artwork(prompt.portrait, 180, 210)
-            if art is not None:
-                pr = pygame.Rect(box.x + 22, box.y + 54, art.get_width(), art.get_height())
-                surface.blit(art, pr.topleft)
-                pygame.draw.rect(surface, BORDER_IRON, pr, 2)
-                text_x = pr.right + 18
-                text_w = box.right - text_x - 22
+        if art is not None:
+            pr = pygame.Rect(box.x + 22, content_top, art.get_width(), art.get_height())
+            surface.blit(art, pr.topleft)
+            pygame.draw.rect(surface, border, pr, 2)
+            text_x = pr.right + 20
 
-        # Body text
-        by = box.y + 56
-        for ln in wrap_text(prompt.body, self.fonts.body, text_w)[:9]:
+        by = content_top + 2
+        for ln in body_lines:
             surface.blit(self.fonts.body.render(ln, True, TEXT_BONE), (text_x, by))
-            by += 20
+            by += 22
 
-        # Clickable Options
-        opt_y = max(by + 16, box.y + 200)
-        btn_h = 34 if len(prompt.options) > 6 else 38
-        gap = 6 if len(prompt.options) > 6 else 8
+        # Dedicated Death Save Pips & Live Roll Readout right inside the modal!
+        if is_death:
+            ctx = prompt.context or {}
+            succ = int(ctx.get("successes", 0))
+            fail = int(ctx.get("failures", 0))
+            last_roll = str(ctx.get("last_roll", ""))
+
+            by += 10
+            # Success pips row
+            surface.blit(self.fonts.small_bold.render("SUCCESSES:", True, EMERALD_OK), (text_x, by))
+            for i in range(3):
+                px = text_x + 108 + i * 28
+                filled = i < succ
+                pygame.draw.circle(surface, EMERALD_OK if filled else PANEL_INNER, (px, by + 9), 8)
+                pygame.draw.circle(surface, EMERALD_OK, (px, by + 9), 8, 2)
+            by += 28
+
+            # Failure pips row
+            surface.blit(self.fonts.small_bold.render("FAILURES:", True, BLOOD_BRIGHT), (text_x, by))
+            for i in range(3):
+                px = text_x + 108 + i * 28
+                filled = i < fail
+                pygame.draw.circle(surface, BLOOD_BRIGHT if filled else PANEL_INNER, (px, by + 9), 8)
+                pygame.draw.circle(surface, BLOOD_BRIGHT, (px, by + 9), 8, 2)
+            by += 32
+
+            # Prominent Last Roll Readout Box inside the Death Save modal
+            roll_box = pygame.Rect(text_x, by, box.right - text_x - 22, 46)
+            draw_stone_panel(surface, roll_box, bg=PANEL_RAISED, border=BORDER_IRON)
+            r_lines = wrap_text(last_roll, self.fonts.small_bold, roll_box.width - 16)[:2]
+            ry = roll_box.y + 6
+            r_col = EMERALD_OK if ("SUCCESS" in last_roll or "20" in last_roll) else (BLOOD_BRIGHT if "FAIL" in last_roll else TEXT_GOLD)
+            for rl in r_lines:
+                surface.blit(self.fonts.small_bold.render(rl, True, r_col), (roll_box.x + 10, ry))
+                ry += 18
+            by = roll_box.bottom + 10
+
+        opt_y = max(by + 14, (content_top + art.get_height() + 14) if art is not None else by + 14)
+        # Ensure options always fit cleanly inside box bottom
+        max_opt_start = box.bottom - options_block - 14
+        opt_y = min(opt_y, max_opt_start)
         for opt in prompt.options:
-            if opt_y + btn_h > box.bottom - 14:
+            if opt_y + btn_h > box.bottom - 10:
                 break
             btn = UIButton(
                 pygame.Rect(box.x + 22, opt_y, box.width - 44, btn_h),
@@ -372,14 +420,14 @@ class ModalRenderer:
                 opt.label,
                 enabled=opt.enabled,
                 hotkey=opt.key.upper(),
-                accent=BORDER_GOLD if opt.enabled else BORDER_IRON,
+                accent=(BLOOD_BRIGHT if is_death else BORDER_GOLD) if opt.enabled else BORDER_IRON,
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
             opt_y += btn_h + gap
 
     # -----------------------------------------------------------------------
-    # 5. Full-Screen Grimdark Cutscene / Death / Victory Plate
+    # 5. Full-Screen Grimdark Cutscene / Lore Scroll Viewer
     # -----------------------------------------------------------------------
 
     def draw_cutscene(
@@ -390,53 +438,57 @@ class ModalRenderer:
     ) -> None:
         self.buttons.clear()
         w, h = surface.get_size()
-        surface.fill((8, 7, 10))
+        surface.fill(BG_ABYSS)
 
-        box = pygame.Rect(42, 34, w - 84, h - 68)
-        draw_stone_panel(surface, box, bg=(16, 14, 20), border=BORDER_GOLD)
+        box = pygame.Rect(48, 36, w - 96, h - 72)
+        draw_stone_panel(surface, box, bg=(16, 14, 20), border=BORDER_GOLD, ornate=True)
 
-        title = self.fonts.title.render(cutscene.title, True, TEXT_GOLD)
-        surface.blit(title, (box.centerx - title.get_width() // 2, box.y + 18))
+        t_w = self.fonts.title.size(cutscene.title)[0]
+        draw_text_shadow(surface, self.fonts.title, cutscene.title, TEXT_GOLD, (box.centerx - t_w // 2, box.y + 18))
+        draw_divider(surface, box.x + 36, box.y + 62, box.width - 72, BORDER_GOLD)
 
-        content_top = box.y + 68
-        content_h = box.height - 134
-        text_x = box.x + 28
-        text_w = box.width - 56
+        content_top = box.y + 78
+        content_h = box.height - 150
+        text_x = box.x + 34
+        text_w = box.width - 68
 
-        # If grimdark artwork exists for this cutscene, display it prominently on the left
-        art = self.assets.get_artwork(cutscene.portrait, min(420, box.width // 2 - 30), content_h)
+        art = self.assets.get_artwork(cutscene.portrait, min(420, box.width // 2 - 40), content_h)
         if art is not None:
-            ar = pygame.Rect(box.x + 26, content_top + (content_h - art.get_height()) // 2, art.get_width(), art.get_height())
+            ar = pygame.Rect(box.x + 30, content_top + (content_h - art.get_height()) // 2, art.get_width(), art.get_height())
             surface.blit(art, ar.topleft)
             pygame.draw.rect(surface, BORDER_GOLD, ar, 2)
-            text_x = ar.right + 26
-            text_w = box.right - text_x - 26
+            text_x = ar.right + 30
+            text_w = box.right - text_x - 34
 
-        # Only replace raw ASCII death banner with grimdark caption; preserve 100% of NPC/story dialogue!
         body_text = cutscene.body
-        if art is not None and cutscene.cutscene_id == "death":
-            body_text = (
-                "The cold embrace of the Grim Reaper closes around your failing breath.\n\n"
-                "Your expedition into the depths of Sauengard has ended."
-            )
 
-        lines = wrap_text(body_text, self.fonts.body, text_w)
-        line_h = 22
-        max_lines = max(1, content_h // line_h)
+        # Clean recessed parchment-dark reading pane for lore legibility
+        pane = pygame.Rect(text_x - 12, content_top - 6, text_w + 24, content_h + 12)
+        draw_stone_panel(surface, pane, bg=PANEL_INNER, border=BORDER_IRON)
+
+        lines = wrap_text(body_text, self.fonts.lore, text_w - 14)
+        line_h = 26
+        max_lines = max(1, (content_h - 8) // line_h)
         max_scroll = max(0, len(lines) - max_lines)
         self.cutscene_scroll = max(0, min(max_scroll, self.cutscene_scroll))
-        ly = content_top
+        ly = content_top + 4
         for ln in lines[self.cutscene_scroll : self.cutscene_scroll + max_lines]:
-            surface.blit(self.fonts.body.render(ln, True, TEXT_BONE), (text_x, ly))
+            surface.blit(self.fonts.lore.render(ln, True, TEXT_BONE), (text_x + 2, ly))
             ly += line_h
 
         if max_scroll > 0:
-            scroll_hint = f"Scroll: Mouse Wheel or Up/Down ({self.cutscene_scroll + 1}/{max_scroll + 1})"
+            track = pygame.Rect(pane.right - 10, pane.y + 10, 4, pane.height - 20)
+            pygame.draw.rect(surface, (28, 25, 34), track, border_radius=2)
+            thumb_h = max(28, int(track.height * (max_lines / max(1, len(lines)))))
+            thumb_y = track.y + int((track.height - thumb_h) * (self.cutscene_scroll / max(1, max_scroll)))
+            pygame.draw.rect(surface, BORDER_GOLD, (track.x, thumb_y, track.width, thumb_h), border_radius=2)
+
+            scroll_hint = f"Scroll: Mouse Wheel or Up/Down  ({self.cutscene_scroll + 1}/{max_scroll + 1})"
             sh_surf = self.fonts.small_bold.render(scroll_hint, True, TEXT_GOLD)
-            surface.blit(sh_surf, (box.right - sh_surf.get_width() - 24, box.bottom - 44))
+            surface.blit(sh_surf, (box.right - sh_surf.get_width() - 30, box.bottom - 44))
 
         cont_btn = UIButton(
-            pygame.Rect(box.centerx - 130, box.bottom - 52, 260, 38),
+            pygame.Rect(box.centerx - 135, box.bottom - 54, 270, 40),
             "dismiss_cutscene",
             "Continue",
             hotkey="Space",

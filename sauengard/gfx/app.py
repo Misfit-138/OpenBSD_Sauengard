@@ -160,12 +160,13 @@ class SauengardApp:
                 show_automap=self.show_automap,
                 floating_fx=self.floating_fx,
             )
+            self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
 
-        # Overlays drawn above viewport/HUD
+        # Gameplay overlays anchor cleanly inside self.viewport so the right-hand Hero Sheet & Chronicle Log stay visible!
         if self.modals.grimoire_open:
-            self.modals.draw_grimoire(self.screen, self.engine, mouse_pos)
+            self.modals.draw_grimoire(self.screen, self.viewport, self.engine, mouse_pos)
         elif self.engine.mode == GameMode.PROMPT and self.engine.current_prompt is not None:
-            self.modals.draw_prompt(self.screen, self.engine.current_prompt, mouse_pos)
+            self.modals.draw_prompt(self.screen, self.viewport, self.engine.current_prompt, mouse_pos)
 
         pygame.display.flip()
 

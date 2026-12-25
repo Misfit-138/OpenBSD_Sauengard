@@ -101,6 +101,8 @@ def run_cli() -> None:
                 break
             _print_events(engine.town_action(cmd))
         elif engine.mode == GameMode.EXPLORING:
+            if engine.current_location_note:
+                print(f"  {engine.current_location_note}")
             cmd = input("[Dungeon] Move (W/A/S/D) (Q)uantum (H/G/V/C/P) (I)nv (Stay) (Quit): ").strip().lower()
             if cmd == "quit":
                 break

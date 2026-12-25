@@ -1,4 +1,4 @@
-"""Grimdark HUD: Hero stats, HP/Quantum bars, allies, monster plate, action bar, & scrollable log."""
+"""Cohesive grimdark HUD: Hero Sheet, 6-Stat Grid, Allies, Monster Card, Location Strip, & Chronicle Log."""
 
 from __future__ import annotations
 
@@ -9,40 +9,48 @@ from sauengard.core.events import GameMode
 from sauengard.gfx.assets import AssetManager
 from sauengard.gfx.ui_theme import (
     BLOOD_BRIGHT,
+    BLOOD_DARK,
     BLOOD_RED,
     BORDER_GOLD,
     BORDER_IRON,
+    EMERALD_OK,
     LOG_COLORS,
     NECRO_PURPLE,
     OVERAGE_GLOW,
     PANEL_DARK,
     PANEL_INNER,
+    PANEL_RAISED,
     POISON_GREEN,
     QUANTUM_BRIGHT,
+    QUANTUM_DARK,
     QUANTUM_VIOLET,
     TEXT_BONE,
     TEXT_GOLD,
     TEXT_MUTED,
+    TEXT_SOFT,
     FontSet,
     UIButton,
     draw_button,
+    draw_divider,
+    draw_resource_bar,
     draw_stone_panel,
+    draw_text_shadow,
     wrap_text,
 )
 
 
 class GameHUD:
-    """Renders the top status bar, right-side character/log panel, and bottom action bar."""
+    """Renders the top bar, right Hero/Chronicle sidebar, viewport location strip, and action bar."""
 
     def __init__(self, fonts: FontSet, assets: AssetManager) -> None:
         self.fonts = fonts
         self.assets = assets
         self.buttons: list[UIButton] = []
-        self.log_scroll_offset: int = 0  # lines scrolled up from bottom (0 = newest)
+        self.log_scroll_offset: int = 0
         self.log_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
 
     def scroll_log(self, delta_lines: int) -> None:
-        self.log_scroll_offset = max(0, min(180, self.log_scroll_offset + delta_lines))
+        self.log_scroll_offset = max(0, min(300, self.log_scroll_offset + delta_lines))
 
     def button_at(self, pos: tuple[int, int]) -> UIButton | None:
         for btn in self.buttons:
@@ -61,11 +69,11 @@ class GameHUD:
         show_automap: bool,
         mouse_pos: tuple[int, int],
     ) -> pygame.Rect:
-        """Draw the complete HUD and return the central dungeon viewport Rect."""
+        """Draw the cohesive HUD chrome and return the central dungeon viewport Rect."""
         self.buttons.clear()
-        top_h = 40
-        bottom_h = 68
-        sidebar_w = min(380, max(310, int(screen_w * 0.30)))
+        top_h = 44
+        bottom_h = 66
+        sidebar_w = min(430, max(360, int(screen_w * 0.33)))
 
         viewport = pygame.Rect(0, top_h, screen_w - sidebar_w, screen_h - top_h - bottom_h)
         top_rect = pygame.Rect(0, 0, screen_w, top_h)
@@ -77,6 +85,27 @@ class GameHUD:
         self._draw_action_bar(surface, bot_rect, engine, mouse_pos=mouse_pos)
         return viewport
 
+    def draw_location_banner(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> None:
+        """Draw a sleek translucent room/passage strip along the bottom edge of the dungeon viewport."""
+        if not engine.current_location_note or engine.mode != GameMode.EXPLORING:
+            return
+        # Top bar already shows Biome + (x, y), so strip the redundant bracket prefix for cleaner prose
+        note = engine.current_location_note
+        if note.startswith("[") and "] " in note:
+            note = note.split("] ", 1)[1]
+        lines = wrap_text(note, self.fonts.small, viewport.width - 46)[:2]
+        bar_h = 16 + len(lines) * 20
+        bar_rect = pygame.Rect(viewport.x + 10, viewport.bottom - bar_h - 8, viewport.width - 20, bar_h)
+        ov = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
+        ov.fill((14, 12, 19, 224))
+        surface.blit(ov, bar_rect.topleft)
+        pygame.draw.rect(surface, BORDER_IRON, bar_rect, 1, border_radius=4)
+        pygame.draw.rect(surface, BORDER_GOLD, (bar_rect.x + 1, bar_rect.y + 4, 3, bar_rect.height - 8), border_radius=1)
+        ly = bar_rect.y + 8
+        for ln in lines:
+            surface.blit(self.fonts.small.render(ln, True, TEXT_BONE), (bar_rect.x + 14, ly))
+            ly += 20
+
     def _draw_top_bar(
         self,
         surface: pygame.Surface,
@@ -87,7 +116,7 @@ class GameHUD:
         show_automap: bool,
         mouse_pos: tuple[int, int],
     ) -> None:
-        draw_stone_panel(surface, rect, bg=(16, 14, 20), border=BORDER_IRON)
+        draw_stone_panel(surface, rect, bg=(15, 13, 19), border=BORDER_IRON)
         p = engine.player
         if p is not None:
             if p.in_town:
@@ -96,15 +125,17 @@ class GameHUD:
                 loc = f"{engine.floor.name}  ({p.x}, {p.y})" if not engine.floor.is_pit else engine.floor.name
             else:
                 loc = f"Depth {p.dungeon_level}"
-            title_surf = self.fonts.body_bold.render(f"SAUENGARD  |  {loc}", True, TEXT_GOLD)
-            surface.blit(title_surf, (14, rect.y + 10))
+            draw_text_shadow(surface, self.fonts.body_bold, f"SAUENGARD   •   {loc}", TEXT_GOLD, (16, rect.y + 12))
 
-            gp_surf = self.fonts.small_bold.render(f"Gold: {p.gold} GP   Foes Slain: {p.vanquished_foes}", True, TEXT_BONE)
-            surface.blit(gp_surf, (rect.right - 465, rect.y + 12))
+            # Right-aligned gold & kills pill well clear of buttons
+            right_edge = rect.right - (270 if not p.in_town else 142)
+            stats_txt = f"Gold: {p.gold} GP   |   Foes Slain: {p.vanquished_foes}"
+            st_surf = self.fonts.small_bold.render(stats_txt, True, TEXT_BONE)
+            surface.blit(st_surf, (right_edge - st_surf.get_width(), rect.y + 13))
 
-        # Global Instant Mute Button (works in every mode!)
+        # Global Instant Mute Button
         mute_btn = UIButton(
-            rect=pygame.Rect(rect.right - 118, rect.y + 6, 108, 28),
+            rect=pygame.Rect(rect.right - 126, rect.y + 7, 114, 30),
             action_id="toggle_mute",
             label="UNMUTE" if muted else "MUTE",
             hotkey="M",
@@ -115,7 +146,7 @@ class GameHUD:
 
         if p is not None and not p.in_town:
             map_btn = UIButton(
-                rect=pygame.Rect(rect.right - 246, rect.y + 6, 120, 28),
+                rect=pygame.Rect(rect.right - 254, rect.y + 7, 120, 30),
                 action_id="toggle_map",
                 label="MAP ON" if show_automap else "MAP",
                 hotkey="Tab",
@@ -125,158 +156,194 @@ class GameHUD:
             draw_button(surface, map_btn, self.fonts, mouse_pos)
 
     def _draw_sidebar(self, surface: pygame.Surface, rect: pygame.Rect, engine: GameEngine) -> None:
-        draw_stone_panel(surface, rect, bg=PANEL_DARK, border=BORDER_IRON)
+        draw_stone_panel(surface, rect, bg=PANEL_DARK, border=BORDER_IRON, ornate=True)
         p = engine.player
         if p is None:
             return
 
-        x = rect.x + 12
-        w = rect.width - 24
-        y = rect.y + 10
+        x = rect.x + 14
+        w = rect.width - 28
+        y = rect.y + 12
 
-        # Hero Identity & Level
-        header = self.fonts.heading.render(f"{p.name}", True, TEXT_GOLD)
-        surface.blit(header, (x, y))
-        y += 24
-        sub = self.fonts.small.render(
-            f"Level {p.level} ({p.level}d{p.hit_dice})  |  QLv {p.quantum_level}  |  AC {p.armor_class}  |  XP {p.experience}",
-            True,
-            TEXT_BONE,
+        # Hero Identity Header
+        draw_text_shadow(surface, self.fonts.heading, p.name, TEXT_GOLD, (x, y))
+        lvl_txt = f"Lv {p.level} ({p.level}d{p.hit_dice})  •  QLv {p.quantum_level}  •  AC {p.armor_class}  •  XP {p.experience}"
+        surface.blit(self.fonts.small.render(lvl_txt, True, TEXT_SOFT), (x, y + 25))
+        y += 48
+
+        # Glossy Beveled HP & Quantum Resource Bars
+        hp_fill = OVERAGE_GLOW if p.hit_points > p.maximum_hit_points else BLOOD_RED
+        draw_resource_bar(
+            surface,
+            pygame.Rect(x, y, w, 24),
+            p.hit_points,
+            p.maximum_hit_points,
+            bg_color=BLOOD_DARK,
+            fill_color=hp_fill,
+            label=f"HP   {p.hit_points} / {p.maximum_hit_points}",
+            font=self.fonts.small_bold,
         )
-        surface.blit(sub, (x, y))
-        y += 22
+        y += 30
 
-        # HP Bar (with golden glow when player has fountain HP overage!)
-        hp_ratio = max(0.0, min(1.0, p.hit_points / max(1, p.maximum_hit_points)))
-        hp_rect = pygame.Rect(x, y, w, 20)
-        pygame.draw.rect(surface, (28, 12, 16), hp_rect, border_radius=3)
-        fill_col = OVERAGE_GLOW if p.hit_points > p.maximum_hit_points else BLOOD_RED
-        pygame.draw.rect(surface, fill_col, (x, y, int(w * hp_ratio), 20), border_radius=3)
-        pygame.draw.rect(surface, BORDER_IRON, hp_rect, 1, border_radius=3)
-        hp_lbl = self.fonts.small_bold.render(f"HP: {p.hit_points} / {p.maximum_hit_points}", True, TEXT_BONE)
-        surface.blit(hp_lbl, (x + 8, y + 2))
-        y += 25
+        draw_resource_bar(
+            surface,
+            pygame.Rect(x, y, w, 22),
+            p.quantum_units,
+            p.maximum_quantum_units,
+            bg_color=QUANTUM_DARK,
+            fill_color=QUANTUM_VIOLET,
+            label=f"Quantum Units   {p.quantum_units} / {p.maximum_quantum_units}",
+            font=self.fonts.small_bold,
+        )
+        y += 28
 
-        # Quantum Units Bar
-        qu_ratio = max(0.0, min(1.0, p.quantum_units / max(1, p.maximum_quantum_units)))
-        qu_rect = pygame.Rect(x, y, w, 18)
-        pygame.draw.rect(surface, (20, 14, 34), qu_rect, border_radius=3)
-        pygame.draw.rect(surface, QUANTUM_VIOLET, (x, y, int(w * qu_ratio), 18), border_radius=3)
-        pygame.draw.rect(surface, BORDER_IRON, qu_rect, 1, border_radius=3)
-        qu_lbl = self.fonts.small_bold.render(f"Quantum Units: {p.quantum_units} / {p.maximum_quantum_units}", True, TEXT_BONE)
-        surface.blit(qu_lbl, (x + 8, y + 1))
-        y += 24
+        # Clean 2x3 Stat Card Grid
+        stat_pairs = (
+            ("STR", p.strength, p.strength_modifier),
+            ("DEX", p.dexterity, p.dexterity_modifier),
+            ("CON", p.constitution, p.constitution_modifier),
+            ("INT", p.intelligence, p.intelligence_modifier),
+            ("WIS", p.wisdom, p.wisdom_modifier),
+            ("CHA", p.charisma, p.charisma_modifier),
+        )
+        col_gap = 6
+        card_w = (w - col_gap * 2) // 3
+        card_h = 24
+        for idx, (lbl, val, mod) in enumerate(stat_pairs):
+            row, col = divmod(idx, 3)
+            cx = x + col * (card_w + col_gap)
+            cy = y + row * (card_h + 5)
+            card_r = pygame.Rect(cx, cy, card_w, card_h)
+            pygame.draw.rect(surface, PANEL_RAISED, card_r, border_radius=3)
+            pygame.draw.rect(surface, (52, 47, 56), card_r, 1, border_radius=3)
+            surface.blit(self.fonts.micro.render(lbl, True, TEXT_MUTED), (cx + 6, cy + 5))
+            v_str = f"{val} ({mod:+d})"
+            v_col = TEXT_GOLD if mod > 0 else (BLOOD_BRIGHT if mod < 0 else TEXT_BONE)
+            v_surf = self.fonts.micro.render(v_str, True, v_col)
+            surface.blit(v_surf, (card_r.right - v_surf.get_width() - 6, cy + 5))
+        y += card_h * 2 + 12
 
-        # Core 6 Ability Scores (compact 2-row grid)
-        stat_row1 = f"STR {p.strength}({p.strength_modifier:+d})  DEX {p.dexterity}({p.dexterity_modifier:+d})  CON {p.constitution}({p.constitution_modifier:+d})"
-        stat_row2 = f"INT {p.intelligence}({p.intelligence_modifier:+d})  WIS {p.wisdom}({p.wisdom_modifier:+d})  CHA {p.charisma}({p.charisma_modifier:+d})"
-        surface.blit(self.fonts.mono.render(stat_row1, True, TEXT_MUTED), (x, y))
-        y += 16
-        surface.blit(self.fonts.mono.render(stat_row2, True, TEXT_MUTED), (x, y))
-        y += 18
+        # Compact Gear Line
+        gear_line = f"{p.wielded_weapon.name} (+{p.wielded_weapon.damage_bonus}/+{p.wielded_weapon.to_hit_bonus})  •  {p.armor.name}"
+        surface.blit(self.fonts.small.render(gear_line[:52], True, TEXT_SOFT), (x, y))
+        y += 20
 
-        # Equipped summary
-        wpn = self.fonts.small.render(f"Weapon: {p.wielded_weapon.summary()}", True, TEXT_BONE)
-        arm = self.fonts.small.render(f"Armor: {p.armor.name} | Shd: {p.shield.name}", True, TEXT_MUTED)
-        surface.blit(wpn, (x, y))
-        y += 16
-        surface.blit(arm, (x, y))
-        y += 18
-
-        # Active Buff / Affliction Badges
+        # Status & Ring Pills
         badges: list[tuple[str, tuple[int, int, int]]] = []
         if p.poisoned:
             badges.append((f"POISON {p.poisoned_turns}/{p.dot_turns}", POISON_GREEN))
         if p.necrotic:
-            badges.append((f"NECROTIC {p.necrotic_turns}/{p.dot_turns}", NECRO_PURPLE))
+            badges.append((f"NECRO {p.necrotic_turns}/{p.dot_turns}", NECRO_PURPLE))
         if p.quantum_strength_effect:
             badges.append(("Q-STR 2x", BLOOD_BRIGHT))
         elif p.potion_of_strength_effect:
-            badges.append(("P-STR 1.33x", (235, 155, 75)))
+            badges.append(("P-STR 1.33x", (238, 158, 76)))
         if p.protection_effect:
             badges.append((f"PROT +{p.protection_effect_value}", TEXT_GOLD))
         if p.ring_of_reg.regenerate > 0:
-            badges.append((f"REGEN +{p.ring_of_reg.regenerate}", (110, 215, 130)))
+            badges.append((f"REGEN +{p.ring_of_reg.regenerate}", EMERALD_OK))
         if p.ring_of_prot.protect > 0:
             badges.append((f"RING +{p.ring_of_prot.protect}", QUANTUM_BRIGHT))
 
         if badges:
             bx = x
             for text, col in badges:
-                bw = self.fonts.small_bold.size(text)[0] + 10
+                bw = self.fonts.micro.size(text)[0] + 12
                 if bx + bw > x + w:
                     bx = x
-                    y += 20
-                pill = pygame.Rect(bx, y, bw, 18)
-                pygame.draw.rect(surface, (32, 28, 38), pill, border_radius=3)
+                    y += 22
+                pill = pygame.Rect(bx, y, bw, 19)
+                pygame.draw.rect(surface, PANEL_INNER, pill, border_radius=3)
                 pygame.draw.rect(surface, col, pill, 1, border_radius=3)
-                surface.blit(self.fonts.small_bold.render(text, True, col), (bx + 5, y + 1))
+                surface.blit(self.fonts.micro.render(text, True, col), (bx + 6, y + 2))
                 bx += bw + 6
-            y += 24
+            y += 25
 
-        # Recruited Allies (Bug 5 fixed: renders every active ally independently!)
+        # Recruited Allies (Bug 5 fixed — every active ally shown independently!)
         allies = p.active_allies()
         if allies:
-            surface.blit(self.fonts.small_bold.render("ALLIES:", True, TEXT_GOLD), (x, y))
+            surface.blit(self.fonts.micro.render("COMPANIONS", True, TEXT_GOLD), (x, y))
             y += 17
             for ally in allies:
                 st_txt = "RETREATING" if ally.retreating else f"HP {ally.hit_points}/{ally.maximum_hit_points}  AC {ally.armor_class}"
                 col = TEXT_MUTED if ally.retreating else TEXT_BONE
-                surface.blit(self.fonts.small.render(f"  {ally.name}: {st_txt}", True, col), (x, y))
-                y += 16
+                surface.blit(self.fonts.small.render(f"• {ally.name}: {st_txt}", True, col), (x + 4, y))
+                y += 18
             y += 4
 
-        # Active Combat Monster Plate (preserves original rule: shows AC/HD/tags, hides raw HP)
+        # Active Enemy Combat Card
         if engine.mode == GameMode.COMBAT and engine.active_monster is not None:
             m = engine.active_monster
-            m_lines = [
-                f"{m.display_name}{' [UNDEAD]' if m.undead else ''}",
-                f"Challenge Lv {m.level}  |  AC {m.armor_class}  |  {m.number_of_hd}d{m.hit_dice}",
+            m_rows: list[tuple[str, tuple[int, int, int]]] = [
+                (f"Challenge Lv {m.level}   •   AC {m.armor_class}   •   {m.number_of_hd}d{m.hit_dice}", TEXT_BONE)
             ]
             if m.immunities:
-                m_lines.append("Imm: " + ", ".join(m.immunities))
+                m_rows.append(("Immune: " + ", ".join(m.immunities), (235, 130, 130)))
             if m.resistances:
-                m_lines.append("Res: " + ", ".join(m.resistances))
+                m_rows.append(("Resist: " + ", ".join(m.resistances), (235, 185, 110)))
             if m.vulnerabilities:
-                m_lines.append("Vuln: " + ", ".join(m.vulnerabilities))
+                m_rows.append(("Vulnerable: " + ", ".join(m.vulnerabilities), EMERALD_OK))
 
-            plate_h = 14 + len(m_lines) * 16
+            plate_h = 34 + len(m_rows) * 19
             plate = pygame.Rect(x, y, w, plate_h)
-            draw_stone_panel(surface, plate, bg=(36, 16, 22), border=BLOOD_BRIGHT)
-            my = y + 7
-            for idx, line in enumerate(m_lines):
-                c = BLOOD_BRIGHT if idx == 0 else TEXT_BONE
-                fnt = self.fonts.small_bold if idx == 0 else self.fonts.small
-                surface.blit(fnt.render(line[:48], True, c), (x + 8, my))
-                my += 16
-            y += plate_h + 8
+            draw_stone_panel(surface, plate, bg=(36, 15, 20), border=BLOOD_BRIGHT)
+            hdr_txt = f"{m.display_name}{'  [UNDEAD]' if m.undead else ''}"
+            draw_text_shadow(surface, self.fonts.body_bold, hdr_txt, BLOOD_BRIGHT, (x + 10, y + 7))
+            my = y + 30
+            for txt, col in m_rows:
+                surface.blit(self.fonts.small.render(txt[:48], True, col), (x + 10, my))
+                my += 19
+            y += plate_h + 10
 
-        # Scrollable Combat & Adventure Log
-        log_h = max(80, rect.bottom - y - 10)
+        draw_divider(surface, x, y + 2, w)
+        y += 10
+        surface.blit(self.fonts.micro.render("CHRONICLE  (scroll with mouse wheel)", True, TEXT_MUTED), (x, y))
+        y += 18
+
+        # High-Legibility Chronicle Log (14px sans, 20px line height, 7px entry gap, left accent stripe)
+        log_h = max(100, rect.bottom - y - 12)
         self.log_rect = pygame.Rect(x, y, w, log_h)
         draw_stone_panel(surface, self.log_rect, bg=PANEL_INNER, border=BORDER_IRON)
 
-        wrapped_rows: list[tuple[str, tuple[int, int, int]]] = []
-        for entry in engine.log_history[-100:]:
+        inner_w = w - 28  # Reserve room for left accent bar & right scrollbar
+        # Flatten entries into visual rows carrying entry index + category color
+        # (entry_id == -1 denotes a blank separator row between distinct log entries)
+        visual_rows: list[tuple[str, tuple[int, int, int], int]] = []
+        for e_idx, entry in enumerate(engine.log_history[-80:]):
             col = LOG_COLORS.get(entry.category, TEXT_BONE)
-            for ln in wrap_text(entry.text, self.fonts.small, w - 18):
-                wrapped_rows.append((ln, col))
+            wrapped = wrap_text(entry.text, self.fonts.small, inner_w)
+            for ln in wrapped:
+                visual_rows.append((ln, col, e_idx))
+            visual_rows.append(("", col, -1))  # Clean breathing space between entries
 
-        line_h = 17
+        line_h = 20
         max_visible = max(1, (log_h - 14) // line_h)
-        max_scroll = max(0, len(wrapped_rows) - max_visible)
+        max_scroll = max(0, len(visual_rows) - max_visible)
         self.log_scroll_offset = min(self.log_scroll_offset, max_scroll)
 
-        end_idx = len(wrapped_rows) - self.log_scroll_offset
+        end_idx = len(visual_rows) - self.log_scroll_offset
         start_idx = max(0, end_idx - max_visible)
-        ly = self.log_rect.y + 7
-        for ln, col in wrapped_rows[start_idx:end_idx]:
-            surface.blit(self.fonts.small.render(ln, True, col), (self.log_rect.x + 8, ly))
+        visible_slice = visual_rows[start_idx:end_idx]
+        ly = self.log_rect.y + 8
+        for i, (ln, col, e_idx) in enumerate(visible_slice):
+            if ln:
+                # Draw one continuous 3px category accent bar spanning the entire log entry
+                same_prev = (i > 0 and visible_slice[i - 1][2] == e_idx)
+                same_next = (i + 1 < len(visible_slice) and visible_slice[i + 1][2] == e_idx)
+                bar_top = ly if same_prev else ly + 3
+                bar_bot = (ly + line_h) if same_next else (ly + 16)
+                pygame.draw.rect(surface, col, (self.log_rect.x + 8, bar_top, 3, max(4, bar_bot - bar_top)))
+                surface.blit(self.fonts.small.render(ln, True, col), (self.log_rect.x + 17, ly))
             ly += line_h
 
-        if self.log_scroll_offset > 0:
-            ind = self.fonts.small.render(f"▲ scrolled +{self.log_scroll_offset}", True, TEXT_GOLD)
-            surface.blit(ind, (self.log_rect.right - ind.get_width() - 8, self.log_rect.y + 4))
+        # Crisp Scrollbar Track & Thumb
+        if max_scroll > 0:
+            track = pygame.Rect(self.log_rect.right - 9, self.log_rect.y + 8, 4, log_h - 16)
+            pygame.draw.rect(surface, (28, 25, 34), track, border_radius=2)
+            thumb_h = max(22, int(track.height * (max_visible / max(1, len(visual_rows)))))
+            scroll_frac = 1.0 - (self.log_scroll_offset / max(1, max_scroll))
+            thumb_y = track.y + int((track.height - thumb_h) * scroll_frac)
+            pygame.draw.rect(surface, BORDER_GOLD, (track.x, thumb_y, track.width, thumb_h), border_radius=2)
 
     def _draw_action_bar(
         self,
@@ -286,45 +353,51 @@ class GameHUD:
         *,
         mouse_pos: tuple[int, int],
     ) -> None:
-        draw_stone_panel(surface, rect, bg=(18, 16, 22), border=BORDER_IRON)
+        draw_stone_panel(surface, rect, bg=(16, 14, 20), border=BORDER_IRON)
         p = engine.player
         if p is None:
             return
 
-        y = rect.y + 16
+        y = rect.y + 14
         x = rect.x + 12
 
         if engine.mode == GameMode.COMBAT:
             can_evade = (not p.has_allies()) and (engine.active_monster is not None and not engine.active_monster.is_boss)
             specs = [
-                ("combat_attack", "MELEE", "F", True, BLOOD_BRIGHT, 108),
-                ("open_grimoire", "QUANTUM", "Q", p.quantum_units > 0, QUANTUM_BRIGHT, 122),
-                ("combat_evade", "EVADE", "E", can_evade, BORDER_IRON, 98),
-                ("use_h", f"Heal({p.potions_of_healing})", "H", p.potions_of_healing > 0, (95, 190, 115), 104),
-                ("use_g", f"Str({p.potions_of_strength})", "G", p.potions_of_strength > 0, (215, 130, 65), 94),
-                ("use_v", f"Anti({p.antidotes})", "V", p.antidotes > 0 and p.poisoned, POISON_GREEN, 96),
-                ("use_c", f"Elix({p.elixirs})", "C", p.elixirs > 0 and p.necrotic, NECRO_PURPLE, 94),
+                ("combat_attack", "Melee", "F", True, BLOOD_BRIGHT, 108),
+                ("open_grimoire", "Quantum", "Q", p.quantum_units > 0, QUANTUM_BRIGHT, 120),
+                ("combat_evade", "Evade", "E", can_evade, BORDER_IRON, 98),
+                ("use_h", f"Heal ({p.potions_of_healing})", "H", p.potions_of_healing > 0, EMERALD_OK, 114),
+                ("use_g", f"Str ({p.potions_of_strength})", "G", p.potions_of_strength > 0, (220, 138, 70), 100),
+                ("use_v", f"Anti ({p.antidotes})", "V", p.antidotes > 0 and p.poisoned, POISON_GREEN, 102),
+                ("use_c", f"Elix ({p.elixirs})", "C", p.elixirs > 0 and p.necrotic, NECRO_PURPLE, 100),
             ]
         elif engine.mode == GameMode.EXPLORING:
             specs = [
-                ("open_grimoire", "QUANTUM", "Q", p.quantum_units > 0, QUANTUM_BRIGHT, 118),
-                ("open_equip", "GEAR", "I", True, BORDER_GOLD, 90),
-                ("wait_turn", "WAIT", "Spc", True, BORDER_IRON, 104),
-                ("use_h", f"Heal({p.potions_of_healing})", "H", p.potions_of_healing > 0, (95, 190, 115), 98),
-                ("use_g", f"Str({p.potions_of_strength})", "G", p.potions_of_strength > 0, (215, 130, 65), 90),
-                ("use_v", f"Anti({p.antidotes})", "V", p.antidotes > 0 and p.poisoned, POISON_GREEN, 92),
-                ("use_c", f"Elix({p.elixirs})", "C", p.elixirs > 0 and p.necrotic, NECRO_PURPLE, 90),
-                ("use_p", f"Portal({p.town_portals})", "P", p.town_portals > 0, (110, 200, 235), 112),
+                ("open_grimoire", "Quantum", "Q", p.quantum_units > 0, QUANTUM_BRIGHT, 116),
+                ("open_equip", "Gear", "I", True, BORDER_GOLD, 92),
+                ("wait_turn", "Wait", "Spc", True, BORDER_IRON, 98),
+                ("use_h", f"Heal ({p.potions_of_healing})", "H", p.potions_of_healing > 0, EMERALD_OK, 108),
+                ("use_g", f"Str ({p.potions_of_strength})", "G", p.potions_of_strength > 0, (220, 138, 70), 96),
+                ("use_v", f"Anti ({p.antidotes})", "V", p.antidotes > 0 and p.poisoned, POISON_GREEN, 98),
+                ("use_c", f"Elix ({p.elixirs})", "C", p.elixirs > 0 and p.necrotic, NECRO_PURPLE, 96),
+                ("use_p", f"Portal ({p.town_portals})", "P", p.town_portals > 0, (118, 206, 238), 116),
             ]
         else:
-            hint = self.fonts.small.render("WASD / Arrows or Left-Click to move (4-way cardinal)  |  M = Global Mute", True, TEXT_MUTED)
-            surface.blit(hint, (x, rect.y + 24))
+            if engine.mode == GameMode.TOWN:
+                hint_txt = "Click a destination or press its hotkey (E / T / B / C / I / S)   •   M = Global Instant Mute"
+            elif engine.mode == GameMode.PROMPT:
+                hint_txt = "Click an option above or press its hotkey   •   M = Global Instant Mute"
+            else:
+                hint_txt = "WASD / Arrows or Left-Click to explore (4-way cardinal)   •   M = Global Instant Mute"
+            hint = self.fonts.small.render(hint_txt, True, TEXT_MUTED)
+            surface.blit(hint, (x, rect.y + 23))
             return
 
         for aid, lbl, hk, en, acc, bw in specs:
             if x + bw > rect.right - 8:
                 break
-            btn = UIButton(pygame.Rect(x, y, bw, 36), aid, lbl, enabled=en, hotkey=hk, accent=acc)
+            btn = UIButton(pygame.Rect(x, y, bw, 38), aid, lbl, enabled=en, hotkey=hk, accent=acc)
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
-            x += bw + 8
+            x += bw + 7

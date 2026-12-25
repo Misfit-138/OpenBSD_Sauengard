@@ -117,9 +117,13 @@ class GameEngine:
         self._cutscene_after: Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]] | None = None
         self._return_mode: GameMode = GameMode.TOWN
 
-        # Death save counters
+        # Death save counters & last roll summary (shown live inside Death Save modal)
         self._ds_successes: int = 0
         self._ds_failures: int = 0
+        self._ds_last_roll: str = ""
+
+        # Live room/corridor banner text (displayed cleanly in HUD without spamming the Chronicle Log)
+        self.current_location_note: str = ""
 
         # Persistent recent adventure log (last 200 entries)
         self.log_history: list[LogEvent] = []
@@ -197,6 +201,15 @@ class GameEngine:
         meta = self.data.lore_data["cutscenes"][cutscene_id]
         if custom_body is not None:
             body = custom_body
+        elif meta.get("dialogue"):
+            raw = str(meta["dialogue"])
+            pname = self.player.name if self.player else "Adventurer"
+            wname = self.player.wielded_weapon.name if self.player else "weapon"
+            body = (
+                raw.replace("{player_name}", pname)
+                .replace("{weapon_name}", wname)
+                .replace("{orientation}", "shadows ahead")
+            )
         else:
             body = self.data.read_lore_file(meta["text_file"])
             if "secondary_text_file" in meta:
@@ -415,7 +428,7 @@ class GameEngine:
         else:
             events.append(LogEvent(floor.intro, "lore"))
 
-        events.append(LogEvent(describe_location(self.data, floor, p.x, p.y), "info"))
+        self.current_location_note = describe_location(self.data, floor, p.x, p.y)
         return self._finish(events)
 
     def open_tavern(self) -> StepResult:
@@ -853,8 +866,7 @@ class GameEngine:
         if not triggered_combat_or_prompt and self.mode == GameMode.EXPLORING and self.current_cutscene is None:
             events.extend(self._check_osr_wandering_monster(floor, noise=False))
 
-        if self.mode == GameMode.EXPLORING and self.current_cutscene is None:
-            events.append(LogEvent(describe_location(self.data, floor, p.x, p.y), "info"))
+        self.current_location_note = describe_location(self.data, floor, p.x, p.y)
         return self._finish(events)
 
     def wait_turn(self) -> StepResult:
@@ -1952,6 +1964,7 @@ class GameEngine:
     def _begin_death_saves(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         self._ds_successes = 0
         self._ds_failures = 0
+        self._ds_last_roll = "Awaiting first Death Saving Throw..."
         self._show_death_save_prompt()
         return [LogEvent("You collapse to the cold stone! Roll Death Saving Throws to cling to life!", "warning")]
 
@@ -1960,12 +1973,16 @@ class GameEngine:
             kind="death_save",
             title="On the Brink of Death",
             body=(
-                f"You lie bleeding in the dark.\n"
-                f"Death Saves — Successes: {self._ds_successes}/3 | Failures: {self._ds_failures}/3\n"
-                f"Roll 1d20: 10+ succeeds, Nat 20 revives instantly, Nat 1 counts as 2 failures."
+                "You lie bleeding on the cold stone.\n"
+                "Roll 1d20: 10+ succeeds, Nat 20 revives at 1 HP, Nat 1 counts as 2 failures."
             ),
             portrait="cutscene.grim_reaper",
             options=[PromptOption("r", "Roll Death Saving Throw (1d20)")],
+            context={
+                "successes": self._ds_successes,
+                "failures": self._ds_failures,
+                "last_roll": self._ds_last_roll,
+            },
         )
 
         def _handle(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
@@ -1973,6 +1990,7 @@ class GameEngine:
             status, self._ds_successes, self._ds_failures, log = roll_death_save(
                 self._ds_successes, self._ds_failures, self.rng
             )
+            self._ds_last_roll = log.text
             events: list[LogEvent | AudioEvent | CombatFxEvent] = [log]
             if status == "revived":
                 self.player.hit_points = 1

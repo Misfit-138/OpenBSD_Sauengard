@@ -123,13 +123,18 @@ class DungeonRenderer:
 
         floor = engine.floor
         p = engine.player
-        _, bcfg = engine.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
+        in_pit = floor.is_pit or p.in_a_pit
+        active_biome_id, bcfg = engine.data.biome_for_floor(floor.level, in_pit=in_pit)
         pal = bcfg["palette"]
         ts = self.ts
 
         old_clip = surface.get_clip()
         surface.set_clip(viewport)
-        surface.fill(tuple(pal["bg"]), viewport)
+        backdrop = self.assets.get_backdrop(active_biome_id, viewport.width, viewport.height)
+        if backdrop is not None:
+            surface.blit(backdrop, viewport.topleft)
+        else:
+            surface.fill(tuple(pal["bg"]), viewport)
 
         visible = engine.visible_tiles
         explored = engine.explored_set()
@@ -157,7 +162,7 @@ class DungeonRenderer:
 
                 sx, sy = self.tile_to_screen(viewport, tx, ty)
                 if floor.is_walkable(tx, ty):
-                    tile_surf = self.assets.get_floor_tile(floor.biome_id, variant=(tx + ty))
+                    tile_surf = self.assets.get_floor_tile(active_biome_id, variant=(tx + ty))
                     surface.blit(tile_surf, (sx, sy))
                     # Cast heavy top-edge shadow from any solid wall directly north
                     if ty > 0 and not floor.is_walkable(tx, ty - 1):
@@ -166,7 +171,7 @@ class DungeonRenderer:
                         surface.blit(sh, (sx, sy))
                 else:
                     has_floor_below = (ty + 1 < floor.height) and floor.is_walkable(tx, ty + 1)
-                    wall_surf = self.assets.get_wall_tile(floor.biome_id, has_floor_below=has_floor_below)
+                    wall_surf = self.assets.get_wall_tile(active_biome_id, has_floor_below=has_floor_below)
                     surface.blit(wall_surf, (sx, sy))
 
                 # Distance-based torchlight darkening for claustrophobic dread

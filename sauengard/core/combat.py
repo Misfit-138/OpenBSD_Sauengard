@@ -402,7 +402,7 @@ def attempt_evade(player: PlayerState, monster: MonsterInstance, rng: DiceRoller
     if player.has_allies():
         return False, LogEvent("You cannot abandon your allies mid-battle!", "warning")
     if monster.is_boss:
-        return False, LogEvent(f"There is no escaping {monster.display_name}!", "warning")
+        return False, LogEvent(f"There is no escaping {monster.named_ref}!", "warning")
 
     p_roll = rng.d20()
     evade_total = p_roll + player.dexterity_modifier + player.stealth + player.acumen + (player.acumen if player.level > 3 else 0)

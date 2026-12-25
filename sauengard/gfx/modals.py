@@ -408,7 +408,8 @@ class ModalRenderer:
         # Dynamically calculate crisp modal height so short prompts aren't giant empty slabs
         art = self.assets.get_artwork(prompt.portrait, 165, 215) if prompt.portrait else None
         text_w = box_w - 48 - ((art.get_width() + 20) if art is not None else 0)
-        body_lines = wrap_text(prompt.body, self.fonts.body, text_w)[:8]
+        max_body = 12 if len(prompt.options) <= 2 else 10
+        body_lines = wrap_text(prompt.body, self.fonts.body, text_w)[:max_body]
 
         btn_h = 36 if len(prompt.options) > 6 else 40
         gap = 7

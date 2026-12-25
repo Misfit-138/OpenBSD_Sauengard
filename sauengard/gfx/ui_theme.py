@@ -61,6 +61,7 @@ LOG_COLORS: dict[str, tuple[int, int, int]] = {
     "loot": (244, 208, 106),
     "lore": (224, 202, 168),
     "warning": (246, 142, 86),
+    "encounter": (255, 62, 68),
     "system": (144, 196, 228),
 }
 

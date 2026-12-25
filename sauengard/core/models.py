@@ -361,6 +361,15 @@ class MonsterInstance:
         return self.proper_name if self.proper_name and self.proper_name != "None" else self.name
 
     @property
+    def named_ref(self) -> str:
+        """Grammatically natural prose reference ('the Ghoul' vs 'Queen Jannbrielle the Wicked')."""
+        if self.proper_name and self.proper_name != "None":
+            return self.proper_name
+        if self.name.lower().startswith("the "):
+            return self.name
+        return f"the {self.name}"
+
+    @property
     def evil_bonus(self) -> int:
         if self.evil_bonus_override is not None:
             return self.evil_bonus_override

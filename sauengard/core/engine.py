@@ -1384,34 +1384,177 @@ class GameEngine:
 
         return events, triggered
 
-    def _open_treasure_chest(self, *, quantum: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    def _stat_gut_feeling(self, stat_value: int, *, aspect: str = "mind") -> str:
+        """Return randomized, grimdark diegetic intuition scaled to a hero's stat.
+
+        Replaces awkward mechanical spoilers (like 'd20 > 12' or 'INT > 14') with
+        evocative OSR instincts that dynamically reflect how formidable the hero is.
+        """
+        if aspect == "might":
+            if stat_value <= 9:
+                pool = (
+                    "The dark masonry looks unforgivingly thick — forcing it could be very risky.",
+                    "Your arms ache just measuring the obsidian mass; breaking it looks perilous.",
+                    "This monolith demands brute strength you may not have to spare.",
+                )
+            elif stat_value <= 13:
+                pool = (
+                    "The stone is stubborn and heavy — smashing it might work, though it could be risky.",
+                    "With a hard blow you might crack it, though the clamor could draw grim attention.",
+                    "You judge you have a fighting chance of shattering the slab, if fortune holds.",
+                )
+            elif stat_value <= 16:
+                pool = (
+                    "You test the heft of your grip — with your strength, this slab looks ready to splinter.",
+                    "The heavy stone holds little terror for arms as strong as yours, noisy though it will be.",
+                    "A single thunderous strike from you could likely reduce this stonework to rubble.",
+                )
+            else:
+                pool = (
+                    "To your immense strength, this obsidian slab feels no sturdier than dry bone.",
+                    "You could shatter this unholy stone with contemptuous ease, whatever stirs in the dark.",
+                )
+        elif aspect == "luck":
+            pool = (
+                "The loose jewels glitter in hair-trigger iron settings — prying them could be risky.",
+                "A cold chill warns that disturbed royal relics rarely surrender their wealth quietly.",
+                "Something unseen seems to watch the gems; greedy fingers may pay a steep price.",
+                "The jewels look tempting, yet a faint tremor in the stone hints this could be risky.",
+            )
+        else:  # "mind" — INT / WIS arcane & ward intuition
+            if stat_value <= 9:
+                pool = (
+                    "The ancient sigils swim before your eyes — meddling here could be very risky.",
+                    "A cold knot twists in your gut; these wards feel treacherous and far beyond your ken.",
+                    "Every instinct warns you off — one careless move could awaken something lethal.",
+                )
+            elif stat_value <= 13:
+                pool = (
+                    "You catch fragments of the ward's pattern, though a single slip could be risky.",
+                    "The markings are cunning and hazardous, yet not wholly beyond a careful eye.",
+                    "Your instincts whisper caution — cleverness might prevail, or rouse the dead.",
+                )
+            elif stat_value <= 16:
+                pool = (
+                    "Your keen mind traces the flow of the ancient ward — dangerous, yet well within your grasp.",
+                    "Sharp instincts cut through the gloom; you feel confident you can outwit this mechanism.",
+                    "The glyphs yield their logic to your practiced eye, though arrogance kills down here.",
+                )
+            else:
+                pool = (
+                    "Such crude wards barely veil their secrets from a mind as formidable as yours.",
+                    "You read the occult currents like an open ledger — few could match your command here.",
+                )
+        return self.rng.choice(pool)
+
+    def _queue_outcome_prompt(
+        self,
+        title: str,
+        lines: list[str],
+        *,
+        kind: str = "outcome",
+        front: bool = False,
+    ) -> None:
+        """Queue a clean summary modal so spoils & dungeon outcomes appear in BOTH viewport and Chronicle."""
+        body = "\n".join(ln for ln in lines if ln is not None).strip()
+        if not body:
+            return
+
+        def _open() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            prompt = PendingPrompt(
+                kind=kind,
+                title=title,
+                body=body,
+                options=[PromptOption("c", "Continue")],
+                allow_cancel=True,
+            )
+
+            def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                self._clear_prompt()
+                return []
+
+            self._set_prompt(prompt, _handle)
+            return []
+
+        if front:
+            self._post_prompt_queue.appendleft(_open)
+        else:
+            self._post_prompt_queue.append(_open)
+
+    def _describe_found_items(
+        self, items: list[Item]
+    ) -> tuple[list[LogEvent], list[str], list[Item]]:
+        """Apply auto-looted items, returning (log_events, modal_summary_lines, equip_prompt_items)."""
+        assert self.player is not None
+        logs: list[LogEvent] = []
+        summaries: list[str] = []
+        equip_items: list[Item] = []
+        for it in items:
+            needs_prompt, auto_logs = apply_found_item_auto(self.player, it)
+            logs.extend(auto_logs)
+            if needs_prompt:
+                equip_items.append(it)
+                summaries.append(f"{it.summary()} (equip choice next)")
+            else:
+                for lg in auto_logs:
+                    summaries.append(lg.text)
+        return logs, summaries, equip_items
+
+    def _open_treasure_chest(
+        self,
+        *,
+        quantum: bool,
+        header_note: str = "",
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
         gold = self.rng.d20() * p.dungeon_level + 1
         p.gold += gold
         label = "Quantum Treasure Chest" if quantum else "Treasure Chest"
+        claim_line = f"You open the {label} and claim {gold} GP!"
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
-            LogEvent(f"You open the {label} and claim {gold} GP!", "loot")
+            LogEvent(claim_line, "loot")
         ]
+
+        modal_lines: list[str] = []
+        if header_note:
+            modal_lines.append(header_note)
+            modal_lines.append("")
+        modal_lines.append(claim_line)
+
         dc = int(self.data.rules["loot"]["chest_loot_dc"])
         bonus = int(self.data.rules["loot"]["quantum_chest_level_bonus"]) if quantum else 0
         drops = roll_loot_drops(self.data, p, self.rng, loot_dc=dc, level_bonus=bonus)
         if not drops:
-            events.append(LogEvent("Only cobwebs and dust remain beside the coins.", "info"))
+            empty_line = "Only cobwebs and dust remain beside the coins."
+            events.append(LogEvent(empty_line, "info"))
+            modal_lines.append("")
+            modal_lines.append(empty_line)
+            self._queue_outcome_prompt(f"{label} Opened!", modal_lines, kind="chest_outcome")
         else:
-            events.extend(self._process_loot_items(drops))
+            item_logs, item_summaries, equip_items = self._describe_found_items(drops)
+            events.extend(item_logs)
+            modal_lines.append("")
+            modal_lines.append("Inside the chest you uncover:")
+            for sl in item_summaries:
+                modal_lines.append(f"  - {sl}")
+            # Queue the Chest Opened modal BEFORE any equip-comparison prompts so spoils show first!
+            self._queue_outcome_prompt(f"{label} Opened!", modal_lines, kind="chest_outcome")
+            for eq_it in equip_items:
+                self._post_prompt_queue.append(lambda item=eq_it: self._open_equip_prompt(item))
         return events
 
     def _prompt_quantum_chest(self, tag: str) -> None:
         assert self.player is not None
         p = self.player
+        gut = self._stat_gut_feeling(p.wisdom, aspect="mind")
         prompt = PendingPrompt(
             kind="quantum_chest",
             title="Quantum Treasure Chest",
             body=(
                 "A heavy ironbound chest hums before you, its lock flickering between realities "
                 "under unstable Quantum sigils. The air crackles with perilous energy — a misstep "
-                "could unleash a violent discharge."
+                f"could unleash a violent discharge.\n\n{gut}"
             ),
             options=[
                 PromptOption("u", "Focus your mind and unbind the Quantum seals"),
@@ -1431,14 +1574,21 @@ class GameEngine:
                 return self._open_treasure_chest(quantum=True)
             dmg = self.rng.roll(p.level, p.hit_dice)
             p.hit_points -= dmg
+            det_line = f"The unstable Quantum seals flare violet and detonate for {dmg} damage!"
             evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
-                LogEvent(f"The Quantum seal detonates ({total} vs DC {dc}) for {dmg} damage!", "damage"),
+                LogEvent(det_line, "damage"),
                 CombatFxEvent("damage", "player", dmg, (180, 90, 255), f"-{dmg}"),
             ]
             if p.hit_points <= 0:
                 evs.extend(self._begin_death_saves())
             elif self.floor is not None:
                 evs.extend(self._check_osr_wandering_monster(self.floor, noise=True))
+                if self.mode == GameMode.EXPLORING and self.active_monster is None:
+                    self._queue_outcome_prompt(
+                        "Quantum Seal Detonated!",
+                        [det_line, "", f"Remaining Health: {p.hit_points} / {p.maximum_hit_points} HP"],
+                        kind="outcome",
+                    )
             return evs
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
@@ -1446,15 +1596,20 @@ class GameEngine:
     def _prompt_altar(self, tag: str) -> None:
         assert self.player is not None
         p = self.player
+        gut_ward = self._stat_gut_feeling(p.intelligence, aspect="mind")
+        gut_smash = self._stat_gut_feeling(p.strength, aspect="might")
         prompt = PendingPrompt(
             kind="altar",
             title="Blood-Stained Altar",
-            body="An ancient obsidian altar glistens with offerings of gold and ominous runes.",
+            body=(
+                "An ancient obsidian altar glistens with offerings of gold and ominous runes.\n\n"
+                f"{gut_ward}\n{gut_smash}"
+            ),
             options=[
-                PromptOption("r", "Remove gold offerings (INT > 14)"),
-                PromptOption("d", "Demolish the altar (STR > 15 — loud!)"),
-                PromptOption("v", "Vandalize the sigils (Wild OSR fate)"),
-                PromptOption("i", "Ignore"),
+                PromptOption("r", "Carefully lift the gold offerings"),
+                PromptOption("d", "Smash the unholy altar to rubble"),
+                PromptOption("v", "Deface the carved sigils and tempt fate"),
+                PromptOption("i", "Step quietly away"),
             ],
             allow_cancel=True,
         )
@@ -1465,17 +1620,23 @@ class GameEngine:
                 if self.rng.d20() + p.intelligence_modifier > 14:
                     gp = self.rng.randint(7, 10) * p.dungeon_level * p.acumen
                     p.gold += gp
-                    return [LogEvent(f"You deftly lift {gp} GP from the altar without waking its ward!", "loot")]
+                    msg = f"You deftly lift {gp} GP from the altar without waking its ward!"
+                    self._queue_outcome_prompt("Altar Offerings Claimed", [msg], kind="outcome")
+                    return [LogEvent(msg, "loot")]
                 return [LogEvent("The altar shrieks—an Undead Prophet rises to punish your greed!", "warning")] + self._start_encounter("prophet")
             if choice == "d":
                 if self.rng.d20() + p.strength_modifier > 15:
                     p.discovered_interactives.append(tag)
                     xp = p.level * 600
                     aug, logs = apply_xp_and_level_up(self.data, p, xp, 0, self.rng)
+                    smash_msg = "You smash the unholy altar to rubble!"
+                    evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent(smash_msg, "quantum")] + logs
+                    stat_evs = self._adjust_random_ability(1)
+                    evs.extend(stat_evs)
+                    modal_lines = [smash_msg, ""] + [lg.text for lg in logs] + [e.text for e in stat_evs if isinstance(e, LogEvent)]
+                    self._queue_outcome_prompt("Unholy Altar Shattered!", modal_lines, kind="outcome")
                     if aug > 0:
                         self._queue_augmentation(aug)
-                    evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent("You smash the unholy altar to rubble!", "quantum")] + logs
-                    evs.extend(self._adjust_random_ability(1))
                     return evs
                 return [LogEvent("Your blow wakes the dead—an Undead Prophet materializes!", "warning")] + self._start_encounter("prophet")
             if choice == "v":
@@ -1483,14 +1644,21 @@ class GameEngine:
                 if roll <= 4:
                     return [LogEvent("Dark power answers your mockery—an Undead Prophet appears!", "warning")] + self._start_encounter("prophet")
                 if roll == 5:
-                    return self._adjust_random_ability(1)
-                if roll == 6:
-                    return self._adjust_random_ability(-1)
-                if roll == 7:
-                    return self._adjust_lowest_ability(1)
-                if roll == 8:
-                    return self._lose_random_item()
-                return self._apply_heal_event()
+                    evs = self._adjust_random_ability(1)
+                elif roll == 6:
+                    evs = self._adjust_random_ability(-1)
+                elif roll == 7:
+                    evs = self._adjust_lowest_ability(1)
+                elif roll == 8:
+                    evs = self._lose_random_item()
+                else:
+                    evs = self._apply_heal_event()
+                self._queue_outcome_prompt(
+                    "The Altar Answers",
+                    [e.text for e in evs if isinstance(e, LogEvent)],
+                    kind="outcome",
+                )
+                return evs
             return [LogEvent("You step quietly past the altar.", "info")]
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
@@ -1500,15 +1668,25 @@ class GameEngine:
         p = self.player
         pried_tag = f"level {level} throne gems"
         can_pry = pried_tag not in p.discovered_interactives
+        # Combine WIS & INT intuition without ever spoiling dice math or stat thresholds
+        rune_stat = (p.wisdom + p.intelligence) // 2
+        gut_runes = self._stat_gut_feeling(rune_stat, aspect="mind")
+        body_parts = [
+            "A towering throne encrusted with dull jewels and carved with forgotten runes dominates the chamber.",
+            "",
+            gut_runes,
+        ]
+        if can_pry:
+            body_parts.append(self._stat_gut_feeling(p.dexterity, aspect="luck"))
         prompt = PendingPrompt(
             kind="throne",
             title="Ancient Stone Throne",
-            body="A towering throne encrusted with dull jewels and carved with forgotten runes dominates the chamber.",
+            body="\n".join(body_parts),
             options=[
-                PromptOption("p", "Pry loose the gems (d20 > 12)", enabled=can_pry),
-                PromptOption("r", "Read the carved runes (WIS > 15, then INT > 8)"),
-                PromptOption("s", "Sit upon the throne (Wild OSR fate)"),
-                PromptOption("i", "Ignore"),
+                PromptOption("p", "Pry the dull jewels from their settings", enabled=can_pry),
+                PromptOption("r", "Study and decipher the carved runes"),
+                PromptOption("s", "Take a seat upon the ancient throne"),
+                PromptOption("i", "Leave the throne untouched"),
             ],
             allow_cancel=True,
         )
@@ -1520,7 +1698,9 @@ class GameEngine:
                     p.discovered_interactives.append(pried_tag)
                     gp = self.rng.randint(7, 15) * p.dungeon_level * p.acumen
                     p.gold += gp
-                    return [LogEvent(f"You pry loose precious gems worth {gp} GP!", "loot")]
+                    msg = f"You pry loose precious gems worth {gp} GP!"
+                    self._queue_outcome_prompt("Throne Jewels Claimed", [msg], kind="outcome")
+                    return [LogEvent(msg, "loot")]
                 return [LogEvent("A spectral sovereign rises to defend its throne!", "warning")] + self._start_encounter("king")
             if choice == "r":
                 if self.rng.d20() + p.wisdom_modifier <= 15:
@@ -1529,37 +1709,54 @@ class GameEngine:
                     return [LogEvent("The translation falters—a spectral King rises in fury!", "warning")] + self._start_encounter("king")
                 xp = p.level * 700
                 aug, logs = apply_xp_and_level_up(self.data, p, xp, 0, self.rng)
+                proverb_msg = "You decipher the ancient royal proverb—insight and hidden treasure reward you!"
+                evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent(proverb_msg, "lore")] + logs
+                stat_evs = self._adjust_random_ability(1)
+                evs.extend(stat_evs)
+                drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(self.data.rules["loot"]["regular_loot_dc"]))
+                item_logs, item_summaries, equip_items = self._describe_found_items(drops)
+                evs.extend(item_logs)
+                modal_lines = [proverb_msg, ""] + [lg.text for lg in logs] + [e.text for e in stat_evs if isinstance(e, LogEvent)]
+                if item_summaries:
+                    modal_lines.append("")
+                    modal_lines.append("Hidden beneath the dais you uncover:")
+                    for sl in item_summaries:
+                        modal_lines.append(f"  - {sl}")
+                self._queue_outcome_prompt("Ancient Runes Deciphered!", modal_lines, kind="outcome")
                 if aug > 0:
                     self._queue_augmentation(aug)
-                evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
-                    LogEvent("You decipher the ancient royal proverb—insight and hidden treasure reward you!", "lore")
-                ] + logs
-                evs.extend(self._adjust_random_ability(1))
-                drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(self.data.rules["loot"]["regular_loot_dc"]))
-                evs.extend(self._process_loot_items(drops))
+                for eq_it in equip_items:
+                    self._post_prompt_queue.append(lambda item=eq_it: self._open_equip_prompt(item))
                 return evs
             if choice == "s":
                 roll = self.rng.randint(1, 14)
                 if roll <= 4:
                     return [LogEvent("The dead monarch rejects your claim!", "warning")] + self._start_encounter("king")
                 if roll <= 7:
-                    return [LogEvent("Cold stone greets you. Nothing happens.", "info")]
-                if roll == 8:
-                    return self._adjust_random_ability(1)
-                if roll == 9:
-                    return self._adjust_random_ability(-1)
-                if roll == 10:
-                    return self._adjust_lowest_ability(1)
-                if roll == 11:
-                    return self._adjust_lowest_ability(-1)
-                if roll == 12 and self.floor is not None:
+                    evs = [LogEvent("Cold stone greets you. Nothing happens.", "info")]
+                elif roll == 8:
+                    evs = self._adjust_random_ability(1)
+                elif roll == 9:
+                    evs = self._adjust_random_ability(-1)
+                elif roll == 10:
+                    evs = self._adjust_lowest_ability(1)
+                elif roll == 11:
+                    evs = self._adjust_lowest_ability(-1)
+                elif roll == 12 and self.floor is not None:
                     landing = self.floor.landmarks.get("teleporter_landing", self.floor.landmarks["staircase"])
                     p.x, p.y = landing
                     self._update_fov()
-                    return [LogEvent("The throne flashes and teleports you elsewhere on this floor!", "quantum")]
-                if roll == 13:
-                    return self._lose_random_item()
-                return self._apply_heal_event()
+                    evs = [LogEvent("The throne flashes and teleports you elsewhere on this floor!", "quantum")]
+                elif roll == 13:
+                    evs = self._lose_random_item()
+                else:
+                    evs = self._apply_heal_event()
+                self._queue_outcome_prompt(
+                    "The Throne's Judgment",
+                    [e.text for e in evs if isinstance(e, LogEvent)],
+                    kind="outcome",
+                )
+                return evs
             return [LogEvent("You leave the ancient throne empty.", "info")]
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
@@ -1585,27 +1782,41 @@ class GameEngine:
                 return [LogEvent("You decide against drinking the strange water.", "info")]
             roll = self.rng.randint(1, 10)
             if roll <= 2:
-                return [LogEvent("The water tastes stale and metallic. Nothing happens.", "info")]
-            if roll == 3:
+                evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                    LogEvent("The water tastes stale and metallic. Nothing happens.", "info")
+                ]
+            elif roll == 3:
                 p.quantum_units = p.maximum_quantum_units
-                return [LogEvent("Weird luminescence refills your Quantum Units completely!", "quantum")]
-            if roll == 4:
+                evs = [LogEvent("Weird luminescence refills your Quantum Units completely!", "quantum")]
+            elif roll == 4:
                 p.dot_multiplier = max(1, p.dungeon_level)
                 p.dot_turns = self.rng.randint(1, 5)
                 p.poisoned = True
                 p.poisoned_turns = 0
-                return [LogEvent(f"Vile toxin burns your throat! Poisoned ({p.dot_multiplier} dmg/turn for {p.dot_turns} turns).", "status")]
-            if roll == 5:
-                return self._apply_heal_event()
-            if roll == 6:
-                return self._lose_random_item()
-            if roll == 7:
-                return self._adjust_random_ability(1)
-            if roll == 8:
-                return self._adjust_random_ability(-1)
-            if roll == 9:
-                return self._adjust_lowest_ability(1)
-            return self._adjust_lowest_ability(-1)
+                evs = [
+                    LogEvent(
+                        f"Vile toxin burns your throat! Poisoned ({p.dot_multiplier} dmg/turn for {p.dot_turns} turns).",
+                        "status",
+                    )
+                ]
+            elif roll == 5:
+                evs = self._apply_heal_event()
+            elif roll == 6:
+                evs = self._lose_random_item()
+            elif roll == 7:
+                evs = self._adjust_random_ability(1)
+            elif roll == 8:
+                evs = self._adjust_random_ability(-1)
+            elif roll == 9:
+                evs = self._adjust_lowest_ability(1)
+            else:
+                evs = self._adjust_lowest_ability(-1)
+            self._queue_outcome_prompt(
+                "Waters of the Fountain",
+                [e.text for e in evs if isinstance(e, LogEvent)],
+                kind="outcome",
+            )
+            return evs
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
@@ -1924,7 +2135,7 @@ class GameEngine:
             else:
                 events.append(AudioEvent("music", "boss", loop=True))
 
-        events.append(LogEvent(f"ENCOUNTER: {monster.display_name} (Challenge Lv {monster.level}, AC {monster.armor_class})!", "warning"))
+        events.append(LogEvent(f"ENCOUNTER: {monster.display_name} (Challenge Lv {monster.level}, AC {monster.armor_class})!", "encounter"))
         if monster.introduction:
             events.append(LogEvent(monster.introduction, "lore"))
 
@@ -2016,7 +2227,7 @@ class GameEngine:
                         if removed is not None:
                             rid = int(removed["room_id"])
                     if self._begin_pursuit(m, combat_tile, guardian_room_id=rid, guardian_bonus_chest=bchest):
-                        events.append(LogEvent(f"Footsteps scrape behind you — the {m.display_name} is giving chase!", "warning"))
+                        events.append(LogEvent(f"Footsteps scrape behind you — {m.named_ref} is giving chase!", "warning"))
             self.active_pursuer_room_id = None
             return self._finish(events)
 
@@ -2075,7 +2286,7 @@ class GameEngine:
                 return events
 
         p.vanquished_foes += 1
-        events.append(LogEvent(f"VICTORY! You vanquished {m.display_name}!", "loot"))
+        events.append(LogEvent(f"VICTORY! You vanquished {m.named_ref}!", "loot"))
 
         # Allies heal to full and rally
         for ally in p.active_allies():
@@ -2105,6 +2316,7 @@ class GameEngine:
         # Clear encounter state & capture victory metadata for the segmented Victory pause
         was_boss = m.is_boss
         slain_name = m.display_name
+        slain_ref = m.named_ref
         xp_award = m.experience_award
         self.active_monster = None
         self.active_guardian_pos = None
@@ -2136,7 +2348,7 @@ class GameEngine:
 
         # Segmented Turn-Based Pacing: show a clean Victory pause BEFORE spoils/level-up/landmarks pop up!
         summary_lines = [
-            f"You have vanquished {slain_name}!",
+            f"You have vanquished {slain_ref}!",
             "",
             f"Experience Gained: +{xp_award} XP",
         ]
@@ -2176,16 +2388,17 @@ class GameEngine:
                     if self.rng.d20() >= int(lcfg["boss_chest_dc"]):
                         after_events.extend(self._open_treasure_chest(quantum=False))
                     drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["boss_loot_dc"]))
-                    after_events.extend(self._process_loot_items(drops))
+                    after_events.extend(self._process_loot_items(drops, announce_auto=True))
                 else:
                     if self.rng.d20() >= int(lcfg["regular_chest_dc"]):
                         after_events.extend(self._open_treasure_chest(quantum=False))
                     else:
                         drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["regular_loot_dc"]))
-                        after_events.extend(self._process_loot_items(drops))
+                        after_events.extend(self._process_loot_items(drops, announce_auto=True))
                 if bonus_chest:
-                    after_events.append(LogEvent("The slain guardian was hoarding a chest in this chamber!", "loot"))
-                    after_events.extend(self._open_treasure_chest(quantum=False))
+                    hoard_msg = "The slain guardian was hoarding a chest in this chamber!"
+                    after_events.append(LogEvent(hoard_msg, "loot"))
+                    after_events.extend(self._open_treasure_chest(quantum=False, header_note=hoard_msg))
 
             # If a guardian/ambush interrupted stepping onto a landmark (NPC, chest, altar), trigger it now!
             if self.floor is not None:
@@ -2216,14 +2429,18 @@ class GameEngine:
             return [LogEvent("CLUE FOUND: A dark emblem of a winged creature burns into your memory. Seek Vozzbozz at the Tavern!", "lore")]
         return []
 
-    def _process_loot_items(self, items: list[Item]) -> list[LogEvent]:
+    def _process_loot_items(self, items: list[Item], *, announce_auto: bool = False) -> list[LogEvent]:
         assert self.player is not None
-        logs: list[LogEvent] = []
-        for it in items:
-            needs_prompt, auto_logs = apply_found_item_auto(self.player, it)
-            logs.extend(auto_logs)
-            if needs_prompt:
-                self._post_prompt_queue.append(lambda item=it: self._open_equip_prompt(item))
+        logs, summaries, equip_items = self._describe_found_items(items)
+        if announce_auto and logs:
+            self._queue_outcome_prompt(
+                "Spoils Recovered!",
+                ["Among the fallen foe's belongings you recover:", ""]
+                + [f"  - {lg.text}" for lg in logs],
+                kind="chest_outcome",
+            )
+        for eq_it in equip_items:
+            self._post_prompt_queue.append(lambda item=eq_it: self._open_equip_prompt(item))
         return logs
 
     def _open_equip_prompt(self, item: Item) -> list[LogEvent]:
@@ -2243,7 +2460,7 @@ class GameEngine:
             body=f"You discovered {item.a_an} {item.summary()}!\nCurrently equipped: {cur.summary()}\nEquip it now?",
             options=[
                 PromptOption("y", f"Equip {item.name}"),
-                PromptOption("n", "Keep current gear (stow in pack)"),
+                PromptOption("n", "Keep current loadout (stow in pack)"),
             ],
             allow_cancel=True,
         )

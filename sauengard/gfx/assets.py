@@ -80,6 +80,43 @@ class AssetManager:
         self._image_cache[cache_key] = fitted
         return fitted
 
+    def get_backdrop(self, biome_id: str, width: int, height: int) -> pygame.Surface | None:
+        """Load and aspect-cover a grimdark biome wall backdrop with a dark atmospheric veil.
+
+        The veil preserves the carved stonework / slimy pit texture around the dungeon
+        margins while keeping foreground torchlit tiles, props, and tokens unmistakably clear.
+        """
+        w, h = max(1, int(width)), max(1, int(height))
+        cache_key = (f"backdrop:{biome_id}", w, h)
+        if cache_key in self._image_cache:
+            return self._image_cache[cache_key]
+
+        rel = self.manifest.get("backdrops", {}).get(biome_id)
+        raw = self._try_load_png(rel)
+        if raw is None:
+            self._image_cache[cache_key] = None
+            return None
+
+        # Cover-scale and center-crop so there are never black letterbox bars
+        rw, rh = raw.get_size()
+        scale = max(w / max(1, rw), h / max(1, rh))
+        sw, sh = max(w, int(math.ceil(rw * scale))), max(h, int(math.ceil(rh * scale)))
+        scaled = pygame.transform.smoothscale(raw, (sw, sh))
+        crop_x = (sw - w) // 2
+        crop_y = (sh - h) // 2
+        surf = pygame.Surface((w, h))
+        surf.blit(scaled, (0, 0), (crop_x, crop_y, w, h))
+
+        # Apply subtle biome-tinted dark veil so masonry/slime texture frames the void cleanly
+        pal = self.data.biomes_data["biomes"].get(biome_id, {}).get("palette", {})
+        bg_rgb = tuple(pal.get("bg", (9, 8, 12)))
+        veil = pygame.Surface((w, h), pygame.SRCALPHA)
+        veil.fill((bg_rgb[0], bg_rgb[1], bg_rgb[2], 168))
+        surf.blit(veil, (0, 0))
+
+        self._image_cache[cache_key] = surf
+        return surf
+
     # -----------------------------------------------------------------------
     # 3/4 Top-Down 2.5D Tiles (Floors + Tall Extruded Masonry Walls)
     # -----------------------------------------------------------------------

@@ -27,6 +27,9 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert app.assets.get_artwork("cutscene.title_splash", 800, 500) is not None
         assert app.assets.get_artwork("cutscene.grim_reaper", 400, 500) is not None
         assert app.assets.get_artwork("cutscene.queen_throne", 400, 500) is not None
+        for bkey in ("catacombs", "dwarf_tunnels", "deep_realms", "granite_sanctums", "long_hallway", "pit"):
+            bd = app.assets.get_backdrop(bkey, 800, 540)
+            assert bd is not None and bd.get_size() == (800, 540), f"Backdrop missing for {bkey}"
         assert app.assets.get_artwork("cutscene.town_fieldenberg", 800, 500) is not None
         assert app.assets.get_artwork("cutscene.first_descent", 500, 650) is not None
         assert app.assets.get_artwork("cutscene.gnarled_oaks", 800, 500) is not None

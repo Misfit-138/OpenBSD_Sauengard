@@ -56,5 +56,13 @@
     "cutscene.town_fieldenberg": "assets/cutscenes/town_fieldenberg.png",
     "cutscene.gnarled_oaks": "assets/cutscenes/gnarled_oaks_forest.png"
   },
+  "backdrops": {
+    "catacombs": "assets/backdrops/catacombs.png",
+    "dwarf_tunnels": "assets/backdrops/dwarf_tunnels.png",
+    "deep_realms": "assets/backdrops/deep_sanctum.png",
+    "granite_sanctums": "assets/backdrops/deep_sanctum.png",
+    "long_hallway": "assets/backdrops/deep_sanctum.png",
+    "pit": "assets/backdrops/pit.png"
+  },
   "voice_dir": "assets/voice"
 }

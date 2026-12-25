@@ -231,4 +231,75 @@ def test_pursuit_tiers_boss_immunity_pit_elevator_and_quantum_chest() -> None:
             break
 
 
+def test_spoiler_free_prose_grammar_encounter_color_and_chest_modals() -> None:
+    from sauengard.core.models import Item, MonsterInstance
+
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=99))
+    engine.new_game("Vex", world_seed=99, skip_intro=True)
+    engine.enter_dungeon()
+    engine.dismiss_cutscene()
+    assert engine.player is not None
+
+    # 1. Monster grammar: regular monsters get 'the <Name>', proper-named bosses stay article-free
+    ghoul = MonsterInstance.spawn(data, "Ghoul", DiceRoller(seed=1))
+    queen = MonsterInstance.spawn(data, "WickedQueenJannbrielle", DiceRoller(seed=1))
+    assert ghoul.named_ref == "the Ghoul"
+    assert queen.named_ref == "Queen Jannbrielle the Wicked"
+
+    # 2. ENCOUNTER log uses bright-red 'encounter' category
+    evs = engine._start_encounter("regular")
+    enc_logs = [e for e in evs if getattr(e, "text", "").startswith("ENCOUNTER:")]
+    assert enc_logs and enc_logs[0].category == "encounter"
+
+    # 3. Vanquishing a monster uses 'the <Name>' in Victory modal & Chronicle
+    assert engine.active_monster is not None
+    expected_ref = engine.active_monster.named_ref
+    engine.active_monster.hit_points = 1
+    vic_evs = engine._resolve_combat_victory(grant_loot=False)
+    assert any(f"vanquished {expected_ref}!" in getattr(e, "text", "") for e in vic_evs)
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "combat_victory"
+    assert f"You have vanquished {expected_ref}!" in engine.current_prompt.body
+    engine.respond("c")
+
+    # 4. Altar & Throne prompts have ZERO mechanical spoilers and adapt prose to hero stats
+    forbidden = ("d20 >", "INT >", "WIS >", "STR >", "Wild OSR", "DC ")
+    engine.player.intelligence = 7
+    engine.player.strength = 7
+    engine._prompt_altar("level 1 altar")
+    assert engine.current_prompt is not None
+    low_altar_body = engine.current_prompt.body
+    for bad in forbidden:
+        assert bad not in low_altar_body
+        for opt in engine.current_prompt.options:
+            assert bad not in opt.label
+
+    engine.player.intelligence = 18
+    engine.player.strength = 18
+    engine._prompt_altar("level 1 altar")
+    assert engine.current_prompt is not None
+    assert engine.current_prompt.body != low_altar_body, "Altar gut-feeling prose should reflect hero's stats"
+
+    engine._prompt_throne(1)
+    assert engine.current_prompt is not None
+    for bad in forbidden:
+        assert bad not in engine.current_prompt.body
+        for opt in engine.current_prompt.options:
+            assert bad not in opt.label
+    engine.respond("i")
+
+    # 5. Chest contents appear in BOTH the main viewport modal AND the Chronicle Log
+    chest_evs = engine._open_treasure_chest(quantum=False)
+    res = engine._finish(chest_evs)
+    assert res.prompt is not None and res.prompt.kind == "chest_outcome"
+    assert "GP!" in res.prompt.body
+    assert any("GP!" in getattr(e, "text", "") for e in res.events)
+
+    # 6. Equip comparison modal uses 'Keep current loadout (stow in pack)'
+    engine.current_prompt = None
+    engine._open_equip_prompt(Item.from_catalog(data, "BroadSword"))
+    assert engine.current_prompt is not None
+    assert any(opt.label == "Keep current loadout (stow in pack)" for opt in engine.current_prompt.options)
+
+
 

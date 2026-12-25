@@ -45,6 +45,15 @@ class DungeonRenderer:
 
     def _get_font(self) -> pygame.font.Font:
         if self._font_small is None:
+            gothica = self.assets.data.root / "assets" / "fonts" / "Gothica-Book.ttf"
+            if gothica.is_file():
+                try:
+                    f = pygame.font.Font(str(gothica), 14)
+                    f.set_bold(True)
+                    self._font_small = f
+                    return self._font_small
+                except pygame.error:
+                    pass
             self._font_small = pygame.font.SysFont("serif", 14, bold=True)
         return self._font_small
 
@@ -333,13 +342,14 @@ class DungeonRenderer:
         font = self._get_font()
 
         if floor.is_pit:
-            box = pygame.Rect(viewport.right - 250, viewport.top + 14, 236, 46)
+            msg = font.render("UNCHARTED PIT — NO MAP", True, (205, 165, 110))
+            bw = max(210, msg.get_width() + 26)
+            box = pygame.Rect(viewport.right - bw - 14, viewport.top + 14, bw, 42)
             ov = pygame.Surface(box.size, pygame.SRCALPHA)
-            ov.fill((12, 10, 14, 210))
+            ov.fill((12, 10, 14, 215))
             surface.blit(ov, box.topleft)
-            pygame.draw.rect(surface, (110, 95, 70), box, 1)
-            msg = font.render("UNCHARTED PIT — MAP FAILED", True, (205, 165, 110))
-            surface.blit(msg, (box.x + 12, box.y + 14))
+            pygame.draw.rect(surface, (110, 95, 70), box, 1, border_radius=3)
+            surface.blit(msg, (box.centerx - msg.get_width() // 2, box.centery - msg.get_height() // 2))
             return
 
         cell = max(4, min(7, 210 // max(floor.width, floor.height)))

@@ -117,3 +117,40 @@ def test_deaf_one_triggers_with_full_dialogue_at_7_14() -> None:
     assert "Though hearing, I hear in vain" in res.cutscene.body
     assert "ontological, or epistemological" in res.cutscene.body
     assert "Jules" in res.cutscene.body
+
+
+def test_pit_passages_prose_and_iron_cage_prompt() -> None:
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=42))
+    engine.new_game("PitTester", world_seed=42, skip_intro=True)
+    engine.enter_dungeon()
+    engine.dismiss_cutscene()
+    assert engine.player is not None
+
+    # Rappel into the Pit and verify Location Banner IMMEDIATELY syncs with real Pit exits & prose
+    events = engine._enter_pit_now(fell=False)
+    engine._finish(events)
+    assert engine.player.in_a_pit is True
+    assert engine.floor is not None and engine.floor.is_pit
+    assert "mouth of the pit" in engine.current_location_note
+    assert "where you fell" not in engine.current_location_note
+
+    # Verify every listed passage in current_location_note matches real walkability in the Pit!
+    px, py = engine.player.x, engine.player.y
+    for dname, dx, dy in (("North", 0, -1), ("South", 0, 1), ("East", 1, 0), ("West", -1, 0)):
+        walkable = engine.floor.is_walkable(px + dx, py + dy)
+        passages_part = engine.current_location_note.split("Passages: ", 1)[1].split(".", 1)[0]
+        assert (dname in passages_part) == walkable, f"Passage mismatch for {dname} at Pit ({px}, {py})"
+
+    # Trigger Pit Iron Cage with INT=1 (forces DC 9 fail) — must show explanation prompt, never silent teleport!
+    engine.player.intelligence = 1
+    engine.rng = DiceRoller(seed=1)  # d20 roll < 13 guarantees fail with -5 INT mod
+    res = engine._finish(engine._trigger_elevator(engine.floor))
+    assert res.mode == GameMode.PROMPT
+    assert res.prompt is not None and res.prompt.kind == "elevator"
+    assert "cage" in res.prompt.title.lower() or "cage" in res.prompt.body.lower()
+    assert engine.player.in_a_pit is True, "Player must read the cage prompt before ascending!"
+    res2 = engine.respond("u")
+    assert engine.player.in_a_pit is False
+    assert engine.floor is not None and not engine.floor.is_pit
+

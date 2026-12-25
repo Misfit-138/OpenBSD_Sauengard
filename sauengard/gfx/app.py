@@ -145,7 +145,9 @@ class SauengardApp:
         if res.mode != GameMode.EXPLORING:
             self.path_queue.clear()
         if res.mode == GameMode.CUTSCENE:
+            self.modals.cutscene_id_active = ""
             self.modals.cutscene_scroll = 0
+            self.modals.cutscene_reached_bottom = False
         # Auto-scroll log to bottom on new activity
         self.hud.log_scroll_offset = 0
 
@@ -286,7 +288,7 @@ class SauengardApp:
         if ev.type == pygame.MOUSEWHEEL:
             mouse_pos = pygame.mouse.get_pos()
             if self.engine.mode == GameMode.CUTSCENE:
-                self.modals.cutscene_scroll = max(0, self.modals.cutscene_scroll - ev.y * 2)
+                self._scroll_cutscene(-ev.y * 2)
             elif self.hud.log_rect.collidepoint(mouse_pos):
                 self.hud.scroll_log(ev.y * 3)
             return
@@ -297,6 +299,13 @@ class SauengardApp:
 
         if ev.type == pygame.KEYDOWN:
             self._handle_key(ev)
+
+    def _scroll_cutscene(self, delta_lines: int) -> None:
+        """Scroll active cutscene cleanly within [0, max_scroll] and unlock Continue at bottom."""
+        new_scroll = max(0, min(self.modals.cutscene_max_scroll, self.modals.cutscene_scroll + delta_lines))
+        self.modals.cutscene_scroll = new_scroll
+        if new_scroll >= self.modals.cutscene_max_scroll:
+            self.modals.cutscene_reached_bottom = True
 
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
         # 1. Check active modal/title/cutscene/town/system-menu buttons first
@@ -383,7 +392,15 @@ class SauengardApp:
             res = self.engine.load_saved_game(path)
             self._consume_result(res)
             self.renderer.snap_to_player(self.engine)
+        elif action_id == "cutscene_scroll_down":
+            page_step = max(4, self.modals.cutscene_page_lines - 2)
+            self._scroll_cutscene(page_step)
         elif action_id == "dismiss_cutscene":
+            # Guard against cutting off unread lore: only dismiss once user has scrolled to the bottom
+            if not self.modals.cutscene_reached_bottom:
+                page_step = max(4, self.modals.cutscene_page_lines - 2)
+                self._scroll_cutscene(page_step)
+                return
             self.audio.stop_voice()
             self._consume_result(self.engine.dismiss_cutscene())
         elif action_id.startswith("town:"):
@@ -451,12 +468,25 @@ class SauengardApp:
             return
 
         if self.engine.mode == GameMode.CUTSCENE:
-            if ev.key in (pygame.K_SPACE, pygame.K_RETURN, pygame.K_ESCAPE):
-                self._dispatch_button("dismiss_cutscene")
+            page_step = max(4, self.modals.cutscene_page_lines - 2)
+            if ev.key in (pygame.K_SPACE, pygame.K_RETURN):
+                # Space/Enter advances one screen when unread text remains, and dismisses once at bottom
+                if not self.modals.cutscene_reached_bottom:
+                    self._scroll_cutscene(page_step)
+                else:
+                    self._dispatch_button("dismiss_cutscene")
             elif ev.key in (pygame.K_UP, pygame.K_w):
-                self.modals.cutscene_scroll = max(0, self.modals.cutscene_scroll - 2)
+                self._scroll_cutscene(-2)
             elif ev.key in (pygame.K_DOWN, pygame.K_s):
-                self.modals.cutscene_scroll += 2
+                self._scroll_cutscene(2)
+            elif ev.key == pygame.K_PAGEUP:
+                self._scroll_cutscene(-page_step)
+            elif ev.key == pygame.K_PAGEDOWN:
+                self._scroll_cutscene(page_step)
+            elif ev.key == pygame.K_HOME:
+                self.modals.cutscene_scroll = 0
+            elif ev.key == pygame.K_END:
+                self._scroll_cutscene(self.modals.cutscene_max_scroll)
             return
 
         if self.modals.grimoire_open:

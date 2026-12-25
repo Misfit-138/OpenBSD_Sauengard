@@ -23,6 +23,8 @@ from sauengard.gfx.ui_theme import (
     BLOOD_RED,
     BORDER_GOLD,
     BORDER_IRON,
+    BORDER_SHADOW,
+    BRASS_RIVET,
     EMERALD_OK,
     PANEL_DARK,
     PANEL_INNER,
@@ -61,7 +63,11 @@ class ModalRenderer:
         self.stat_order: tuple[str, ...] = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
         self.assigned_stats: dict[str, int] = {}
 
+        self.cutscene_id_active: str = ""
         self.cutscene_scroll: int = 0
+        self.cutscene_max_scroll: int = 0
+        self.cutscene_page_lines: int = 12
+        self.cutscene_reached_bottom: bool = False
 
     def button_at(self, pos: tuple[int, int]) -> UIButton | None:
         for btn in self.buttons:
@@ -219,36 +225,81 @@ class ModalRenderer:
         mouse_pos: tuple[int, int],
     ) -> None:
         self.buttons.clear()
-        surface.fill((12, 10, 16), viewport)
-        panel = pygame.Rect(viewport.x + 28, viewport.y + 24, viewport.width - 56, viewport.height - 48)
-        draw_stone_panel(surface, panel, bg=(20, 17, 25), border=BORDER_GOLD, ornate=True)
+        surface.fill((10, 9, 14), viewport)
 
-        draw_text_shadow(surface, self.fonts.title, "Town of Fieldenberg", TEXT_GOLD, (panel.x + 28, panel.y + 22))
-        sub = self.fonts.body.render(
-            "Gateway beneath the Black Mountain. Rest, resupply, and steel yourself before descending.",
-            True,
-            TEXT_MUTED,
+        # Render grimdark gnarled-trees forest backdrop framing all four outer edges of the Town viewport
+        prev_clip = surface.get_clip()
+        surface.set_clip(viewport)
+        bg_art = self.assets.get_artwork("cutscene.town_fieldenberg", viewport.width + 160, viewport.height + 160)
+        if bg_art is not None:
+            # Cover-scale so the gnarled trunks & canopy hug the outer edges cleanly at any aspect ratio
+            scale = max(viewport.width / max(1, bg_art.get_width()), viewport.height / max(1, bg_art.get_height()))
+            sw = max(viewport.width, int(bg_art.get_width() * scale))
+            sh = max(viewport.height, int(bg_art.get_height() * scale))
+            scaled = pygame.transform.smoothscale(bg_art, (sw, sh))
+            surface.blit(scaled, (viewport.centerx - sw // 2, viewport.centery - sh // 2))
+            # Soft dark veil over the misty center while leaving the outer gnarled trees richly visible
+            veil = pygame.Surface(viewport.size, pygame.SRCALPHA)
+            veil.fill((8, 7, 12, 95))
+            surface.blit(veil, viewport.topleft)
+        surface.set_clip(prev_clip)
+
+        # Recessed semi-transparent gothic stone plaque centered in the clearing between the gnarled oaks
+        pad_x = max(72, min(124, viewport.width // 8))
+        pad_y = max(36, min(64, viewport.height // 11))
+        panel = pygame.Rect(
+            viewport.x + pad_x,
+            viewport.y + pad_y,
+            max(400, viewport.width - pad_x * 2),
+            max(420, viewport.height - pad_y * 2),
         )
-        surface.blit(sub, (panel.x + 28, panel.y + 64))
-        draw_divider(surface, panel.x + 28, panel.y + 94, panel.width - 56)
+        card_bg = pygame.Surface(panel.size, pygame.SRCALPHA)
+        card_bg.fill((14, 12, 18, 224))
+        surface.blit(card_bg, panel.topleft)
+        pygame.draw.rect(surface, BORDER_GOLD, panel, 2, border_radius=4)
+        inner = panel.inflate(-6, -6)
+        pygame.draw.rect(surface, (44, 38, 50), inner, 1, border_radius=2)
+        for rx, ry in (
+            (panel.x + 8, panel.y + 8),
+            (panel.right - 9, panel.y + 8),
+            (panel.x + 8, panel.bottom - 9),
+            (panel.right - 9, panel.bottom - 9),
+        ):
+            pygame.draw.circle(surface, BORDER_SHADOW, (rx + 1, ry + 1), 3)
+            pygame.draw.circle(surface, BRASS_RIVET, (rx, ry), 2)
+
+        t_w = self.fonts.title.size("Town of Fieldenberg")[0]
+        draw_text_shadow(surface, self.fonts.title, "Town of Fieldenberg", TEXT_GOLD, (panel.centerx - t_w // 2, panel.y + 20))
+        sub = self.fonts.body.render("Shadowed hamlet beneath the Black Mountain.", True, TEXT_SOFT)
+        surface.blit(sub, (panel.centerx - sub.get_width() // 2, panel.y + 64))
+        draw_divider(surface, panel.x + 32, panel.y + 92, panel.width - 64, BORDER_GOLD)
 
         p = engine.player
-        enter_lbl = "Re-Enter Dungeon via Town Portal" if (p and p.town_portal_exists) else f"Descend into Sauengard (Depth {p.dungeon_level if p else 1})"
+        enter_lbl = (
+            "Re-Enter Dungeon via Town Portal"
+            if (p and p.town_portal_exists)
+            else f"Descend into Sauengard (Depth {p.dungeon_level if p else 1})"
+        )
         choices = [
             ("town:e", enter_lbl, "E", BLOOD_BRIGHT),
-            ("town:t", "The Slumbering Bear Inn  (Rest, Jenna, Story Hints, Save)", "T", BORDER_GOLD),
-            ("town:b", "Lucino's Blacksmith  (Buy / Sell Weapons, Armor, Shields, Boots)", "B", BORDER_IRON),
-            ("town:c", "Jahns — Quantum Chemist  (Potions, Antidotes, Elixirs, Portals)", "C", QUANTUM_BRIGHT),
+            ("town:t", "The Slumbering Bear Inn", "T", BORDER_GOLD),
+            ("town:b", "Lucino's Blacksmith", "B", BORDER_IRON),
+            ("town:c", "Jahns — Quantum Chemist", "C", QUANTUM_BRIGHT),
             ("town:i", "Manage Equipment & Pack", "I", BORDER_IRON),
-            ("town:s", "Quick Save Character (JSON)", "S", (110, 185, 220)),
+            ("town:s", "Save Character", "S", (110, 185, 220)),
         ]
-        y = panel.y + 114
-        bw = min(620, panel.width - 56)
+        y = panel.y + 112
+        bw = min(460, panel.width - 56)
+        bx = panel.centerx - bw // 2
+        btn_h = 44 if panel.height >= 480 else 38
+        step_y = btn_h + (10 if panel.height >= 480 else 7)
         for aid, lbl, hk, acc in choices:
-            btn = UIButton(pygame.Rect(panel.x + 28, y, bw, 46), aid, lbl, hotkey=hk, accent=acc)
+            if y + btn_h > panel.bottom - 12:
+                break
+            btn = UIButton(pygame.Rect(bx, y, bw, btn_h), aid, lbl, hotkey=hk, accent=acc)
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
-            y += 56
+            y += step_y
 
     # -----------------------------------------------------------------------
     # 3. Quantum Weirdness Grimoire Modal (Anchored inside Dungeon Viewport!)
@@ -458,6 +509,11 @@ class ModalRenderer:
         w, h = surface.get_size()
         surface.fill(BG_ABYSS)
 
+        if cutscene.cutscene_id != self.cutscene_id_active:
+            self.cutscene_id_active = cutscene.cutscene_id
+            self.cutscene_scroll = 0
+            self.cutscene_reached_bottom = False
+
         box = pygame.Rect(48, 36, w - 96, h - 72)
         draw_stone_panel(surface, box, bg=(16, 14, 20), border=BORDER_GOLD, ornate=True)
 
@@ -466,7 +522,7 @@ class ModalRenderer:
         draw_divider(surface, box.x + 36, box.y + 62, box.width - 72, BORDER_GOLD)
 
         content_top = box.y + 78
-        content_h = box.height - 150
+        content_h = box.height - 156
         text_x = box.x + 34
         text_w = box.width - 68
 
@@ -486,13 +542,32 @@ class ModalRenderer:
 
         lines = wrap_text(body_text, self.fonts.lore, text_w - 14)
         line_h = 27
-        max_lines = max(1, (content_h - 8) // line_h)
+        max_lines = max(1, (content_h - 14) // line_h)
         max_scroll = max(0, len(lines) - max_lines)
+        self.cutscene_max_scroll = max_scroll
+        self.cutscene_page_lines = max_lines
         self.cutscene_scroll = max(0, min(max_scroll, self.cutscene_scroll))
+        if max_scroll == 0 or self.cutscene_scroll >= max_scroll:
+            self.cutscene_reached_bottom = True
+
         ly = content_top + 4
         for ln in lines[self.cutscene_scroll : self.cutscene_scroll + max_lines]:
             surface.blit(self.fonts.lore.render(ln, True, TEXT_BONE), (text_x + 2, ly))
             ly += line_h
+
+        # Subtle bottom-of-pane cue when unread text continues below
+        if self.cutscene_scroll < max_scroll:
+            cue = self.fonts.micro.render("More text below — scroll with Mouse Wheel, Arrows, or Page Down", True, TEXT_GOLD)
+            cue_bg = pygame.Rect(pane.x + 4, pane.bottom - 24, pane.width - 18, 20)
+            ov = pygame.Surface(cue_bg.size, pygame.SRCALPHA)
+            ov.fill((14, 12, 18, 224))
+            surface.blit(ov, cue_bg.topleft)
+            cx = cue_bg.centerx - cue.get_width() // 2
+            surface.blit(cue, (cx, cue_bg.y + 2))
+            # Crisp vector downward arrows flanking the cue (never relies on Unicode arrow glyphs)
+            for ax in (cx - 14, cx + cue.get_width() + 10):
+                ay = cue_bg.centery
+                pygame.draw.polygon(surface, TEXT_GOLD, [(ax - 4, ay - 3), (ax + 4, ay - 3), (ax, ay + 3)])
 
         if max_scroll > 0:
             track = pygame.Rect(pane.right - 10, pane.y + 10, 4, pane.height - 20)
@@ -501,19 +576,46 @@ class ModalRenderer:
             thumb_y = track.y + int((track.height - thumb_h) * (self.cutscene_scroll / max(1, max_scroll)))
             pygame.draw.rect(surface, BORDER_GOLD, (track.x, thumb_y, track.width, thumb_h), border_radius=2)
 
-            scroll_hint = f"Scroll: Mouse Wheel or Up/Down  ({self.cutscene_scroll + 1}/{max_scroll + 1})"
-            sh_surf = self.fonts.small_bold.render(scroll_hint, True, TEXT_GOLD)
+            pct = 100 if self.cutscene_scroll >= max_scroll else int(100 * self.cutscene_scroll / max(1, max_scroll))
+            scroll_hint = (
+                "End of scroll — ready to Continue"
+                if self.cutscene_reached_bottom
+                else f"Wheel / Up / Down / PgDn  ({pct}%)"
+            )
+            sh_surf = self.fonts.small_bold.render(scroll_hint, True, EMERALD_OK if self.cutscene_reached_bottom else TEXT_GOLD)
             surface.blit(sh_surf, (box.right - sh_surf.get_width() - 30, box.bottom - 44))
 
-        cont_btn = UIButton(
-            pygame.Rect(box.centerx - 135, box.bottom - 54, 270, 40),
-            "dismiss_cutscene",
-            "Continue",
-            hotkey="Space",
-            accent=BORDER_GOLD,
-        )
-        self.buttons.append(cont_btn)
-        draw_button(surface, cont_btn, self.fonts, mouse_pos)
+            # Pair Scroll Down button with Continue (Continue stays greyed out until user reaches the bottom!)
+            scroll_btn = UIButton(
+                pygame.Rect(box.centerx - 242, box.bottom - 54, 224, 40),
+                "cutscene_scroll_down",
+                "Scroll Down",
+                enabled=(self.cutscene_scroll < max_scroll),
+                hotkey="PgDn",
+                accent=BORDER_GOLD,
+            )
+            cont_btn = UIButton(
+                pygame.Rect(box.centerx + 18, box.bottom - 54, 224, 40),
+                "dismiss_cutscene",
+                "Continue",
+                enabled=self.cutscene_reached_bottom,
+                hotkey="Space",
+                accent=BORDER_GOLD,
+            )
+            self.buttons.extend([scroll_btn, cont_btn])
+            draw_button(surface, scroll_btn, self.fonts, mouse_pos)
+            draw_button(surface, cont_btn, self.fonts, mouse_pos)
+        else:
+            cont_btn = UIButton(
+                pygame.Rect(box.centerx - 135, box.bottom - 54, 270, 40),
+                "dismiss_cutscene",
+                "Continue",
+                enabled=True,
+                hotkey="Space",
+                accent=BORDER_GOLD,
+            )
+            self.buttons.append(cont_btn)
+            draw_button(surface, cont_btn, self.fonts, mouse_pos)
 
     # -----------------------------------------------------------------------
     # 6. In-Game System / Pause / Title / Exit Menu (Anchored inside Viewport!)

@@ -23,20 +23,31 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
     app = SauengardApp(width=1280, height=760, engine=engine)
 
     try:
-        # 1. Title screen + loaded grimdark title splash artwork
+        # 1. Title screen + loaded grimdark artwork (including Town gnarled trees!)
         assert app.assets.get_artwork("cutscene.title_splash", 800, 500) is not None
         assert app.assets.get_artwork("cutscene.grim_reaper", 400, 500) is not None
         assert app.assets.get_artwork("cutscene.queen_throne", 400, 500) is not None
+        assert app.assets.get_artwork("cutscene.town_fieldenberg", 800, 500) is not None
         assert app.assets.get_artwork("portrait.sikira", 300, 400) is not None
         app.render_frame()
 
-        # 2. Start new game -> Introduction cutscene -> Town of Fieldenberg
+        # 2. Start new game -> Introduction cutscene ("The Fall of Tinbar") plays foreboding sad_cello!
         app.modals.name_input = "Kael"
         app._dispatch_button("start_default")
         assert engine.mode == GameMode.CUTSCENE
+        assert app.audio._current_music_id == "sad_cello", "Fall of Tinbar must play foreboding sad_cello music!"
         app.render_frame()
+        # Multi-page cutscenes lock Continue until scrolled to bottom; Space/Scroll Down advances cleanly
+        if app.modals.cutscene_max_scroll > 0:
+            assert app.modals.cutscene_reached_bottom is False
+            cont = next(b for b in app.modals.buttons if b.action_id == "dismiss_cutscene")
+            assert cont.enabled is False, "Continue button must stay greyed out until scrolled to bottom!"
+            while not app.modals.cutscene_reached_bottom:
+                app._dispatch_button("cutscene_scroll_down")
+                app.render_frame()
         app._dispatch_button("dismiss_cutscene")
         assert engine.mode == GameMode.TOWN
+        assert app.audio._current_music_id == "town"
         app.render_frame()
 
         # 3. Global instant mute works in Town, Exploration, Combat, and Prompts!
@@ -50,6 +61,9 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         app._dispatch_button("town:e")
         assert engine.mode == GameMode.CUTSCENE
         app.render_frame()
+        while not app.modals.cutscene_reached_bottom:
+            app._dispatch_button("cutscene_scroll_down")
+            app.render_frame()
         app._dispatch_button("dismiss_cutscene")
         assert engine.mode == GameMode.EXPLORING
         app.update(0.016)

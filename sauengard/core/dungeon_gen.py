@@ -680,7 +680,7 @@ def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> st
     if floor.landmarks.get("staircase") == (x, y):
         extras.append("A spiral stone staircase rises behind you, its doors barred shut above.")
     if floor.landmarks.get("pit_landing") == (x, y) and floor.is_pit:
-        extras.append("Far above you, a dim opening marks where you fell into the pit.")
+        extras.append("Far above, a jagged shaft of gloom marks the mouth of the pit.")
     if floor.landmarks.get("elevator_landing") == (x, y) and not floor.is_pit:
         extras.append("An iron cage shaft drops into blackness nearby.")
     if any(floor.landmarks.get("exit") == (x + dx, y + dy) for _, dx, dy in CARDINAL_DIRS):

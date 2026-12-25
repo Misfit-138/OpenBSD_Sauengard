@@ -52,7 +52,8 @@
     "cutscene.queen_throne": "assets/cutscenes/queen_throne.png",
     "cutscene.title_splash": "assets/cutscenes/title_splash.png",
     "cutscene.first_descent": "assets/cutscenes/first_descent.png",
-    "cutscene.victory": "assets/cutscenes/victory.png"
+    "cutscene.victory": "assets/cutscenes/victory.png",
+    "cutscene.town_fieldenberg": "assets/cutscenes/town_fieldenberg.png"
   },
   "voice_dir": "assets/voice"
 }

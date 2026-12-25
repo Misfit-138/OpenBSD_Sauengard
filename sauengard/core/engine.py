@@ -146,6 +146,9 @@ class GameEngine:
             self.current_cutscene = cs
             self._cutscene_after = after_cb
             self.mode = GameMode.CUTSCENE
+            cs_meta = self.data.lore_data["cutscenes"].get(cs.cutscene_id, {})
+            if cs_meta.get("music"):
+                events.append(AudioEvent("music", cs_meta["music"], loop=True))
             if cs.voice_id:
                 events.append(AudioEvent("voice", cs.voice_id, loop=False))
 
@@ -156,6 +159,13 @@ class GameEngine:
             for ev in events:
                 if isinstance(ev, LogEvent) and ev not in self.log_history[-10:]:
                     self.log_history.append(ev)
+
+        # Always keep the Location Banner synchronized with the player's actual floor & tile
+        # (prevents stale Catacombs passages after dropping into a Pit, fighting, or teleporting!)
+        if self.player is not None and not self.player.in_town and self.floor is not None:
+            self.current_location_note = describe_location(self.data, self.floor, self.player.x, self.player.y)
+        else:
+            self.current_location_note = ""
 
         return StepResult(
             mode=self.mode,
@@ -309,9 +319,10 @@ class GameEngine:
 
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
             LogEvent(f"{self.player.name} of Tinbar arrives at the town of Fieldenberg.", "lore"),
-            AudioEvent("music", "town", loop=True),
         ]
-        if not skip_intro:
+        if skip_intro:
+            events.append(AudioEvent("music", "town", loop=True))
+        else:
             self._queue_cutscene("introduction", after=lambda: [AudioEvent("music", "town", loop=True)])
         return self._finish(events)
 
@@ -1413,10 +1424,14 @@ class GameEngine:
             prompt = PendingPrompt(
                 kind="elevator",
                 title="Rusted Iron Cage Elevator",
-                body="A creaking counterweighted iron cage leads back up out of the pit.",
+                body=(
+                    "You feel a slight whirring beneath the flagstones and recognize a "
+                    "counterweighted iron cage hoist ascending into the gloom above.\n\n"
+                    "Do you wish to ride it back up to the main dungeon level, or stay in the pit?"
+                ),
                 options=[
-                    PromptOption("u", "Ascend back to the main dungeon"),
-                    PromptOption("s", "Stay in the pit"),
+                    PromptOption("u", "Step into the cage and ascend to the main dungeon"),
+                    PromptOption("s", "Step clear and stay in the pit"),
                 ],
                 allow_cancel=True,
             )
@@ -1424,12 +1439,33 @@ class GameEngine:
             def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
                 self._clear_prompt(GameMode.EXPLORING)
                 if choice != "u":
-                    return [LogEvent("You remain in the pit.", "info")]
+                    return [LogEvent("You step clear of the iron cage and remain in the pit.", "info")]
                 return self._exit_pit_now(auto=False)
 
             self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
             return []
-        return self._exit_pit_now(auto=True)
+
+        # Failed DC 9 INT check: preserve original rule (cage snaps shut & draws you upward),
+        # but present a clear modal explanation before moving the player back up!
+        trap_prompt = PendingPrompt(
+            kind="elevator",
+            title="The Iron Cage Snaps Shut!",
+            body=(
+                "You hear a faint mechanical whirring beneath your boots — too late to recognize "
+                "the hidden hoist!\n\n"
+                "Heavy rusted iron bars slam shut around you. Ancient counterweights groan to life "
+                "and begin winching the cage inexorably upward out of the pit."
+            ),
+            options=[PromptOption("u", "Ride the cage back up to the main dungeon")],
+            allow_cancel=False,
+        )
+
+        def _handle_auto(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.EXPLORING)
+            return self._exit_pit_now(auto=True)
+
+        self._set_prompt(trap_prompt, _handle_auto, return_mode=GameMode.EXPLORING)
+        return []
 
     def _exit_pit_now(self, *, auto: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None

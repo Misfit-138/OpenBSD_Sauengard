@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Graphical entry point for Sauengard (Python 3 + pygame-ce).
 
 Run with:

@@ -106,6 +106,7 @@ class GameEngine:
         self.active_monster: MonsterInstance | None = None
         self.active_guardian_pos: tuple[int, int] | None = None
         self.active_guardian_bonus_chest: bool = False
+        self.last_combat_tile: tuple[int, int] | None = None
 
         # Non-blocking prompt & cutscene queues
         self.current_prompt: PendingPrompt | None = None
@@ -1602,6 +1603,7 @@ class GameEngine:
         self.active_monster = monster
         self.active_guardian_pos = guardian_pos
         self.active_guardian_bonus_chest = bonus_chest
+        self.last_combat_tile = self._pick_combat_tile(guardian_pos)
         self.mode = GameMode.COMBAT
 
         # Initiative roll
@@ -1616,6 +1618,18 @@ class GameEngine:
                 events.extend(monster_turn_vs_allies(monster, p, self.rng))
 
         return events
+
+    def _pick_combat_tile(self, guardian_pos: tuple[int, int] | None) -> tuple[int, int]:
+        """Choose the exact walkable tile where the enemy stands for combat & VFX."""
+        assert self.player is not None
+        if guardian_pos is not None:
+            return guardian_pos
+        px, py = self.player.x, self.player.y
+        if self.floor is not None:
+            for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+                if self.floor.is_walkable(px + dx, py + dy):
+                    return (px + dx, py + dy)
+        return (px, max(0, py - 1))
 
     def combat_attack(self) -> StepResult:
         """Execute a player melee attack during turn-based combat."""

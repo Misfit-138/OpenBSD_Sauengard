@@ -76,13 +76,20 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         app.render_frame()
         app._dispatch_button("close_grimoire")
 
-        # 7. Trigger turn-based combat & render Combat HUD + Monster Plate + Floating VFX
+        # 7. Trigger turn-based combat & verify killing-blow FX stays on the slain monster's tile
         engine._start_encounter("regular")
         assert engine.mode == GameMode.COMBAT
         m_tile = app.renderer._resolve_combat_monster_tile(engine)
         assert engine.floor.is_walkable(*m_tile), "Combat monster must never render inside a wall"
+        assert m_tile != (engine.player.x, engine.player.y)
+        engine.active_monster.hit_points = 1
+        engine.active_monster.armor_class = 1
+        app.floating_fx.clear()
         app.render_frame()
         app._dispatch_button("combat_attack")
+        monster_fx = [fx for fx in app.floating_fx if fx["target"] == "monster"]
+        if monster_fx:
+            assert monster_fx[0]["tile"] == m_tile, "Killing-blow FX must anchor to monster tile, not player!"
         app.update(0.05)
         app.render_frame()
 

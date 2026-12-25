@@ -265,22 +265,25 @@ class DungeonRenderer:
             m_tok = self.assets.get_entity("boss" if m.is_boss else "guardian")
             surface.blit(m_tok, (mx, my + pulse))
 
-        # 6. Floating Combat VFX (damage numbers, crits, spell pulses — anchored to exact target!)
+        # 6. Floating Combat VFX (anchored to each event's snapshotted world tile — works even on killing blows!)
         if floating_fx:
             font = self._get_font()
             for fx in floating_fx:
                 if fx["age"] < 0.0:
                     continue  # Staggered counterattack FX waits briefly before popping
-                target = fx["target"]
-                if target == "player":
+                if "tile" in fx and fx["tile"] is not None:
+                    tx, ty = fx["tile"]
+                    base_x, base_y = self.tile_to_screen(viewport, tx, ty)
+                    fx_x = base_x + ts // 2
+                    fx_y = base_y - int(fx["age"] * 36)
+                elif fx["target"] == "player":
                     fx_x = psx + ts // 2
                     fx_y = psy - int(fx["age"] * 36)
                 elif monster_screen_pos is not None:
                     fx_x = monster_screen_pos[0] + ts // 2
                     fx_y = monster_screen_pos[1] - int(fx["age"] * 36)
                 else:
-                    fx_x = psx + ts // 2
-                    fx_y = psy - 24 - int(fx["age"] * 36)
+                    continue
                 txt = font.render(fx["label"], True, fx["color"])
                 shadow = font.render(fx["label"], True, (0, 0, 0))
                 surface.blit(shadow, (fx_x - txt.get_width() // 2 + 1, fx_y + 1))
@@ -297,13 +300,10 @@ class DungeonRenderer:
         surface.set_clip(old_clip)
 
     def _resolve_combat_monster_tile(self, engine: GameEngine) -> tuple[int, int]:
-        """Return the single map tile where the active combat monster stands.
-
-        - Stocked room guardians fight from their real tile (`active_guardian_pos`).
-        - Wandering monsters and shrine/altar bosses appear on an adjacent walkable
-          tile (preferring North/ahead, then East, South, West) — never inside a wall.
-        """
+        """Return the single map tile where the active combat monster stands."""
         assert engine.player is not None and engine.floor is not None
+        if engine.last_combat_tile is not None:
+            return engine.last_combat_tile
         if engine.active_guardian_pos is not None:
             return engine.active_guardian_pos
         px, py = engine.player.x, engine.player.y

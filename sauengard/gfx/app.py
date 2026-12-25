@@ -65,14 +65,19 @@ class SauengardApp:
     def _consume_result(self, res: StepResult) -> None:
         """Process audio cues, floating combat VFX, and path cancellations from a StepResult."""
         fx_index = 0
+        p_tile = (self.engine.player.x, self.engine.player.y) if self.engine.player else (0, 0)
+        m_tile = self.engine.last_combat_tile or p_tile
         for ev in res.events:
             if isinstance(ev, AudioEvent):
                 self.audio.handle_event(ev)
             elif isinstance(ev, CombatFxEvent):
-                # Stagger sequential combat popups (e.g., your strike first, monster reply 0.35s later)
+                # Snapshot exact world tile NOW so even a killing blow (after active_monster clears)
+                # floats up from the slain monster's actual tile rather than the player!
+                tile = p_tile if ev.target == "player" else m_tile
                 self.floating_fx.append(
                     {
                         "target": ev.target,
+                        "tile": tile,
                         "label": ev.label or str(ev.amount),
                         "color": ev.color,
                         "age": -0.35 * fx_index,

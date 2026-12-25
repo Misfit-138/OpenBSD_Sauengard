@@ -40,17 +40,59 @@ from sauengard.gfx.ui_theme import (
 
 
 class GameHUD:
-    """Renders the top bar, right Hero/Chronicle sidebar, viewport location strip, and action bar."""
+    """Renders the top bar, left Hero/Chronicle sidebar, viewport location strip, and action bar."""
 
     def __init__(self, fonts: FontSet, assets: AssetManager) -> None:
         self.fonts = fonts
         self.assets = assets
         self.buttons: list[UIButton] = []
-        self.log_scroll_offset: int = 0
+        # Smooth sub-pixel Chronicle scrolling (distance in pixels ABOVE the newest bottom edge)
+        self.log_scroll_px: float = 0.0
+        self.log_target_px: float = 0.0
+        self._log_max_scroll_px: float = 0.0
+        self._log_last_total_h: int = 0
+        self._log_fast_scroll: bool = False
+        self.log_scroll_offset: int = 0  # Legacy integer mirror kept in sync
         self.log_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
 
+    def update(self, dt: float) -> None:
+        """Advance the eerie smooth Chronicle crawl toward the target scroll position."""
+        diff = self.log_target_px - self.log_scroll_px
+        if abs(diff) < 0.5:
+            self.log_scroll_px = self.log_target_px
+            self._log_fast_scroll = False
+            return
+        # Deliberate, eerie crawl (~72 px/sec) for incoming events; brisk glide (~440 px/sec) for mouse wheel
+        speed = 440.0 if self._log_fast_scroll else 72.0
+        # Gentle ease-out in the final 24 pixels so lines settle with weight
+        if abs(diff) < 24.0 and not self._log_fast_scroll:
+            speed = max(22.0, speed * (abs(diff) / 24.0))
+        step = speed * dt
+        if abs(diff) <= step:
+            self.log_scroll_px = self.log_target_px
+            self._log_fast_scroll = False
+        else:
+            self.log_scroll_px += step if diff > 0 else -step
+
+    def notify_log_activity(self) -> None:
+        """Target the bottom of the Chronicle so new lines crawl smoothly into view."""
+        self.log_target_px = 0.0
+        self._log_fast_scroll = False
+        self.log_scroll_offset = 0
+
+    def reset_log_scroll(self) -> None:
+        """Immediately snap Chronicle scroll to bottom (e.g. starting a new game)."""
+        self.log_scroll_px = 0.0
+        self.log_target_px = 0.0
+        self._log_last_total_h = 0
+        self._log_fast_scroll = False
+        self.log_scroll_offset = 0
+
     def scroll_log(self, delta_lines: int) -> None:
-        self.log_scroll_offset = max(0, min(300, self.log_scroll_offset + delta_lines))
+        line_h = 22.0
+        self.log_target_px = max(0.0, min(self._log_max_scroll_px, self.log_target_px + delta_lines * line_h))
+        self._log_fast_scroll = True
+        self.log_scroll_offset = int(round(self.log_target_px / line_h))
 
     def button_at(self, pos: tuple[int, int]) -> UIButton | None:
         for btn in self.buttons:
@@ -105,7 +147,7 @@ class GameHUD:
         note = engine.current_location_note
         if note.startswith("[") and "] " in note:
             note = note.split("] ", 1)[1]
-        lines = wrap_text(note, self.fonts.small, viewport.width - 46)[:2]
+        lines = wrap_text(note, self.fonts.small, viewport.width - 46)[:3]
         bar_h = 16 + len(lines) * 21
         bar_rect = pygame.Rect(viewport.x + 10, viewport.bottom - bar_h - 8, viewport.width - 20, bar_h)
         ov = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
@@ -274,13 +316,42 @@ class GameHUD:
             surface.blit(v_surf, (card_r.right - v_surf.get_width() - 6, cy + 5))
         y += card_h * 2 + 12
 
-        # Compact Gear Line
-        gear_line = f"{p.wielded_weapon.name} (+{p.wielded_weapon.damage_bonus}/+{p.wielded_weapon.to_hit_bonus})  •  {p.armor.name}"
-        surface.blit(self.fonts.small.render(gear_line[:52], True, TEXT_SOFT), (x, y))
-        y += 20
+        # Equipped Gear Mini-Grid (Weapon, Armor, Shield, Boots, Cloak — every slot with live stats!)
+        gear_h = 22
+        half_w = (w - 6) // 2
 
-        # Status & Ring Pills
+        def _gear_slot(rx: int, ry: int, rw: int, tag: str, name: str, stat: str, highlight: bool = False) -> None:
+            r = pygame.Rect(rx, ry, rw, gear_h)
+            pygame.draw.rect(surface, PANEL_INNER, r, border_radius=3)
+            pygame.draw.rect(surface, (62, 54, 68) if highlight else (44, 40, 50), r, 1, border_radius=3)
+            t_surf = self.fonts.micro.render(tag, True, TEXT_MUTED)
+            s_surf = self.fonts.micro.render(stat, True, TEXT_GOLD if highlight else TEXT_SOFT)
+            surface.blit(t_surf, (rx + 5, ry + 4))
+            surface.blit(s_surf, (r.right - s_surf.get_width() - 5, ry + 4))
+            max_name_w = rw - t_surf.get_width() - s_surf.get_width() - 18
+            disp = name
+            while len(disp) > 4 and self.fonts.micro.size(disp)[0] > max_name_w:
+                disp = disp[:-2] + "…"
+            n_surf = self.fonts.micro.render(disp, True, TEXT_BONE if highlight else TEXT_SOFT)
+            surface.blit(n_surf, (rx + 5 + t_surf.get_width() + 5, ry + 4))
+
+        wpn_stat = f"+{p.wielded_weapon.damage_bonus}/+{p.wielded_weapon.to_hit_bonus}"
+        _gear_slot(x, y, w, "WPN", p.wielded_weapon.name, wpn_stat, highlight=(p.wielded_weapon.damage_bonus > 0 or p.wielded_weapon.to_hit_bonus > 0))
+        y += gear_h + 4
+
+        arm_ac = p.armor.ac + p.armor.armor_bonus
+        _gear_slot(x, y, half_w, "ARM", p.armor.name, f"AC {arm_ac}", highlight=(p.armor.armor_bonus > 0 or arm_ac > 11))
+        _gear_slot(x + half_w + 6, y, w - half_w - 6, "SHD", p.shield.name, f"+{p.shield.ac} AC", highlight=(p.shield.ac > 0))
+        y += gear_h + 4
+
+        _gear_slot(x, y, half_w, "BTS", p.boots.name, f"+{p.boots.ac} AC", highlight=(p.boots.ac > 0))
+        _gear_slot(x + half_w + 6, y, w - half_w - 6, "CLK", p.cloak.name, f"+{p.cloak.stealth} Stl", highlight=(p.cloak.stealth > 0))
+        y += gear_h + 7
+
+        # Status, Pursuit, & Ring Pills
         badges: list[tuple[str, tuple[int, int, int]]] = []
+        if engine.pursuer is not None:
+            badges.append(("TRACKED!", BLOOD_BRIGHT))
         if p.poisoned:
             badges.append((f"POISON {p.poisoned_turns}/{p.dot_turns}", POISON_GREEN))
         if p.necrotic:
@@ -351,14 +422,12 @@ class GameHUD:
         surface.blit(self.fonts.micro.render("CHRONICLE  (scroll with mouse wheel)", True, TEXT_MUTED), (x, y))
         y += 18
 
-        # High-Legibility Chronicle Log (14px sans, 20px line height, 7px entry gap, left accent stripe)
+        # Smooth Eerie-Crawl Chronicle Log (sub-pixel scrolling with clipped parchment pane!)
         log_h = max(100, rect.bottom - y - 12)
         self.log_rect = pygame.Rect(x, y, w, log_h)
         draw_stone_panel(surface, self.log_rect, bg=PANEL_INNER, border=BORDER_IRON)
 
         inner_w = w - 28  # Reserve room for left accent bar & right scrollbar
-        # Flatten entries into visual rows carrying entry index + category color
-        # (entry_id == -1 denotes a blank separator row between distinct log entries)
         visual_rows: list[tuple[str, tuple[int, int, int], int]] = []
         for e_idx, entry in enumerate(engine.log_history[-80:]):
             col = LOG_COLORS.get(entry.category, TEXT_BONE)
@@ -368,31 +437,51 @@ class GameHUD:
             visual_rows.append(("", col, -1))  # Clean breathing space between entries
 
         line_h = 22
-        max_visible = max(1, (log_h - 14) // line_h)
-        max_scroll = max(0, len(visual_rows) - max_visible)
-        self.log_scroll_offset = min(self.log_scroll_offset, max_scroll)
+        view_h = max(line_h, log_h - 14)
+        total_h = len(visual_rows) * line_h
+        max_scroll_px = float(max(0, total_h - view_h))
+        self._log_max_scroll_px = max_scroll_px
 
-        end_idx = len(visual_rows) - self.log_scroll_offset
-        start_idx = max(0, end_idx - max_visible)
-        visible_slice = visual_rows[start_idx:end_idx]
-        ly = self.log_rect.y + 8
-        for i, (ln, col, e_idx) in enumerate(visible_slice):
-            if ln:
-                # Draw one continuous 3px category accent bar spanning the entire log entry
-                same_prev = (i > 0 and visible_slice[i - 1][2] == e_idx)
-                same_next = (i + 1 < len(visible_slice) and visible_slice[i + 1][2] == e_idx)
-                bar_top = ly if same_prev else ly + 3
-                bar_bot = (ly + line_h) if same_next else (ly + 18)
-                pygame.draw.rect(surface, col, (self.log_rect.x + 8, bar_top, 3, max(4, bar_bot - bar_top)))
-                surface.blit(self.fonts.small.render(ln, True, col), (self.log_rect.x + 17, ly))
-            ly += line_h
+        # When new entries append, hold the previous visual position so new lines crawl smoothly upward!
+        if self._log_last_total_h > 0 and total_h > self._log_last_total_h and max_scroll_px > 0:
+            delta_h = total_h - self._log_last_total_h
+            self.log_scroll_px = min(max_scroll_px, self.log_scroll_px + delta_h)
+        elif total_h < self._log_last_total_h:
+            self.log_scroll_px = min(max_scroll_px, self.log_scroll_px)
+        self._log_last_total_h = total_h
 
-        # Crisp Scrollbar Track & Thumb
-        if max_scroll > 0:
+        self.log_target_px = max(0.0, min(max_scroll_px, self.log_target_px))
+        self.log_scroll_px = max(0.0, min(max_scroll_px, self.log_scroll_px))
+        self.log_scroll_offset = int(round(self.log_scroll_px / line_h))
+
+        # Top content pixel currently visible inside the Chronicle pane
+        top_px = max(0.0, max_scroll_px - self.log_scroll_px)
+        inner_clip = pygame.Rect(self.log_rect.x + 3, self.log_rect.y + 6, self.log_rect.width - 15, view_h)
+        prev_clip = surface.get_clip()
+        surface.set_clip(inner_clip)
+
+        first_row = max(0, int(top_px // line_h) - 1)
+        last_row = min(len(visual_rows), int((top_px + view_h) // line_h) + 2)
+        for idx in range(first_row, last_row):
+            ln, col, e_idx = visual_rows[idx]
+            if not ln:
+                continue
+            ly = int(round(self.log_rect.y + 7 + idx * line_h - top_px))
+            same_prev = (idx > 0 and visual_rows[idx - 1][2] == e_idx)
+            same_next = (idx + 1 < len(visual_rows) and visual_rows[idx + 1][2] == e_idx)
+            bar_top = ly if same_prev else ly + 3
+            bar_bot = (ly + line_h) if same_next else (ly + 18)
+            pygame.draw.rect(surface, col, (self.log_rect.x + 8, bar_top, 3, max(4, bar_bot - bar_top)))
+            surface.blit(self.fonts.small.render(ln, True, col), (self.log_rect.x + 17, ly))
+
+        surface.set_clip(prev_clip)
+
+        # Crisp Scrollbar Track & Thumb (tracks smooth pixel scroll!)
+        if max_scroll_px > 0:
             track = pygame.Rect(self.log_rect.right - 9, self.log_rect.y + 8, 4, log_h - 16)
             pygame.draw.rect(surface, (28, 25, 34), track, border_radius=2)
-            thumb_h = max(22, int(track.height * (max_visible / max(1, len(visual_rows)))))
-            scroll_frac = 1.0 - (self.log_scroll_offset / max(1, max_scroll))
+            thumb_h = max(22, int(track.height * (view_h / max(1, total_h))))
+            scroll_frac = 1.0 - (self.log_scroll_px / max(1.0, max_scroll_px))
             thumb_y = track.y + int((track.height - thumb_h) * scroll_frac)
             pygame.draw.rect(surface, BORDER_GOLD, (track.x, thumb_y, track.width, thumb_h), border_radius=2)
 

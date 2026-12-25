@@ -113,8 +113,10 @@ class SauengardApp:
         self.engine.current_prompt = None
         self.engine.current_cutscene = None
         self.engine.current_location_note = ""
+        self.engine.pursuer = None
         self.path_queue.clear()
         self.floating_fx.clear()
+        self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
         self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
@@ -157,12 +159,13 @@ class SauengardApp:
             self.modals.cutscene_id_active = ""
             self.modals.cutscene_scroll = 0
             self.modals.cutscene_reached_bottom = False
-        # Auto-scroll log to bottom on new activity
-        self.hud.log_scroll_offset = 0
+        # Crawl new Chronicle lines smoothly upward into view
+        self.hud.notify_log_activity()
 
     def update(self, dt: float) -> None:
-        """Advance smooth interpolation, queued 4-way A* walking, staggered SFX, and floating VFX."""
+        """Advance smooth interpolation, eerie Chronicle crawl, queued A* walking, staggered SFX, and VFX."""
         self.renderer.update(self.engine, dt)
+        self.hud.update(dt)
 
         # Fire staggered turn-based combat SFX cleanly in sequence
         if self._delayed_audio:

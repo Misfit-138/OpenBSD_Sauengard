@@ -128,6 +128,11 @@ class GameEngine:
         # OSR distant-shadow Perception cache: (floor_key, x, y) -> True if identified, False if still shadowed
         self._perception_rolls: dict[tuple[str, int, int], bool] = {}
 
+        # Telengard-style active non-boss pursuer (bosses NEVER pursue!)
+        self.pursuer: dict[str, Any] | None = None
+        self._stalk_rolled: set[tuple[str, int, int]] = set()
+        self.active_pursuer_room_id: int | None = None
+
         # Persistent recent adventure log (last 200 entries)
         self.log_history: list[LogEvent] = []
 
@@ -169,6 +174,8 @@ class GameEngine:
             self.current_location_note = describe_location(self.data, self.floor, self.player.x, self.player.y)
         else:
             self.current_location_note = ""
+            if self.player is not None and self.player.in_town:
+                self.pursuer = None
 
         return StepResult(
             mode=self.mode,
@@ -251,6 +258,8 @@ class GameEngine:
             in_pit=p.in_a_pit,
             cleared_room_ids=cleared,
         )
+        self.pursuer = None
+        self._stalk_rolled.clear()
         self._update_fov()
         return self.floor
 
@@ -892,9 +901,15 @@ class GameEngine:
             events.append(LogEvent(f"Your way is blocked by {bcfg['barrier_name']}.", "info"))
             return self._finish(events)
 
+        old_x, old_y = p.x, p.y
         p.x, p.y = nx, ny
         p.steps_since_wandering_check += 1
         self._update_fov()
+
+        # 0. Check if player walked straight into an active pursuer's tile
+        if self.pursuer is not None and self.pursuer["pos"] == (nx, ny):
+            events.extend(self._start_pursuer_ambush())
+            return self._finish(events)
 
         # 1. Check OSR stocked room guardians (stepping onto or adjacent inside their room)
         guardian_trigger = self._find_triggered_guardian(floor, nx, ny)
@@ -921,15 +936,30 @@ class GameEngine:
             events.extend(self._begin_death_saves())
             return self._finish(events)
 
-        # 4. OSR Wandering Monster Check (only if tile didn't already trigger combat/prompt/town)
+        # 4. Telengard-style Monster Pursuit tick (or distant shadow noticing you back away)
         if not triggered_combat_or_prompt and self.mode == GameMode.EXPLORING and self.current_cutscene is None:
+            if self.pursuer is not None:
+                px_m, py_m = self.pursuer["pos"]
+                old_dist = abs(px_m - old_x) + abs(py_m - old_y)
+                new_dist = abs(px_m - nx) + abs(py_m - ny)
+                events.extend(self._tick_pursuit(moved_away=(new_dist >= old_dist)))
+            else:
+                events.extend(self._check_distant_stalker(floor, (old_x, old_y), (nx, ny)))
+
+        # 5. OSR Wandering Monster Check (only if tile/pursuit didn't already trigger combat/prompt/town)
+        if (
+            not triggered_combat_or_prompt
+            and self.pursuer is None
+            and self.mode == GameMode.EXPLORING
+            and self.current_cutscene is None
+        ):
             events.extend(self._check_osr_wandering_monster(floor, noise=False))
 
         self.current_location_note = describe_location(self.data, floor, p.x, p.y)
         return self._finish(events)
 
     def wait_turn(self) -> StepResult:
-        """Hold position for 1 dungeon turn (triggers OSR wandering check risk + regen/DoT)."""
+        """Hold position for 1 dungeon turn (pursuers close in, OSR wandering check, regen/DoT)."""
         if self.mode != GameMode.EXPLORING or self.player is None or self.floor is None:
             return self._finish([])
         p = self.player
@@ -939,9 +969,163 @@ class GameEngine:
         if p.hit_points <= 0:
             events.extend(self._begin_death_saves())
             return self._finish(events)
+        if self.pursuer is not None:
+            events.extend(self._tick_pursuit(moved_away=False))
+            return self._finish(events)
         p.steps_since_wandering_check += 2  # Waiting draws wandering beasts faster
         events.extend(self._check_osr_wandering_monster(self.floor, noise=False))
         return self._finish(events)
+
+    # -----------------------------------------------------------------------
+    # Telengard-Style Non-Boss Monster Pursuit (Bosses NEVER Pursue!)
+    # -----------------------------------------------------------------------
+
+    def _pursuit_tier(self, monster: MonsterInstance) -> tuple[int, int]:
+        """Return (required_steps_away_before_roll, base_shake_dc) based on monster cunning.
+
+        Dregs (e.g. Gnolls, Goblins, Kobolds) allow a shake-off roll after 1 step;
+        mid-tier hunters after 2 steps; wise/intelligent monsters require 3 steps first.
+        """
+        pcfg = self.data.rules.get("osr_pursuit", {})
+        cunning = max(monster.wisdom, monster.intelligence)
+        if cunning <= int(pcfg.get("dreg_max_cunning", 9)):
+            return int(pcfg.get("dreg_steps", 1)), int(pcfg.get("dreg_shake_dc", 9))
+        if cunning <= int(pcfg.get("hunter_max_cunning", 13)):
+            return int(pcfg.get("hunter_steps", 2)), int(pcfg.get("hunter_shake_dc", 11))
+        return int(pcfg.get("wise_steps", 3)), int(pcfg.get("wise_shake_dc", 13))
+
+    def _begin_pursuit(
+        self,
+        monster: MonsterInstance,
+        start_pos: tuple[int, int],
+        *,
+        guardian_room_id: int | None = None,
+        guardian_bonus_chest: bool = False,
+    ) -> bool:
+        """Start Telengard-style pursuit for a regular (non-boss) monster."""
+        if monster.is_boss or self.floor is None:
+            return False
+        req_steps, shake_dc = self._pursuit_tier(monster)
+        self.pursuer = {
+            "monster": monster,
+            "pos": start_pos,
+            "steps_fled": 0,
+            "required_steps": req_steps,
+            "shake_dc": shake_dc,
+            "guardian_room_id": guardian_room_id,
+            "guardian_bonus_chest": guardian_bonus_chest,
+        }
+        return True
+
+    def _check_distant_stalker(
+        self,
+        floor: DungeonFloor,
+        old_pos: tuple[int, int],
+        new_pos: tuple[int, int],
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Fair OSR monster awareness roll when player backs away from a regular distant guardian."""
+        assert self.player is not None
+        if self.pursuer is not None:
+            return []
+        p = self.player
+        pcfg = self.data.rules.get("osr_pursuit", {})
+        base_dc = int(pcfg.get("shadow_stalk_base_dc", 14))
+        fkey = floor.floor_key
+
+        for (gx, gy), ginfo in list(floor.guardians.items()):
+            # Strictly ONLY regular monsters stalk; bosses stay guarding their posts!
+            if ginfo.get("kind", "regular") != "regular":
+                continue
+            if (gx, gy) not in self.visible_tiles:
+                continue
+            old_dist = abs(gx - old_pos[0]) + abs(gy - old_pos[1])
+            new_dist = abs(gx - new_pos[0]) + abs(gy - new_pos[1])
+            if not (2 <= old_dist <= 4 and new_dist > old_dist):
+                continue
+            key = (fkey, gx, gy)
+            if key in self._stalk_rolled:
+                continue
+            self._stalk_rolled.add(key)
+
+            m = spawn_monster_for_encounter(self.data, p, "regular", self.rng)
+            if m.is_boss:
+                continue
+            roll = self.rng.d20()
+            dc = base_dc + p.dexterity_modifier + p.stealth
+            if roll == 20 or (roll != 1 and (roll + m.wisdom_modifier) >= dc):
+                removed = floor.guardians.pop((gx, gy), None)
+                rid = int(removed["room_id"]) if removed else None
+                bchest = bool(removed.get("bonus_chest", False)) if removed else False
+                if self._begin_pursuit(m, (gx, gy), guardian_room_id=rid, guardian_bonus_chest=bchest):
+                    return [LogEvent("Something detaches from the distant shadows and begins stalking your trail!", "warning")]
+        return []
+
+    def _tick_pursuit(self, *, moved_away: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Advance active pursuer 1 step or resolve a fair OSR Shake-Off check."""
+        assert self.player is not None and self.floor is not None
+        if self.pursuer is None:
+            return []
+        p = self.player
+        floor = self.floor
+        m: MonsterInstance = self.pursuer["monster"]
+        if m.is_boss:
+            self.pursuer = None
+            return []
+
+        if moved_away:
+            self.pursuer["steps_fled"] += 1
+
+        # Once the player has put enough steps between them (1 for dregs, 2 for hunters, 3 for wise foes),
+        # roll the OSR Shake-Off check!
+        if moved_away and self.pursuer["steps_fled"] >= self.pursuer["required_steps"]:
+            r = self.rng.d20()
+            dc = self.pursuer["shake_dc"] + max(0, m.wisdom_modifier)
+            if r == 20 or (r != 1 and (r + p.dexterity_modifier + p.stealth) >= dc):
+                self.pursuer = None
+                return [LogEvent("You slip around a dark bend and lose the stalking footsteps behind you!", "info")]
+
+        # Pursuer advances 1 tile along shortest 4-way corridor toward the player
+        cur_pos = self.pursuer["pos"]
+        path = find_path_4way(floor, cur_pos, (p.x, p.y))
+        if path:
+            self.pursuer["pos"] = path[0]
+
+        nx_m, ny_m = self.pursuer["pos"]
+        dist = abs(nx_m - p.x) + abs(ny_m - p.y)
+        if dist == 0 or (not moved_away and dist <= 1):
+            return self._start_pursuer_ambush()
+        if dist <= 2:
+            return [LogEvent("Heavy footsteps echo close behind you in the gloom...", "warning")]
+        return []
+
+    def _start_pursuer_ambush(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Re-engage combat with the pursuing monster, preserving its exact wounded HP!"""
+        assert self.player is not None and self.pursuer is not None
+        p = self.player
+        m: MonsterInstance = self.pursuer["monster"]
+        m_pos = self.pursuer["pos"]
+        self.active_pursuer_room_id = self.pursuer.get("guardian_room_id")
+        bonus_chest = bool(self.pursuer.get("guardian_bonus_chest", False))
+        self.pursuer = None
+
+        self.active_monster = m
+        self.active_guardian_pos = None
+        self.active_guardian_bonus_chest = bonus_chest
+        self.last_combat_tile = m_pos if m_pos != (p.x, p.y) else self._pick_combat_tile(None)
+        self.mode = GameMode.COMBAT
+
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            LogEvent(f"The pursuing {m.display_name} catches up to you out of the darkness!", "warning"),
+        ]
+        player_first, init_log = roll_initiative(p, m, self.rng)
+        events.append(init_log)
+        if not player_first:
+            events.extend(monster_turn_vs_player(m, p, self.rng))
+            if p.hit_points <= 0:
+                events.extend(self._begin_death_saves())
+            else:
+                events.extend(monster_turn_vs_allies(m, p, self.rng))
+        return events
 
     def _find_triggered_guardian(self, floor: DungeonFloor, px: int, py: int) -> tuple[tuple[int, int], dict[str, Any]] | None:
         if (px, py) in floor.guardians:
@@ -1224,10 +1408,14 @@ class GameEngine:
         prompt = PendingPrompt(
             kind="quantum_chest",
             title="Quantum Treasure Chest",
-            body="A chest humming with unstable Quantum sigils rests before you. Unlocking requires Wisdom (DC 10); failure triggers a lethal blast.",
+            body=(
+                "A heavy ironbound chest hums before you, its lock flickering between realities "
+                "under unstable Quantum sigils. The air crackles with perilous energy — a misstep "
+                "could unleash a violent discharge."
+            ),
             options=[
-                PromptOption("u", "Unlock with Quantum Focus (WIS check)"),
-                PromptOption("i", "Ignore and step back"),
+                PromptOption("u", "Focus your mind and unbind the Quantum seals"),
+                PromptOption("i", "Leave it undisturbed and step back"),
             ],
             allow_cancel=True,
         )
@@ -1798,16 +1986,38 @@ class GameEngine:
         return self._finish(events)
 
     def combat_evade(self) -> StepResult:
-        """Attempt to evade a solo, non-boss encounter."""
+        """Attempt to evade a solo, non-boss encounter (evaded regular monsters may give chase!)."""
         if self.mode != GameMode.COMBAT or self.player is None or self.active_monster is None:
             return self._finish([])
-        ok, log = attempt_evade(self.player, self.active_monster, self.rng)
+        p = self.player
+        m = self.active_monster
+        ok, log = attempt_evade(p, m, self.rng)
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [log]
         if ok:
+            gpos = self.active_guardian_pos
+            bchest = self.active_guardian_bonus_chest
+            combat_tile = self.last_combat_tile or self._pick_combat_tile(gpos)
             self.active_monster = None
             self.active_guardian_pos = None
             self.active_guardian_bonus_chest = False
             self.mode = GameMode.EXPLORING
+
+            # Telengard-style pursuit roll for non-boss monsters (bosses NEVER pursue!)
+            if not m.is_boss and self.floor is not None:
+                pcfg = self.data.rules.get("osr_pursuit", {})
+                base_dc = int(pcfg.get("evade_chase_base_dc", 10))
+                chase_roll = self.rng.d20()
+                chase_bonus = max(m.wisdom_modifier, m.intelligence_modifier)
+                chase_dc = base_dc + p.dexterity_modifier + p.stealth
+                if chase_roll == 20 or (chase_roll != 1 and (chase_roll + chase_bonus) >= chase_dc):
+                    rid = self.active_pursuer_room_id
+                    if gpos is not None:
+                        removed = self.floor.guardians.pop(gpos, None)
+                        if removed is not None:
+                            rid = int(removed["room_id"])
+                    if self._begin_pursuit(m, combat_tile, guardian_room_id=rid, guardian_bonus_chest=bchest):
+                        events.append(LogEvent(f"Footsteps scrape behind you — the {m.display_name} is giving chase!", "warning"))
+            self.active_pursuer_room_id = None
             return self._finish(events)
 
         events.extend(self._finish_player_combat_turn())
@@ -1871,10 +2081,15 @@ class GameEngine:
         for ally in p.active_allies():
             ally.heal_full_and_rally()
 
-        # Clear OSR guardian room so cleared chambers stay cleared
+        # Clear OSR guardian room so cleared chambers stay cleared (including pursuing guardians!)
         bonus_chest = self.active_guardian_bonus_chest
         if self.active_guardian_pos is not None:
             self._mark_guardian_cleared(self.active_guardian_pos)
+        elif self.active_pursuer_room_id is not None and self.floor is not None:
+            cleared = p.cleared_rooms.setdefault(self.floor.floor_key, [])
+            if self.active_pursuer_room_id not in cleared:
+                cleared.append(self.active_pursuer_room_id)
+        self.active_pursuer_room_id = None
 
         # XP & Gold & Level Up (recorded immediately, with augmentation & spoils segmented after Victory pause)
         gold_award = m.gold if grant_loot else 0
@@ -1927,11 +2142,14 @@ class GameEngine:
         ]
         if gold_award > 0:
             summary_lines.append(f"Gold Recovered: +{gold_award} GP")
-        for lg in lvl_logs:
-            if "LEVEL UP" in lg.text.upper() or "level" in lg.text.lower():
-                summary_lines.append("")
-                summary_lines.append(lg.text)
-                break
+        # Include any Level-Up / HP / Quantum gain lines cleanly in the Victory summary
+        level_up_lines = [
+            lg.text for lg in lvl_logs
+            if not lg.text.startswith("Looted ") and not lg.text.startswith("Gained ")
+        ]
+        if level_up_lines:
+            summary_lines.append("")
+            summary_lines.extend(level_up_lines[:3])
         if bonus_chest:
             summary_lines.append("")
             summary_lines.append("A shadowed chest glints where the fallen guardian stood.")
@@ -1939,12 +2157,11 @@ class GameEngine:
             summary_lines.append("")
             summary_lines.append(clue_events[0].text)
 
-        btn_label = "Inspect Spoils & Continue" if (grant_loot or aug_points > 0 or bonus_chest) else "Continue Exploring"
         victory_prompt = PendingPrompt(
             kind="combat_victory",
             title=f"{slain_name} Slain!",
             body="\n".join(summary_lines),
-            options=[PromptOption("c", btn_label)],
+            options=[PromptOption("c", "Continue")],
             allow_cancel=True,
         )
 

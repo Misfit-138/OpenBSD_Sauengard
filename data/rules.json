@@ -95,6 +95,19 @@
     "depth_step_floors": 5,
     "max_depth_dc_penalty": 3
   },
+  "osr_pursuit": {
+    "_notes": "Telengard-style non-boss pursuit. Dregs (WIS/INT <= 9) allow shake-off after 1 step; hunters (10-13) after 2 steps; wise/intelligent foes (14+) after 3 steps.",
+    "evade_chase_base_dc": 10,
+    "shadow_stalk_base_dc": 14,
+    "dreg_max_cunning": 9,
+    "hunter_max_cunning": 13,
+    "dreg_steps": 1,
+    "hunter_steps": 2,
+    "wise_steps": 3,
+    "dreg_shake_dc": 9,
+    "hunter_shake_dc": 11,
+    "wise_shake_dc": 13
+  },
   "audio_tracks": {
     "town": "town_(tavern)_loop_by_alexander_nakarada.wav",
     "tavern": "silvermansound_the medieval_banquet.wav",

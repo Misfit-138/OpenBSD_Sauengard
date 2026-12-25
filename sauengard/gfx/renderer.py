@@ -248,6 +248,17 @@ class DungeonRenderer:
                 shimmer = int(round(math.sin(self._time * 2.4 + gx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
 
+        # 4b. Draw Active Pursuing Monster if within visible torchlight
+        if engine.pursuer is not None and engine.mode != GameMode.COMBAT:
+            px_m, py_m = engine.pursuer["pos"]
+            if (px_m, py_m) in visible:
+                sx, sy = self.tile_to_screen(viewport, px_m, py_m)
+                bob = int(round(math.sin(self._time * 5.0) * 2))
+                if engine.is_tile_identified(px_m, py_m):
+                    surface.blit(self.assets.get_entity("guardian"), (sx, sy + bob))
+                else:
+                    surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + bob))
+
         # 5. Draw Player & Active Allies & Single Active Combat Monster
         psx, psy = self.tile_to_screen(viewport, self.visual_x, self.visual_y)
         # Smooth radial torch halo around player (14 soft concentric falloff steps)
@@ -314,9 +325,12 @@ class DungeonRenderer:
         vignette = self._get_vignette(viewport.width, viewport.height)
         surface.blit(vignette, viewport.topleft)
 
-        # 8. Optional Tab Automap Overlay
+        # 8. Optional Tab Automap Overlay + Telengard-Style Crimson Pursuit Ring!
+        hud_top_y = viewport.top + 14
         if show_automap:
-            self._draw_automap(surface, viewport, engine)
+            hud_top_y = self._draw_automap(surface, viewport, engine) + 10
+        if engine.pursuer is not None:
+            self._draw_pursuit_indicator(surface, viewport, engine, hud_top_y)
 
         surface.set_clip(old_clip)
 
@@ -347,7 +361,7 @@ class DungeonRenderer:
         self._vignette_cache[key] = surf
         return surf
 
-    def _draw_automap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> None:
+    def _draw_automap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> int:
         assert engine.floor is not None and engine.player is not None
         floor = engine.floor
         p = engine.player
@@ -362,7 +376,7 @@ class DungeonRenderer:
             surface.blit(ov, box.topleft)
             pygame.draw.rect(surface, (110, 95, 70), box, 1, border_radius=3)
             surface.blit(msg, (box.centerx - msg.get_width() // 2, box.centery - msg.get_height() // 2))
-            return
+            return box.bottom
 
         cell = max(4, min(7, 210 // max(floor.width, floor.height)))
         mw, mh = floor.width * cell, floor.height * cell
@@ -391,3 +405,50 @@ class DungeonRenderer:
             ex, ey = floor.landmarks["exit"]
             pygame.draw.rect(surface, (105, 220, 235), (ox + ex * cell, oy + ey * cell, cell, cell))
         pygame.draw.rect(surface, (240, 65, 65), (ox + p.x * cell, oy + p.y * cell, cell, cell))
+        return box.bottom
+
+    def _draw_pursuit_indicator(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        engine: GameEngine,
+        top_y: int,
+    ) -> None:
+        """Draw the Telengard-inspired pulsing crimson stalking sigil when being tracked."""
+        assert engine.pursuer is not None and engine.player is not None
+        font = self._get_font()
+        px_m, py_m = engine.pursuer["pos"]
+        dist = abs(px_m - engine.player.x) + abs(py_m - engine.player.y)
+        req = int(engine.pursuer["required_steps"])
+        fled = min(req, int(engine.pursuer["steps_fled"]))
+
+        pulse_speed = 7.5 if dist <= 2 else 4.2
+        pulse = 0.55 + 0.45 * math.sin(self._time * pulse_speed)
+        crimson = (int(180 + 68 * pulse), int(42 + 24 * pulse), int(48 + 22 * pulse))
+
+        bw, bh = 186, 52
+        box = pygame.Rect(viewport.right - bw - 14, top_y, bw, bh)
+        ov = pygame.Surface(box.size, pygame.SRCALPHA)
+        ov.fill((26, 10, 14, 224))
+        surface.blit(ov, box.topleft)
+        pygame.draw.rect(surface, crimson, box, 2, border_radius=4)
+
+        # Pulsing crimson Telengard stalker circle + inner glowing eye slit
+        cx, cy = box.x + 24, box.centery
+        pygame.draw.circle(surface, (70, 18, 24), (cx, cy), 14)
+        pygame.draw.circle(surface, crimson, (cx, cy), 14, 2)
+        pygame.draw.ellipse(surface, crimson, (cx - 8, cy - 4, 16, 8), 2)
+        pygame.draw.circle(surface, (255, 190, 160), (cx, cy), 2)
+
+        lbl = font.render("TRACKED!", True, crimson)
+        surface.blit(lbl, (box.x + 48, box.y + 7))
+
+        # Shake-off progress pips (1 pip for dregs, 2 for hunters, 3 for wise stalkers)
+        sub_txt = "Close!" if dist <= 2 else "Retreat:"
+        sub = font.render(sub_txt, True, (210, 188, 178))
+        surface.blit(sub, (box.x + 48, box.y + 27))
+        pip_x = box.x + 48 + sub.get_width() + 10
+        for i in range(req):
+            filled = i < fled
+            pygame.draw.circle(surface, (232, 196, 112) if filled else (46, 32, 38), (pip_x + i * 14, box.y + 36), 4)
+            pygame.draw.circle(surface, (210, 175, 110), (pip_x + i * 14, box.y + 36), 4, 1)

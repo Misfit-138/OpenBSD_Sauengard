@@ -178,3 +178,57 @@ def test_osr_distant_shadow_perception_rolls_once_and_reveals_close() -> None:
     assert engine.is_tile_identified(*target) is True, "Objects within 2 tiles must always resolve in close torchlight"
 
 
+def test_pursuit_tiers_boss_immunity_pit_elevator_and_quantum_chest() -> None:
+    from sauengard.core.combat import spawn_monster_for_encounter
+
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=42))
+    engine.new_game("Tracker", world_seed=42, skip_intro=True)
+    engine.enter_dungeon()
+    engine.dismiss_cutscene()
+    assert engine.player is not None and engine.floor is not None
+
+    # 1. Dreg (cunning <= 9, e.g. Gnoll/Goblin) -> 1 step away; Wise (cunning >= 14) -> 3 steps away
+    dreg = spawn_monster_for_encounter(data, engine.player, "regular", DiceRoller(seed=42))
+    dreg.wisdom, dreg.intelligence = 8, 7
+    dreg.is_boss = False
+    assert engine._pursuit_tier(dreg)[0] == 1
+
+    wise = spawn_monster_for_encounter(data, engine.player, "regular", DiceRoller(seed=42))
+    wise.wisdom, wise.intelligence = 15, 14
+    wise.is_boss = False
+    assert engine._pursuit_tier(wise)[0] == 3
+
+    # 2. Bosses MUST NEVER pursue!
+    boss = spawn_monster_for_encounter(data, engine.player, "exit", DiceRoller(seed=42))
+    assert boss.is_boss is True
+    assert engine._begin_pursuit(boss, (6, 15)) is False
+    assert engine.pursuer is None
+
+    # 3. Regular monster pursuit tracks & shakes off after required steps
+    assert engine._begin_pursuit(dreg, (6, 15)) is True
+    assert engine.pursuer is not None and engine.pursuer["required_steps"] == 1
+
+    # 4. Quantum Chest prompt must NOT expose DC or WIS check math
+    engine._prompt_quantum_chest("level 2 quantum treasure chest")
+    assert engine.current_prompt is not None
+    assert "DC" not in engine.current_prompt.body
+    assert "WIS" not in engine.current_prompt.body
+    for opt in engine.current_prompt.options:
+        assert "WIS" not in opt.label and "DC" not in opt.label
+
+    # 5. Pit elevator entrance has directional prose when standing adjacent
+    engine.current_prompt = None
+    engine.mode = GameMode.EXPLORING
+    engine._finish(engine._enter_pit_now(fell=False))
+    assert engine.floor is not None and engine.floor.is_pit
+    ex, ey = engine.floor.landmarks["elevator"]
+    for dx, dy in ((0, -1), (0, 1), (1, 0), (-1, 0)):
+        if engine.floor.is_walkable(ex + dx, ey + dy):
+            engine.player.x, engine.player.y = ex + dx, ey + dy
+            engine._finish([])
+            assert "cage hoist" in engine.current_location_note
+            break
+
+
+

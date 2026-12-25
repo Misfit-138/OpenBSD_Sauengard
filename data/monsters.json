@@ -225,7 +225,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Gnoll; A sawed-off, unnatural humanoid dungeon lurker, driven by basic instincts of necessity.\nLike its Kobold cousins, it skulks about, in search of food and supplies which can be procured by any means.\nIt stands before you, in an ill-fitting shirt of chain mail. With its large, protruding muzzle and almond-shaped\neyes, you cannot help but be reminded of a mallard duck, but one with much more murderous intent.",
+      "introduction": "You have encountered a Gnoll; A sawed-off, unnatural humanoid dungeon lurker, driven by basic instincts of necessity. Like its Kobold cousins, it skulks about, in search of food and supplies which can be procured by any means. It stands before you, in an ill-fitting shirt of chain mail. With its large, protruding muzzle and almond-shaped eyes, you cannot help but be reminded of a mallard duck, but one with much more murderous intent.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -308,7 +308,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Kobold. A short, scaly creature with greenish eyes\nand skin. Its ragged tunic looks more like a robe on its tiny frame; you have no doubt\nit was stolen from an unwary adventurer. Its tail stands up as it retrieves a dagger\nfrom a brass scabbard, twirling it deftly between scaled, sinewy fingers. It looks\nyou over for items to rid you of!",
+      "introduction": "You have encountered a Kobold. A short, scaly creature with greenish eyes and skin. Its ragged tunic looks more like a robe on its tiny frame; you have no doubt it was stolen from an unwary adventurer. Its tail stands up as it retrieves a dagger from a brass scabbard, twirling it deftly between scaled, sinewy fingers. It looks you over for items to rid you of!",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -421,7 +421,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Cultist. Adorned with a foul robe speckled with disgusting\nsymbols, and face hidden in the deep shadow of his cowl, you see his insane eyes\nsmoulder in the darkness. His loyalties long since revealed, he cries out in sworn\nallegiance to some dark Quantum Manipulator...",
+      "introduction": "You have encountered a Cultist. Adorned with a foul robe speckled with disgusting symbols, and face hidden in the deep shadow of his cowl, you see his insane eyes smoulder in the darkness. His loyalties long since revealed, he cries out in sworn allegiance to some dark Quantum Manipulator...",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -533,7 +533,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Goblin. Hideously foul and ugly, its grimacing flat face\nwrinkles up as it sniffs the air around you. Its pointed ears twitch and then draw \nstraight up. Smiling wickedly with blackened teeth, it unsheathes a rusty, crooked\nscimitar and faces you.",
+      "introduction": "You have encountered a Goblin. Hideously foul and ugly, its grimacing flat face wrinkles up as it sniffs the air around you. Its pointed ears twitch and then draw straight up. Smiling wickedly with blackened teeth, it unsheathes a rusty, crooked scimitar and faces you.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -630,7 +630,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Winged Kobold. A sinister runt, with short ivory horns\nand a frail body covered with jagged scales, it grabs its dagger and\nspreads its fleshy wings.",
+      "introduction": "You have encountered a Winged Kobold. A sinister runt, with short ivory horns and a frail body covered with jagged scales, it grabs its dagger and spreads its fleshy wings.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -741,28 +741,28 @@
       "quantum_attacks": [
         {
           "bonus": 1,
-          "phrase": "Its form slithers and strikes at you with terrible outstretched claws\nin perfect silence. The quantum necrotic aura of its form sends\na shockwave through you! "
+          "phrase": "Its form slithers and strikes at you with terrible outstretched claws in perfect silence. The quantum necrotic aura of its form sends a shockwave through you!"
         },
         {
           "bonus": 1,
-          "phrase": "It thrusts forward, its maw gaping with impossible blackness\nas the air crackles.."
+          "phrase": "It thrusts forward, its maw gaping with impossible blackness as the air crackles.."
         },
         {
           "bonus": 2,
-          "phrase": "Its amorphous form strikes at you, unleashing terrible necrotic malice.\nYou feel the hairs of your body quivering.."
+          "phrase": "Its amorphous form strikes at you, unleashing terrible necrotic malice. You feel the hairs of your body quivering.."
         },
         {
           "bonus": 2,
-          "phrase": "With a silent scream, it releases a torrent of\nquantum necrotic energy that rushes toward you!!"
+          "phrase": "With a silent scream, it releases a torrent of quantum necrotic energy that rushes toward you!!"
         },
         {
           "bonus": 3,
-          "phrase": "Its looming form towers over you..\nit clutches you with necrotic malice!"
+          "phrase": "Its looming form towers over you.. it clutches you with necrotic malice!"
         }
       ],
-      "introduction": "You have encountered a Shadow..an unnatural abomination with form,\nbut also, without form.. Its body rises up, absorbing all ambient light into an\nendless darkness. You intuitively catch glimpses of its actual appearance\nbeneath- impossibly long, bony, outstretched arms extending from wispy black rags,\nand the hints of a humanoid, skullish face, forever grimacing in confusion over its\nown existence..\nYou feel the air crackle with quantum energy..",
-      "paralyze_phrase": "Rising menacingly and with both clawed, shadowy hands, it reaches out, and you\nfeel your motor skills quivering..",
-      "paralyze_free_attack_phrase": "As you stand frozen and defenseless, the Shadow silently places\nits hands upon you..a sickening visceral emptiness fills you!",
+      "introduction": "You have encountered a Shadow..an unnatural abomination with form, but also, without form.. Its body rises up, absorbing all ambient light into an endless darkness. You intuitively catch glimpses of its actual appearance beneath- impossibly long, bony, outstretched arms extending from wispy black rags, and the hints of a humanoid, skullish face, forever grimacing in confusion over its own existence.. You feel the air crackle with quantum energy..",
+      "paralyze_phrase": "Rising menacingly and with both clawed, shadowy hands, it reaches out, and you feel your motor skills quivering..",
+      "paralyze_free_attack_phrase": "As you stand frozen and defenseless, the Shadow silently places its hands upon you..a sickening visceral emptiness fills you!",
       "poison_phrase": "",
       "necrotic_phrase": "The Shadow reaches out toward you with groping hands, from which extends a black cloud of dark Quantum energy..",
       "id": "Shadow"
@@ -848,27 +848,27 @@
       "quantum_attacks": [
         {
           "bonus": 1,
-          "phrase": "Its form slithers and strikes at you with terrible outstretched claws\nin perfect silence. The quantum necrotic aura of its form sends\na shockwave through you! "
+          "phrase": "Its form slithers and strikes at you with terrible outstretched claws in perfect silence. The quantum necrotic aura of its form sends a shockwave through you!"
         },
         {
           "bonus": 1,
-          "phrase": "It thrusts forward, its maw gaping with impossible blackness\nas the air crackles.."
+          "phrase": "It thrusts forward, its maw gaping with impossible blackness as the air crackles.."
         },
         {
           "bonus": 2,
-          "phrase": "Its amorphous form strikes at you, unleashing terrible necrotic malice.\nYou feel the hairs of your body quivering.."
+          "phrase": "Its amorphous form strikes at you, unleashing terrible necrotic malice. You feel the hairs of your body quivering.."
         },
         {
           "bonus": 2,
-          "phrase": "With a silent scream, it releases a torrent of\nquantum necrotic energy that rushes toward you!!"
+          "phrase": "With a silent scream, it releases a torrent of quantum necrotic energy that rushes toward you!!"
         },
         {
           "bonus": 3,
-          "phrase": "Its looming form towers over you..\nit clutches you with necrotic malice!"
+          "phrase": "Its looming form towers over you.. it clutches you with necrotic malice!"
         }
       ],
-      "introduction": "From the nothingness you see the Morbid King approach with ancient malice.\nHis body rises up, absorbing all ambient light into a silhouette of\nendless darkness. And yet, somehow, you randomly catch glimpses of his actual form\nbeneath- impossibly long, bony, outstretched arms extending from his once\nroyal raiment..a humanoid, skullish face forever grimacing in confusion over his\nown existence..and lamenting the long lost grandeur of a kingdom now forgotten\nand erased from the annals of time.\nYou feel the air crackle with quantum energy..",
-      "paralyze_phrase": "Rising menacingly and with both clawed, shadowy hands, he reaches out, and you\nfeel your motor skills quivering..",
+      "introduction": "From the nothingness you see the Morbid King approach with ancient malice. His body rises up, absorbing all ambient light into a silhouette of endless darkness. And yet, somehow, you randomly catch glimpses of his actual form beneath- impossibly long, bony, outstretched arms extending from his once royal raiment..a humanoid, skullish face forever grimacing in confusion over his own existence..and lamenting the long lost grandeur of a kingdom now forgotten and erased from the annals of time. You feel the air crackle with quantum energy..",
+      "paralyze_phrase": "Rising menacingly and with both clawed, shadowy hands, he reaches out, and you feel your motor skills quivering..",
       "paralyze_free_attack_phrase": "You feel your life force weakening as he drains you mercilessly!",
       "poison_phrase": "",
       "necrotic_phrase": "The King reaches out toward you with groping hands, from which extends a black cloud of dark Quantum energy..",
@@ -980,7 +980,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "From the ground rises a skeleton warrior. Its battle-scarred and weary weaponry still\nin hand, it fearlessly hammers its sword hilt against its shield, taunting an attack.\nA full-toothed grin forever emblazoned on its bony countenance, it shouts an\nabsent, yet echoing battle-cry at you from behind its slack, gaping jaw!\nThe air bristles with Quantum Energy..",
+      "introduction": "From the ground rises a skeleton warrior. Its battle-scarred and weary weaponry still in hand, it fearlessly hammers its sword hilt against its shield, taunting an attack. A full-toothed grin forever emblazoned on its bony countenance, it shouts an absent, yet echoing battle-cry at you from behind its slack, gaping jaw! The air bristles with Quantum Energy..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -1062,7 +1062,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "The ancient prophet rises from the ground. The once beautiful and exquisite\ngarb now hangs off his rotten, worm-infested flesh in tatters and rags.\nThe air bristles with Quantum Energy..",
+      "introduction": "The ancient prophet rises from the ground. The once beautiful and exquisite garb now hangs off his rotten, worm-infested flesh in tatters and rags. The air bristles with Quantum Energy..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -1144,7 +1144,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "The ancient king rises in skeletal form. The once gleaming armor and weaponry now\nclings wearily to his bony form as he raises sword and shield, taunting you to attack!\nThe air bristles with Quantum Energy..",
+      "introduction": "The ancient king rises in skeletal form. The once gleaming armor and weaponry now clings wearily to his bony form as he raises sword and shield, taunting you to attack! The air bristles with Quantum Energy..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -1226,7 +1226,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "The ancient prophet rises in skeletal form. His once spectacular raiment now\nclings wearily to his bony form as he raises his sceptre and laughs wildly!\nThe air bristles with Quantum Energy..",
+      "introduction": "The ancient prophet rises in skeletal form. His once spectacular raiment now clings wearily to his bony form as he raises his sceptre and laughs wildly! The air bristles with Quantum Energy..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -1344,22 +1344,22 @@
         },
         {
           "bonus": 2,
-          "phrase": "Weird electrical energies dance over its form as it unleashes a volley\nof flames and lightning from both of its outstretched hands!"
+          "phrase": "Weird electrical energies dance over its form as it unleashes a volley of flames and lightning from both of its outstretched hands!"
         },
         {
           "bonus": 2,
-          "phrase": "It cries out in its own foul tongue, harnessing the quantum energies and\nhurling a wall of crackling lightning toward you!"
+          "phrase": "It cries out in its own foul tongue, harnessing the quantum energies and hurling a wall of crackling lightning toward you!"
         },
         {
           "bonus": 3,
-          "phrase": "Placing its hands together and fidgeting wildly, it releases a growing\norb of energy which rushes straight at you!"
+          "phrase": "Placing its hands together and fidgeting wildly, it releases a growing orb of energy which rushes straight at you!"
         },
         {
           "bonus": 3,
-          "phrase": "Crying out wildly, and thrusting its arms forward, it shoots \nthe weirdness of entangled quantum flames and energies at you!"
+          "phrase": "Crying out wildly, and thrusting its arms forward, it shoots the weirdness of entangled quantum flames and energies at you!"
         }
       ],
-      "introduction": "You have encountered a Dark Elf Underling; A race that, in many ways, resembles other\nelves, yet, sinister, twisted and evil. Its chiseled, attractive face, and wiry,\nathletic frame belie its true nature.",
+      "introduction": "You have encountered a Dark Elf Underling; A race that, in many ways, resembles other elves, yet, sinister, twisted and evil. Its chiseled, attractive face, and wiry, athletic frame belie its true nature.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "It slashes at you with its poisonous blade!!",
@@ -1471,7 +1471,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "From the ground rises a languishing zombie. Lurching with jerking, uneven gait\nand befouled with the stench of putrefaction, it mindlessly approaches, deaf, mute\nand blind- and yet somehow, consumed with murderous intent.",
+      "introduction": "From the ground rises a languishing zombie. Lurching with jerking, uneven gait and befouled with the stench of putrefaction, it mindlessly approaches, deaf, mute and blind- and yet somehow, consumed with murderous intent.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -1582,7 +1582,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Troglodyte; a horrid reptilian humanoid. Short, with spindly\nbut muscular arms and squat legs and a long, slender tail which raises at the site\nyou, its eyes light up in malicious glee.",
+      "introduction": "You have encountered a Troglodyte; a horrid reptilian humanoid. Short, with spindly but muscular arms and squat legs and a long, slender tail which raises at the site you, its eyes light up in malicious glee.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -1694,7 +1694,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a savage Orc. Stooping forward with its piggish face and prominent teeth,\nit prepares to satisfy its bloodlust by slaying any humanoids that stand against it..",
+      "introduction": "You have encountered a savage Orc. Stooping forward with its piggish face and prominent teeth, it prepares to satisfy its bloodlust by slaying any humanoids that stand against it..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -1815,18 +1815,18 @@
         },
         {
           "bonus": 2,
-          "phrase": "He raises both hands, harnessing the quantum energies and\nfiring a cone of dark smouldering flames!"
+          "phrase": "He raises both hands, harnessing the quantum energies and firing a cone of dark smouldering flames!"
         },
         {
           "bonus": 3,
-          "phrase": "He steps forward, thrusting his hands toward you, as disturbing\nimages and fearsome nightmarish creatures materialize in your mind!"
+          "phrase": "He steps forward, thrusting his hands toward you, as disturbing images and fearsome nightmarish creatures materialize in your mind!"
         },
         {
           "bonus": 3,
-          "phrase": "With a horrible cry, he releases a green mist from his hands\nthat envelopes you!"
+          "phrase": "With a horrible cry, he releases a green mist from his hands that envelopes you!"
         }
       ],
-      "introduction": "You have encountered a Cult Fanatic. Decked in a grand robe of black and gold\nsymbology and with face hidden in shadow, he cries aloud in dark allegiance\nto his fell religious creed. His hands glow dimly with Quantum Weirdness...",
+      "introduction": "You have encountered a Cult Fanatic. Decked in a grand robe of black and gold symbology and with face hidden in shadow, he cries aloud in dark allegiance to his fell religious creed. His hands glow dimly with Quantum Weirdness...",
       "paralyze_phrase": "He points at you with one hand and slowly raises the other. Suddenly, he clenches the raised hand into a fist...",
       "paralyze_free_attack_phrase": "Patiently and sadistically, he slices at you with his crooked dagger as you helplessly watch!",
       "poison_phrase": "",
@@ -1893,11 +1893,11 @@
         },
         {
           "bonus": 6,
-          "phrase": "In a flurry of movement, it strikes with teeth and claws in deadly combination! "
+          "phrase": "In a flurry of movement, it strikes with teeth and claws in deadly combination!"
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You see a grotesque, fiendish-looking statue in the form of a winged beast. Suddenly, it begins to move!\nYou have encountered a Gargoyle! It breaks from its suspended pose and approaches you.",
+      "introduction": "You see a grotesque, fiendish-looking statue in the form of a winged beast. Suddenly, it begins to move! You have encountered a Gargoyle! It breaks from its suspended pose and approaches you.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -2009,7 +2009,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Ghoul, crouching and licking a skull. Noticing your approach,\nit drops the skull and rises to its feet, hissing through razor-sharp teeth and\nworking its jagged claws. Driven by an insatiable hunger for humanoid flesh,\nits bulbous black eyes grow impossibly wide as it draws in its serpentine tongue. ",
+      "introduction": "You have encountered a Ghoul, crouching and licking a skull. Noticing your approach, it drops the skull and rises to its feet, hissing through razor-sharp teeth and working its jagged claws. Driven by an insatiable hunger for humanoid flesh, its bulbous black eyes grow impossibly wide as it draws in its serpentine tongue.",
       "paralyze_phrase": "It lurches forward, grabbing your arm in its cold, sinewy and awful claws!",
       "paralyze_free_attack_phrase": "As you stand helplessly frozen, it savagely gores you!",
       "poison_phrase": "",
@@ -2121,7 +2121,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Bugbear; a hairy goblinoid born for battle and mayhem. Equally deadly at hunting,\nraiding and melee, it stands before you, fearlessly brandishing its weapons with a deep, slow snarl...",
+      "introduction": "You have encountered a Bugbear; a hairy goblinoid born for battle and mayhem. Equally deadly at hunting, raiding and melee, it stands before you, fearlessly brandishing its weapons with a deep, slow snarl...",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -2228,7 +2228,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Half-Ogre; a brutal, muscled monstrosity of primal rage. Neither human nor ogre,\nand equally shunned in both worlds, it lumbers toward you, towering above and shaking the ground with great power..",
+      "introduction": "You have encountered a Half-Ogre; a brutal, muscled monstrosity of primal rage. Neither human nor ogre, and equally shunned in both worlds, it lumbers toward you, towering above and shaking the ground with great power..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -2306,9 +2306,9 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Doppelganger! Your eyes see it as it truly is for just an instant,\nbefore its dark humanoid silhouette begins to churn like a tempestuous body of black water;\nTall, horrific, foul, and with inhuman eyes that smoulder with greedy hunger.\nIts flesh is covered in disease and its mouth is full of razor-sharp teeth.\nIt begins to smile in hideous delight.",
+      "introduction": "You have encountered a Doppelganger! Your eyes see it as it truly is for just an instant, before its dark humanoid silhouette begins to churn like a tempestuous body of black water; Tall, horrific, foul, and with inhuman eyes that smoulder with greedy hunger. Its flesh is covered in disease and its mouth is full of razor-sharp teeth. It begins to smile in hideous delight.",
       "paralyze_phrase": "It thrusts forward, clutching your arm within its iron grip!!",
-      "paralyze_free_attack_phrase": "Completely petrified, you stand helpless as it slices at you with a horrid claw\nand spits shards of broken glass into your frozen face!!",
+      "paralyze_free_attack_phrase": "Completely petrified, you stand helpless as it slices at you with a horrid claw and spits shards of broken glass into your frozen face!!",
       "poison_phrase": "",
       "necrotic_phrase": "",
       "id": "Doppelganger",
@@ -2411,11 +2411,11 @@
         },
         {
           "bonus": 1,
-          "phrase": "It extends a hand, which elongates into a horrible mist that thrusts toward you.. "
+          "phrase": "It extends a hand, which elongates into a horrible mist that thrusts toward you.."
         },
         {
           "bonus": 2,
-          "phrase": "A cold, dreadful feeling overcomes you as the Specter looms over you, reaching\nout to embrace you within its deadly touch!"
+          "phrase": "A cold, dreadful feeling overcomes you as the Specter looms over you, reaching out to embrace you within its deadly touch!"
         },
         {
           "bonus": 2,
@@ -2433,22 +2433,22 @@
         },
         {
           "bonus": 2,
-          "phrase": "Dreadful black droplets dance over its form as it unleashes\nimpossibly cold, white flames from both of its outstretched hands!!"
+          "phrase": "Dreadful black droplets dance over its form as it unleashes impossibly cold, white flames from both of its outstretched hands!!"
         },
         {
           "bonus": 2,
-          "phrase": "Its empty eyes widen, as it rises up, harnessing the quantum energies and\nhurling a wall of black energy toward you!"
+          "phrase": "Its empty eyes widen, as it rises up, harnessing the quantum energies and hurling a wall of black energy toward you!"
         },
         {
           "bonus": 3,
-          "phrase": "Swirling around you in a confusing arc, it releases a mist\nof dark energy which envelopes you!"
+          "phrase": "Swirling around you in a confusing arc, it releases a mist of dark energy which envelopes you!"
         },
         {
           "bonus": 3,
-          "phrase": "With muted malice, its arms elongate unnaturally, wildly entangling you in \na storm of wicked forces!"
+          "phrase": "With muted malice, its arms elongate unnaturally, wildly entangling you in a storm of wicked forces!"
         }
       ],
-      "introduction": "From out of nothingness, materializes a Specter....A vile, undead form created\nthrough a combination of wickedness, quantum manipulations, and its own death.\nIts ghastly form resembles what it was in life, but its now dispossessed\nidentity has been completely erased and replaced with a simple motive and \npurpose; A revulsion for the living and a hunger for their life-energy..",
+      "introduction": "From out of nothingness, materializes a Specter....A vile, undead form created through a combination of wickedness, quantum manipulations, and its own death. Its ghastly form resembles what it was in life, but its now dispossessed identity has been completely erased and replaced with a simple motive and purpose; A revulsion for the living and a hunger for their life-energy..",
       "paralyze_phrase": "It places a cold, yet immaterial hand upon you!!",
       "paralyze_free_attack_phrase": "Completely helpless, you feel your strength failing as it unnaturally drains you!!",
       "poison_phrase": "",
@@ -2539,11 +2539,11 @@
         },
         {
           "bonus": 1,
-          "phrase": "He extends a hand, which elongates into a horrible mist that thrusts toward you.. "
+          "phrase": "He extends a hand, which elongates into a horrible mist that thrusts toward you.."
         },
         {
           "bonus": 2,
-          "phrase": "A cold, dreadful feeling overcomes you as the Specter King looms over you, reaching\nout to embrace you within his deadly touch!"
+          "phrase": "A cold, dreadful feeling overcomes you as the Specter King looms over you, reaching out to embrace you within his deadly touch!"
         },
         {
           "bonus": 2,
@@ -2561,22 +2561,22 @@
         },
         {
           "bonus": 2,
-          "phrase": "Dreadful black droplets dance over his form as he unleashes\nimpossibly cold, white flames from both of its outstretched hands!!"
+          "phrase": "Dreadful black droplets dance over his form as he unleashes impossibly cold, white flames from both of its outstretched hands!!"
         },
         {
           "bonus": 2,
-          "phrase": "His empty eyes widen, as he rises up, harnessing the quantum energies and\nhurling a wall of black energy toward you!"
+          "phrase": "His empty eyes widen, as he rises up, harnessing the quantum energies and hurling a wall of black energy toward you!"
         },
         {
           "bonus": 3,
-          "phrase": "Swirling around you in a confusing arc, he releases a mist\nof dark energy which envelopes you!"
+          "phrase": "Swirling around you in a confusing arc, he releases a mist of dark energy which envelopes you!"
         },
         {
           "bonus": 3,
-          "phrase": "With muted malice, its arms elongate unnaturally, wildly entangling\nyou in a storm of wicked forces!"
+          "phrase": "With muted malice, its arms elongate unnaturally, wildly entangling you in a storm of wicked forces!"
         }
       ],
-      "introduction": "From out of nothingness, the Specter King materializes..A vile, undead form\nof fear-inspiring and unnatural horrors. His ghostly form resembles his former\nroyal greatness, but now his entire existence is a mere quantum-driven and\nendless nightmare of madness, devoid of any humanity. Upon seeing you, he silently\napproaches, his countenance twisted in insane thirst for your life-energy..",
+      "introduction": "From out of nothingness, the Specter King materializes..A vile, undead form of fear-inspiring and unnatural horrors. His ghostly form resembles his former royal greatness, but now his entire existence is a mere quantum-driven and endless nightmare of madness, devoid of any humanity. Upon seeing you, he silently approaches, his countenance twisted in insane thirst for your life-energy..",
       "paralyze_phrase": "With unnatural speed and silent swiftness, it places a cold, immaterial hand upon you..",
       "paralyze_free_attack_phrase": "You feel agony crawling deep within you as you stand helpless and still!!",
       "poison_phrase": "",
@@ -2663,7 +2663,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Hobgoblin Captain. Fierce, intelligent and disciplined, and wearing heavy armor.\nWith weaponry polished and well-maintained, his yellow teeth stretch into a surly grin behind his iron helm.\nNarrowing his eyes, he approaches and stands before you unaffected and unafraid; ready for battle.",
+      "introduction": "You have encountered a Hobgoblin Captain. Fierce, intelligent and disciplined, and wearing heavy armor. With weaponry polished and well-maintained, his yellow teeth stretch into a surly grin behind his iron helm. Narrowing his eyes, he approaches and stands before you unaffected and unafraid; ready for battle.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -2742,7 +2742,7 @@
         },
         {
           "bonus": 5,
-          "phrase": "With a guttural growl, she strikes with her foul claws.. "
+          "phrase": "With a guttural growl, she strikes with her foul claws.."
         },
         {
           "bonus": 6,
@@ -2758,7 +2758,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Harpy. With the upper body of a humanoid female and unnatural, horrific bestial appendages,\nshe stands, sniffing the air in your direction. Her grotesque face contorts behind a nest of matted hair which hangs in clumps\nas she lets out an awful shriek...",
+      "introduction": "You have encountered a Harpy. With the upper body of a humanoid female and unnatural, horrific bestial appendages, she stands, sniffing the air in your direction. Her grotesque face contorts behind a nest of matted hair which hangs in clumps as she lets out an awful shriek...",
       "paralyze_phrase": "She begins to sing a most beautiful, harmonic melody that is hypnotically alluring..",
       "paralyze_free_attack_phrase": "You stand frozen in place as she ferociously attacks!!",
       "poison_phrase": "",
@@ -2847,7 +2847,7 @@
         },
         {
           "bonus": 5,
-          "phrase": "With a languid growl, it strikes with its jaws.. "
+          "phrase": "With a languid growl, it strikes with its jaws.."
         },
         {
           "bonus": 5,
@@ -2863,7 +2863,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Green Dragon Wyrmling; a young, cunning and evil beast. As it approaches, it chuckles\nand addresses you in the common tongue! \"Greetings, little one! It is most fortuitous to meet you..\"\nYou have very little time to ponder its greeting...",
+      "introduction": "You have encountered a Green Dragon Wyrmling; a young, cunning and evil beast. As it approaches, it chuckles and addresses you in the common tongue! \"Greetings, little one! It is most fortuitous to meet you..\" You have very little time to ponder its greeting...",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "Wide-eyed and evil, it exhales a blast of putrid poison from its deepest evil innards!!",
@@ -2950,7 +2950,7 @@
         },
         {
           "bonus": 5,
-          "phrase": "With a serpentine swaying, it strikes with its jaws.. "
+          "phrase": "With a serpentine swaying, it strikes with its jaws.."
         },
         {
           "bonus": 5,
@@ -2966,7 +2966,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a White Dragon Wyrmling; a slow witted, evil, efficient hunter. Confidently stepping forth,\nit roars viciously, undoubtedly preparing to have you as a meal!",
+      "introduction": "You have encountered a White Dragon Wyrmling; a slow witted, evil, efficient hunter. Confidently stepping forth, it roars viciously, undoubtedly preparing to have you as a meal!",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3037,7 +3037,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Bugbear Captain; A battle-proven and fierce enemy, driven by its\nhatred for humankind.  It stands, with weapons at the ready, releasing a deep, slow snarl...",
+      "introduction": "You have encountered a Bugbear Captain; A battle-proven and fierce enemy, driven by its hatred for humankind. It stands, with weapons at the ready, releasing a deep, slow snarl...",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3108,7 +3108,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered an Ogre; a dim-witted, ugly, giant brute of solid muscle. Its dull disinterest quickly\nchanges to alertness as soon as it spots you. It approaches, standing some 10 feet tall and shaking the ground beneath you..",
+      "introduction": "You have encountered an Ogre; a dim-witted, ugly, giant brute of solid muscle. Its dull disinterest quickly changes to alertness as soon as it spots you. It approaches, standing some 10 feet tall and shaking the ground beneath you..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3179,7 +3179,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Minotaur; a massive, improbable humanoid of incredible strength and stature.\nWith the head of a bull atop a towering frame, it roars with fearsome evil and stands to face you!",
+      "introduction": "You have encountered a Minotaur; a massive, improbable humanoid of incredible strength and stature. With the head of a bull atop a towering frame, it roars with fearsome evil and stands to face you!",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3253,7 +3253,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Dark Dwarf; A race of Dwarves who were cast out and forced to delve more deeply\ninto the subterranean realms, eventually embracing the darkness and shunning all outsiders.\nTheir shame turned to evil and their isolation to rage. They call themselves the Tenebris, \nand though they still resemble their Dwarven cousins in stature, all else about them appears gray, evil and without light.",
+      "introduction": "You have encountered a Dark Dwarf; A race of Dwarves who were cast out and forced to delve more deeply into the subterranean realms, eventually embracing the darkness and shunning all outsiders. Their shame turned to evil and their isolation to rage. They call themselves the Tenebris, and though they still resemble their Dwarven cousins in stature, all else about them appears gray, evil and without light.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3336,7 +3336,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "Deadly and yet undead; You have encountered a Mummy. Still wrapped in bandages and lurching slowly but unwaveringly\ntowards you, it stands before you in a field of crackling Quantum energy.",
+      "introduction": "Deadly and yet undead; You have encountered a Mummy. Still wrapped in bandages and lurching slowly but unwaveringly towards you, it stands before you in a field of crackling Quantum energy.",
       "paralyze_phrase": "It latches onto your arm with an iron grip!",
       "paralyze_free_attack_phrase": "You stare in complete helplessness as it gores you mercilessly!",
       "poison_phrase": "",
@@ -3407,7 +3407,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Zombie Ogre; an abomination of nature which should not be. Devoid of life energy,\nand, through some evil Quantum Manipulation, its giant hulking mass now exists in an indefinite,\nmindless quest of seeking out the living and devouring them entirely!\nIts towering, undead form bristles with quantum weirdness..",
+      "introduction": "You have encountered a Zombie Ogre; an abomination of nature which should not be. Devoid of life energy, and, through some evil Quantum Manipulation, its giant hulking mass now exists in an indefinite, mindless quest of seeking out the living and devouring them entirely! Its towering, undead form bristles with quantum weirdness..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3462,7 +3462,7 @@
         },
         {
           "bonus": 6,
-          "phrase": "It strikes with one terrible claw.. "
+          "phrase": "It strikes with one terrible claw.."
         },
         {
           "bonus": 7,
@@ -3478,7 +3478,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Troll; A giant lizard-like humanoid of immense stature. An insatiable, vile and stout creature,\nit slurps, snorts and approaches you fearlessly.",
+      "introduction": "You have encountered a Troll; A giant lizard-like humanoid of immense stature. An insatiable, vile and stout creature, it slurps, snorts and approaches you fearlessly.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3533,7 +3533,7 @@
         },
         {
           "bonus": 6,
-          "phrase": "It strikes at you with great speed and strength. "
+          "phrase": "It strikes at you with great speed and strength."
         },
         {
           "bonus": 7,
@@ -3549,7 +3549,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Hill Giant; A monstrous humanoid of immense size and miniscule intellect. Holding a twisted tree in its hand\nwhich serves as a club, it shakes the ground beneath your feet in its approach.",
+      "introduction": "You have encountered a Hill Giant; A monstrous humanoid of immense size and miniscule intellect. Holding a twisted tree in its hand which serves as a club, it shakes the ground beneath your feet in its approach.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3604,7 +3604,7 @@
         },
         {
           "bonus": 6,
-          "phrase": "It grabs for you, attemping to crush your tiny frame! "
+          "phrase": "It grabs for you, attemping to crush your tiny frame!"
         },
         {
           "bonus": 7,
@@ -3620,7 +3620,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Cyclops; A one-eyed giant of fear-inspiring size and strength who languidly wanders the underground realms.\nIt approaches you with ground-shaking power and mass.",
+      "introduction": "You have encountered a Cyclops; A one-eyed giant of fear-inspiring size and strength who languidly wanders the underground realms. It approaches you with ground-shaking power and mass.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3693,7 +3693,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Wrathful Avenger; The unnatural, undead, quantum-infused remains of a human victim of an egregious injustice-\nforever searching for its killer... It seems to have found you first!",
+      "introduction": "You have encountered a Wrathful Avenger; The unnatural, undead, quantum-infused remains of a human victim of an egregious injustice- forever searching for its killer... It seems to have found you first!",
       "paralyze_phrase": "Its white, lifeless eyes begin to burn with bright fury! You feel your motor skills retreat as it gazes upon you..",
       "paralyze_free_attack_phrase": "Patiently and without remorse, it slices at you with misguided purpose and hate.",
       "poison_phrase": "",
@@ -3764,7 +3764,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Hobgoblin Warlord; A calculating, seasoned veteran, forged by countless wars and battles.\nIts thick, heavy armor covers every inch of vulnerable flesh. Only its eyes, smouldering in the shadows of a great helm, can be seen.",
+      "introduction": "You have encountered a Hobgoblin Warlord; A calculating, seasoned veteran, forged by countless wars and battles. Its thick, heavy armor covers every inch of vulnerable flesh. Only its eyes, smouldering in the shadows of a great helm, can be seen.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3845,7 +3845,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Wyvern; A dragon-like beast with wide, fleshy wings and skin covered in jagged spikes.\nIt holds a long, deadly, twitching tail high in the air. You spot the lethal, poisonous barb at the tip, and steel yourself for\nthe confrontation.",
+      "introduction": "You have encountered a Wyvern; A dragon-like beast with wide, fleshy wings and skin covered in jagged spikes. It holds a long, deadly, twitching tail high in the air. You spot the lethal, poisonous barb at the tip, and steel yourself for the confrontation.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "The Wyvern attacks with its poisonous tail stinger!",
@@ -3940,18 +3940,18 @@
         },
         {
           "bonus": 12,
-          "phrase": "He raises both hands, harnessing the quantum energies and\nreleases bolts of searing lightning!"
+          "phrase": "He raises both hands, harnessing the quantum energies and releases bolts of searing lightning!"
         },
         {
           "bonus": 13,
-          "phrase": "He steps forward, thrusting his hands toward you, as disturbing\nimages and fearsome nightmarish creatures materialize in your mind!"
+          "phrase": "He steps forward, thrusting his hands toward you, as disturbing images and fearsome nightmarish creatures materialize in your mind!"
         },
         {
           "bonus": 13,
           "phrase": "He releases a frigid ice storm from his hands that envelopes you!"
         }
       ],
-      "introduction": "You see a fuzzy silhouette of a humanoid approaching, as the air bristles with Quantum Weirdness.\nYou have encountered a Dark Elf Manipulator! It phases into form and approaches you.",
+      "introduction": "You see a fuzzy silhouette of a humanoid approaching, as the air bristles with Quantum Weirdness. You have encountered a Dark Elf Manipulator! It phases into form and approaches you.",
       "paralyze_phrase": "The manipulator holds out a hand, and you fight the gripping Quantum Forces holding you fast!",
       "paralyze_free_attack_phrase": "With perfect and pragmatic poise, he slices at you with his nasty knife!",
       "poison_phrase": "He attacks with a poisonous dagger!",
@@ -4051,18 +4051,18 @@
         },
         {
           "bonus": 12,
-          "phrase": "It rises up, levitating on a Quantum platform and releases a wall of Quantum Energy\nwhich transforms into a mad rush of ghoulish fiends!!"
+          "phrase": "It rises up, levitating on a Quantum platform and releases a wall of Quantum Energy which transforms into a mad rush of ghoulish fiends!!"
         },
         {
           "bonus": 12,
-          "phrase": "It reaches a claw-like hand over its head. Suddenly, you feel yourself being lifted off the ground....and dropped!\nThe ground rushes toward you!"
+          "phrase": "It reaches a claw-like hand over its head. Suddenly, you feel yourself being lifted off the ground....and dropped! The ground rushes toward you!"
         },
         {
           "bonus": 14,
           "phrase": "It points a bony finger at your arm. You lose control of it! You stand, helplessly striking at yourself!"
         }
       ],
-      "introduction": "You have encountered a Reptoranicus; A hideous, tyrannical reptilian-humanoid covered with Quantum-entangled tentacles.\nEndowed with evil Quantum insights and innate understanding, these foul Manipulators tunnel through realities in search of victims\nfor untold wicked schemes. Those who succumb to their mind-enfeebling Weirdness are reduced to helpless\nslaves through unnatural manipulations..",
+      "introduction": "You have encountered a Reptoranicus; A hideous, tyrannical reptilian-humanoid covered with Quantum-entangled tentacles. Endowed with evil Quantum insights and innate understanding, these foul Manipulators tunnel through realities in search of victims for untold wicked schemes. Those who succumb to their mind-enfeebling Weirdness are reduced to helpless slaves through unnatural manipulations..",
       "paralyze_phrase": "Its tentacles shoot out and wrap around your head! You feel your motor skills diminish!",
       "paralyze_free_attack_phrase": "It tears at your flesh with pure evil and precision!",
       "poison_phrase": "Its tentacles wrap around you, as a protruding, poisonous stinger approaches your face!",
@@ -4135,7 +4135,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Morbid Defender; An undead soldier who swore, ages ago, an oath to preserve and protect\nthe peace and prosperity of Sauengard. Now infused with Quantum Energy by an Evil Quantum Mentor,\nthe Defender roams the dungeons, forever bound to a pointless mission: Attack the living.",
+      "introduction": "You have encountered a Morbid Defender; An undead soldier who swore, ages ago, an oath to preserve and protect the peace and prosperity of Sauengard. Now infused with Quantum Energy by an Evil Quantum Mentor, the Defender roams the dungeons, forever bound to a pointless mission: Attack the living.",
       "paralyze_phrase": "It slams its shield on the ground at your feet, sending shock-waves through you! You feel your body weakening...",
       "paralyze_free_attack_phrase": "In your petrified state, it hacks at you mercilessly with evil malice!",
       "poison_phrase": "",
@@ -4210,7 +4210,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Bolt Thrower; A powerful race of warriors possessing both impressive physical\nstrength as well as expansive Quantum abilities. With thick, armored skin and standing some 8 feet tall,\na flattened cranium, immense, muscled appendages, and armed with a deadly arsenal of weapons including\na whip endowed with electrified Quantum Weirdness, he fearlessly approaches you.",
+      "introduction": "You have encountered a Bolt Thrower; A powerful race of warriors possessing both impressive physical strength as well as expansive Quantum abilities. With thick, armored skin and standing some 8 feet tall, a flattened cranium, immense, muscled appendages, and armed with a deadly arsenal of weapons including a whip endowed with electrified Quantum Weirdness, he fearlessly approaches you.",
       "paralyze_phrase": "He encircles you with his whip!",
       "paralyze_free_attack_phrase": "In your helplessness, he hammers you mercilessly!",
       "poison_phrase": "",
@@ -4287,7 +4287,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Frost Giant; A huge humanoid out of myths, now brought to this reality by Quantum improbability.\nBuilt of hard, frozen flesh for battle, wielding an enormous greataxe, and towering above\nyou at some 12 feet in height, its footsteps shake you to the core as it approaches.",
+      "introduction": "You have encountered a Frost Giant; A huge humanoid out of myths, now brought to this reality by Quantum improbability. Built of hard, frozen flesh for battle, wielding an enormous greataxe, and towering above you at some 12 feet in height, its footsteps shake you to the core as it approaches.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -4362,7 +4362,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Young Black Dragon; a purely evil, 4-legged, winged beast with thick, armored scales,\nand a golden underbelly. Its massive claws and teeth glisten like raven's claws as it snorts and approaches you on all 4 legs.",
+      "introduction": "You have encountered a Young Black Dragon; a purely evil, 4-legged, winged beast with thick, armored scales, and a golden underbelly. Its massive claws and teeth glisten like raven's claws as it snorts and approaches you on all 4 legs.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -4521,7 +4521,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Morbid Knight; Undead due to Quantum probabilities, it forever holds to its sworn duty\nto protect and defend the royal realm of Sauengard. Heavily armored and wielding a shimmering greatsword,\nit stands ready for any confrontation.",
+      "introduction": "You have encountered a Morbid Knight; Undead due to Quantum probabilities, it forever holds to its sworn duty to protect and defend the royal realm of Sauengard. Heavily armored and wielding a shimmering greatsword, it stands ready for any confrontation.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -4606,7 +4606,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered an Assassin; An amoral killer for hire, schooled in all manner of poisons and stealth.\nFrom his boots to his hood, his garb is so dark, light seems to simply fall into it. On his face he wears\nthe only element of discernible color; a smooth, white mask with exaggerated human features and \nan ear-wide grin of sinister delight that contradicts his stoic eyes. His movements are fluid,\nsmooth, and deadly quiet. His silhouette is so difficult to track, you conclude he must be manipulating reflections\nwith Quantum Weirdness!",
+      "introduction": "You have encountered an Assassin; An amoral killer for hire, schooled in all manner of poisons and stealth. From his boots to his hood, his garb is so dark, light seems to simply fall into it. On his face he wears the only element of discernible color; a smooth, white mask with exaggerated human features and an ear-wide grin of sinister delight that contradicts his stoic eyes. His movements are fluid, smooth, and deadly quiet. His silhouette is so difficult to track, you conclude he must be manipulating reflections with Quantum Weirdness!",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "Suddenly appearing behind you, he stabs at you with a poison blade!!",
@@ -4683,7 +4683,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Dark Dwarf Veteran; A battle-tested and grim Dark-Dwarven soldier. Fearless and formidable,\nhe approaches with a full complement of black armor and exquisite weaponry.",
+      "introduction": "You have encountered a Dark Dwarf Veteran; A battle-tested and grim Dark-Dwarven soldier. Fearless and formidable, he approaches with a full complement of black armor and exquisite weaponry.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -4763,7 +4763,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Fire Giant; A prodigious humanoid from out of legend, now tunneled to this reality by Quantum improbability.\nFire Giants are battle-hardened mercenaries and raiders, known for merciless destruction and fighting skills.\nWith flaming hair and eyes, it thunders toward you as its black, heavy plate mail creaks with ominous dread.",
+      "introduction": "You have encountered a Fire Giant; A prodigious humanoid from out of legend, now tunneled to this reality by Quantum improbability. Fire Giants are battle-hardened mercenaries and raiders, known for merciless destruction and fighting skills. With flaming hair and eyes, it thunders toward you as its black, heavy plate mail creaks with ominous dread.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -4849,7 +4849,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Widow; An improbable life form from the cruel imagination of a Quantum Mentor.\nWith the upper body of a beautiful human fused to that of a spider, her own tortured existence\nhas twisted her toward wild evil. Her movements are quick as lightning, and her light-footed crawling\nbelies her massive body. Her glistening fangs drip with poison as she approaches!",
+      "introduction": "You have encountered a Widow; An improbable life form from the cruel imagination of a Quantum Mentor. With the upper body of a beautiful human fused to that of a spider, her own tortured existence has twisted her toward wild evil. Her movements are quick as lightning, and her light-footed crawling belies her massive body. Her glistening fangs drip with poison as she approaches!",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "Grabbing you in her lean, lovely arms, she attacks with poison fangs!!",
@@ -4926,7 +4926,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Young Blue Dragon; An electrified beast crackling with Quantum energy.\nArcing blue currents dance upon its scales as it snorts dismissively and approaches.",
+      "introduction": "You have encountered a Young Blue Dragon; An electrified beast crackling with Quantum energy. Arcing blue currents dance upon its scales as it snorts dismissively and approaches.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -5012,7 +5012,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "A black mist coalesces in front of you; You have encountered a Wraith. Floating before you in a field of Quantum Weirdness, \nand hidden from your mind's full comprehension, your eyes strain to see its true form; A crowned, skull-ish head, gaping bony arms,\ngrand, kingly armor, and a long, deadly sword gripped within fleshless fingers. You feel the air around you surge with energy.",
+      "introduction": "A black mist coalesces in front of you; You have encountered a Wraith. Floating before you in a field of Quantum Weirdness, and hidden from your mind's full comprehension, your eyes strain to see its true form; A crowned, skull-ish head, gaping bony arms, grand, kingly armor, and a long, deadly sword gripped within fleshless fingers. You feel the air around you surge with energy.",
       "paralyze_phrase": "It clutches your arm with an ironclad grip!",
       "paralyze_free_attack_phrase": "You look on, completely helpless as it gores you mercilessly!",
       "poison_phrase": "",
@@ -5086,11 +5086,11 @@
         },
         {
           "bonus": 18,
-          "phrase": "It spins around...\nThe casket roped to its back bursts open! An explosion of\nfilth, bones and jagged fragmentation rush at you!"
+          "phrase": "It spins around... The casket roped to its back bursts open! An explosion of filth, bones and jagged fragmentation rush at you!"
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You come upon a foul, putrefying humanoid wretch with a rotting coffin strapped upon its back.\nWith pale gray flesh covered in malignancy, and with stark, staring eyes, it senses you and approaches.\nYou have encountered a Necrophagist;\nA Quantum-undead humanforever cursed to roam among the graves, in search of carrion.",
+      "introduction": "You come upon a foul, putrefying humanoid wretch with a rotting coffin strapped upon its back. With pale gray flesh covered in malignancy, and with stark, staring eyes, it senses you and approaches. You have encountered a Necrophagist; A Quantum-undead humanforever cursed to roam among the graves, in search of carrion.",
       "paralyze_phrase": "It looks upon you with a terrifying, morbid gaze! You feel your resolve weakening!",
       "paralyze_free_attack_phrase": "Stiff and motionless, you dig for the courage to endure its savage attack!",
       "poison_phrase": "",
@@ -5169,7 +5169,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Young Red Dragon; A dangerous, deadly and proud beast from out of Quantum improbability.\nHot smoke leaks from its nostrils, and the ground shakes as it approaches.",
+      "introduction": "You have encountered a Young Red Dragon; A dangerous, deadly and proud beast from out of Quantum improbability. Hot smoke leaks from its nostrils, and the ground shakes as it approaches.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -5242,7 +5242,7 @@
         },
         {
           "bonus": 11,
-          "phrase": "It slams the ground at your feet, knocking you off balance, and pounds you with a\nheavy fist!"
+          "phrase": "It slams the ground at your feet, knocking you off balance, and pounds you with a heavy fist!"
         },
         {
           "bonus": 12,
@@ -5254,7 +5254,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Morbid Behemoth; An immense, hateful creature of Quantum origin in life, and now,\nundead and mindless by the will of a Quantum Mentor. Covered with sludge, silt and swamp-ish slime, its trunk dangles and swings as it approaches.\nFrom behind muddy, hanging seaweed, two green and glowing eyes focus upon you!",
+      "introduction": "You have encountered a Morbid Behemoth; An immense, hateful creature of Quantum origin in life, and now, undead and mindless by the will of a Quantum Mentor. Covered with sludge, silt and swamp-ish slime, its trunk dangles and swings as it approaches. From behind muddy, hanging seaweed, two green and glowing eyes focus upon you!",
       "paralyze_phrase": "It grabs you within its thick, heavy, root-wrapped arms!",
       "paralyze_free_attack_phrase": "From deep within, you burn with agony as it squeezes you with unrelenting, wild power!!",
       "poison_phrase": "",
@@ -5325,11 +5325,11 @@
         },
         {
           "bonus": 15,
-          "phrase": "Stretching into a twisted and elongated trail of negative energy, it encircles you with searing heat and light\nthat crush and burn you from within!!"
+          "phrase": "Stretching into a twisted and elongated trail of negative energy, it encircles you with searing heat and light that crush and burn you from within!!"
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You see a vaguely humanoid silhouette of ever-changing dark, random patterns and colors.\nYou have encountered a Chaos Monster. Its large stature and limbs churn continually with shape-shifting confusion\nwhich covers every inch of its form. Its arms grow long, and then shorten, a tail appears and becomes nonexistent.\nAn impossibly large and completely disproportional, gaping mouth of jagged, chromatic teeth chomp menacingly, and then morph\ninto nothingness. It approaches in haphazard, unpredictable zig-zags and leaps. The air is alight\nwith Quantum Weirdness..",
+      "introduction": "You see a vaguely humanoid silhouette of ever-changing dark, random patterns and colors. You have encountered a Chaos Monster. Its large stature and limbs churn continually with shape-shifting confusion which covers every inch of its form. Its arms grow long, and then shorten, a tail appears and becomes nonexistent. An impossibly large and completely disproportional, gaping mouth of jagged, chromatic teeth chomp menacingly, and then morph into nothingness. It approaches in haphazard, unpredictable zig-zags and leaps. The air is alight with Quantum Weirdness..",
       "paralyze_phrase": "Dark, twisted energy wraps around you in a rapid, boiling froth!!",
       "paralyze_free_attack_phrase": "Terrible tentacles and trails of Quantum weaponry penetrate your flesh as you stare, helplessly mesmerized and moribund!",
       "poison_phrase": "",
@@ -5414,11 +5414,11 @@
         },
         {
           "bonus": 15,
-          "phrase": "Twisting around you in a swirl of scales and spikes, it collapses inward upon you. You hear your armor creak and groan\nas it squeezes and constricts from every direction!"
+          "phrase": "Twisting around you in a swirl of scales and spikes, it collapses inward upon you. You hear your armor creak and groan as it squeezes and constricts from every direction!"
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Leviathan; A large, serpentine and destructive creature of ruination.\nCovered in armor-like scales and spikes, it coils up and slithers toward you. Glowing yellow eyes, dripping\nfangs and stupendous horns endow its crowned head as it looks down at your tiny, insignificant form..",
+      "introduction": "You have encountered a Leviathan; A large, serpentine and destructive creature of ruination. Covered in armor-like scales and spikes, it coils up and slithers toward you. Glowing yellow eyes, dripping fangs and stupendous horns endow its crowned head as it looks down at your tiny, insignificant form..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "It hisses, rises up and spits a vile venom!!",
@@ -5505,7 +5505,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Gojira; A looming, amphibious and hideous beast that roams both land and sea.\nWith 8 lifeless and black eyes, and nerve sensor-pods covering its slimy skin, it slithers toward you\nupon many tentacles, sensing every inch of you and your movements before ever you saw it.\nYou hear and see its many rows of teeth chomping in anticipation of its next meal..",
+      "introduction": "You have encountered a Gojira; A looming, amphibious and hideous beast that roams both land and sea. With 8 lifeless and black eyes, and nerve sensor-pods covering its slimy skin, it slithers toward you upon many tentacles, sensing every inch of you and your movements before ever you saw it. You hear and see its many rows of teeth chomping in anticipation of its next meal..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "It strikes with venomous tentacles!!",
@@ -5582,9 +5582,9 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Corpsegrinder; An other-dimensional, barbaric race of immense size, strength and skill,\nsimilar to their cousins, the Bolt Throwers.Named for their pure savagery, and unlike Bolt Throwers,\n Corpsegrinders have very little regard for any sort of hierarchical or social structure or code.\nMayhem, chaos and victory are their only pursuits.\nWith a thick, naturally camouflaged exoskeleton and standing some 8 feet tall,\nan other-worldly helm, and a deadly arsenal of weapons including a sadistic, spiked chain endowed\nwith electrified Quantum Weirdness, it rushes toward you in an unpredictable, serpentine pattern.",
+      "introduction": "You have encountered a Corpsegrinder; An other-dimensional, barbaric race of immense size, strength and skill, similar to their cousins, the Bolt Throwers.Named for their pure savagery, and unlike Bolt Throwers, Corpsegrinders have very little regard for any sort of hierarchical or social structure or code. Mayhem, chaos and victory are their only pursuits. With a thick, naturally camouflaged exoskeleton and standing some 8 feet tall, an other-worldly helm, and a deadly arsenal of weapons including a sadistic, spiked chain endowed with electrified Quantum Weirdness, it rushes toward you in an unpredictable, serpentine pattern.",
       "paralyze_phrase": "It encircles you with its Quantum-electrified chain!",
-      "paralyze_free_attack_phrase": "In your helplessness, it slams, gores and cuts you with reckless abandon. Drunk on violence,\nit jumps in the air, landing with a thud. Steadying itself with hands on bent knees, it thrashes its head wildly!",
+      "paralyze_free_attack_phrase": "In your helplessness, it slams, gores and cuts you with reckless abandon. Drunk on violence, it jumps in the air, landing with a thud. Steadying itself with hands on bent knees, it thrashes its head wildly!",
       "poison_phrase": "",
       "necrotic_phrase": "",
       "id": "CorpseGrinder"
@@ -5657,11 +5657,11 @@
         },
         {
           "bonus": 23,
-          "phrase": "He circles his Quantum Whip menacingly as it suddenly shoots forth, with great speed and precision. You feel the heat and power of the arcflash\ndeep within!"
+          "phrase": "He circles his Quantum Whip menacingly as it suddenly shoots forth, with great speed and precision. You feel the heat and power of the arcflash deep within!"
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Bolt Thrower Captain; An intelligent, competent and disciplined warrior race holding to a strict code of rank, strength and skill.\nHis stoic, unaffected eyes stare at your from within a glorious helm of remarkable craftsmanship. ",
+      "introduction": "You have encountered a Bolt Thrower Captain; An intelligent, competent and disciplined warrior race holding to a strict code of rank, strength and skill. His stoic, unaffected eyes stare at your from within a glorious helm of remarkable craftsmanship.",
       "paralyze_phrase": "He encircles you with his whip!",
       "paralyze_free_attack_phrase": "In your helplessness, he strikes skillfully with his arcing weaponry!",
       "poison_phrase": "",
@@ -5748,7 +5748,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered an Apocryphage; A once-human student of Quantum Necrotic arts and forbidden scrolls,\nnow changed by evil knowledge into something...different. Tall, awkward, sallow,\nand with ill-fitting black clothes and a rumpled hat, he grasps a Fallen Blade\ntightly and rolls up his sleeves. His emaciated flesh tells of a sedentary existence of study\nand rumination, to the exclusion of all else. Gazing from behind matted, filthy locks and gaunt flesh, he approaches\nyou with lugubrious curiosity.",
+      "introduction": "You have encountered an Apocryphage; A once-human student of Quantum Necrotic arts and forbidden scrolls, now changed by evil knowledge into something...different. Tall, awkward, sallow, and with ill-fitting black clothes and a rumpled hat, he grasps a Fallen Blade tightly and rolls up his sleeves. His emaciated flesh tells of a sedentary existence of study and rumination, to the exclusion of all else. Gazing from behind matted, filthy locks and gaunt flesh, he approaches you with lugubrious curiosity.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -5834,7 +5834,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Morbid Assassin; An amoral killer for hire in life, and now undead through the Weirdness\nof a Quantum Mentor's evil will. The light simply falls into him. His movements resemble the shifts of mere black, humanoid smoke.\nHe approaches you in pure silence and stands still long enough for you to see his true form- dark garb,\ncriss-crossed leather belts full of knives and vials, black boots, skegg beard, and an aristocratic smugness\nthat has followed him beyond natural life. Concealing his entire face is a smooth, white mask of grotesque features\nand an unsettling, animated grin.",
+      "introduction": "You have encountered a Morbid Assassin; An amoral killer for hire in life, and now undead through the Weirdness of a Quantum Mentor's evil will. The light simply falls into him. His movements resemble the shifts of mere black, humanoid smoke. He approaches you in pure silence and stands still long enough for you to see his true form- dark garb, criss-crossed leather belts full of knives and vials, black boots, skegg beard, and an aristocratic smugness that has followed him beyond natural life. Concealing his entire face is a smooth, white mask of grotesque features and an unsettling, animated grin.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "Suddenly appearing behind you, he stabs at you with a poison blade!!",
@@ -5943,8 +5943,8 @@
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
-      "introduction": "You have encountered a Torin Manipulator; A human formally schooled in the Weird Arts by a Quantum Mentor,\nwho bends their students to their own sadistic ends. In the hierarchy of Weirdness, the Torin fall\ninto the middle ranks, and are quite competent with Quantum Necrosis. His eyes glow with a reddish tinge,\nilluminating a face that has been twisted by the greedy gain of power..",
-      "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice...\n..your limbs begin to freeze up!",
+      "introduction": "You have encountered a Torin Manipulator; A human formally schooled in the Weird Arts by a Quantum Mentor, who bends their students to their own sadistic ends. In the hierarchy of Weirdness, the Torin fall into the middle ranks, and are quite competent with Quantum Necrosis. His eyes glow with a reddish tinge, illuminating a face that has been twisted by the greedy gain of power..",
+      "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice... ..your limbs begin to freeze up!",
       "paralyze_free_attack_phrase": "Spinning his staff to an attack position, he patiently swings at you as you stand, halted and helpless!",
       "poison_phrase": "",
       "necrotic_phrase": "Closing his eyes for concentration, he attempts to harness Quantum necrotic forces!",
@@ -6030,7 +6030,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a member of the Diamond Kings; An undead human initiate of a self-proclaimed high-born order which\nregards all other life forms as laboriously tedious and inferior. With rock-hard, snow-white skin,\nand deep, dark markings surrounding his red eyes, he approaches with a stately manner, regarding you with a measured curiosity. He stands\nbefore you in his splendid black garb, complete with a cape and cravat. He smiles to reveal a mouth full of lustrous fangs..",
+      "introduction": "You have encountered a member of the Diamond Kings; An undead human initiate of a self-proclaimed high-born order which regards all other life forms as laboriously tedious and inferior. With rock-hard, snow-white skin, and deep, dark markings surrounding his red eyes, he approaches with a stately manner, regarding you with a measured curiosity. He stands before you in his splendid black garb, complete with a cape and cravat. He smiles to reveal a mouth full of lustrous fangs..",
       "paralyze_phrase": "He gazes upon you with narrowed, glowing eyes! You feel your muscles start to freeze..",
       "paralyze_free_attack_phrase": "With a gaping hiss, he silently approaches and sinks his fangs deep!",
       "poison_phrase": "In a blurred motion of time-bending mist, he attacks with toxic fangs!",
@@ -6105,7 +6105,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Queen Wasp; The cruel, Quantum-Anthropomorphic outcome of an unfortunate, banished human female.\nWith a lovely torso fused to a giant-wasp's lower body, she scampers toward you with unnerving and creepy\nswiftness. Brandishing a Dark-Elven blade, she looks upon you with a vile grin.",
+      "introduction": "You have encountered a Queen Wasp; The cruel, Quantum-Anthropomorphic outcome of an unfortunate, banished human female. With a lovely torso fused to a giant-wasp's lower body, she scampers toward you with unnerving and creepy swiftness. Brandishing a Dark-Elven blade, she looks upon you with a vile grin.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "Grabbing you in her lovely human arms, she slams you down and attacks with her poison stinger!",
@@ -6187,7 +6187,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Fire Giant Captain; A battle-hardened and disciplined warrior,\nknown for merciless and flawless fighting skills. With flaming hair and eyes, it thunders toward you as its black, heavy plate mail creaks with ominous dread.",
+      "introduction": "You have encountered a Fire Giant Captain; A battle-hardened and disciplined warrior, known for merciless and flawless fighting skills. With flaming hair and eyes, it thunders toward you as its black, heavy plate mail creaks with ominous dread.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -6264,7 +6264,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Dark Dwarf Warlord; A pragmatic and lethal leader of deadly Tenebris soldiers.\nShaped by a culture and creed of insular tribalism, and forever governed by a hatred for nearly all\nother species, he carefully approaches you, wielding incredible weapons and wearing heavy,\nblack armor.",
+      "introduction": "You have encountered a Dark Dwarf Warlord; A pragmatic and lethal leader of deadly Tenebris soldiers. Shaped by a culture and creed of insular tribalism, and forever governed by a hatred for nearly all other species, he carefully approaches you, wielding incredible weapons and wearing heavy, black armor.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -6339,7 +6339,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Morbid Vastator; A Sauengard Warlord from out of time, now 'undead' through powerful\nQuantum Manipulation. A seasoned soldier in life, now made more deadly and formidable by a most evil\nMentor.",
+      "introduction": "You have encountered a Morbid Vastator; A Sauengard Warlord from out of time, now 'undead' through powerful Quantum Manipulation. A seasoned soldier in life, now made more deadly and formidable by a most evil Mentor.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -6413,7 +6413,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Morbid Troll; Undead by Quantum Weirdness and more dangerous in its new state\nof unnatural existence than in life, its pale, blind eyes see you with an impossible clarity of purpose.\nIts huge frame towers above as it languishes toward you with a dreary and dreadful lilt.",
+      "introduction": "You have encountered a Morbid Troll; Undead by Quantum Weirdness and more dangerous in its new state of unnatural existence than in life, its pale, blind eyes see you with an impossible clarity of purpose. Its huge frame towers above as it languishes toward you with a dreary and dreadful lilt.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -6493,7 +6493,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a She-Stalker; A statuesque female humanoid brought to being by an evil Quantum Mentor\nfor dark, alluring schemes and purposes. High black boots, large, leathery wings and a mouthful\nof fangs adorn her natural beauty with unnatural Weirdness. She approaches with a vivacious and fell smile..",
+      "introduction": "You have encountered a She-Stalker; A statuesque female humanoid brought to being by an evil Quantum Mentor for dark, alluring schemes and purposes. High black boots, large, leathery wings and a mouthful of fangs adorn her natural beauty with unnatural Weirdness. She approaches with a vivacious and fell smile..",
       "paralyze_phrase": "Her lovely, impish beauty begins to transfix you..",
       "paralyze_free_attack_phrase": "Taking full advantage of your frozen flesh, she strikes at you with swiftness and skill!",
       "poison_phrase": "",
@@ -6597,8 +6597,8 @@
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
-      "introduction": "You have encountered an Absconditus Manipulator; A human formally schooled in the Weird Arts by a Quantum Mentor,\nwho bends their students to their own sadistic ends. In the hierarchy of Weirdness, the Absconditus fall\ninto the middle ranks, and are quite adept at Quantum Necrosis. His eyes glow with a reddish tinge,\nilluminating a face that has been twisted by the greedy gain of power..",
-      "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice...\n..your limbs begin to freeze up!",
+      "introduction": "You have encountered an Absconditus Manipulator; A human formally schooled in the Weird Arts by a Quantum Mentor, who bends their students to their own sadistic ends. In the hierarchy of Weirdness, the Absconditus fall into the middle ranks, and are quite adept at Quantum Necrosis. His eyes glow with a reddish tinge, illuminating a face that has been twisted by the greedy gain of power..",
+      "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice... ..your limbs begin to freeze up!",
       "paralyze_free_attack_phrase": "Spinning his staff to an attack position, he patiently swings at you as you stand, halted and helpless!",
       "poison_phrase": "",
       "necrotic_phrase": "Closing his eyes for concentration, he attempts to harness Quantum necrotic forces!",
@@ -6673,11 +6673,11 @@
         },
         {
           "bonus": 23,
-          "phrase": "He circles his Quantum Whip menacingly as it suddenly shoots forth, with great speed and precision. You feel the heat and power of the arcflash\ndeep within!"
+          "phrase": "He circles his Quantum Whip menacingly as it suddenly shoots forth, with great speed and precision. You feel the heat and power of the arcflash deep within!"
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Bolt Thrower Champion; A hardened standard-bearer amongst a race of warriors.\nSharpened senses, skills, weaponry combined with the lifelong study of war have honed his abilities\nbeyond the upper limits of probability. He approaches with pragmatic caution and readiness.",
+      "introduction": "You have encountered a Bolt Thrower Champion; A hardened standard-bearer amongst a race of warriors. Sharpened senses, skills, weaponry combined with the lifelong study of war have honed his abilities beyond the upper limits of probability. He approaches with pragmatic caution and readiness.",
       "paralyze_phrase": "He encircles you with his whip!",
       "paralyze_free_attack_phrase": "In your helplessness, he strikes skillfully with his arcing weaponry!",
       "poison_phrase": "",
@@ -6789,8 +6789,8 @@
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
-      "introduction": "You have encountered an Altior Manipulator; A human formally schooled in the Weird Arts by an evil Quantum Mentor.\nIn the hierarchy of Weirdness, the Altior are the highest\nrank of Manipulators, but still below the Quantum Mentors who teach them. Like the Torin and Absconditus,\nthe Altior are obsessed with Quantum Necrosis, but also adept at paralyzing effects..",
-      "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice...\n..your limbs begin to freeze up!",
+      "introduction": "You have encountered an Altior Manipulator; A human formally schooled in the Weird Arts by an evil Quantum Mentor. In the hierarchy of Weirdness, the Altior are the highest rank of Manipulators, but still below the Quantum Mentors who teach them. Like the Torin and Absconditus, the Altior are obsessed with Quantum Necrosis, but also adept at paralyzing effects..",
+      "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice... ..your limbs begin to freeze up!",
       "paralyze_free_attack_phrase": "Spinning his staff to an attack position, he patiently swings at you as you stand, halted and helpless!",
       "poison_phrase": "",
       "necrotic_phrase": "Closing his eyes for concentration, he attempts to harness Quantum necrotic forces!",
@@ -6868,7 +6868,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Diamond King Patrician; A vested member of the self-proclaimed high-born order.\nHis deep-set, smouldering eyes focus upon you behind lustrous locks of long, dark hair.\nEvery vestige of his black garb and form bristles with Weirdness as he approaches you in silence and solemnity.",
+      "introduction": "You have encountered a Diamond King Patrician; A vested member of the self-proclaimed high-born order. His deep-set, smouldering eyes focus upon you behind lustrous locks of long, dark hair. Every vestige of his black garb and form bristles with Weirdness as he approaches you in silence and solemnity.",
       "paralyze_phrase": "He gazes upon you with narrowed, burning eyes! You feel your muscles start to freeze..",
       "paralyze_free_attack_phrase": "With a gaping hiss, he silently approaches and sinks his fangs deep!",
       "poison_phrase": "In a blurred motion of time-bending mist, he attacks with his poisonous fangs!",
@@ -6945,7 +6945,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Frost Giant Champion; A worthy veteran of mettle and might born of countless wars.\nBuilt of hard, frozen flesh for battle, wielding an enormous greataxe, and towering above\nyou at some 12 feet in height, its footsteps shake you to the core as it approaches.",
+      "introduction": "You have encountered a Frost Giant Champion; A worthy veteran of mettle and might born of countless wars. Built of hard, frozen flesh for battle, wielding an enormous greataxe, and towering above you at some 12 feet in height, its footsteps shake you to the core as it approaches.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -7023,9 +7023,9 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Berserk Doppelganger! Its dark humanoid silhouette begins to churn like a tempestuous body of black water;\nTall, horrific, foul, and with inhuman eyes that smoulder with greedy hunger.\nIts flesh is covered in disease and its mouth is full of razor-sharp teeth.\nIt begins to smile in hideous delight.",
+      "introduction": "You have encountered a Berserk Doppelganger! Its dark humanoid silhouette begins to churn like a tempestuous body of black water; Tall, horrific, foul, and with inhuman eyes that smoulder with greedy hunger. Its flesh is covered in disease and its mouth is full of razor-sharp teeth. It begins to smile in hideous delight.",
       "paralyze_phrase": "It thrusts forward, clutching your arm within its iron grip!!",
-      "paralyze_free_attack_phrase": "Completely petrified, you stand helpless as it slices at you with a horrid claw\nand spits shards of broken glass into your frozen face!!",
+      "paralyze_free_attack_phrase": "Completely petrified, you stand helpless as it slices at you with a horrid claw and spits shards of broken glass into your frozen face!!",
       "poison_phrase": "",
       "necrotic_phrase": "",
       "id": "BerserkDoppelganger",
@@ -7144,8 +7144,8 @@
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
-      "introduction": "You have encountered a Mentor; A human formally schooled in the Weird Arts by an evil Quantum Master.\nIn the hierarchy of Weirdness, the Mentors rank above the highest\nManipulators, but still below the Quantum Masters who teach them. Like all who peer into the darkness, Mentors are obsessed with Quantum Necrosis and adept at paralyzing effects..",
-      "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice...\n..your limbs begin to freeze up!",
+      "introduction": "You have encountered a Mentor; A human formally schooled in the Weird Arts by an evil Quantum Master. In the hierarchy of Weirdness, the Mentors rank above the highest Manipulators, but still below the Quantum Masters who teach them. Like all who peer into the darkness, Mentors are obsessed with Quantum Necrosis and adept at paralyzing effects..",
+      "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice... ..your limbs begin to freeze up!",
       "paralyze_free_attack_phrase": "Spinning his staff to an attack position, he patiently swings at you as you stand, halted and helpless!",
       "poison_phrase": "",
       "necrotic_phrase": "Closing his eyes for concentration, he attempts to harness Quantum necrotic forces!",
@@ -7221,9 +7221,9 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Berserk Corpsegrinder; An other-dimensional, barbaric race of immense size, strength and skill,\nsimilar to their cousins, the Bolt Throwers.Named for their pure savagery, and unlike Bolt Throwers,\n Corpsegrinders have very little regard for any sort of hierarchical or social structure or code.\nMayhem, chaos and victory are their only pursuits.\nWith a thick, naturally camouflaged exoskeleton and standing some 8 feet tall,\nan other-worldly helm, and a deadly arsenal of weapons including a sadistic, spiked chain endowed\nwith electrified Quantum Weirdness, it rushes toward you in an unpredictable, serpentine pattern.",
+      "introduction": "You have encountered a Berserk Corpsegrinder; An other-dimensional, barbaric race of immense size, strength and skill, similar to their cousins, the Bolt Throwers.Named for their pure savagery, and unlike Bolt Throwers, Corpsegrinders have very little regard for any sort of hierarchical or social structure or code. Mayhem, chaos and victory are their only pursuits. With a thick, naturally camouflaged exoskeleton and standing some 8 feet tall, an other-worldly helm, and a deadly arsenal of weapons including a sadistic, spiked chain endowed with electrified Quantum Weirdness, it rushes toward you in an unpredictable, serpentine pattern.",
       "paralyze_phrase": "It encircles you with its Quantum-electrified chain!",
-      "paralyze_free_attack_phrase": "In your helplessness, it slams, gores and cuts you with reckless abandon. Drunk on violence,\nit jumps in the air, landing with a thud. Steadying itself with hands on bent knees, it thrashes its head wildly!",
+      "paralyze_free_attack_phrase": "In your helplessness, it slams, gores and cuts you with reckless abandon. Drunk on violence, it jumps in the air, landing with a thud. Steadying itself with hands on bent knees, it thrashes its head wildly!",
       "poison_phrase": "",
       "necrotic_phrase": "",
       "id": "BerserkCorpseGrinder"
@@ -7296,7 +7296,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered an Adult Black Dragon; a purely evil, 4-legged, winged beast with thick, armored scales,\nand a golden underbelly. Its massive claws and teeth glisten like raven's claws as it snorts and approaches you on all 4 legs.",
+      "introduction": "You have encountered an Adult Black Dragon; a purely evil, 4-legged, winged beast with thick, armored scales, and a golden underbelly. Its massive claws and teeth glisten like raven's claws as it snorts and approaches you on all 4 legs.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -7371,7 +7371,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered an Adult Green Dragon; a purely evil, 4-legged, winged beast with thick, green, armored scales\nand underbelly. With jagged horns and eyes which glow in the murkiness, it stomps towards\nyou and nearly shatters your armor with its roar!",
+      "introduction": "You have encountered an Adult Green Dragon; a purely evil, 4-legged, winged beast with thick, green, armored scales and underbelly. With jagged horns and eyes which glow in the murkiness, it stomps towards you and nearly shatters your armor with its roar!",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "Wide-eyed and evil, it exhales a blast of putrid poison from its deepest evil innards!!",
@@ -7448,7 +7448,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered an Adult Blue Dragon; An electrified beast crackling with Quantum energy.\nArcing blue currents dance upon its scales as it snorts dismissively and approaches.",
+      "introduction": "You have encountered an Adult Blue Dragon; An electrified beast crackling with Quantum energy. Arcing blue currents dance upon its scales as it snorts dismissively and approaches.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -7527,7 +7527,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered an Adult Red Dragon; A dangerous, deadly and proud beast from out of Quantum improbability.\nHot smoke leaks from its nostrils, and the ground shakes as it approaches.",
+      "introduction": "You have encountered an Adult Red Dragon; A dangerous, deadly and proud beast from out of Quantum improbability. Hot smoke leaks from its nostrils, and the ground shakes as it approaches.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -7629,8 +7629,8 @@
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
-      "introduction": "You have encountered a Quantum Master; A being who has nearly transcended existence by the very Weird Arts they sought.\n",
-      "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice...\n..your limbs begin to freeze up!",
+      "introduction": "You have encountered a Quantum Master; A being who has nearly transcended existence by the very Weird Arts they sought.",
+      "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice... ..your limbs begin to freeze up!",
       "paralyze_free_attack_phrase": "Spinning his staff to an attack position, he patiently swings at you as you stand, halted and helpless!",
       "poison_phrase": "",
       "necrotic_phrase": "Closing his eyes for concentration, he attempts to harness Quantum necrotic forces!",
@@ -7708,7 +7708,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered an Adult Red Dragon; A dangerous, deadly and proud beast from out of Quantum improbability.\nHot smoke leaks from its nostrils, and the ground shakes as it approaches.",
+      "introduction": "You have encountered an Adult Red Dragon; A dangerous, deadly and proud beast from out of Quantum improbability. Hot smoke leaks from its nostrils, and the ground shakes as it approaches.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -7781,7 +7781,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered The Crimson Ghost. Draped with a long, dragging, heavy robe, and carrying a brass lantern,\nyou see wide human eyes peering from behind his crude, skull-ish mask.\n",
+      "introduction": "You have encountered The Crimson Ghost. Draped with a long, dragging, heavy robe, and carrying a brass lantern, you see wide human eyes peering from behind his crude, skull-ish mask.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -7856,30 +7856,30 @@
       "quantum_attacks": [
         {
           "bonus": 25,
-          "phrase": "The queen smiles, licks her lips with a forked tongue and attacks with a\nwall of quantum energy that forms an army of attacking Necrophagists!"
+          "phrase": "The queen smiles, licks her lips with a forked tongue and attacks with a wall of quantum energy that forms an army of attacking Necrophagists!"
         },
         {
           "bonus": 25,
-          "phrase": "The queen unleashes a storm of dark, dancing liquid quantum energy\nfrom both of her outstretched hands that morphs into an attacking\nMorbid Behemoth!"
+          "phrase": "The queen unleashes a storm of dark, dancing liquid quantum energy from both of her outstretched hands that morphs into an attacking Morbid Behemoth!"
         },
         {
           "bonus": 25,
-          "phrase": "Placing both hands together, she releases a black torrent of\nQuantum energy that splits open the ground, from which crawls out\nan ethereal army of attacking Morbid Knights!"
+          "phrase": "Placing both hands together, she releases a black torrent of Quantum energy that splits open the ground, from which crawls out an ethereal army of attacking Morbid Knights!"
         },
         {
           "bonus": 25,
-          "phrase": "From beautiful hands that elongate into claws, she attacks with evil Quantum Forces\nthat form a dark mist of terror, invading your mind!"
+          "phrase": "From beautiful hands that elongate into claws, she attacks with evil Quantum Forces that form a dark mist of terror, invading your mind!"
         },
         {
           "bonus": 45,
-          "phrase": "The queen releases Quantum Forces which wildly entangle\nyou in a maelstrom of malice that crushes with impossible gravity!"
+          "phrase": "The queen releases Quantum Forces which wildly entangle you in a maelstrom of malice that crushes with impossible gravity!"
         }
       ],
       "introduction": "'I am your doom. Your life-energy beckons to be taken!', says the undead queen, with a hiss!",
       "paralyze_phrase": "The irresistible beauty of the undead queen begins to weaken you..",
       "paralyze_free_attack_phrase": "Up close and personal, the wicked queen looks deeply into your eyes as she slowly and sadistically gores you with her terrible claws!",
       "poison_phrase": "The queen attacks with her venomous fangs!",
-      "necrotic_phrase": "She places her forefingers to her head briefly, and then, with closed eyes, exhales a cool,\nwhite mist that begins to encircle you.\n..you feel a shivering cold overcoming you..",
+      "necrotic_phrase": "She places her forefingers to her head briefly, and then, with closed eyes, exhales a cool, white mist that begins to encircle you. ..you feel a shivering cold overcoming you..",
       "id": "WickedQueenJannbrielle",
       "evil_bonus_override": 6
     }

@@ -302,4 +302,75 @@ def test_spoiler_free_prose_grammar_encounter_color_and_chest_modals() -> None:
     assert any(opt.label == "Keep current loadout (stow in pack)" for opt in engine.current_prompt.options)
 
 
+def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> None:
+    data = load_game_data()
+
+    # 1. Monster descriptions must have zero awkward single-newline terminal wraps
+    for mid, m in data.monsters.items():
+        intro = m.get("introduction", "")
+        assert "\n" not in intro.replace("\n\n", ""), f"Awkward single newline left in {mid} introduction"
+        assert "  " not in intro, f"Double space left in {mid} introduction"
+
+    # 2. All configured audio tracks resolve to valid .ogg files on disk
+    for tid, rel in data.rules["audio_tracks"].items():
+        assert rel.endswith(".ogg"), f"Track {tid} should use compact .ogg format"
+        p = data.root / rel
+        assert p.is_file() and p.stat().st_size > 1000, f"Missing or invalid OGG track: {rel}"
+
+    # 3. Slaying the exit guardian keeps the player on the current floor, marks exit cleared, and offers Descend vs Remain
+    engine = GameEngine(data=data, rng=DiceRoller(seed=23))
+    engine.new_game("Warden", world_seed=23, skip_intro=True)
+    engine.enter_dungeon()
+    engine.dismiss_cutscene()
+    assert engine.player is not None and engine.floor is not None
+    assert engine.player.dungeon_level == 1
+    assert engine.is_exit_cleared(1) is False
+
+    ex, ey = engine.floor.landmarks["exit"]
+    engine.player.x, engine.player.y = ex, ey
+    evs, triggered = engine._handle_landmarks(engine.floor, ex, ey)
+    engine._finish(evs)
+    assert triggered is True
+    assert engine.player.dungeon_level == 1, "Must fight exit guardian on Depth 1 BEFORE descending!"
+    assert engine.mode == GameMode.COMBAT and engine.active_monster is not None
+    assert engine.active_monster.boss_kind == "exit"
+
+    # Slay the exit guardian
+    engine.active_monster.hit_points = 1
+    engine._finish(engine._resolve_combat_victory(grant_loot=False))
+    assert engine.player.dungeon_level == 1, "Must remain on Depth 1 after slaying exit guardian!"
+    assert engine.is_exit_cleared(1) is True
+
+    # Dismiss Victory modal -> should receive Unsealed Exit prompt offering Descend or Remain
+    res = engine.respond("c")
+    assert res.prompt is not None and res.prompt.kind == "exit_descend"
+    # Choose Remain -> stay on Depth 1 to explore!
+    res_stay = engine.respond("r")
+    assert res_stay.mode == GameMode.EXPLORING
+    assert engine.player.dungeon_level == 1
+    assert engine.is_exit_cleared(1) is True
+
+    # Step onto exit again later -> offered Descend -> choose Descend -> moves cleanly to Depth 2!
+    evs2, _ = engine._handle_landmarks(engine.floor, ex, ey)
+    res_again = engine._finish(evs2)
+    assert res_again.prompt is not None and res_again.prompt.kind == "exit_descend"
+    res_desc = engine.respond("d")
+    assert res_desc.mode == GameMode.EXPLORING
+    assert engine.player.dungeon_level == 2
+
+    # 4. Ability Augmentation prompt clearly displays exact remaining points to spend
+    engine._queue_augmentation(2)
+    res_a1 = engine._finish([])
+    assert res_a1.prompt is not None and res_a1.prompt.kind == "augment"
+    assert "2 Points Left" in res_a1.prompt.title
+    assert "Attribute Points Remaining to Spend: 2" in res_a1.prompt.body
+    res_a2 = engine.respond("1")
+    assert res_a2.prompt is not None and res_a2.prompt.kind == "augment"
+    assert "1 Point Left" in res_a2.prompt.title
+    assert "Attribute Points Remaining to Spend: 1" in res_a2.prompt.body
+    res_done = engine.respond("1")
+    assert res_done.mode == GameMode.EXPLORING
+    assert engine._pending_augment_points == 0
+
+
 

@@ -74,6 +74,13 @@ class AudioManager:
         elif event.channel == "voice":
             self.play_voice(event.track_id)
 
+    def _resolve_track_path(self, track_id: str) -> Path:
+        """Resolve a track ID to a repo-relative asset path (e.g. assets/audio/*.ogg) or sound/ file."""
+        filename = self.tracks.get(track_id, track_id)
+        if "/" in filename or "\\" in filename:
+            return self.data.root / filename
+        return self.sound_dir / filename
+
     def play_music(self, track_id: str, *, loop: bool = True) -> None:
         """Switch looping background music track cleanly."""
         if track_id == self._current_music_id and not self.muted:
@@ -81,8 +88,7 @@ class AudioManager:
         self._current_music_id = track_id
         if not self._ready or self.muted:
             return
-        filename = self.tracks.get(track_id, track_id)
-        path = self.sound_dir / filename
+        path = self._resolve_track_path(track_id)
         if not _is_valid_audio_file(path):
             return
         try:
@@ -93,11 +99,10 @@ class AudioManager:
             pass
 
     def play_sfx(self, track_id: str) -> None:
-        """Play a one-shot sound effect if not muted (supports both sound/ and assets/sfx/ paths)."""
+        """Play a one-shot sound effect if not muted (supports assets/audio, assets/sfx, and sound/ paths)."""
         if not self._ready or self.muted:
             return
-        filename = self.tracks.get(track_id, track_id)
-        path = self.data.root / filename if ("/" in filename or "\\" in filename) else self.sound_dir / filename
+        path = self._resolve_track_path(track_id)
         if not _is_valid_audio_file(path):
             return
         snd = self._sfx_cache.get(track_id)

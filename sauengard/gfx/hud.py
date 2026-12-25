@@ -89,7 +89,7 @@ class GameHUD:
         self.log_scroll_offset = 0
 
     def scroll_log(self, delta_lines: int) -> None:
-        line_h = 22.0
+        line_h = 26.0
         self.log_target_px = max(0.0, min(self._log_max_scroll_px, self.log_target_px + delta_lines * line_h))
         self._log_fast_scroll = True
         self.log_scroll_offset = int(round(self.log_target_px / line_h))
@@ -117,7 +117,7 @@ class GameHUD:
         self.buttons.clear()
         top_h = 44
         bottom_h = 66
-        sidebar_w = min(430, max(360, int(screen_w * 0.33)))
+        sidebar_w = min(460, max(390, int(screen_w * 0.35)))
 
         # Left-hand Hero Sheet & Chronicle column; right-hand Dungeon Viewport & Action Bar
         top_rect = pygame.Rect(0, 0, screen_w, top_h)
@@ -147,8 +147,8 @@ class GameHUD:
         note = engine.current_location_note
         if note.startswith("[") and "] " in note:
             note = note.split("] ", 1)[1]
-        lines = wrap_text(note, self.fonts.small, viewport.width - 46)[:3]
-        bar_h = 16 + len(lines) * 21
+        lines = wrap_text(note, self.fonts.body, viewport.width - 46)[:3]
+        bar_h = 16 + len(lines) * 23
         bar_rect = pygame.Rect(viewport.x + 10, viewport.bottom - bar_h - 8, viewport.width - 20, bar_h)
         ov = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
         ov.fill((14, 12, 19, 224))
@@ -157,8 +157,8 @@ class GameHUD:
         pygame.draw.rect(surface, BORDER_GOLD, (bar_rect.x + 1, bar_rect.y + 4, 3, bar_rect.height - 8), border_radius=1)
         ly = bar_rect.y + 7
         for ln in lines:
-            surface.blit(self.fonts.small.render(ln, True, TEXT_BONE), (bar_rect.x + 14, ly))
-            ly += 21
+            surface.blit(self.fonts.body.render(ln, True, TEXT_BONE), (bar_rect.x + 14, ly))
+            ly += 23
 
     def _draw_top_bar(
         self,
@@ -431,12 +431,12 @@ class GameHUD:
         visual_rows: list[tuple[str, tuple[int, int, int], int]] = []
         for e_idx, entry in enumerate(engine.log_history[-80:]):
             col = LOG_COLORS.get(entry.category, TEXT_BONE)
-            wrapped = wrap_text(entry.text, self.fonts.small, inner_w)
+            wrapped = wrap_text(entry.text, self.fonts.chronicle, inner_w)
             for ln in wrapped:
                 visual_rows.append((ln, col, e_idx))
             visual_rows.append(("", col, -1))  # Clean breathing space between entries
 
-        line_h = 22
+        line_h = 26
         view_h = max(line_h, log_h - 14)
         total_h = len(visual_rows) * line_h
         max_scroll_px = float(max(0, total_h - view_h))
@@ -470,9 +470,9 @@ class GameHUD:
             same_prev = (idx > 0 and visual_rows[idx - 1][2] == e_idx)
             same_next = (idx + 1 < len(visual_rows) and visual_rows[idx + 1][2] == e_idx)
             bar_top = ly if same_prev else ly + 3
-            bar_bot = (ly + line_h) if same_next else (ly + 18)
+            bar_bot = (ly + line_h) if same_next else (ly + 22)
             pygame.draw.rect(surface, col, (self.log_rect.x + 8, bar_top, 3, max(4, bar_bot - bar_top)))
-            surface.blit(self.fonts.small.render(ln, True, col), (self.log_rect.x + 17, ly))
+            surface.blit(self.fonts.chronicle.render(ln, True, col), (self.log_rect.x + 17, ly))
 
         surface.set_clip(prev_clip)
 

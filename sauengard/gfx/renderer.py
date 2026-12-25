@@ -231,7 +231,13 @@ class DungeonRenderer:
                 continue
 
             sx, sy = self.tile_to_screen(viewport, lx, ly)
-            if lkey == "staircase" or engine.is_tile_identified(lx, ly):
+            is_open_exit = (lkey == "exit" and engine.is_exit_cleared(floor.level))
+            if lkey == "staircase" or is_open_exit or engine.is_tile_identified(lx, ly):
+                if is_open_exit:
+                    pulse = 0.55 + 0.45 * math.sin(self._time * 3.8)
+                    glow = pygame.Surface((ts, ts), pygame.SRCALPHA)
+                    pygame.draw.circle(glow, (105, 230, 245, int(60 + 55 * pulse)), (ts // 2, ts // 2), ts // 2 - 4, 2)
+                    surface.blit(glow, (sx, sy))
                 prop_surf = self.assets.get_prop(lkey)
                 surface.blit(prop_surf, (sx, sy))
             else:
@@ -402,14 +408,46 @@ class DungeonRenderer:
             else:
                 pygame.draw.rect(surface, (36, 32, 40), (ox + tx * cell, oy + ty * cell, cell, cell))
 
-        # Highlight staircase (amber), exit (cyan), and player (crimson)
+        # Highlight staircase (amber), exit (cyan; pulsing bright beacon once guardian is slain!), and player (crimson)
+        exit_cleared = engine.is_exit_cleared(floor.level)
         if "staircase" in floor.landmarks and floor.landmarks["staircase"] in explored:
             sx, sy = floor.landmarks["staircase"]
             pygame.draw.rect(surface, (210, 170, 75), (ox + sx * cell, oy + sy * cell, cell, cell))
-        if "exit" in floor.landmarks and floor.landmarks["exit"] in explored:
+        if "exit" in floor.landmarks and (exit_cleared or floor.landmarks["exit"] in explored):
             ex, ey = floor.landmarks["exit"]
-            pygame.draw.rect(surface, (105, 220, 235), (ox + ex * cell, oy + ey * cell, cell, cell))
+            ecx = ox + ex * cell + cell // 2
+            ecy = oy + ey * cell + cell // 2
+            if exit_cleared:
+                # Pulsing cyan-gold diamond beacon so the player can always navigate back to the unsealed exit!
+                pulse = 0.5 + 0.5 * math.sin(self._time * 4.5)
+                ring_r = max(cell + 1, int(round(cell + 2 + pulse * 2)))
+                ring_col = (int(95 + 145 * pulse), int(225 + 25 * pulse), 255)
+                pygame.draw.circle(surface, ring_col, (ecx, ecy), ring_r, 2)
+                diamond = [
+                    (ecx, ecy - max(3, cell // 2 + 1)),
+                    (ecx + max(3, cell // 2 + 1), ecy),
+                    (ecx, ecy + max(3, cell // 2 + 1)),
+                    (ecx - max(3, cell // 2 + 1), ecy),
+                ]
+                pygame.draw.polygon(surface, (110, 245, 255), diamond)
+                pygame.draw.polygon(surface, (245, 215, 115), diamond, 1)
+            else:
+                pygame.draw.rect(surface, (105, 220, 235), (ox + ex * cell, oy + ey * cell, cell, cell))
         pygame.draw.rect(surface, (240, 65, 65), (ox + p.x * cell, oy + p.y * cell, cell, cell))
+
+        if exit_cleared and "exit" in floor.landmarks:
+            lbl = font.render(f"EXIT TO DEPTH {floor.level + 1} OPEN", True, (150, 240, 252))
+            badge_w = max(box.width, lbl.get_width() + 32)
+            badge_r = pygame.Rect(box.right - badge_w, box.bottom + 4, badge_w, 22)
+            ov_b = pygame.Surface(badge_r.size, pygame.SRCALPHA)
+            ov_b.fill((12, 22, 28, 220))
+            surface.blit(ov_b, badge_r.topleft)
+            pygame.draw.rect(surface, (105, 230, 245), badge_r, 1, border_radius=3)
+            # Small diamond icon + clear label
+            dx, dy = badge_r.x + 12, badge_r.centery
+            pygame.draw.polygon(surface, (110, 245, 255), [(dx, dy - 4), (dx + 4, dy), (dx, dy + 4), (dx - 4, dy)])
+            surface.blit(lbl, (badge_r.x + 22, badge_r.centery - lbl.get_height() // 2))
+            return badge_r.bottom
         return box.bottom
 
     def _draw_pursuit_indicator(

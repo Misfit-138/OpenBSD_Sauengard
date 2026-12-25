@@ -133,6 +133,9 @@ class GameEngine:
         self._stalk_rolled: set[tuple[str, int, int]] = set()
         self.active_pursuer_room_id: int | None = None
 
+        # Ability augmentation points currently waiting to be spent (shown clearly in modal!)
+        self._pending_augment_points: int = 0
+
         # Persistent recent adventure log (last 200 entries)
         self.log_history: list[LogEvent] = []
 
@@ -364,6 +367,7 @@ class GameEngine:
         self._cutscene_queue.clear()
         self._post_prompt_queue.clear()
         self._perception_rolls.clear()
+        self._pending_augment_points = 0
         self.log_history.clear()
 
         # Prepare Level 1 staircase start coordinates
@@ -391,6 +395,7 @@ class GameEngine:
         self._cutscene_queue.clear()
         self._post_prompt_queue.clear()
         self._perception_rolls.clear()
+        self._pending_augment_points = 0
         self.log_history.clear()
         self._load_current_floor()
 
@@ -1373,16 +1378,62 @@ class GameEngine:
             elif key == "exit":
                 max_lvl = int(self.data.rules["progression"]["max_dungeon_level"])
                 if p.dungeon_level < max_lvl:
-                    p.dungeon_level += 1
-                    p.in_a_pit = False
-                    new_floor = self._load_current_floor()
-                    p.x, p.y = new_floor.landmarks["staircase"]
-                    self._update_fov()
-                    events.append(LogEvent(f"You descend to Depth {p.dungeon_level}: {new_floor.name}!", "lore"))
-                    events.extend(self._start_encounter("exit"))
+                    if not self.is_exit_cleared(floor.level):
+                        events.append(LogEvent("A dreadful guardian bars the descending passage!", "warning"))
+                        events.extend(self._start_encounter("exit"))
+                    else:
+                        if self._post_prompt_queue or self.current_prompt is not None:
+                            lvl_now = floor.level
+                            self._post_prompt_queue.append(lambda l=lvl_now: self._prompt_descend_exit(l))
+                        else:
+                            self._prompt_descend_exit(floor.level)
                     triggered = True
 
         return events, triggered
+
+    def is_exit_cleared(self, level: int | None = None) -> bool:
+        """Return True if the exit guardian on `level` (or current floor) has been slain."""
+        if self.player is None:
+            return False
+        lvl = level if level is not None else self.player.dungeon_level
+        return f"level {lvl} exit guardian" in self.player.discovered_interactives
+
+    def _prompt_descend_exit(self, level: int) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Offer to descend to the next floor or remain on the current level to keep exploring."""
+        assert self.player is not None
+        p = self.player
+        next_lvl = level + 1
+        prompt = PendingPrompt(
+            kind="exit_descend",
+            title=f"Unsealed Exit — Depth {level}",
+            body=(
+                f"The exit guardian lies slain and the spiral descent to Depth {next_lvl} stands open.\n\n"
+                f"This exit is now marked on your map — descend whenever you are ready, or remain on Depth {level} "
+                "to keep hunting monsters and gathering spoils."
+            ),
+            options=[
+                PromptOption("d", f"Descend to Depth {next_lvl}"),
+                PromptOption("r", f"Remain on Depth {level} to explore"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice != "d":
+                return [LogEvent(f"You linger on Depth {level}. The unsealed exit stays marked on your map.", "info")]
+            p.dungeon_level = next_lvl
+            p.in_a_pit = False
+            new_floor = self._load_current_floor()
+            p.x, p.y = new_floor.landmarks["staircase"]
+            self._update_fov()
+            return [
+                LogEvent(f"You descend to Depth {p.dungeon_level}: {new_floor.name}!", "lore"),
+                AudioEvent("music", "dungeon", loop=True),
+            ]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+        return []
 
     def _stat_gut_feeling(self, stat_value: int, *, aspect: str = "mind") -> str:
         """Return randomized, grimdark diegetic intuition scaled to a hero's stat.
@@ -2307,9 +2358,19 @@ class GameEngine:
         aug_points, lvl_logs = apply_xp_and_level_up(self.data, p, m.experience_award, gold_award, self.rng)
         events.extend(lvl_logs)
 
-        # Boss clues on exit bosses at milestone depths (or any exit boss if still missing)
+        # Exit guardian defeated: unseal & mark the floor exit so the player can keep exploring!
+        was_exit_guardian = (m.boss_kind == "exit")
         clue_events: list[LogEvent] = []
-        if m.boss_kind == "exit":
+        if was_exit_guardian:
+            exit_tag = f"level {p.dungeon_level} exit guardian"
+            if exit_tag not in p.discovered_interactives:
+                p.discovered_interactives.append(exit_tag)
+            events.append(
+                LogEvent(
+                    f"The exit to Depth {p.dungeon_level + 1} is unsealed and marked on your map! You may continue exploring Depth {p.dungeon_level} or descend whenever ready.",
+                    "lore",
+                )
+            )
             clue_events = self._award_boss_clue()
             events.extend(clue_events)
 
@@ -2362,6 +2423,9 @@ class GameEngine:
         if level_up_lines:
             summary_lines.append("")
             summary_lines.extend(level_up_lines[:3])
+        if was_exit_guardian:
+            summary_lines.append("")
+            summary_lines.append(f"The exit to Depth {p.dungeon_level + 1} is now unsealed and marked on your map!")
         if bonus_chest:
             summary_lines.append("")
             summary_lines.append("A shadowed chest glints where the fallen guardian stood.")
@@ -2400,7 +2464,7 @@ class GameEngine:
                     after_events.append(LogEvent(hoard_msg, "loot"))
                     after_events.extend(self._open_treasure_chest(quantum=False, header_note=hoard_msg))
 
-            # If a guardian/ambush interrupted stepping onto a landmark (NPC, chest, altar), trigger it now!
+            # If a guardian/ambush interrupted stepping onto a landmark (NPC, chest, altar, or cleared exit), trigger it now!
             if self.floor is not None:
                 lm_events, _ = self._handle_landmarks(self.floor, p.x, p.y)
                 after_events.extend(lm_events)
@@ -2417,14 +2481,14 @@ class GameEngine:
         assert self.player is not None
         p = self.player
         m = self.data.lore_data["story_milestones"]
-        # Trigger clues at the biome exit depths (Floors 5, 10, 15 -> entered 6, 11, 16)
-        if not p.boss_hint_1 and p.dungeon_level > int(m["boss_clue_1_floor"]):
+        # Trigger clues when slaying the biome exit guardians on Floors 5, 10, and 15 (or deeper if still missing)
+        if not p.boss_hint_1 and p.dungeon_level >= int(m["boss_clue_1_floor"]):
             p.boss_hint_1 = True
             return [LogEvent("CLUE FOUND: On the guardian's cloak is stitched a crowned woman ringed by skulls! Return to the Tavern in Fieldenberg.", "lore")]
-        if p.boss_hint_1 and not p.boss_hint_2 and p.dungeon_level > int(m["boss_clue_2_floor"]):
+        if p.boss_hint_1 and not p.boss_hint_2 and p.dungeon_level >= int(m["boss_clue_2_floor"]):
             p.boss_hint_2 = True
             return [LogEvent("CLUE FOUND: You recover an ancient runed dagger! Jenna and the regulars at the Tavern should see this.", "lore")]
-        if p.boss_hint_2 and not p.boss_hint_3 and p.dungeon_level > int(m["boss_clue_3_floor"]):
+        if p.boss_hint_2 and not p.boss_hint_3 and p.dungeon_level >= int(m["boss_clue_3_floor"]):
             p.boss_hint_3 = True
             return [LogEvent("CLUE FOUND: A dark emblem of a winged creature burns into your memory. Seek Vozzbozz at the Tavern!", "lore")]
         return []
@@ -2473,6 +2537,7 @@ class GameEngine:
         return []
 
     def _queue_augmentation(self, points: int) -> None:
+        self._pending_augment_points += points
         for _ in range(points):
             self._post_prompt_queue.append(self._open_augment_prompt)
 
@@ -2489,13 +2554,21 @@ class GameEngine:
             for i, s in enumerate(stats, start=1)
         ]
         if not any(o.enabled for o in options):
+            self._pending_augment_points = 0
             return []
 
+        rem = max(1, self._pending_augment_points)
+        pts_word = "Point" if rem == 1 else "Points"
         prompt = PendingPrompt(
             kind="augment",
-            title="Ability Augmentation",
-            body="Your understanding of Quantum Weirdness and battle deepens. Choose an attribute to raise by +1 (max 20):",
+            title=f"Ability Augmentation ({rem} {pts_word} Left)",
+            body=(
+                "Your understanding of Quantum Weirdness and battle deepens.\n"
+                f"Attribute Points Remaining to Spend: {rem}\n\n"
+                "Choose an attribute to raise by +1 (max 20):"
+            ),
             options=options,
+            context={"points_remaining": rem},
         )
 
         def _handle(choice: str) -> list[LogEvent]:
@@ -2505,6 +2578,7 @@ class GameEngine:
                     stat = stats[idx]
                     if getattr(p, stat) < 20:
                         old_v, new_v, con_b = p.apply_ability_delta(stat, 1)
+                        self._pending_augment_points = max(0, self._pending_augment_points - 1)
                         self._clear_prompt()
                         logs = [LogEvent(f"Augmented {stat.capitalize()}: {old_v} -> {new_v}!", "quantum")]
                         if con_b:

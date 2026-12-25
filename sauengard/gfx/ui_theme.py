@@ -222,9 +222,10 @@ class FontSet:
         self.heading = SafeDisplayFont(raw_heading, fb_heading)
 
         # Smaller lore, body, Chronicle, stat cards, and buttons: Gothica-Book.ttf
-        self.lore = _load_font(body_paths, serif_stack, 19, bold=False)
-        self.body = _load_font(body_paths, sans_stack, 16, bold=False)
-        self.body_bold = _load_font(body_paths, sans_stack, 16, bold=True)
+        self.lore = _load_font(body_paths, serif_stack, 20, bold=False)
+        self.chronicle = _load_font(body_paths, sans_stack, 19, bold=False)
+        self.body = _load_font(body_paths, sans_stack, 17, bold=False)
+        self.body_bold = _load_font(body_paths, sans_stack, 17, bold=True)
         self.small = _load_font(body_paths, sans_stack, 15, bold=False)
         self.small_bold = _load_font(body_paths, sans_stack, 15, bold=True)
         self.micro = _load_font(body_paths, sans_stack, 13, bold=True)

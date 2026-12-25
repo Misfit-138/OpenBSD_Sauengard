@@ -562,7 +562,7 @@ class GameEngine:
                 PromptOption("r", f"Rent a Room ({cost} GP)", enabled=(needs_rest and p.gold >= cost), detail="Full HP, QU & cure afflictions"),
                 PromptOption("t", "Talk to Jenna", enabled=True),
                 PromptOption("s", "Save Character (JSON)", enabled=True),
-                PromptOption("e", "Leave Tavern", enabled=True),
+                PromptOption("e", "Exit Tavern", enabled=True),
             ],
             allow_cancel=True,
         )
@@ -632,8 +632,8 @@ class GameEngine:
                 PromptOption("3", "Buy Shields"),
                 PromptOption("4", "Buy Boots & Cloaks"),
                 PromptOption("l", f"Liquidate Entire Pack ({pack_total} items)", enabled=(pack_total > 0)),
-                PromptOption("m", "Equip / Manage Gear"),
-                PromptOption("e", "Leave Blacksmith"),
+                PromptOption("m", "Manage / Equip Gear"),
+                PromptOption("e", "Exit Blacksmith"),
             ],
             allow_cancel=True,
         )
@@ -753,7 +753,7 @@ class GameEngine:
                 )
             )
         options.append(PromptOption("s", "Sell Excess Consumables (20-25 GP each)"))
-        options.append(PromptOption("e", "Leave Chemist"))
+        options.append(PromptOption("e", "Exit Chemist"))
 
         prompt = PendingPrompt(
             kind="chemist",
@@ -849,7 +849,7 @@ class GameEngine:
             PromptOption(str(i + 1), f"Equip {it.summary()} [{cat}]")
             for i, (cat, _, it) in enumerate(entries)
         ]
-        options.append(PromptOption("e", "Close Inventory"))
+        options.append(PromptOption("e", "Exit Inventory"))
 
         prompt = PendingPrompt(
             kind="equipment",
@@ -1562,7 +1562,7 @@ class GameEngine:
                 kind=kind,
                 title=title,
                 body=body,
-                options=[PromptOption("c", "Continue")],
+                options=[PromptOption("enter", "Continue")],
                 allow_cancel=True,
             )
 
@@ -1695,8 +1695,8 @@ class GameEngine:
                 f"could unleash a violent discharge.\n\n{gut}"
             ),
             options=[
-                PromptOption("u", "Focus your mind and unbind the Quantum seals"),
-                PromptOption("i", "Leave it undisturbed and step back"),
+                PromptOption("u", "Unbind the Quantum seals"),
+                PromptOption("q", "Quietly walk away"),
             ],
             allow_cancel=True,
         )
@@ -1744,10 +1744,10 @@ class GameEngine:
                 f"{gut_ward}\n{gut_smash}"
             ),
             options=[
-                PromptOption("r", "Carefully lift the gold offerings"),
-                PromptOption("d", "Smash the unholy altar to rubble"),
-                PromptOption("v", "Deface the carved sigils and tempt fate"),
-                PromptOption("i", "Step quietly away"),
+                PromptOption("r", "Remove the gold offerings"),
+                PromptOption("d", "Demolish the unholy altar"),
+                PromptOption("v", "Vandalize the carved sigils"),
+                PromptOption("q", "Quietly walk away"),
             ],
             allow_cancel=True,
         )
@@ -1797,7 +1797,7 @@ class GameEngine:
                     kind="outcome",
                 )
                 return evs
-            return [LogEvent("You step quietly past the altar.", "info")]
+            return [LogEvent("You quietly walk away from the altar.", "info")]
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
@@ -1821,10 +1821,10 @@ class GameEngine:
             title="Ancient Stone Throne",
             body="\n".join(body_parts),
             options=[
-                PromptOption("p", "Pry the dull jewels from their settings", enabled=can_pry),
-                PromptOption("r", "Study and decipher the carved runes"),
-                PromptOption("s", "Take a seat upon the ancient throne"),
-                PromptOption("i", "Leave the throne untouched"),
+                PromptOption("p", "Pry loose the dull jewels", enabled=can_pry),
+                PromptOption("r", "Read the carved runes"),
+                PromptOption("s", "Sit upon the ancient throne"),
+                PromptOption("q", "Quietly walk away"),
             ],
             allow_cancel=True,
         )
@@ -1895,7 +1895,7 @@ class GameEngine:
                     kind="outcome",
                 )
                 return evs
-            return [LogEvent("You leave the ancient throne empty.", "info")]
+            return [LogEvent("You quietly walk away from the ancient throne.", "info")]
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
@@ -1908,16 +1908,16 @@ class GameEngine:
             title="Eerie Dungeon Fountain",
             body=f"A cracked stone basin brims with {color} water. Dare you drink?",
             options=[
-                PromptOption("y", "Drink from the fountain"),
-                PromptOption("n", "Step away"),
+                PromptOption("d", "Drink from the fountain"),
+                PromptOption("q", "Quietly walk away"),
             ],
             allow_cancel=True,
         )
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             self._clear_prompt(GameMode.EXPLORING)
-            if choice != "y":
-                return [LogEvent("You decide against drinking the strange water.", "info")]
+            if choice not in ("d", "y"):
+                return [LogEvent("You quietly walk away from the strange water.", "info")]
             roll = self.rng.randint(1, 10)
             if roll <= 2:
                 evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
@@ -1968,15 +1968,15 @@ class GameEngine:
                 title="Yawning Pit",
                 body="You spot a crumbling chasm dropping into a putrid cavern below. You can rappel down with your rope.",
                 options=[
-                    PromptOption("y", "Descend safely into the Pit"),
-                    PromptOption("n", "Stay on the main floor"),
+                    PromptOption("d", "Descend safely into the Pit"),
+                    PromptOption("s", "Stay on the main floor"),
                 ],
                 allow_cancel=True,
             )
 
             def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
                 self._clear_prompt(GameMode.EXPLORING)
-                if choice != "y":
+                if choice not in ("d", "y"):
                     return [LogEvent("You step back from the pit's edge.", "info")]
                 return self._enter_pit_now(fell=False)
 
@@ -2015,15 +2015,15 @@ class GameEngine:
                     "Do you wish to ride it back up to the main dungeon level, or stay in the pit?"
                 ),
                 options=[
-                    PromptOption("u", "Step into the cage and ascend to the main dungeon"),
-                    PromptOption("s", "Step clear and stay in the pit"),
+                    PromptOption("a", "Ascend back to the main dungeon"),
+                    PromptOption("s", "Stay in the pit"),
                 ],
                 allow_cancel=True,
             )
 
             def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
                 self._clear_prompt(GameMode.EXPLORING)
-                if choice != "u":
+                if choice not in ("a", "u"):
                     return [LogEvent("You step clear of the iron cage and remain in the pit.", "info")]
                 return self._exit_pit_now(auto=False)
 
@@ -2041,7 +2041,7 @@ class GameEngine:
                 "Heavy rusted iron bars slam shut around you. Ancient counterweights groan to life "
                 "and begin winching the cage inexorably upward out of the pit."
             ),
-            options=[PromptOption("u", "Ride the cage back up to the main dungeon")],
+            options=[PromptOption("enter", "Continue")],
             allow_cancel=False,
         )
 
@@ -2298,7 +2298,7 @@ class GameEngine:
             kind="encounter_intro",
             title=f"ENCOUNTER: {monster.display_name}",
             body="\n".join(body_parts),
-            options=[PromptOption("f", "Engage in Combat")],
+            options=[PromptOption("enter", "Continue")],
             allow_cancel=False,
             context={
                 "stats_line": stats_line,
@@ -2594,7 +2594,7 @@ class GameEngine:
             kind="combat_victory",
             title=f"{slain_name} Slain!",
             body="\n".join(summary_lines),
-            options=[PromptOption("c", "Continue")],
+            options=[PromptOption("enter", "Continue")],
             allow_cancel=True,
         )
 
@@ -2681,15 +2681,15 @@ class GameEngine:
             title="Treasure Found!",
             body=f"You discovered {item.a_an} {item.summary()}!\nCurrently equipped: {cur.summary()}\nEquip it now?",
             options=[
-                PromptOption("y", f"Equip {item.name}"),
-                PromptOption("n", "Keep current loadout (stow in pack)"),
+                PromptOption("e", f"Equip {item.name}"),
+                PromptOption("k", "Keep current loadout (stow in pack)"),
             ],
             allow_cancel=True,
         )
 
         def _handle(choice: str) -> list[LogEvent]:
             self._clear_prompt()
-            return equip_found_item(p, item, accept=(choice == "y"))
+            return equip_found_item(p, item, accept=(choice in ("e", "y")))
 
         self._set_prompt(prompt, _handle)
         return []

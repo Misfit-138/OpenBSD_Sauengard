@@ -501,12 +501,13 @@ class ModalRenderer:
         for opt in prompt.options:
             if opt_y + btn_h > box.bottom - 10:
                 break
+            hk_label = "Enter" if opt.key.lower() == "enter" else opt.key.upper()
             btn = UIButton(
                 pygame.Rect(box.x + 22, opt_y, box.width - 44, btn_h),
                 f"prompt:{opt.key}",
                 opt.label,
                 enabled=opt.enabled,
-                hotkey=opt.key.upper(),
+                hotkey=hk_label,
                 accent=(BLOOD_BRIGHT if is_crimson else BORDER_GOLD) if opt.enabled else BORDER_IRON,
             )
             self.buttons.append(btn)
@@ -617,7 +618,7 @@ class ModalRenderer:
                 "dismiss_cutscene",
                 "Continue",
                 enabled=self.cutscene_reached_bottom,
-                hotkey="Space",
+                hotkey="Enter",
                 accent=BORDER_GOLD,
             )
             self.buttons.extend([scroll_btn, cont_btn])
@@ -629,7 +630,7 @@ class ModalRenderer:
                 "dismiss_cutscene",
                 "Continue",
                 enabled=True,
-                hotkey="Space",
+                hotkey="Enter",
                 accent=BORDER_GOLD,
             )
             self.buttons.append(cont_btn)

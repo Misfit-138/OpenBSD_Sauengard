@@ -441,10 +441,12 @@ class GameHUD:
                 my += 19
             y += plate_h + 10
 
-        draw_divider(surface, x, y + 2, w)
-        y += 10
-        surface.blit(self.fonts.micro.render("CHRONICLE  (scroll with mouse wheel)", True, TEXT_MUTED), (x, y))
-        y += 18
+        draw_divider(surface, x, y + 2, w, BORDER_GOLD)
+        y += 8
+        draw_text_shadow(surface, self.fonts.heading, "CHRONICLE", TEXT_GOLD, (x + 2, y))
+        scroll_hint = self.fonts.micro.render("scroll with wheel", True, TEXT_MUTED)
+        surface.blit(scroll_hint, (x + w - scroll_hint.get_width() - 2, y + 8))
+        y += 30
 
         # Smooth Eerie-Crawl Chronicle Log (sub-pixel scrolling with clipped parchment pane!)
         log_h = max(100, rect.bottom - y - 12)

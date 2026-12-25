@@ -252,17 +252,19 @@ def test_spoiler_free_prose_grammar_encounter_color_and_chest_modals() -> None:
     enc_logs = [e for e in evs if getattr(e, "text", "").startswith("ENCOUNTER:")]
     assert enc_logs and enc_logs[0].category == "encounter"
 
-    # 3. Vanquishing a monster uses 'the <Name>' in Victory modal & Chronicle
+    # 3. Vanquishing a monster uses 'the <Name>' in Victory modal & Chronicle and [Enter] Continue
     assert engine.active_monster is not None
     expected_ref = engine.active_monster.named_ref
     engine.active_monster.hit_points = 1
     vic_evs = engine._resolve_combat_victory(grant_loot=False)
     assert any(f"vanquished {expected_ref}!" in getattr(e, "text", "") for e in vic_evs)
     assert engine.current_prompt is not None and engine.current_prompt.kind == "combat_victory"
+    assert engine.current_prompt.options[0].key == "enter"
+    assert engine.current_prompt.options[0].label == "Continue"
     assert f"You have vanquished {expected_ref}!" in engine.current_prompt.body
-    engine.respond("c")
+    engine.respond("enter")
 
-    # 4. Altar & Throne prompts have ZERO mechanical spoilers and adapt prose to hero stats
+    # 4. Altar & Throne prompts have ZERO mechanical spoilers, adapt prose to hero stats, and match first-letter hotkeys!
     forbidden = ("d20 >", "INT >", "WIS >", "STR >", "Wild OSR", "DC ")
     engine.player.intelligence = 7
     engine.player.strength = 7
@@ -273,6 +275,8 @@ def test_spoiler_free_prose_grammar_encounter_color_and_chest_modals() -> None:
         assert bad not in low_altar_body
         for opt in engine.current_prompt.options:
             assert bad not in opt.label
+    for opt in engine.current_prompt.options:
+        assert opt.label.lower().startswith(opt.key.lower()), f"Altar key {opt.key!r} mismatches {opt.label!r}"
 
     engine.player.intelligence = 18
     engine.player.strength = 18
@@ -286,20 +290,25 @@ def test_spoiler_free_prose_grammar_encounter_color_and_chest_modals() -> None:
         assert bad not in engine.current_prompt.body
         for opt in engine.current_prompt.options:
             assert bad not in opt.label
-    engine.respond("i")
+    for opt in engine.current_prompt.options:
+        assert opt.label.lower().startswith(opt.key.lower()), f"Throne key {opt.key!r} mismatches {opt.label!r}"
+    engine.respond("q")
 
-    # 5. Chest contents appear in BOTH the main viewport modal AND the Chronicle Log
+    # 5. Chest contents appear in BOTH the main viewport modal (with [Enter] Continue) AND the Chronicle Log
     chest_evs = engine._open_treasure_chest(quantum=False)
     res = engine._finish(chest_evs)
     assert res.prompt is not None and res.prompt.kind == "chest_outcome"
+    assert res.prompt.options[0].key == "enter"
     assert "GP!" in res.prompt.body
     assert any("GP!" in getattr(e, "text", "") for e in res.events)
 
-    # 6. Equip comparison modal uses 'Keep current loadout (stow in pack)'
+    # 6. Equip comparison modal uses 'Keep current loadout (stow in pack)' with first-letter hotkeys E / K
     engine.current_prompt = None
     engine._open_equip_prompt(Item.from_catalog(data, "BroadSword"))
     assert engine.current_prompt is not None
-    assert any(opt.label == "Keep current loadout (stow in pack)" for opt in engine.current_prompt.options)
+    assert any(opt.key == "k" and opt.label == "Keep current loadout (stow in pack)" for opt in engine.current_prompt.options)
+    for opt in engine.current_prompt.options:
+        assert opt.label.lower().startswith(opt.key.lower())
 
 
 def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> None:
@@ -334,10 +343,11 @@ def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> Non
     assert (engine.player.x, engine.player.y) == (ex, ey + 1), "Hero must NOT swap places past the exit boss!"
     assert engine.last_combat_tile == (ex, ey), "Exit boss must stay anchored on the exit tile in front of the hero!"
     assert res_step.prompt is not None and res_step.prompt.kind == "encounter_intro"
+    assert res_step.prompt.options[0].key == "enter" and res_step.prompt.options[0].label == "Continue"
     assert engine.active_monster is not None and engine.active_monster.boss_kind == "exit"
 
-    # Engage from Encounter Intro Card -> transitions cleanly to COMBAT & populates Live Combat Ticker
-    res_eng = engine.respond("f")
+    # Continue from Encounter Intro Card via Enter -> transitions cleanly to COMBAT & populates Live Combat Ticker
+    res_eng = engine.respond("enter")
     assert res_eng.mode == GameMode.COMBAT
     assert engine.last_combat_summary, "Live Combat Ticker should show initiative/opening action"
 
@@ -347,8 +357,8 @@ def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> Non
     assert engine.player.dungeon_level == 1, "Must remain on Depth 1 after slaying exit guardian!"
     assert engine.is_exit_cleared(1) is True
 
-    # Dismiss Victory modal -> player stays on (10, 1) and can freely keep exploring Depth 1!
-    res = engine.respond("c")
+    # Dismiss Victory modal via Enter -> player stays on (10, 1) and can freely keep exploring Depth 1!
+    res = engine.respond("enter")
     assert res.mode == GameMode.EXPLORING
     assert engine.player.dungeon_level == 1
     assert engine.is_exit_cleared(1) is True

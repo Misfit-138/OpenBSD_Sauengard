@@ -500,8 +500,8 @@ class SauengardApp:
 
         if self.engine.mode == GameMode.CUTSCENE:
             page_step = max(4, self.modals.cutscene_page_lines - 2)
-            if ev.key in (pygame.K_SPACE, pygame.K_RETURN):
-                # Space/Enter advances one screen when unread text remains, and dismisses once at bottom
+            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                # Enter/Space advances one screen when unread text remains, and dismisses once at bottom
                 if not self.modals.cutscene_reached_bottom:
                     self._scroll_cutscene(page_step)
                 else:
@@ -542,7 +542,7 @@ class SauengardApp:
                     # Non-cancelable prompts (e.g. Death Saves) still allow opening the Expedition Menu
                     self._dispatch_button("toggle_system_menu")
                 return
-            if ev.key in (pygame.K_SPACE, pygame.K_RETURN) and len(self.engine.current_prompt.options) == 1:
+            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE) and len(self.engine.current_prompt.options) == 1:
                 only = self.engine.current_prompt.options[0]
                 if only.enabled:
                     self._consume_result(self.engine.respond(only.key))

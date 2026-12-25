@@ -446,3 +446,41 @@ class AssetManager:
 
         self._surface_cache[key] = surf
         return surf
+
+    def get_player_sprite(
+        self,
+        player: Any,
+        *,
+        size: int | None = None,
+    ) -> pygame.Surface:
+        """Return a cached grimdark player token matching customized appearance & equipped gear."""
+        from sauengard.gfx.paperdoll import render_player_paperdoll
+
+        target = int(size or self.tile_size)
+        app = getattr(player, "appearance", None) or {}
+        arm_id = getattr(getattr(player, "armor", None), "id", "PaddedArmor")
+        wpn_id = getattr(getattr(player, "wielded_weapon", None), "id", "ShortSword")
+        shd_id = getattr(getattr(player, "shield", None), "id", "NoShield")
+        bts_id = getattr(getattr(player, "boots", None), "id", "LeatherBoots")
+        clk_id = getattr(getattr(player, "cloak", None), "id", "CanvasCloak")
+
+        key = (
+            f"player_pd:{target}:{app.get('build','warrior')}:{app.get('skin','fair')}:"
+            f"{app.get('hair_style','long')}:{app.get('hair_color','raven')}:"
+            f"{app.get('cloak_color','crimson')}:{arm_id}:{wpn_id}:{shd_id}:{bts_id}:{clk_id}"
+        )
+        cached = self._surface_cache.get(key)
+        if cached is not None:
+            return cached
+
+        surf = render_player_paperdoll(
+            app,
+            armor_id=arm_id,
+            weapon_id=wpn_id,
+            shield_id=shd_id,
+            boots_id=bts_id,
+            cloak_id=clk_id,
+            size=target,
+        )
+        self._surface_cache[key] = surf
+        return surf

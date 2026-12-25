@@ -248,6 +248,63 @@ def draw_text_shadow(
     return surf
 
 
+_SEMANTIC_GREEN_WORDS: frozenset[str] = frozenset({
+    "INCREASES!", "INCREASED!", "INCREASES", "INCREASED",
+    "RESTORED!", "HEALED!", "CURED!", "PURIFIED!", "BLESSED!",
+    "DISARMED!", "VANQUISHED!", "REVIVED!", "BOLSTERED!",
+    "CRITICAL", "HIT!",
+})
+_SEMANTIC_RED_WORDS: frozenset[str] = frozenset({
+    "DECREASES!", "DECREASED!", "DECREASES", "DECREASED",
+    "POISONED!", "CURSED!", "PARALYZED!", "NECROTIC!", "NECROSIS!",
+    "TRAPPED!", "AMBUSHED!", "DRAINED!", "SHATTERED!",
+    "UNRAVELS!", "UNRAVELS", "CRUMBLES!", "CRUMBLES", "COLLAPSES!",
+    "ENCOUNTER:",
+})
+_RICH_GREEN = (102, 236, 134)
+_RICH_RED = (248, 76, 84)
+
+
+def draw_rich_line(
+    surface: pygame.Surface,
+    font: pygame.font.Font,
+    text: str,
+    default_color: tuple[int, int, int],
+    pos: tuple[int, int],
+) -> None:
+    """Render a line of text with automatic green/red highlights for key positive/negative words.
+
+    Preserves pure plain-text strings in the core engine while giving Chronicle & Outcome
+    modals immediate visual clarity (e.g., `INCREASES!` in emerald green, `DECREASES!` in red).
+    """
+    import re
+
+    tokens = re.findall(r"\S+|\s+", text)
+    if not tokens:
+        return
+    # Fast path when no uppercase semantic token appears on this line
+    has_rich = False
+    for tok in tokens:
+        if tok in _SEMANTIC_GREEN_WORDS or tok in _SEMANTIC_RED_WORDS:
+            has_rich = True
+            break
+    if not has_rich:
+        surface.blit(font.render(text, True, default_color), pos)
+        return
+
+    cx, cy = pos
+    for tok in tokens:
+        if tok in _SEMANTIC_GREEN_WORDS:
+            col = _RICH_GREEN
+        elif tok in _SEMANTIC_RED_WORDS:
+            col = _RICH_RED
+        else:
+            col = default_color
+        seg = font.render(tok, True, col)
+        surface.blit(seg, (cx, cy))
+        cx += seg.get_width()
+
+
 def draw_stone_panel(
     surface: pygame.Surface,
     rect: pygame.Rect,

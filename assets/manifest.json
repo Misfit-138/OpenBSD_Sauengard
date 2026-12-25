@@ -32,6 +32,7 @@
     "player": "assets/sprites/player.png",
     "guardian": "assets/sprites/guardian.png",
     "boss": "assets/sprites/boss.png",
+    "queen_jannbrielle": "assets/sprites/queen_jannbrielle.png",
     "ally.sikira": "assets/sprites/sikira.png",
     "ally.torbron": "assets/sprites/torbron.png",
     "ally.magnus": "assets/sprites/magnus.png",

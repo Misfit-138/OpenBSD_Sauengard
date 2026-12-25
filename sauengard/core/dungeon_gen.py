@@ -215,19 +215,19 @@ def _generate_procedural_floor(
     width, height = int(biome_cfg["grid_size"][0]), int(biome_cfg["grid_size"][1])
     grid = [["*" for _ in range(width)] for _ in range(height)]
 
-    # 1. Carve non-overlapping chambers sized to keep corridors claustrophobic
-    target_rooms = max(14, (width * height) // 75)
+    # 1. Carve non-overlapping chambers sized to keep corridors claustrophobic across large maps
+    target_rooms = min(46, max(22, (width * height) // 95))
     rooms: list[Room] = []
-    attempts = target_rooms * 16
+    attempts = target_rooms * 18
     for _ in range(attempts):
         if len(rooms) >= target_rooms:
             break
         if biome_cfg["generator"] == "dwarven_halls":
-            rw, rh = rng.randint(4, 6), rng.randint(3, 5)
+            rw, rh = rng.randint(4, 7), rng.randint(3, 6)
         elif biome_cfg["generator"] == "limestone_caverns":
-            rw, rh = rng.randint(3, 5), rng.randint(3, 5)
+            rw, rh = rng.randint(3, 6), rng.randint(3, 6)
         else:
-            rw, rh = rng.randint(3, 5), rng.randint(3, 5)
+            rw, rh = rng.randint(3, 6), rng.randint(3, 6)
 
         rx = rng.randint(2, width - rw - 3)
         ry = rng.randint(2, height - rh - 3)
@@ -277,8 +277,8 @@ def _generate_procedural_floor(
         connected.append(best_pair[1])
         remaining.remove(best_pair[1])
 
-    # Add 2-4 extra loops for tactical flanking / OSR looping architecture
-    extra_loops = max(2, len(rooms) // 4)
+    # Add extra loops for tactical flanking / OSR looping architecture
+    extra_loops = max(3, len(rooms) // 4)
     for _ in range(extra_loops):
         a, b = rng.choice(rooms), rng.choice(rooms)
         if a is not b:
@@ -354,6 +354,13 @@ def _generate_procedural_floor(
         rm.stock_type = "special"
         landmarks[key] = _claim_tile(rm, marker)
 
+    # Rare & random ancient escape staircase leading back up to the Town of Fieldenberg!
+    # Gives explorers a coveted non-scroll route back to the surface (~30% of procedural floors).
+    if level >= 2 and len(free_rooms) > 3 and rng.chance(0.30):
+        esc_rm = free_rooms.pop()
+        esc_rm.stock_type = "special"
+        landmarks["town_staircase"] = _claim_tile(esc_rm, "U")
+
     # Teleporter landing & elevator return landing
     if "teleporter" in landmarks:
         landing_room = rng.choice([r for r in rooms if r is not exit_room])
@@ -396,8 +403,8 @@ def _generate_procedural_floor(
         else:
             empty_candidates.append(rm)
 
-    # Guarantee at least 2 stocked guardian chambers on every uncleared procedural floor
-    while len(guardians) < 2 and empty_candidates:
+    # Guarantee at least 3 stocked guardian chambers on every uncleared procedural floor
+    while len(guardians) < 3 and empty_candidates:
         rm = empty_candidates.pop(0)
         gx, gy = rm.center
         rm.stock_type = "monster"
@@ -439,40 +446,92 @@ def _generate_pit_floor(
     rng: DiceRoller,
     cleared: set[int],
 ) -> DungeonFloor:
-    """Generate a cramped, eerie 16x16 pit sub-cavern with an escape elevator and chest."""
+    """Generate a sprawling, eerie 32x32 putrid pit cavern with winding tunnels, guardians, chest, and elevator."""
     _, pit_cfg = data.biome_for_floor(level, in_pit=True)
     w, h = int(pit_cfg["grid_size"][0]), int(pit_cfg["grid_size"][1])
     grid = [["*" for _ in range(w)] for _ in range(h)]
 
-    # Carve 3-4 cramped organic earth cavities connected by narrow passages
-    rooms = [
-        Room(1, 2, 2, 3, 3, stock_type="start"),
-        Room(2, w - 6, 2, 3, 3, stock_type="monster"),
-        Room(3, 2, h - 6, 3, 3, stock_type="special"),
-        Room(4, w - 6, h - 6, 3, 3, stock_type="exit"),
-    ]
-    for rm in rooms:
-        for yy in range(rm.y, rm.y + rm.h):
-            for xx in range(rm.x, rm.x + rm.w):
+    # Carve 10-14 organic rough-edged earthy cavities across the 32x32 cavern
+    target_rooms = max(10, (w * h) // 82)
+    rooms: list[Room] = []
+    for _ in range(target_rooms * 16):
+        if len(rooms) >= target_rooms:
+            break
+        rw, rh = rng.randint(3, 5), rng.randint(3, 5)
+        rx = rng.randint(2, w - rw - 3)
+        ry = rng.randint(2, h - rh - 3)
+        cand = Room(len(rooms) + 1, rx, ry, rw, rh)
+        if any(cand.intersects(ex, pad=1) for ex in rooms):
+            continue
+        for yy in range(ry, ry + rh):
+            for xx in range(rx, rx + rw):
                 grid[yy][xx] = "."
+        # Organic eroded cavern edges
+        for _ in range(rng.randint(2, 5)):
+            cx, cy = rng.randint(rx, rx + rw - 1), rng.randint(ry, ry + rh - 1)
+            _, dx, dy = rng.choice(CARDINAL_DIRS)
+            nx, ny = cx + dx, cy + dy
+            if 1 <= nx < w - 1 and 1 <= ny < h - 1:
+                grid[ny][nx] = "."
+        rooms.append(cand)
 
-    _carve_corridor(grid, rooms[0].center, rooms[1].center, rng)
-    _carve_corridor(grid, rooms[1].center, rooms[3].center, rng)
-    _carve_corridor(grid, rooms[0].center, rooms[2].center, rng)
-    _carve_corridor(grid, rooms[2].center, rooms[3].center, rng)
+    if len(rooms) < 4:
+        for idx, (rx, ry) in enumerate([(2, 2), (w - 6, 2), (2, h - 6), (w - 6, h - 6)], start=1):
+            rm = Room(idx, rx, ry, 3, 3)
+            for yy in range(ry, ry + 3):
+                for xx in range(rx, rx + 3):
+                    grid[yy][xx] = "."
+            rooms.append(rm)
 
-    pit_landing = rooms[0].center
-    elevator_pos = rooms[3].center
-    chest_pos = rooms[2].center
+    # Connect all pit chambers via Prim's MST + 2-3 eerie loops
+    connected = [rooms[0]]
+    remaining = rooms[1:]
+    while remaining:
+        best_pair = None
+        best_dist = 10**9
+        for a in connected:
+            for b in remaining:
+                d = abs(a.center[0] - b.center[0]) + abs(a.center[1] - b.center[1])
+                if d < best_dist:
+                    best_dist = d
+                    best_pair = (a, b)
+        assert best_pair is not None
+        _carve_corridor(grid, best_pair[0].center, best_pair[1].center, rng)
+        connected.append(best_pair[1])
+        remaining.remove(best_pair[1])
+
+    for _ in range(max(2, len(rooms) // 4)):
+        a, b = rng.choice(rooms), rng.choice(rooms)
+        if a is not b:
+            _carve_corridor(grid, a.center, b.center, rng)
+
+    start_rm = rooms[0]
+    start_rm.stock_type = "start"
+    pit_landing = start_rm.center
+    elev_rm = max(rooms[1:], key=lambda r: abs(r.center[0] - pit_landing[0]) + abs(r.center[1] - pit_landing[1]))
+    elev_rm.stock_type = "exit"
+    elevator_pos = elev_rm.center
+
+    free_pit = [r for r in rooms if r not in (start_rm, elev_rm)]
+    rng.shuffle(free_pit)
+    chest_rm = free_pit.pop() if free_pit else start_rm
+    chest_rm.stock_type = "special"
+    chest_pos = chest_rm.center
+
     grid[pit_landing[1]][pit_landing[0]] = "L"
     grid[elevator_pos[1]][elevator_pos[0]] = "^"
 
     guardians: dict[tuple[int, int], dict[str, Any]] = {}
-    if rooms[1].room_id not in cleared:
-        gx, gy = rooms[1].center
-        rooms[1].has_guardian = True
-        rooms[1].guardian_pos = (gx, gy)
-        guardians[(gx, gy)] = {"room_id": rooms[1].room_id, "kind": "regular", "bonus_chest": True}
+    for rm in free_pit:
+        if rm.room_id in cleared:
+            rm.stock_type = "empty"
+            continue
+        if rng.randint(1, 6) <= 3 or len(guardians) < 2:
+            gx, gy = rm.center
+            rm.stock_type = "monster"
+            rm.has_guardian = True
+            rm.guardian_pos = (gx, gy)
+            guardians[(gx, gy)] = {"room_id": rm.room_id, "kind": "regular", "bonus_chest": rng.chance(0.5)}
 
     return DungeonFloor(
         level=level,
@@ -679,6 +738,8 @@ def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> st
     extras: list[str] = []
     if floor.landmarks.get("staircase") == (x, y):
         extras.append("A spiral stone staircase rises behind you, its doors barred shut above.")
+    if floor.landmarks.get("town_staircase") == (x, y):
+        extras.append("A rare, ancient stone stairwell spirals far upward, breathing crisp pine-scented air from Fieldenberg!")
     if floor.landmarks.get("pit_landing") == (x, y) and floor.is_pit:
         extras.append("Far above, a jagged shaft of gloom marks the mouth of the pit.")
     if floor.is_pit and "elevator" in floor.landmarks:

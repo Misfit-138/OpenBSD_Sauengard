@@ -33,6 +33,7 @@ from sauengard.gfx.ui_theme import (
     draw_button,
     draw_divider,
     draw_resource_bar,
+    draw_rich_line,
     draw_stone_panel,
     draw_text_shadow,
     wrap_text,
@@ -161,7 +162,7 @@ class GameHUD:
                 pygame.draw.rect(surface, BLOOD_BRIGHT, (bar_rect.x + 1, bar_rect.y + 4, 4, bar_rect.height - 8), border_radius=1)
                 ly = bar_rect.y + 8
                 for ln, col in rows:
-                    surface.blit(self.fonts.body.render(ln, True, col), (bar_rect.x + 15, ly))
+                    draw_rich_line(surface, self.fonts.body, ln, col, (bar_rect.x + 15, ly))
                     ly += 23
             return
 
@@ -282,11 +283,17 @@ class GameHUD:
         w = rect.width - 28
         y = rect.y + 10
 
-        # Hero Identity Header (Misfits display name + Gothica subtitle)
-        draw_text_shadow(surface, self.fonts.heading, p.name, TEXT_GOLD, (x, y))
-        lvl_txt = f"Lv {p.level} ({p.level}d{p.hit_dice})  •  QLv {p.quantum_level}  •  AC {p.armor_class}  •  XP {p.experience}"
-        surface.blit(self.fonts.small.render(lvl_txt, True, TEXT_SOFT), (x, y + 28))
-        y += 52
+        # Hero Identity Header (Live gear-matched Hero mini-portrait + Misfits name + Gothica subtitle)
+        p_box = pygame.Rect(x, y, 48, 48)
+        pygame.draw.rect(surface, PANEL_INNER, p_box, border_radius=4)
+        pygame.draw.rect(surface, BORDER_GOLD, p_box, 1, border_radius=4)
+        surface.blit(self.assets.get_player_sprite(p, size=44), (p_box.x + 2, p_box.y + 2))
+
+        hdr_x = p_box.right + 10
+        draw_text_shadow(surface, self.fonts.heading, p.name, TEXT_GOLD, (hdr_x, y))
+        lvl_txt = f"Lv {p.level} ({p.level}d{p.hit_dice}) • QLv {p.quantum_level} • AC {p.armor_class} • XP {p.experience}"
+        surface.blit(self.fonts.small.render(lvl_txt, True, TEXT_SOFT), (hdr_x, y + 28))
+        y += 54
 
         # Glossy Beveled HP & Quantum Resource Bars
         hp_fill = OVERAGE_GLOW if p.hit_points > p.maximum_hit_points else BLOOD_RED
@@ -359,7 +366,7 @@ class GameHUD:
             n_surf = self.fonts.micro.render(disp, True, TEXT_BONE if highlight else TEXT_SOFT)
             surface.blit(n_surf, (rx + 5 + t_surf.get_width() + 5, ry + 4))
 
-        wpn_stat = f"+{p.wielded_weapon.damage_bonus}/+{p.wielded_weapon.to_hit_bonus}"
+        wpn_stat = f"{p.wielded_weapon.damage_bonus:+d}/{p.wielded_weapon.to_hit_bonus:+d}"
         _gear_slot(x, y, w, "WPN", p.wielded_weapon.name, wpn_stat, highlight=(p.wielded_weapon.damage_bonus > 0 or p.wielded_weapon.to_hit_bonus > 0))
         y += gear_h + 4
 
@@ -498,7 +505,7 @@ class GameHUD:
             bar_top = ly if same_prev else ly + 3
             bar_bot = (ly + line_h) if same_next else (ly + 22)
             pygame.draw.rect(surface, col, (self.log_rect.x + 8, bar_top, 3, max(4, bar_bot - bar_top)))
-            surface.blit(self.fonts.chronicle.render(ln, True, col), (self.log_rect.x + 17, ly))
+            draw_rich_line(surface, self.fonts.chronicle, ln, col, (self.log_rect.x + 17, ly))
 
         surface.set_clip(prev_clip)
 
@@ -551,7 +558,7 @@ class GameHUD:
             ]
         else:
             if engine.mode == GameMode.TOWN:
-                hint_txt = "Click a destination or press its hotkey (E / T / B / C / I / S)   •   M = Global Instant Mute"
+                hint_txt = "Click a destination or press its hotkey (D / T / B / C / I / S)   •   M = Global Instant Mute"
             elif engine.mode == GameMode.PROMPT:
                 hint_txt = "Click an option above or press its hotkey   •   M = Global Instant Mute"
             else:

@@ -364,6 +364,7 @@ class GameEngine:
         world_seed: int | None = None,
         *,
         skip_intro: bool = False,
+        appearance: dict[str, str] | None = None,
     ) -> StepResult:
         """Create a new character and enter the Town of Fieldenberg."""
         cleaned = name.strip()
@@ -373,7 +374,7 @@ class GameEngine:
 
         chosen_stats = stats or dict(self.data.rules["starting_stats"]["defaults"])
         seed = world_seed if world_seed is not None else self.rng.randint(1000, 9_999_999)
-        self.player = PlayerState.create_new(self.data, cleaned, chosen_stats, seed)
+        self.player = PlayerState.create_new(self.data, cleaned, chosen_stats, seed, appearance=appearance)
         self.active_monster = None
         self.current_prompt = None
         self.current_cutscene = None
@@ -477,7 +478,7 @@ class GameEngine:
             self.player.forced_portal = False
             return self.open_tavern()
 
-        if act in ("e", "enter", "dungeon"):
+        if act in ("d", "descend", "e", "enter", "dungeon"):
             return self.enter_dungeon()
         if act in ("t", "tavern"):
             return self.open_tavern()
@@ -489,7 +490,7 @@ class GameEngine:
             return self.save_current_game()
         if act in ("i", "inventory", "m", "manage"):
             return self.open_equipment_manager()
-        return self._finish([LogEvent("Choose (E)nter Dungeon, (T)avern, (B)lacksmith, (C)hemist, (I)nventory, or (S)ave.", "info")])
+        return self._finish([LogEvent("Choose (D)escend Dungeon, (T)avern, (B)lacksmith, (C)hemist, (I)nventory, or (S)ave.", "info")])
 
     def enter_dungeon(self) -> StepResult:
         """Leave Fieldenberg and enter (or re-enter via portal) the current dungeon floor."""
@@ -1293,6 +1294,10 @@ class GameEngine:
                 events.extend(self._trigger_elevator(floor))
                 triggered = True
 
+            elif key == "town_staircase" and not floor.is_pit:
+                self._prompt_town_staircase()
+                triggered = True
+
             elif key == "encounter_deaf_one_1":
                 tag = "deaf_one_1"
                 if tag not in p.discovered_interactives:
@@ -2034,7 +2039,7 @@ class GameEngine:
                 p.quantum_units = p.maximum_quantum_units
                 evs = [
                     AudioEvent("sfx", "spell_heal", loop=False),
-                    LogEvent("Weird luminescence refills your Quantum Units completely!", "quantum"),
+                    LogEvent("Weird luminescence courses through you — your Quantum Units are completely RESTORED!", "quantum"),
                 ]
             elif roll == 4:
                 p.dot_multiplier = max(1, p.dungeon_level)
@@ -2044,7 +2049,7 @@ class GameEngine:
                 evs = [
                     AudioEvent("sfx", "status_poison", loop=False),
                     LogEvent(
-                        "Vile toxin sears your throat — poison courses through your veins!",
+                        "Vile toxin sears your throat — you are POISONED!",
                         "status",
                     ),
                 ]
@@ -2177,6 +2182,44 @@ class GameEngine:
         )
         return [LogEvent(msg, "info"), AudioEvent("music", "dungeon", loop=True)]
 
+    def _prompt_town_staircase(self) -> None:
+        """Offer safe ascent back to the Town of Fieldenberg via a rare ancient stairwell."""
+        assert self.player is not None
+        p = self.player
+        prompt = PendingPrompt(
+            kind="town_staircase",
+            title="Ancient Stairwell to Fieldenberg",
+            body=(
+                "A narrow, half-collapsed spiral stairwell winds far upward through the cold rock. "
+                "A faint draft of pine-scented surface air drifts down from Fieldenberg above.\n\n"
+                "Do you wish to ascend safely back to town, or remain in the dungeon?"
+            ),
+            options=[
+                PromptOption("a", "Ascend to the Town of Fieldenberg"),
+                PromptOption("q", "Quietly walk away"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice in ("a", "y"):
+                self._clear_prompt(GameMode.TOWN)
+                p.in_town = True
+                p.in_a_pit = False
+                p.town_portal_exists = False
+                self.pursuer = None
+                return [
+                    AudioEvent("music", "town", loop=True),
+                    LogEvent(
+                        "You climb the long, forgotten stairwell and emerge into the chill mountain air of Fieldenberg!",
+                        "lore",
+                    ),
+                ]
+            self._clear_prompt(GameMode.EXPLORING)
+            return [LogEvent("You step away from the surface stairwell and keep exploring.", "info")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
     def _apply_heal_event(self) -> list[LogEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
@@ -2187,13 +2230,13 @@ class GameEngine:
         if p.hit_points < p.maximum_hit_points:
             p.hit_points = p.maximum_hit_points
             return [
-                LogEvent("A wave of restorative Weirdness cures all afflictions and restores full HP!", "heal"),
+                LogEvent("A wave of restorative Weirdness — all afflictions are CURED! and your Hit Points are RESTORED!", "heal"),
                 CombatFxEvent("heal", "player", p.maximum_hit_points, (100, 240, 150), "FULL HP"),
             ]
         overage = 6 * p.dungeon_level + 1
         p.hit_points += overage
         return [
-            LogEvent(f"Overflowing vitality surges through you (+{overage} bonus overage HP)!", "heal"),
+            LogEvent(f"Overflowing vitality surges through you — you are HEALED! (+{overage} bonus overage HP)", "heal"),
             CombatFxEvent("heal", "player", overage, (130, 255, 190), f"+{overage} OVERAGE"),
         ]
 
@@ -2201,10 +2244,12 @@ class GameEngine:
         assert self.player is not None
         stat = self.rng.choice(("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"))
         old_v, new_v, con_boost = self.player.apply_ability_delta(stat, delta)
-        word = "increases" if delta > 0 else "decreases"
-        logs = [LogEvent(f"Weird fortune! Your {stat.capitalize()} {word} ({old_v} -> {new_v}).", "quantum" if delta > 0 else "warning")]
+        if delta > 0:
+            logs = [LogEvent(f"Weird fortune! Your {stat.capitalize()} INCREASES! ({old_v} -> {new_v})", "quantum")]
+        else:
+            logs = [LogEvent(f"Foul fortune! Your {stat.capitalize()} DECREASES! ({old_v} -> {new_v})", "warning")]
         if con_boost:
-            logs.append(LogEvent("Higher Constitution bolsters your Maximum Hit Points!", "heal"))
+            logs.append(LogEvent("Higher Constitution — your Maximum Hit Points are BOLSTERED!", "heal"))
         return logs
 
     def _adjust_lowest_ability(self, delta: int) -> list[LogEvent]:
@@ -2212,10 +2257,12 @@ class GameEngine:
         stats = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
         lowest = min(stats, key=lambda s: getattr(self.player, s))
         old_v, new_v, con_boost = self.player.apply_ability_delta(lowest, delta)
-        word = "increases" if delta > 0 else "decreases"
-        logs = [LogEvent(f"Your lowest trait, {lowest.capitalize()}, {word} ({old_v} -> {new_v}).", "quantum" if delta > 0 else "warning")]
+        if delta > 0:
+            logs = [LogEvent(f"Your lowest trait, {lowest.capitalize()}, INCREASES! ({old_v} -> {new_v})", "quantum")]
+        else:
+            logs = [LogEvent(f"Your lowest trait, {lowest.capitalize()}, DECREASES! ({old_v} -> {new_v})", "warning")]
         if con_boost:
-            logs.append(LogEvent("Higher Constitution bolsters your Maximum Hit Points!", "heal"))
+            logs.append(LogEvent("Higher Constitution — your Maximum Hit Points are BOLSTERED!", "heal"))
         return logs
 
     def _lose_random_item(self) -> list[LogEvent]:
@@ -2225,7 +2272,7 @@ class GameEngine:
         if non_empty:
             cat = self.rng.choice(non_empty)
             lost = p.pack[cat].pop(self.rng.randint(0, len(p.pack[cat]) - 1))
-            return [LogEvent(f"Quantum instability unravels your {lost.name} from your pack!", "warning")]
+            return [LogEvent(f"Quantum instability UNRAVELS! Your {lost.name} vanishes from your pack!", "warning")]
         belt = [
             ("potions_of_healing", "Potion of Healing"),
             ("potions_of_strength", "Potion of Strength"),
@@ -2237,7 +2284,7 @@ class GameEngine:
         if avail:
             a, lbl = self.rng.choice(avail)
             setattr(p, a, getattr(p, a) - 1)
-            return [LogEvent(f"A {lbl} crumbles to dust on your belt!", "warning")]
+            return [LogEvent(f"A {lbl} CRUMBLES! It turns to dust upon your belt!", "warning")]
         return [LogEvent("Weird mist probes your empty pack and fades.", "info")]
 
     # -----------------------------------------------------------------------
@@ -2451,7 +2498,10 @@ class GameEngine:
         monster = spawn_monster_for_encounter(self.data, p, kind, self.rng)
         events: list[LogEvent | AudioEvent | CombatFxEvent] = []
 
-        # Boss audio cues
+        # Unique monster encounter sound cue + boss music/gong
+        from sauengard.core.combat import pick_monster_encounter_sfx
+
+        events.append(AudioEvent("sfx", pick_monster_encounter_sfx(monster), loop=False))
         if monster.is_boss:
             events.append(AudioEvent("sfx", "gong", loop=False))
             if monster.boss_kind == "king":

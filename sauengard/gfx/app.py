@@ -402,12 +402,41 @@ class SauengardApp:
                 val = self.modals.stat_pool.pop(idx)
                 stat_name = self.modals.stat_order[len(self.modals.assigned_stats)]
                 self.modals.assigned_stats[stat_name] = val
+        elif action_id == "goto_appearance_default":
+            if len(self.modals.name_input.strip()) >= 3:
+                self.modals.use_custom_stats_for_start = False
+                self.modals.appearance_step = True
+        elif action_id == "goto_appearance_custom":
+            if len(self.modals.name_input.strip()) >= 3 and len(self.modals.assigned_stats) == 6:
+                self.modals.use_custom_stats_for_start = True
+                self.modals.appearance_step = True
+        elif action_id == "back_to_stats":
+            self.modals.appearance_step = False
+        elif action_id == "cycle_preview_gear":
+            self.modals.preview_gear_idx = (self.modals.preview_gear_idx + 1) % 4
+        elif action_id.startswith("set_app:"):
+            _, fkey, fval = action_id.split(":", 2)
+            self.modals.appearance[fkey] = fval
+        elif action_id == "confirm_new_hero":
+            stats_arg = dict(self.modals.assigned_stats) if self.modals.use_custom_stats_for_start else None
+            res = self.engine.new_game(
+                self.modals.name_input,
+                stats=stats_arg,
+                appearance=dict(self.modals.appearance),
+            )
+            self.modals.appearance_step = False
+            self._consume_result(res)
+            self.renderer.snap_to_player(self.engine)
         elif action_id == "start_default":
-            res = self.engine.new_game(self.modals.name_input)
+            res = self.engine.new_game(self.modals.name_input, appearance=dict(self.modals.appearance))
             self._consume_result(res)
             self.renderer.snap_to_player(self.engine)
         elif action_id == "start_custom":
-            res = self.engine.new_game(self.modals.name_input, stats=dict(self.modals.assigned_stats))
+            res = self.engine.new_game(
+                self.modals.name_input,
+                stats=dict(self.modals.assigned_stats),
+                appearance=dict(self.modals.appearance),
+            )
             self._consume_result(res)
             self.renderer.snap_to_player(self.engine)
         elif action_id.startswith("load_save:"):
@@ -460,15 +489,23 @@ class SauengardApp:
             self.toggle_fullscreen()
             return
 
-        # Title screen text input for character name
+        # Title screen & Appearance Customization input
         if self.engine.mode == GameMode.TITLE:
+            if self.modals.appearance_step:
+                if ev.key == pygame.K_ESCAPE:
+                    self._dispatch_button("back_to_stats")
+                elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    self._dispatch_button("confirm_new_hero")
+                elif ev.key == pygame.K_m:
+                    self.audio.toggle_mute()
+                return
             if ev.key == pygame.K_BACKSPACE:
                 self.modals.name_input = self.modals.name_input[:-1]
-            elif ev.key == pygame.K_RETURN and len(self.modals.name_input.strip()) >= 3:
+            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and len(self.modals.name_input.strip()) >= 3:
                 if not self.modals.custom_stats_mode:
-                    self._dispatch_button("start_default")
+                    self._dispatch_button("goto_appearance_default")
                 elif len(self.modals.assigned_stats) == 6:
-                    self._dispatch_button("start_custom")
+                    self._dispatch_button("goto_appearance_custom")
             elif ev.unicode and ev.unicode.isprintable() and len(self.modals.name_input) < 20:
                 self.modals.name_input += ev.unicode
             return
@@ -558,7 +595,7 @@ class SauengardApp:
         if self.engine.mode == GameMode.TOWN:
             if ev.key == pygame.K_ESCAPE:
                 self._dispatch_button("toggle_system_menu")
-            elif ev.unicode and ev.unicode.lower() in ("e", "t", "b", "c", "i", "s"):
+            elif ev.unicode and ev.unicode.lower() in ("d", "e", "t", "b", "c", "i", "s"):
                 self._dispatch_button(f"town:{ev.unicode.lower()}")
             return
 

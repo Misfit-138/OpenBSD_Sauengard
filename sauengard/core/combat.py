@@ -501,6 +501,36 @@ def pick_monster_attack_sfx(phrase: str, *, is_quantum: bool = False) -> str:
     return "quantum_zap" if is_quantum else "monster_hit"
 
 
+def pick_monster_encounter_sfx(monster: MonsterInstance) -> str:
+    """Choose a unique, thematic grimdark encounter SFX for any monster type."""
+    key = f"{monster.id} {monster.display_name}".lower()
+    if "jannbrielle" in key or monster.boss_kind == "queen":
+        return "enc_queen"
+    if any(k in key for k in ("bolt", "chaos")):
+        return "enc_electric"
+    if any(k in key for k in ("dragon", "wyvern", "leviathan", "gojira", "reptoranicus")):
+        return "enc_dragon"
+    if any(k in key for k in ("skeleton", "skeletal")):
+        return "enc_skeleton"
+    if any(k in key for k in ("ghost", "specter", "spectre", "wraith", "shadow")):
+        return "enc_ghost"
+    if any(k in key for k in ("widow", "wasp", "stalker", "spider")):
+        return "enc_spider"
+    if any(k in key for k in ("ghoul", "zombie", "mummy", "corpse", "necrophag", "morbid", "apocryphage")):
+        return "enc_ghoul"
+    if any(k in key for k in ("gnoll", "bugbear", "orc", "hobgoblin", "troglodyte", "minotaur")):
+        return "enc_gnoll"
+    if any(k in key for k in ("goblin", "kobold", "harpy")):
+        return "enc_goblin"
+    if any(k in key for k in ("giant", "ogre", "troll", "cyclops", "gargoyle")):
+        return "enc_giant"
+    if any(k in key for k in ("manipulator", "quantum")):
+        return "enc_arcane"
+    if monster.undead:
+        return "enc_ghoul"
+    return "enc_cultist"
+
+
 def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)

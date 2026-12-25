@@ -256,7 +256,8 @@ class DungeonRenderer:
                     continue
                 sx, sy = self.tile_to_screen(viewport, lx, ly)
                 if engine.is_tile_identified(lx, ly):
-                    surface.blit(self.assets.get_entity("boss"), (sx, sy))
+                    ent_key = "queen_jannbrielle" if lkey == "wicked_queen" else "boss"
+                    surface.blit(self.assets.get_entity(ent_key), (sx, sy))
                 else:
                     shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                     surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
@@ -264,13 +265,19 @@ class DungeonRenderer:
 
             sx, sy = self.tile_to_screen(viewport, lx, ly)
             is_open_exit = (lkey == "exit" and engine.is_exit_cleared(floor.level))
-            if lkey == "staircase" or is_open_exit or engine.is_tile_identified(lx, ly):
+            is_town_stairs = (lkey == "town_staircase")
+            if lkey == "staircase" or is_open_exit or is_town_stairs or engine.is_tile_identified(lx, ly):
                 if is_open_exit:
                     pulse = 0.55 + 0.45 * math.sin(self._time * 3.8)
                     glow = pygame.Surface((ts, ts), pygame.SRCALPHA)
                     pygame.draw.circle(glow, (105, 230, 245, int(60 + 55 * pulse)), (ts // 2, ts // 2), ts // 2 - 4, 2)
                     surface.blit(glow, (sx, sy))
-                prop_surf = self.assets.get_prop(lkey)
+                elif is_town_stairs:
+                    pulse = 0.55 + 0.45 * math.sin(self._time * 3.0)
+                    glow = pygame.Surface((ts, ts), pygame.SRCALPHA)
+                    pygame.draw.circle(glow, (238, 198, 96, int(55 + 50 * pulse)), (ts // 2, ts // 2), ts // 2 - 3, 2)
+                    surface.blit(glow, (sx, sy))
+                prop_surf = self.assets.get_prop("staircase" if is_town_stairs else lkey)
                 surface.blit(prop_surf, (sx, sy))
             else:
                 shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
@@ -316,16 +323,16 @@ class DungeonRenderer:
         surface.blit(halo, (psx + ts // 2 - halo_r, psy + ts // 2 - halo_r))
 
         # Allies trailing closely beside player
-        ally_offsets = [(-18, 10), (18, 10), (-18, -10), (18, -10)]
+        ally_offsets = [(-22, 10), (22, 10), (-22, -12), (22, -12)]
         for idx, ally in enumerate(p.active_allies()):
             ox, oy = ally_offsets[idx % len(ally_offsets)]
             tok = self.assets.get_entity(f"ally.{ally.id}")
-            small = pygame.transform.smoothscale(tok, (int(ts * 0.65), int(ts * 0.65)))
+            small = pygame.transform.smoothscale(tok, (int(ts * 0.74), int(ts * 0.74)))
             if ally.retreating:
                 small.set_alpha(110)
-            surface.blit(small, (psx + ox + 10, psy + oy + 10))
+            surface.blit(small, (psx + ox + 7, psy + oy + 8))
 
-        surface.blit(self.assets.get_entity("player"), (psx, psy))
+        surface.blit(self.assets.get_player_sprite(p), (psx, psy))
 
         # Resolve the single exact tile for the active combat monster (never duplicated, never overlapping player!)
         monster_screen_pos: tuple[int, int] | None = None
@@ -337,7 +344,10 @@ class DungeonRenderer:
             pulse = int(round(math.sin(self._time * 5.0) * 3))
             # Subtle crimson engagement ring beneath the active enemy
             pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
-            m_tok = self.assets.get_entity("boss" if m.is_boss else "guardian")
+            if m.boss_kind == "queen" or "jannbrielle" in m.id.lower():
+                m_tok = self.assets.get_entity("queen_jannbrielle")
+            else:
+                m_tok = self.assets.get_entity("boss" if m.is_boss else "guardian")
             surface.blit(m_tok, (mx, my + pulse))
 
         # 6. Floating Combat VFX (anchored to each event's snapshotted world tile — works even on killing blows!)
@@ -421,7 +431,7 @@ class DungeonRenderer:
             surface.blit(msg, (box.centerx - msg.get_width() // 2, box.centery - msg.get_height() // 2))
             return box.bottom
 
-        cell = max(4, min(7, 210 // max(floor.width, floor.height)))
+        cell = max(3, min(7, 210 // max(floor.width, floor.height)))
         mw, mh = floor.width * cell, floor.height * cell
         box = pygame.Rect(viewport.right - mw - 24, viewport.top + 14, mw + 12, mh + 26)
         ov = pygame.Surface(box.size, pygame.SRCALPHA)
@@ -440,11 +450,14 @@ class DungeonRenderer:
             else:
                 pygame.draw.rect(surface, (36, 32, 40), (ox + tx * cell, oy + ty * cell, cell, cell))
 
-        # Highlight staircase (amber), exit (cyan; pulsing bright beacon once guardian is slain!), and player (crimson)
+        # Highlight staircase (amber), rare town_staircase (bright gold), exit (cyan), and player (crimson)
         exit_cleared = engine.is_exit_cleared(floor.level)
         if "staircase" in floor.landmarks and floor.landmarks["staircase"] in explored:
             sx, sy = floor.landmarks["staircase"]
             pygame.draw.rect(surface, (210, 170, 75), (ox + sx * cell, oy + sy * cell, cell, cell))
+        if "town_staircase" in floor.landmarks and floor.landmarks["town_staircase"] in explored:
+            ux, uy = floor.landmarks["town_staircase"]
+            pygame.draw.rect(surface, (255, 224, 110), (ox + ux * cell - 1, oy + uy * cell - 1, cell + 2, cell + 2))
         if "exit" in floor.landmarks and (exit_cleared or floor.landmarks["exit"] in explored):
             ex, ey = floor.landmarks["exit"]
             ecx = ox + ex * cell + cell // 2

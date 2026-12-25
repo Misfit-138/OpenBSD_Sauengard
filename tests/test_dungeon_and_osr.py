@@ -531,4 +531,110 @@ def test_wave1_tiles_and_props_loaded_from_manifest():
         assert surf.get_masks()[3] != 0, f"Prop {prop_id} should preserve alpha channel"
 
 
+def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
+    """Verify encounter SFX, Hit -1 formatting, expanded grids, rare town stairs, D/E town keys, and Wave 2 gear sprites."""
+    import pygame
+
+    from sauengard.core.combat import pick_monster_encounter_sfx
+    from sauengard.core.data_loader import load_game_data
+    from sauengard.core.dice import DiceRoller
+    from sauengard.core.dungeon_gen import build_floor, verify_connectivity
+    from sauengard.core.engine import GameEngine
+    from sauengard.core.events import GameMode
+    from sauengard.core.models import Item, MonsterInstance, PlayerState
+    from sauengard.gfx.assets import AssetManager
+
+    pygame.init()
+    if pygame.display.get_surface() is None:
+        pygame.display.set_mode((64, 64))
+    data = load_game_data()
+    assets = AssetManager(data)
+
+    # 1. Every single monster maps to a real registered enc_*.ogg track
+    tracks = data.rules["audio_tracks"]
+    rng_m = DiceRoller(seed=7)
+    seen_sfx = set()
+    for mid in data.monsters:
+        m = MonsterInstance.spawn(data, mid, rng_m)
+        sfx = pick_monster_encounter_sfx(m)
+        assert sfx in tracks, f"Monster {mid} mapped to unregistered SFX {sfx}"
+        assert (data.root / tracks[sfx]).is_file(), f"Missing encounter SFX file {tracks[sfx]}"
+        seen_sfx.add(sfx)
+    assert pick_monster_encounter_sfx(MonsterInstance.spawn(data, "Ghoul", rng_m)) == "enc_ghoul"
+    assert pick_monster_encounter_sfx(MonsterInstance.spawn(data, "Skeleton", rng_m)) == "enc_skeleton"
+    assert pick_monster_encounter_sfx(MonsterInstance.spawn(data, "Gnoll", rng_m)) == "enc_gnoll"
+    assert pick_monster_encounter_sfx(MonsterInstance.spawn(data, "BoltThrower", rng_m)) == "enc_electric"
+    assert pick_monster_encounter_sfx(MonsterInstance.spawn(data, "AdultRedDragon", rng_m)) == "enc_dragon"
+    assert pick_monster_encounter_sfx(MonsterInstance.spawn(data, "WickedQueenJannbrielle", rng_m)) == "enc_queen"
+
+    # 2. Short Axe formats Hit -1 cleanly without '+-'
+    short_axe = Item.from_catalog(data, "ShortAxe")
+    assert "+-" not in short_axe.summary(), f"Malformed modifier in {short_axe.summary()}"
+    assert "Hit -1" in short_axe.summary()
+
+    # 3. Expanded dungeon & Pit grids + rare town_staircase discovery
+    f2 = build_floor(data, level=2, world_seed=138)
+    assert (f2.width, f2.height) == (48, 48)
+    assert verify_connectivity(f2, f2.landmarks["staircase"], f2.landmarks["exit"])
+
+    pit2 = build_floor(data, level=2, world_seed=138, in_pit=True)
+    assert (pit2.width, pit2.height) == (32, 32)
+    assert len(pit2.rooms) >= 8
+    assert verify_connectivity(pit2, pit2.landmarks["pit_landing"], pit2.landmarks["elevator"])
+
+    found_town_stairs = False
+    for lvl in range(2, 20):
+        fl = build_floor(data, level=lvl, world_seed=138)
+        if "town_staircase" in fl.landmarks:
+            found_town_stairs = True
+            assert verify_connectivity(fl, fl.landmarks["staircase"], fl.landmarks["town_staircase"])
+            break
+    assert found_town_stairs, "Expected at least one rare town_staircase across Levels 2-19!"
+
+    # 4. Ascending town_staircase returns safely to Town, and 'd' descends back into dungeon
+    eng = GameEngine(data=data, rng=DiceRoller(seed=42))
+    eng.new_game(
+        "Vaelora",
+        world_seed=138,
+        skip_intro=True,
+        appearance={"build": "valkyrie", "skin": "pale", "hair_style": "long", "hair_color": "blood", "cloak_color": "crimson"},
+    )
+    res_d = eng.town_action("d")
+    assert eng.mode in (GameMode.EXPLORING, GameMode.CUTSCENE)
+    if eng.mode == GameMode.CUTSCENE:
+        eng.dismiss_cutscene()
+    eng._prompt_town_staircase()
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_staircase"
+    eng.respond("a")
+    assert eng.mode == GameMode.TOWN and eng.player is not None and eng.player.in_town
+
+    # 5. Ability increase/decrease prose uses INCREASES! / DECREASES! with exclamation marks
+    inc_logs = eng._adjust_random_ability(1)
+    dec_logs = eng._adjust_random_ability(-1)
+    assert any("INCREASES!" in e.text for e in inc_logs)
+    assert any("DECREASES!" in e.text for e in dec_logs)
+
+    # 6. Player appearance round-trips through JSON + gear changes visibly update player sprite
+    p = eng.player
+    assert p is not None
+    restored = PlayerState.from_dict(p.to_dict())
+    assert restored.appearance["build"] == "valkyrie"
+    assert restored.appearance["hair_color"] == "blood"
+
+    tok_padded = pygame.image.tobytes(assets.get_player_sprite(p), "RGBA")
+    p.armor = Item.from_catalog(data, "FullPlate")
+    p.wielded_weapon = Item.from_catalog(data, "QuantumAxe")
+    p.shield = Item.from_catalog(data, "QuantumTowerShield")
+    tok_plate = pygame.image.tobytes(assets.get_player_sprite(p), "RGBA")
+    assert tok_padded != tok_plate, "Equipping new armor/weapon/shield must visibly update player token!"
+
+    # 7. Wave 2 companion & Queen Jannbrielle sprites exist and load with alpha
+    for ent_key in ("ally.sikira", "ally.torbron", "ally.magnus", "ally.vozzbozz", "queen_jannbrielle"):
+        rel = assets.manifest["entities"][ent_key]
+        assert (data.root / rel).is_file(), f"Missing Wave 2 sprite {rel}"
+        s = assets.get_entity(ent_key)
+        assert s.get_size() == (assets.tile_size, assets.tile_size)
+
+
+
 

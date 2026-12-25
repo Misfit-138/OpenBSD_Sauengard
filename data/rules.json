@@ -155,6 +155,18 @@
     "spell_bind": "assets/sfx/spell_bind.ogg",
     "spell_stone": "assets/sfx/spell_stone.ogg",
     "spell_void": "assets/sfx/spell_void.ogg",
-    "spell_death": "assets/sfx/spell_death.ogg"
+    "spell_death": "assets/sfx/spell_death.ogg",
+    "enc_ghoul": "assets/sfx/enc_ghoul.ogg",
+    "enc_skeleton": "assets/sfx/enc_skeleton.ogg",
+    "enc_gnoll": "assets/sfx/enc_gnoll.ogg",
+    "enc_goblin": "assets/sfx/enc_goblin.ogg",
+    "enc_electric": "assets/sfx/enc_electric.ogg",
+    "enc_dragon": "assets/sfx/enc_dragon.ogg",
+    "enc_ghost": "assets/sfx/enc_ghost.ogg",
+    "enc_spider": "assets/sfx/enc_spider.ogg",
+    "enc_giant": "assets/sfx/enc_giant.ogg",
+    "enc_cultist": "assets/sfx/enc_cultist.ogg",
+    "enc_arcane": "assets/sfx/enc_arcane.ogg",
+    "enc_queen": "assets/sfx/enc_queen.ogg"
   }
 }

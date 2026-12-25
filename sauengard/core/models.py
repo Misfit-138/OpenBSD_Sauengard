@@ -68,18 +68,18 @@ class Item:
     def summary(self) -> str:
         """Concise human-readable stat summary for HUD/shop/inventory."""
         if self.item_type == "Weapons":
-            return f"{self.name} (Dmg +{self.damage_bonus}, Hit +{self.to_hit_bonus})"
+            return f"{self.name} (Dmg {self.damage_bonus:+d}, Hit {self.to_hit_bonus:+d})"
         if self.item_type == "Armor":
-            extra = f" +{self.armor_bonus}" if self.armor_bonus else ""
+            extra = f" {self.armor_bonus:+d}" if self.armor_bonus else ""
             return f"{self.name} (AC {self.ac}{extra})"
         if self.item_type in ("Shields", "Boots"):
-            return f"{self.name} (AC +{self.ac})"
+            return f"{self.name} (AC {self.ac:+d})"
         if self.item_type == "Cloaks":
-            return f"{self.name} (Stealth +{self.stealth})"
+            return f"{self.name} (Stealth {self.stealth:+d})"
         if self.item_type == "Rings of Regeneration":
-            return f"{self.name} (+{self.regenerate} HP/turn)"
+            return f"{self.name} ({self.regenerate:+d} HP/turn)"
         if self.item_type == "Rings of Protection":
-            return f"{self.name} (+{self.protect} Prot)"
+            return f"{self.name} ({self.protect:+d} Prot)"
         return self.name
 
     def to_dict(self) -> dict[str, Any]:
@@ -592,6 +592,17 @@ class PlayerState:
     vozzbozz_ally: bool = False
     allies: dict[str, Ally] = field(default_factory=dict)
 
+    # Grimdark visual appearance chosen during character creation (drives live gear-matched map token!)
+    appearance: dict[str, str] = field(
+        default_factory=lambda: {
+            "build": "warrior",
+            "skin": "fair",
+            "hair_style": "long",
+            "hair_color": "raven",
+            "cloak_color": "crimson",
+        }
+    )
+
     # Derived properties (always in sync — prevents stale DEX->AC bugs!)
     @property
     def strength_modifier(self) -> int:
@@ -777,6 +788,8 @@ class PlayerState:
         name: str,
         stats: dict[str, int],
         world_seed: int,
+        *,
+        appearance: dict[str, str] | None = None,
     ) -> "PlayerState":
         """Create a fresh level-1 character using data/rules.json defaults."""
         cfg = data.rules["starting_stats"]
@@ -784,6 +797,15 @@ class PlayerState:
         max_hp = int(cfg["base_hp"]) + ability_modifier(con)
         cons = cfg["starting_consumables"]
         row = data.level_row(1)
+        app_cfg = {
+            "build": "warrior",
+            "skin": "fair",
+            "hair_style": "long",
+            "hair_color": "raven",
+            "cloak_color": "crimson",
+        }
+        if appearance:
+            app_cfg.update({k: str(v) for k, v in appearance.items()})
 
         return cls(
             name=name,
@@ -816,6 +838,7 @@ class PlayerState:
             potions_of_strength=int(cons["potions_of_strength"]),
             world_seed=world_seed,
             allies=create_default_allies(data),
+            appearance=app_cfg,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -892,6 +915,7 @@ class PlayerState:
             "magnus_ally": self.magnus_ally,
             "vozzbozz_ally": self.vozzbozz_ally,
             "allies": {aid: ally.to_dict() for aid, ally in self.allies.items()},
+            "appearance": dict(self.appearance),
         }
 
     @classmethod
@@ -912,4 +936,15 @@ class PlayerState:
             aid: Ally.from_dict(ally_raw)
             for aid, ally_raw in d.get("allies", {}).items()
         }
+        default_app = {
+            "build": "warrior",
+            "skin": "fair",
+            "hair_style": "long",
+            "hair_color": "raven",
+            "cloak_color": "crimson",
+        }
+        saved_app = d.get("appearance")
+        if isinstance(saved_app, dict):
+            default_app.update({k: str(v) for k, v in saved_app.items()})
+        d["appearance"] = default_app
         return cls(**d)

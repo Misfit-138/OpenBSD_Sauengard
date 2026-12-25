@@ -64,19 +64,22 @@ class SauengardApp:
 
     def _consume_result(self, res: StepResult) -> None:
         """Process audio cues, floating combat VFX, and path cancellations from a StepResult."""
+        fx_index = 0
         for ev in res.events:
             if isinstance(ev, AudioEvent):
                 self.audio.handle_event(ev)
             elif isinstance(ev, CombatFxEvent):
+                # Stagger sequential combat popups (e.g., your strike first, monster reply 0.35s later)
                 self.floating_fx.append(
                     {
                         "target": ev.target,
                         "label": ev.label or str(ev.amount),
                         "color": ev.color,
-                        "age": 0.0,
+                        "age": -0.35 * fx_index,
                         "ttl": 1.15,
                     }
                 )
+                fx_index += 1
 
         # Entering combat, prompt, cutscene, town, or death immediately halts queued A* walking!
         if res.mode != GameMode.EXPLORING:

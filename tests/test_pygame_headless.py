@@ -71,6 +71,8 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         # 7. Trigger turn-based combat & render Combat HUD + Monster Plate + Floating VFX
         engine._start_encounter("regular")
         assert engine.mode == GameMode.COMBAT
+        m_tile = app.renderer._resolve_combat_monster_tile(engine)
+        assert engine.floor.is_walkable(*m_tile), "Combat monster must never render inside a wall"
         app.render_frame()
         app._dispatch_button("combat_attack")
         app.update(0.05)

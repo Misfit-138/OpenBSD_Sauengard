@@ -257,10 +257,16 @@ class AssetManager:
             pygame.draw.circle(surf, (110, 245, 235), (cx, cy), ts // 3, 2)
             pygame.draw.circle(surf, (185, 125, 255), (cx, cy), ts // 5, 2)
 
+        elif prop_id in ("encounter_deaf_one_1", "encounter_deaf_one_2", "encounter_sikira", "encounter_the_party"):
+            # Distinct eerie pale-silver mist lantern sigil for friendly/mysterious NPCs (never looks like a monster!)
+            pygame.draw.circle(surf, (140, 195, 225, 65), (cx, cy), ts // 3)
+            pygame.draw.circle(surf, (195, 230, 248), (cx, cy), ts // 5, 2)
+            pygame.draw.circle(surf, (235, 248, 255), (cx, cy), 4)
+
         else:
-            # Generic rune marker (story encounter / boss lair)
-            pygame.draw.circle(surf, (180, 60, 70, 140), (cx, cy), ts // 4)
-            pygame.draw.circle(surf, (230, 110, 110), (cx, cy), ts // 4, 2)
+            # Generic arcane rune marker
+            pygame.draw.circle(surf, (165, 130, 210, 110), (cx, cy), ts // 4)
+            pygame.draw.circle(surf, (215, 185, 250), (cx, cy), ts // 4, 2)
 
         self._surface_cache[key] = surf
         return surf

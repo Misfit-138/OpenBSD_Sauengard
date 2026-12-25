@@ -195,6 +195,15 @@ class DungeonRenderer:
                 continue
             if lkey == "altar" and f"level {floor.level} altar" in discovered:
                 continue
+            if lkey in ("encounter_deaf_one_1", "encounter_deaf_one_2", "encounter_sikira", "encounter_the_party"):
+                tag_map = {
+                    "encounter_deaf_one_1": "deaf_one_1",
+                    "encounter_deaf_one_2": "deaf_one_2",
+                    "encounter_sikira": "encounter_sikira",
+                    "encounter_the_party": "encounter_the_party",
+                }
+                if tag_map[lkey] in discovered:
+                    continue
             if lkey in ("elite_monster", "legendary_monster", "wicked_queen"):
                 tag = "wicked_queen" if lkey == "wicked_queen" else f"level {floor.level} {'elite' if lkey == 'elite_monster' else 'legendary'}"
                 if tag in discovered or (lx, ly) not in visible:
@@ -209,15 +218,16 @@ class DungeonRenderer:
             if (lx, ly) not in visible:
                 surface.blit(dim_overlay, (sx, sy))
 
-        # 4. Draw Visible OSR Stocked Room Guardians
+        # 4. Draw Visible OSR Stocked Room Guardians (skip the active combat guardian so it is never drawn twice!)
+        active_gpos = engine.active_guardian_pos if engine.mode == GameMode.COMBAT else None
         for (gx, gy), ginfo in floor.guardians.items():
-            if (gx, gy) not in visible:
+            if (gx, gy) not in visible or (gx, gy) == active_gpos:
                 continue
             sx, sy = self.tile_to_screen(viewport, gx, gy)
             bob = int(round(math.sin(self._time * 3.5 + gx) * 2))
             surface.blit(self.assets.get_entity("guardian"), (sx, sy + bob))
 
-        # 5. Draw Player & Active Allies & Active Combat Monster
+        # 5. Draw Player & Active Allies & Single Active Combat Monster
         psx, psy = self.tile_to_screen(viewport, self.visual_x, self.visual_y)
         # Smooth radial torch halo around player (14 soft concentric falloff steps)
         torch_col = tuple(pal["torch"])
@@ -242,23 +252,35 @@ class DungeonRenderer:
 
         surface.blit(self.assets.get_entity("player"), (psx, psy))
 
-        # During combat, place the active enemy directly opposite the player with menacing pulse
+        # Resolve the single exact tile for the active combat monster (never duplicated, never inside a wall!)
+        monster_screen_pos: tuple[int, int] | None = None
         if engine.mode == GameMode.COMBAT and engine.active_monster is not None:
             m = engine.active_monster
-            mx, my = psx + ts, psy - 6
-            if mx + ts > viewport.right - 20:
-                mx = psx - ts
+            m_tile = self._resolve_combat_monster_tile(engine)
+            mx, my = self.tile_to_screen(viewport, m_tile[0], m_tile[1])
+            monster_screen_pos = (mx, my)
             pulse = int(round(math.sin(self._time * 5.0) * 3))
+            # Subtle crimson engagement ring beneath the active enemy
+            pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
             m_tok = self.assets.get_entity("boss" if m.is_boss else "guardian")
             surface.blit(m_tok, (mx, my + pulse))
 
-        # 6. Floating Combat VFX (damage numbers, crits, spell pulses)
+        # 6. Floating Combat VFX (damage numbers, crits, spell pulses — anchored to exact target!)
         if floating_fx:
             font = self._get_font()
             for fx in floating_fx:
+                if fx["age"] < 0.0:
+                    continue  # Staggered counterattack FX waits briefly before popping
                 target = fx["target"]
-                fx_x = psx + ts // 2 if target == "player" else psx + ts + ts // 2
-                fx_y = psy - int(fx["age"] * 38)
+                if target == "player":
+                    fx_x = psx + ts // 2
+                    fx_y = psy - int(fx["age"] * 36)
+                elif monster_screen_pos is not None:
+                    fx_x = monster_screen_pos[0] + ts // 2
+                    fx_y = monster_screen_pos[1] - int(fx["age"] * 36)
+                else:
+                    fx_x = psx + ts // 2
+                    fx_y = psy - 24 - int(fx["age"] * 36)
                 txt = font.render(fx["label"], True, fx["color"])
                 shadow = font.render(fx["label"], True, (0, 0, 0))
                 surface.blit(shadow, (fx_x - txt.get_width() // 2 + 1, fx_y + 1))
@@ -273,6 +295,22 @@ class DungeonRenderer:
             self._draw_automap(surface, viewport, engine)
 
         surface.set_clip(old_clip)
+
+    def _resolve_combat_monster_tile(self, engine: GameEngine) -> tuple[int, int]:
+        """Return the single map tile where the active combat monster stands.
+
+        - Stocked room guardians fight from their real tile (`active_guardian_pos`).
+        - Wandering monsters and shrine/altar bosses appear on an adjacent walkable
+          tile (preferring North/ahead, then East, South, West) — never inside a wall.
+        """
+        assert engine.player is not None and engine.floor is not None
+        if engine.active_guardian_pos is not None:
+            return engine.active_guardian_pos
+        px, py = engine.player.x, engine.player.y
+        for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+            if engine.floor.is_walkable(px + dx, py + dy):
+                return (px + dx, py + dy)
+        return (px, max(0, py - 1))
 
     def _get_vignette(self, w: int, h: int) -> pygame.Surface:
         key = (w, h)

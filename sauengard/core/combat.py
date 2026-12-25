@@ -1,0 +1,888 @@
+"""Pure combat math, boss scaling, OSR reactions, death saves, and loot tables.
+
+Bugs fixed from the original monolith:
+- Bug 2: Every boss (including Undead Prophets & King Bosses) is spawned fresh
+  from data/monsters.json — zero shared-instance mutation across encounters.
+- Bug 3: `try_monster_likes_you` checks `(armor.ac + armor.armor_bonus) < 18`
+  consistently, eliminating the infinite-loop edge case.
+- Bug 4: `ally_melee` uses the ally's own acumen/dex_mod/to_hit_bonus for
+  critical hit calculations instead of the player's stats.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from sauengard.core.data_loader import GameData
+from sauengard.core.dice import DiceRoller
+from sauengard.core.events import CombatFxEvent, LogEvent
+from sauengard.core.models import Ally, Item, MonsterInstance, PlayerState
+from sauengard.core.spells import cast_vozzbozz_spell
+
+
+# ---------------------------------------------------------------------------
+# Monster & Boss Spawners (Fresh instances every time — Bug 2 fixed!)
+# ---------------------------------------------------------------------------
+
+def boost_monster_for_allies(monster: MonsterInstance, player: PlayerState) -> None:
+    """Scale monster HP, XP, to-hit, and title when the player fights with allies."""
+    active = player.active_allies()
+    if not active:
+        return
+    for ally in active:
+        monster.hit_points += ally.hit_points
+        monster.max_hit_points += ally.hit_points
+        monster.experience_award = round(monster.experience_award * 1.25)
+    if monster.to_hit_bonus <= player.acumen:
+        monster.to_hit_bonus = player.acumen + 1
+    monster.name = f"{monster.name} Dreadnought"
+    if monster.proper_name and monster.proper_name != "None":
+        monster.proper_name = f"{monster.proper_name} Dreadnought"
+
+
+def spawn_monster_for_encounter(
+    data: GameData,
+    player: PlayerState,
+    kind: str,
+    rng: DiceRoller,
+) -> MonsterInstance:
+    """Spawn a regular, elite, legendary, prophet, king, exit, or final boss."""
+    table = data.monsters_data["challenge_table"]
+
+    if kind == "queen":
+        m = MonsterInstance.spawn(data, data.monsters_data["final_boss"], rng)
+        m.is_boss = True
+        m.boss_kind = "queen"
+        # Queen Jannbrielle is intentionally NOT passed through ally booster
+        return m
+
+    if kind == "prophet":
+        mid = rng.choice(data.monsters_data["undead_prophets"])
+        m = MonsterInstance.spawn(data, mid, rng)
+        m.hit_points = m.max_hit_points = math.ceil(player.maximum_hit_points * 1.5)
+        m.level = m.number_of_hd = player.level
+        m.weapon_bonus = player.wielded_weapon.damage_bonus
+        m.dot_multiplier = player.acumen
+        m.experience_award = 350 * player.level
+        m.is_boss = True
+        m.boss_kind = "prophet"
+        boost_monster_for_allies(m, player)
+        return m
+
+    if kind == "king":
+        mid = rng.choice(data.monsters_data["king_bosses"])
+        m = MonsterInstance.spawn(data, mid, rng)
+        m.hit_points = m.max_hit_points = math.ceil(player.maximum_hit_points * 1.25)
+        m.level = m.number_of_hd = player.level
+        m.weapon_bonus = player.wielded_weapon.damage_bonus
+        m.dot_multiplier = max(1, player.dungeon_level)
+        m.experience_award = 350 * player.level
+        m.is_boss = True
+        m.boss_kind = "king"
+        boost_monster_for_allies(m, player)
+        return m
+
+    # Challenge tier for regular / elite / legendary / exit bosses
+    if kind == "regular":
+        if rng.d20() == 1:
+            tier = min(20, max(1, player.level + 1))
+        else:
+            # Blend player level and dungeon depth so deeper levels stay perilous
+            center = max(player.level, min(20, player.dungeon_level))
+            low = max(1, center - 2) if center > 2 else 1
+            tier = rng.randint(low, min(20, center))
+    else:
+        tier = min(20, max(1, max(player.level, player.dungeon_level) + 1))
+
+    mid = rng.choice(table[str(tier)])
+    m = MonsterInstance.spawn(data, mid, rng)
+
+    if kind == "elite":
+        m.hit_points = m.max_hit_points = m.hit_points * 2
+        for attr in ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"):
+            setattr(m, attr, getattr(m, attr) + 2)
+        m.armor_class += 2
+        m.dot_multiplier = player.acumen
+        m.experience_award = 350 * player.level
+        m.weapon_bonus = math.ceil(player.level * 1.5)
+        m.proper_name = f"Elite {m.name}"
+        m.is_boss = True
+        m.boss_kind = "elite"
+    elif kind == "legendary":
+        m.hit_points = m.max_hit_points = m.hit_points * 2
+        m.experience_award *= 2
+        for attr in ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"):
+            setattr(m, attr, getattr(m, attr) + 4)
+        m.armor_class += 2
+        m.resistances = ["All"]
+        m.weapon_bonus = math.ceil(player.acumen * 2.5)
+        m.proper_name = f"Legendary {m.name}"
+        m.is_boss = True
+        m.boss_kind = "legendary"
+    elif kind == "exit":
+        m.hit_points = m.max_hit_points = math.ceil(m.hit_points * 1.25)
+        m.level = m.number_of_hd = max(player.level, player.dungeon_level)
+        m.dot_multiplier = max(1, player.dungeon_level)
+        m.experience_award = 450 * player.level
+        m.weapon_bonus = player.wielded_weapon.damage_bonus
+        m.proper_name = f"Stairway Guardian ({m.name})"
+        m.is_boss = True
+        m.boss_kind = "exit"
+
+    boost_monster_for_allies(m, player)
+    return m
+
+
+# ---------------------------------------------------------------------------
+# Pre-Combat OSR Reaction Checks (`monster_likes_you` & `quick_move`)
+# ---------------------------------------------------------------------------
+
+def check_pre_combat_reaction(
+    data: GameData,
+    player: PlayerState,
+    monster: MonsterInstance,
+    rng: DiceRoller,
+) -> tuple[bool, list[LogEvent]]:
+    """Run original non-boss friendly gift / pickpocket reaction checks.
+
+    Returns (encounter_ended_peacefully, log_events).
+    """
+    if monster.is_boss:
+        return False, []
+
+    # 1. Monster likes you (Bug 3 fixed: consistent `armor.ac + armor.armor_bonus < 18`)
+    if (
+        rng.d20() == 20
+        and monster.intelligence > 12
+        and monster.charisma > 14
+        and player.charisma > 11
+    ):
+        logs = [
+            LogEvent(
+                f"Remarkably, the {monster.display_name} takes a liking to you and offers a boon instead of bloodshed!",
+                "loot",
+            )
+        ]
+        # Build list of currently eligible upgrades so the selection can NEVER infinite-loop
+        eligible: list[str] = []
+        if (player.armor.ac + player.armor.armor_bonus) < 18:
+            eligible.append("armor")
+        if player.shield.ac < 3:
+            eligible.append("shield")
+        if player.wielded_weapon.damage_bonus < 15:
+            eligible.append("weapon_dmg")
+        if player.wielded_weapon.to_hit_bonus < 6:
+            eligible.append("weapon_hit")
+        if player.boots.ac < 3:
+            eligible.append("boots")
+        if player.hit_points < player.maximum_hit_points:
+            eligible.append("heal")
+
+        if not eligible:
+            gift = rng.randint(100, 5000)
+            player.gold += gift
+            logs.append(LogEvent(f"Finding your gear peerless, it gifts you {gift} GP and departs!", "loot"))
+        else:
+            pick = rng.choice(eligible)
+            if pick == "armor":
+                if player.armor.name == "Padded Armor":
+                    player.armor = Item.from_catalog(data, "LeatherArmor")
+                    logs.append(LogEvent("It hands you a set of Leather Armor!", "loot"))
+                else:
+                    player.armor.armor_bonus += 1
+                    logs.append(LogEvent(f"It reinforces your {player.armor.name} (+1 Armor Bonus)!", "loot"))
+            elif pick == "shield":
+                if player.shield.name == "No Shield":
+                    player.shield = Item.from_catalog(data, "Buckler")
+                    logs.append(LogEvent("It gifts you a sturdy Buckler!", "loot"))
+                else:
+                    player.shield.ac += 1
+                    logs.append(LogEvent(f"It fortifies your {player.shield.name} (+1 AC)!", "loot"))
+            elif pick == "weapon_dmg":
+                if player.wielded_weapon.name == "Short Sword":
+                    player.wielded_weapon = Item.from_catalog(data, "BroadSword")
+                    logs.append(LogEvent("It gifts you a finely balanced Broad Sword!", "loot"))
+                else:
+                    player.wielded_weapon.damage_bonus += 1
+                    logs.append(LogEvent(f"It hones your {player.wielded_weapon.name} (+1 Damage Bonus)!", "loot"))
+            elif pick == "weapon_hit":
+                if player.wielded_weapon.name == "Short Sword":
+                    player.wielded_weapon = Item.from_catalog(data, "BroadSword")
+                    logs.append(LogEvent("It gifts you a Broad Sword!", "loot"))
+                else:
+                    player.wielded_weapon.to_hit_bonus += 1
+                    logs.append(LogEvent(f"It balances your {player.wielded_weapon.name} (+1 To-Hit Bonus)!", "loot"))
+            elif pick == "boots":
+                if player.boots.name == "Leather Boots":
+                    player.boots = Item.from_catalog(data, "ElvenBoots")
+                    logs.append(LogEvent("It gifts you a pair of Elven Boots!", "loot"))
+                else:
+                    player.boots.ac += 1
+                    logs.append(LogEvent(f"It reinforces your {player.boots.name} (+1 AC)!", "loot"))
+            elif pick == "heal":
+                player.hit_points = player.maximum_hit_points
+                logs.append(LogEvent("It tends your wounds, restoring you to full Hit Points!", "heal"))
+        return True, logs
+
+    # 2. Quick-move pickpocket & escape
+    if rng.d20() == 20:
+        logs = [LogEvent(f"With blinding speed, the {monster.display_name} lunges for your gear!", "warning")]
+        non_empty_pack = [cat for cat, items in player.pack.items() if items]
+        if non_empty_pack:
+            cat = rng.choice(non_empty_pack)
+            stolen = player.pack[cat].pop(rng.randint(0, len(player.pack[cat]) - 1))
+            logs.append(LogEvent(f"It snatches your {stolen.name} and vanishes into the shadows!", "warning"))
+        else:
+            belt_fields = [
+                ("potions_of_healing", "Potion of Healing"),
+                ("potions_of_strength", "Potion of Strength"),
+                ("antidotes", "Vial of Antidote"),
+                ("elixirs", "Clarifying Elixir"),
+                ("town_portals", "Scroll of Town Portal"),
+            ]
+            available = [(k, lbl) for k, lbl in belt_fields if getattr(player, k) > 0]
+            if available:
+                k, lbl = rng.choice(available)
+                setattr(player, k, getattr(player, k) - 1)
+                logs.append(LogEvent(f"It swipes a {lbl} from your belt and flees into the dark!", "warning"))
+            else:
+                logs.append(LogEvent("Finding nothing loose to steal, it hisses and flees!", "info"))
+        return True, logs
+
+    return False, []
+
+
+# ---------------------------------------------------------------------------
+# Initiative, Player Melee, Ally Melee, and Evade
+# ---------------------------------------------------------------------------
+
+def roll_initiative(player: PlayerState, monster: MonsterInstance, rng: DiceRoller, *, stealth_bonus: int = 0) -> tuple[bool, LogEvent]:
+    """Roll player vs monster initiative (ties go to player)."""
+    p_roll = rng.d20()
+    m_roll = rng.d20()
+    p_tot = p_roll + player.dexterity_modifier + (player.acumen if player.level > 6 else 0) + stealth_bonus
+    m_tot = m_roll + monster.dexterity_modifier + (monster.evil_bonus if monster.level > 6 else 0)
+    player_first = p_tot >= m_tot
+    msg = (
+        f"Initiative: You {p_tot} vs {monster.display_name} {m_tot} — "
+        + ("you seize the initiative!" if player_first else f"the {monster.display_name} strikes first!")
+    )
+    return player_first, LogEvent(msg, "combat")
+
+
+def player_melee(
+    player: PlayerState,
+    monster: MonsterInstance,
+    rng: DiceRoller,
+) -> tuple[int, list[LogEvent | CombatFxEvent]]:
+    """Resolve player melee attack (exact DEX-to-hit, crit margin >= 10, Lv5 extra attack)."""
+    events: list[LogEvent | CombatFxEvent] = []
+    if player.quantum_strength_effect:
+        str_mult = 2.0
+    elif player.potion_of_strength_effect:
+        str_mult = 1.33
+    else:
+        str_mult = 1.0
+
+    roll = rng.d20()
+    if roll == 1:
+        events.append(LogEvent("You swing wildly (natural 1) and miss!", "combat"))
+        events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS"))
+        return 0, events
+
+    total = roll + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus
+    is_crit = (roll == 20) or ((total - monster.armor_class) >= 10)
+    crit_mult = 2 if is_crit else 1
+
+    if roll == 20 or total >= monster.armor_class:
+        dmg_roll = rng.roll(player.level * crit_mult, player.hit_dice)
+        dmg = math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus) * str_mult)
+        dmg = max(1, dmg)
+        crit_str = "CRITICAL HIT! " if is_crit else ""
+        events.append(
+            LogEvent(
+                f"{crit_str}You strike the {monster.display_name} with your {player.wielded_weapon.name} "
+                f"({total} vs AC {monster.armor_class}) for {dmg} damage!",
+                "damage",
+            )
+        )
+        events.append(CombatFxEvent("crit" if is_crit else "damage", "monster", dmg, (255, 190, 90) if is_crit else (235, 90, 80), f"-{dmg}"))
+        return dmg, events
+
+    # Level 5+ Extra Attack triggers on non-nat-1 miss
+    if player.extra_attack:
+        roll2 = rng.d20()
+        total2 = roll2 + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus
+        if roll2 == 20 or total2 >= monster.armor_class:
+            dmg_roll = rng.roll(player.level, player.hit_dice)
+            dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus) * str_mult))
+            events.append(
+                LogEvent(
+                    f"Your first swing misses, but your Extra Attack lands ({total2} vs AC {monster.armor_class}) for {dmg} damage!",
+                    "damage",
+                )
+            )
+            events.append(CombatFxEvent("damage", "monster", dmg, (235, 110, 80), f"-{dmg}"))
+            return dmg, events
+
+    events.append(LogEvent(f"Your strike misses the {monster.display_name} ({total} vs AC {monster.armor_class}).", "combat"))
+    events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS"))
+    return 0, events
+
+
+def ally_melee(
+    ally: Ally,
+    monster: MonsterInstance,
+    rng: DiceRoller,
+) -> tuple[int, list[LogEvent | CombatFxEvent]]:
+    """Resolve NPC ally melee (Bug 4 fixed: uses ally's own stats for crits)."""
+    events: list[LogEvent | CombatFxEvent] = []
+    roll = rng.d20()
+    if roll == 1:
+        events.append(LogEvent(f"{ally.name} swings awkwardly (nat 1) and misses!", "combat"))
+        return 0, events
+
+    total = roll + ally.acumen + ally.dexterity_modifier + ally.wielded_weapon.to_hit_bonus
+    is_crit = (roll == 20) or ((total - monster.armor_class) >= 10)
+    crit_mult = 2 if is_crit else 1
+
+    if roll == 20 or total >= monster.armor_class:
+        dmg_roll = rng.roll(ally.level * crit_mult, ally.hit_dice)
+        dmg = max(1, math.ceil((dmg_roll + ally.strength_modifier + ally.wielded_weapon.damage_bonus) * ally.strength_bonus))
+        crit_str = "CRITICAL! " if is_crit else ""
+        events.append(LogEvent(f"{crit_str}{ally.name} strikes the {monster.display_name} for {dmg} damage!", "combat"))
+        events.append(CombatFxEvent("crit" if is_crit else "damage", "monster", dmg, (210, 175, 110), f"-{dmg}"))
+        return dmg, events
+
+    if ally.level > 4:
+        roll2 = rng.d20()
+        total2 = roll2 + ally.acumen + ally.dexterity_modifier + ally.wielded_weapon.to_hit_bonus
+        if roll2 == 20 or total2 >= monster.armor_class:
+            dmg_roll = rng.roll(ally.level, ally.hit_dice)
+            dmg = max(1, math.ceil((dmg_roll + ally.strength_modifier + ally.wielded_weapon.damage_bonus) * ally.strength_bonus))
+            events.append(LogEvent(f"{ally.name} lands a follow-up strike for {dmg} damage!", "combat"))
+            events.append(CombatFxEvent("damage", "monster", dmg, (210, 175, 110), f"-{dmg}"))
+            return dmg, events
+
+    events.append(LogEvent(f"{ally.name} misses the {monster.display_name}.", "combat"))
+    return 0, events
+
+
+def allies_attack_turn(
+    player: PlayerState,
+    monster: MonsterInstance,
+    rng: DiceRoller,
+) -> list[LogEvent | CombatFxEvent]:
+    """Let every active, non-retreating ally strike the monster in order."""
+    events: list[LogEvent | CombatFxEvent] = []
+    for ally in player.active_allies():
+        if monster.is_dead:
+            break
+        if ally.retreating:
+            if ally.tick_retreat():
+                events.append(LogEvent(f"{ally.name} recovers and rushes back into battle!", "heal"))
+            continue
+        if ally.uses_quantum_spells:
+            dmg, a_events = cast_vozzbozz_spell(ally, monster, rng)
+        else:
+            dmg, a_events = ally_melee(ally, monster, rng)
+        events.extend(a_events)
+        if dmg > 0:
+            monster.reduce_health(dmg)
+    return events
+
+
+def attempt_evade(player: PlayerState, monster: MonsterInstance, rng: DiceRoller) -> tuple[bool, LogEvent]:
+    """Attempt to flee a non-boss encounter when fighting solo."""
+    if player.has_allies():
+        return False, LogEvent("You cannot abandon your allies mid-battle!", "warning")
+    if monster.is_boss:
+        return False, LogEvent(f"There is no escaping {monster.display_name}!", "warning")
+
+    p_roll = rng.d20()
+    evade_total = p_roll + player.dexterity_modifier + player.stealth + player.acumen + (player.acumen if player.level > 3 else 0)
+    m_total = rng.d20() + monster.dexterity_modifier
+    if evade_total >= m_total or evade_total == 20:
+        return True, LogEvent(f"You slip away from the {monster.display_name} into the darkness! ({evade_total} vs {m_total})", "info")
+    return False, LogEvent(f"The {monster.display_name} blocks your escape! ({evade_total} vs {m_total})", "warning")
+
+
+# ---------------------------------------------------------------------------
+# Monster Turn (Melee, Quantum Attack, Poison, Necrotic, Paralyze, vs Allies)
+# ---------------------------------------------------------------------------
+
+def _pick_attack_slot(attacks: list[dict[str, Any]], rng: DiceRoller) -> tuple[int, str]:
+    """Select one of the 5 weighted attack slots using original d20 thresholds."""
+    if not attacks:
+        return 0, "strikes viciously!"
+    r = rng.d20()
+    if r <= 10:
+        idx = 0
+    elif r <= 15:
+        idx = 1
+    elif r <= 17:
+        idx = 2
+    elif r <= 19:
+        idx = 3
+    else:
+        idx = 4
+    slot = attacks[min(idx, len(attacks) - 1)]
+    return int(slot.get("bonus", 0)), str(slot.get("phrase", ""))
+
+
+def monster_turn_vs_player(
+    monster: MonsterInstance,
+    player: PlayerState,
+    rng: DiceRoller,
+) -> list[LogEvent | CombatFxEvent]:
+    """Execute one full monster turn against the player (plus paralyze & end-of-turn ticks)."""
+    events: list[LogEvent | CombatFxEvent] = []
+    use_special = (
+        monster.quantum_energy
+        and rng.d20() > 10
+        and not player.poisoned
+        and not player.necrotic
+    )
+
+    if use_special:
+        if not monster.can_poison and not monster.necrotic:
+            events.extend(_monster_quantum_attack(monster, player, rng))
+        elif monster.can_poison and monster.necrotic:
+            if rng.d20() > 10:
+                events.extend(_monster_poison_attack(monster, player, rng))
+            else:
+                events.extend(_monster_necrotic_attack(monster, player, rng))
+        elif monster.can_poison:
+            events.extend(_monster_poison_attack(monster, player, rng))
+        elif monster.necrotic:
+            events.extend(_monster_necrotic_attack(monster, player, rng))
+    else:
+        events.extend(_monster_melee_attack(monster, player, rng))
+
+    # End-of-turn ticks (regen -> buffs -> poison -> necrotic)
+    for cat, msg in player.apply_end_of_turn_ticks():
+        events.append(LogEvent(msg, cat))
+
+    # Paralyze follow-up if player is still standing
+    if player.hit_points > 0 and monster.can_paralyze:
+        events.extend(_monster_paralyze(monster, player, rng))
+
+    return events
+
+
+def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | CombatFxEvent]:
+    events: list[LogEvent | CombatFxEvent] = []
+    atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)
+    roll = rng.d20()
+    if roll == 1:
+        events.append(LogEvent(f"The {monster.display_name} lunges awkwardly (nat 1) and you easily block.", "combat"))
+        events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "BLOCKED"))
+        return events
+
+    total = roll + monster.dexterity_modifier + monster.to_hit_bonus + monster.evil_bonus
+    is_crit = (roll == 20) or ((total - player.armor_class) >= 10)
+    crit = 2 if is_crit else 1
+
+    if total >= player.armor_class:
+        dmg_roll = rng.roll(monster.number_of_hd * crit, monster.hit_dice)
+        dmg = round(dmg_roll + monster.strength_modifier + atk_bonus + monster.weapon_bonus)
+        if roll == 20 and dmg < 1:
+            dmg = 1
+        if dmg > 0:
+            player.hit_points -= dmg
+            crit_txt = "CRITICAL HIT! " if is_crit else ""
+            if phrase:
+                events.append(LogEvent(phrase, "combat"))
+            events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
+            events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}"))
+        else:
+            events.append(LogEvent(f"The {monster.display_name} strikes, but your armor absorbs the blow!", "combat"))
+    else:
+        events.append(LogEvent(f"The {monster.display_name} misses you ({total} vs AC {player.armor_class}).", "combat"))
+        events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "MISS"))
+    return events
+
+
+def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | CombatFxEvent]:
+    events: list[LogEvent | CombatFxEvent] = []
+    atk_bonus, phrase = _pick_attack_slot(monster.quantum_attacks or monster.attacks, rng)
+    roll = rng.d20()
+    if roll == 1:
+        events.append(LogEvent(f"The {monster.display_name}'s Quantum assault fails miserably (nat 1)!", "quantum"))
+        return events
+
+    crit = 2 if roll == 20 else 1
+    m_total = roll + monster.wisdom_modifier + monster.evil_bonus
+    p_total = rng.d20() + player.wisdom_modifier + player.ring_of_prot.protect + player.protection_effect_value
+
+    if m_total >= p_total:
+        dmg_roll = rng.roll(monster.number_of_hd * crit, monster.hit_dice)
+        dmg = round(dmg_roll + monster.wisdom_modifier + atk_bonus)
+        if dmg > 0:
+            player.hit_points -= dmg
+            if phrase:
+                events.append(LogEvent(phrase, "quantum"))
+            crit_txt = "CRITICAL! " if crit == 2 else ""
+            events.append(LogEvent(f"{crit_txt}Quantum Energy tears into you ({m_total} vs {p_total}) for {dmg} damage!", "damage"))
+            events.append(CombatFxEvent("damage", "player", dmg, (180, 70, 230), f"-{dmg}"))
+        else:
+            events.append(LogEvent(f"You dodge the {monster.display_name}'s Quantum assault!", "combat"))
+    else:
+        events.append(LogEvent(f"You resist the {monster.display_name}'s Quantum Energy ({p_total} vs {m_total}).", "quantum"))
+    return events
+
+
+def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | CombatFxEvent]:
+    events: list[LogEvent | CombatFxEvent] = []
+    if monster.poison_phrase:
+        events.append(LogEvent(monster.poison_phrase, "status"))
+    roll = rng.d20()
+    if roll == 1:
+        events.append(LogEvent(f"You easily dodge the {monster.display_name}'s poison!", "combat"))
+        return events
+
+    crit = 2 if roll == 20 else 1
+    m_total = roll + monster.intelligence_modifier
+    p_total = rng.d20() + player.constitution_modifier
+    if roll == 20 or m_total >= p_total:
+        player.dot_multiplier = monster.dot_multiplier * crit
+        player.dot_turns = monster.dot_turns
+        player.poisoned = True
+        player.poisoned_turns = 0
+        events.append(LogEvent(f"You have been POISONED! ({player.dot_multiplier} dmg/turn for {player.dot_turns} turns)", "status"))
+        events.append(CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED"))
+    else:
+        events.append(LogEvent(f"You resist the {monster.display_name}'s poison ({p_total} vs {m_total})!", "combat"))
+    return events
+
+
+def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | CombatFxEvent]:
+    events: list[LogEvent | CombatFxEvent] = []
+    if monster.necrotic_phrase:
+        events.append(LogEvent(monster.necrotic_phrase, "status"))
+    roll = rng.d20()
+    if roll == 1:
+        events.append(LogEvent(f"You evade the {monster.display_name}'s necrotic mist!", "combat"))
+        return events
+
+    crit = 2 if roll == 20 else 1
+    m_total = roll + monster.wisdom_modifier
+    p_total = rng.d20() + player.constitution_modifier
+    if roll == 20 or m_total >= p_total:
+        player.dot_multiplier = monster.dot_multiplier * crit
+        player.dot_turns = monster.dot_turns
+        player.necrotic = True
+        player.necrotic_turns = 0
+        events.append(LogEvent(f"NECROTIC forces ravage your body! ({player.dot_multiplier} dmg/turn for {player.dot_turns} turns)", "status"))
+        events.append(CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC"))
+    else:
+        events.append(LogEvent(f"You ward off the {monster.display_name}'s necrotic rot ({p_total} vs {m_total})!", "combat"))
+    return events
+
+
+def _monster_paralyze(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | CombatFxEvent]:
+    events: list[LogEvent | CombatFxEvent] = []
+    if rng.d20() <= 10:
+        return events
+    if monster.paralyze_phrase:
+        events.append(LogEvent(monster.paralyze_phrase, "status"))
+    m_total = rng.d20() + monster.wisdom_modifier
+    p_total = rng.d20() + player.ring_of_prot.protect + player.protection_effect_value
+    if m_total >= p_total:
+        events.append(LogEvent("YOU ARE PARALYZED!", "warning"))
+        if monster.paralyze_free_attack_phrase:
+            events.append(LogEvent(monster.paralyze_free_attack_phrase, "combat"))
+        for _ in range(monster.paralyze_turns):
+            dmg = rng.roll(monster.number_of_hd * 2, monster.hit_dice) - (player.ring_of_prot.protect + player.protection_effect_value)
+            if dmg < 1:
+                dmg = max(1, monster.level)
+            player.hit_points -= dmg
+            events.append(LogEvent(f"While paralyzed, you suffer {dmg} brutal damage!", "damage"))
+            events.append(CombatFxEvent("crit", "player", dmg, (220, 45, 75), f"PARALYZED -{dmg}"))
+        if player.hit_points > 0:
+            events.append(LogEvent("You fight through the numbness and regain your faculties.", "info"))
+    else:
+        events.append(LogEvent(f"You break free from the {monster.display_name}'s paralyzing grip!", "combat"))
+    return events
+
+
+def monster_turn_vs_allies(
+    monster: MonsterInstance,
+    player: PlayerState,
+    rng: DiceRoller,
+) -> list[LogEvent | CombatFxEvent]:
+    """If the monster has multi-attack, let it strike active non-retreating allies."""
+    events: list[LogEvent | CombatFxEvent] = []
+    standing = [a for a in player.active_allies() if not a.retreating]
+    if not standing:
+        return events
+
+    if monster.multi_attack:
+        targets = standing
+    elif monster.lesser_multi_attack:
+        targets = [rng.choice(standing)]
+    else:
+        return events
+
+    for ally in targets:
+        if monster.quantum_energy and rng.d20() > 10:
+            atk_bonus, _ = _pick_attack_slot(monster.quantum_attacks or monster.attacks, rng)
+            roll = rng.d20()
+            m_tot = roll + monster.wisdom_modifier + monster.evil_bonus
+            a_tot = rng.d20() + ally.wisdom_modifier + ally.protect
+            if roll != 1 and m_tot >= a_tot:
+                crit = 2 if roll == 20 else 1
+                dmg = max(0, round(rng.roll(monster.number_of_hd * crit, monster.hit_dice) + monster.wisdom_modifier + atk_bonus))
+                ally.hit_points -= dmg
+                events.append(LogEvent(f"The {monster.display_name} blasts {ally.name} with Quantum Energy for {dmg} damage!", "combat"))
+        else:
+            atk_bonus, _ = _pick_attack_slot(monster.attacks, rng)
+            roll = rng.d20()
+            m_tot = roll + monster.dexterity_modifier + monster.to_hit_bonus + monster.evil_bonus
+            if roll != 1 and m_tot >= ally.armor_class:
+                crit = 2 if (roll == 20 or (m_tot - ally.armor_class) >= 10) else 1
+                dmg = max(1 if roll == 20 else 0, round(rng.roll(monster.number_of_hd * crit, monster.hit_dice) + monster.strength_modifier + atk_bonus + monster.weapon_bonus))
+                ally.hit_points -= dmg
+                events.append(LogEvent(f"The {monster.display_name} strikes {ally.name} for {dmg} damage!", "combat"))
+
+        if ally.hit_points < 1:
+            ally.hit_points = 1
+            ally.retreating = True
+            ally.retreat_counter = 0
+            events.append(LogEvent(f"{ally.name} is badly wounded and retreats briefly to recover!", "warning"))
+    return events
+
+
+# ---------------------------------------------------------------------------
+# D&D 5e Death Saves (Non-blocking per-roll helper)
+# ---------------------------------------------------------------------------
+
+def roll_death_save(
+    successes: int,
+    failures: int,
+    rng: DiceRoller,
+) -> tuple[str, int, int, LogEvent]:
+    """Roll one death saving throw.
+
+    Returns (status: 'ongoing'|'revived'|'dead', new_successes, new_failures, log).
+    """
+    roll = rng.d20()
+    if roll == 20:
+        return "revived", 3, failures, LogEvent("NATURAL 20! You gasp back to consciousness with 1 Hit Point!", "heal")
+    if roll == 1:
+        failures += 2
+        if failures >= 3:
+            return "dead", successes, failures, LogEvent(f"Natural 1! Two Death Save failures ({failures}/3). Darkness claims you...", "damage")
+        return "ongoing", successes, failures, LogEvent(f"Natural 1! Two Death Save failures ({successes}/3 pass, {failures}/3 fail).", "warning")
+    if roll >= 10:
+        successes += 1
+        if successes >= 3:
+            return "revived", successes, failures, LogEvent(f"Rolled {roll}! Three Death Saves passed—you claw back to life at 1 HP!", "heal")
+        return "ongoing", successes, failures, LogEvent(f"Rolled {roll} — Death Save SUCCESS ({successes}/3 pass, {failures}/3 fail).", "info")
+
+    failures += 1
+    if failures >= 3:
+        return "dead", successes, failures, LogEvent(f"Rolled {roll} — Third Death Save failure. The Grim Reaper claims you...", "damage")
+    return "ongoing", successes, failures, LogEvent(f"Rolled {roll} — Death Save FAILURE ({successes}/3 pass, {failures}/3 fail).", "warning")
+
+
+# ---------------------------------------------------------------------------
+# Progression, Loot & Ring Fusion
+# ---------------------------------------------------------------------------
+
+def apply_xp_and_level_up(
+    data: GameData,
+    player: PlayerState,
+    xp_gain: int,
+    gold_gain: int,
+    rng: DiceRoller,
+) -> tuple[int, list[LogEvent]]:
+    """Award XP & gold, process level gains, and return pending augmentation points."""
+    logs: list[LogEvent] = []
+    if gold_gain > 0:
+        player.gold += gold_gain
+        logs.append(LogEvent(f"Looted {gold_gain} Gold Pieces.", "loot"))
+    if xp_gain > 0:
+        player.experience += xp_gain
+        logs.append(LogEvent(f"Gained {xp_gain} Experience.", "loot"))
+
+    before_level = player.level
+    row = data.level_row_for_xp(player.experience)
+    after_level = int(row["level"])
+    player.level = after_level
+    player.quantum_level = int(row["quantum_level"])
+    player.maximum_quantum_units = int(row["max_qu"])
+    player.acumen = int(row["acumen"])
+
+    pending_aug_points = 0
+    if after_level > before_level:
+        mult = after_level - before_level
+        hp_floor = int(data.rules["progression"]["min_hp_roll_floor"])
+        hp_gain = max(
+            (rng.roll(1, player.hit_dice) + player.constitution_modifier) * mult,
+            (hp_floor + player.constitution_modifier) * mult,
+        )
+        hp_gain = max(1, hp_gain)
+        player.maximum_hit_points += hp_gain
+        player.hit_points += hp_gain
+        player.quantum_units = player.maximum_quantum_units
+        logs.append(
+            LogEvent(
+                f"LEVEL UP! You reached Level {after_level} (Quantum Level {player.quantum_level})! "
+                f"+{hp_gain} Max HP, Quantum Units refilled ({player.maximum_quantum_units}).",
+                "quantum",
+            )
+        )
+
+        extra_lvl = int(data.rules["progression"]["extra_attack_level"])
+        aug_levels = set(int(x) for x in data.rules["progression"]["augmentation_levels"])
+        aug_pts = int(data.rules["progression"]["augmentation_points_per_tier"])
+        for crossed in range(before_level + 1, after_level + 1):
+            if crossed == extra_lvl and not player.extra_attack:
+                player.extra_attack = True
+                logs.append(LogEvent("You mastered EXTRA ATTACK (automatic follow-up swing on a miss)!", "quantum"))
+            if crossed in aug_levels:
+                # Only grant augmentation points if any ability is still below 20
+                if any(getattr(player, s) < 20 for s in ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")):
+                    pending_aug_points += aug_pts
+
+    return pending_aug_points, logs
+
+
+def roll_loot_drops(
+    data: GameData,
+    player: PlayerState,
+    rng: DiceRoller,
+    *,
+    loot_dc: int,
+    level_bonus: int = 0,
+) -> list[Item]:
+    """Roll repeating 1d20 >= loot_dc item drops from top_level_loot_dict."""
+    cats = data.items_data["loot_categories"]
+    cat_keys = list(cats.keys())
+    found: list[Item] = []
+
+    while rng.d20() >= loot_dc:
+        cat = rng.choice(cat_keys)
+        item_id = rng.choice(cats[cat])
+        item = Item.from_catalog(data, item_id)
+        if item.minimum_level <= player.level + level_bonus:
+            found.append(item)
+    return found
+
+
+def apply_found_item_auto(
+    player: PlayerState,
+    item: Item,
+) -> tuple[bool, list[LogEvent]]:
+    """Apply automatic item gains (consumables, ring fusion, same-item enhancement).
+
+    Returns (needs_equip_prompt, log_events). When `needs_equip_prompt` is True,
+    the caller presents a non-blocking Yes/No equip substitution prompt.
+    """
+    # Belt consumables
+    belt_map = {
+        "Healing": ("potions_of_healing", "Potion of Healing"),
+        "Potions of Strength": ("potions_of_strength", "Potion of Strength"),
+        "Antidotes": ("antidotes", "Vial of Antidote"),
+        "Elixirs": ("elixirs", "Clarifying Elixir"),
+        "Town Portal Implements": ("town_portals", "Scroll of Town Portal"),
+    }
+    if item.item_type in belt_map:
+        attr, label = belt_map[item.item_type]
+        setattr(player, attr, getattr(player, attr) + 1)
+        return False, [LogEvent(f"Found {item.a_an} {label}!", "loot")]
+
+    # Permanently fused Ring of Regeneration
+    if item.item_type == "Rings of Regeneration":
+        if player.ring_of_reg.name == "No Ring of Regeneration":
+            player.ring_of_reg = item
+            player.hit_points = min(player.maximum_hit_points, player.hit_points + item.regenerate)
+            return False, [LogEvent("You found a Ring of Regeneration! It fuses permanently to your finger (+1 HP/turn).", "loot")]
+        cap = math.ceil(player.maximum_hit_points * 0.15)
+        if player.ring_of_reg.regenerate < cap:
+            player.ring_of_reg.regenerate += 1
+            return False, [LogEvent(f"Another Ring of Regeneration merges into yours (+{player.ring_of_reg.regenerate} HP/turn)!", "loot")]
+        return False, [LogEvent("You found a Ring of Regeneration, but your fused ring is already at peak resonance.", "info")]
+
+    # Permanently fused Ring of Protection
+    if item.item_type == "Rings of Protection":
+        if player.ring_of_prot.name == "No Ring of Protection":
+            player.ring_of_prot = item
+            return False, [LogEvent("You found a Ring of Protection! It fuses permanently to your finger (+1 Protection).", "loot")]
+        cap = math.ceil(player.wisdom * 0.20)
+        if player.ring_of_prot.protect < cap:
+            player.ring_of_prot.protect += 1
+            return False, [LogEvent(f"Another Ring of Protection merges into yours (+{player.ring_of_prot.protect} Protection)!", "loot")]
+        return False, [LogEvent("You found a Ring of Protection, but your fused ring is already at peak resonance.", "info")]
+
+    # Equipment auto-enhancement or substitution check
+    if item.item_type == "Weapons":
+        cur = player.wielded_weapon
+        if item.name == cur.name:
+            if cur.damage_bonus < player.level * 2:
+                cur.damage_bonus += 1
+                return False, [LogEvent(f"You salvage a matching {item.name}—your weapon gains +1 Damage Bonus!", "loot")]
+            if cur.to_hit_bonus < 3:
+                cur.to_hit_bonus += 1
+                return False, [LogEvent(f"You refine your {cur.name} (+1 To-Hit Bonus)!", "loot")]
+            return False, _stow_in_pack(player, item)
+        if cur.damage_bonus < player.level * 2 or cur.to_hit_bonus < 3:
+            return True, []
+        return False, _stow_in_pack(player, item)
+
+    if item.item_type == "Armor":
+        if (item.ac + item.armor_bonus) > (player.armor.ac + player.armor.armor_bonus):
+            return True, []
+        return False, _stow_in_pack(player, item)
+
+    if item.item_type == "Shields":
+        if item.ac > player.shield.ac:
+            return True, []
+        return False, _stow_in_pack(player, item)
+
+    if item.item_type == "Boots":
+        if item.ac > player.boots.ac:
+            return True, []
+        return False, _stow_in_pack(player, item)
+
+    if item.item_type == "Cloaks":
+        cap = math.ceil(player.dexterity * 0.25)
+        if item.name == player.cloak.name and player.cloak.stealth < cap:
+            player.cloak.stealth += 1
+            return False, [LogEvent(f"Your {player.cloak.name} weaves deeper into shadow (+1 Stealth)!", "loot")]
+        if item.stealth > player.cloak.stealth:
+            return True, []
+        return False, _stow_in_pack(player, item)
+
+    return False, []
+
+
+def _stow_in_pack(player: PlayerState, item: Item) -> list[LogEvent]:
+    if not player.has_duplicate_item(item.item_type, item.name):
+        player.pack[item.item_type].append(item)
+        return [LogEvent(f"Found {item.a_an} {item.name} — stowed in your pack.", "loot")]
+    return [LogEvent(f"Found {item.a_an} {item.name} (already own one; left behind).", "info")]
+
+
+def equip_found_item(player: PlayerState, item: Item, accept: bool) -> list[LogEvent]:
+    """Complete a player's Yes/No decision on a newly looted piece of equipment."""
+    if not accept:
+        return _stow_in_pack(player, item)
+
+    slot_attr = {
+        "Weapons": "wielded_weapon",
+        "Armor": "armor",
+        "Shields": "shield",
+        "Boots": "boots",
+        "Cloaks": "cloak",
+    }[item.item_type]
+
+    old_item: Item = getattr(player, slot_attr)
+    setattr(player, slot_attr, item)
+    logs = [LogEvent(f"Equipped {item.summary()}!", "loot")]
+    if old_item.name != "No Shield" and not player.has_duplicate_item(old_item.item_type, old_item.name):
+        player.pack[old_item.item_type].append(old_item)
+        logs.append(LogEvent(f"Stowed your old {old_item.name} in your pack.", "info"))
+    return logs

@@ -1,0 +1,1922 @@
+"""Top-level pure state machine (`GameEngine`) for Sauengard.
+
+Both the thin CLI wrapper (`sauengard/cli/terminal_ui.py`) and the `pygame-ce`
+2.5D graphical app (`sauengard/gfx/app.py`) drive the exact same `GameEngine`
+instance. Zero terminal or graphics I/O lives in this module.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+from pathlib import Path
+from typing import Any, Callable
+
+from sauengard.core.combat import (
+    allies_attack_turn,
+    apply_found_item_auto,
+    apply_xp_and_level_up,
+    attempt_evade,
+    check_pre_combat_reaction,
+    equip_found_item,
+    monster_turn_vs_allies,
+    monster_turn_vs_player,
+    player_melee,
+    roll_death_save,
+    roll_initiative,
+    roll_loot_drops,
+    spawn_monster_for_encounter,
+)
+from sauengard.core.data_loader import GameData, load_game_data
+from sauengard.core.dice import DiceRoller
+from sauengard.core.dungeon_gen import (
+    DungeonFloor,
+    build_floor,
+    compute_fov,
+    describe_location,
+    find_path_4way,
+)
+from sauengard.core.events import (
+    AudioEvent,
+    CombatFxEvent,
+    CutscenePayload,
+    GameMode,
+    LogEvent,
+    PendingPrompt,
+    PromptOption,
+    StepResult,
+)
+from sauengard.core.models import Item, MonsterInstance, PACK_CATEGORIES, PlayerState
+from sauengard.core.save_load import load_game, save_game
+from sauengard.core.spells import cast_player_spell
+
+# Strictly 4-way cardinal movement deltas (NO diagonals — Telengard / Eye of the Beholder style)
+DIR_DELTAS: dict[str, tuple[int, int]] = {
+    "n": (0, -1),
+    "w": (0, -1),  # WASD alias
+    "s": (0, 1),
+    "a": (-1, 0),  # WASD alias
+    "west": (-1, 0),
+    "d": (1, 0),   # WASD alias
+    "e": (1, 0),
+    "east": (1, 0),
+}
+
+FOUNTAIN_COLORS = (
+    "eerie violet",
+    "pale silver",
+    "murky emerald",
+    "blood-dark crimson",
+    "phosphorescent blue",
+    "smoky amber",
+    "midnight black",
+    "crystalline clear",
+)
+
+CHEMIST_AROMAS = (
+    "crushed wormwood and myrrh",
+    "burnt sage and sulfur",
+    "nightshade and cold copper",
+    "dried lavender and ozone",
+    "bitter frankincense",
+    "elderberry and wet stone",
+)
+
+
+class GameEngine:
+    """Pure, non-blocking Sauengard game engine."""
+
+    def __init__(
+        self,
+        data: GameData | None = None,
+        rng: DiceRoller | None = None,
+        save_dir: Path | None = None,
+    ) -> None:
+        self.data: GameData = data or load_game_data()
+        self.rng: DiceRoller = rng or DiceRoller()
+        self.save_dir: Path | None = save_dir
+
+        self.mode: GameMode = GameMode.TITLE
+        self.player: PlayerState | None = None
+        self.floor: DungeonFloor | None = None
+        self.visible_tiles: set[tuple[int, int]] = set()
+
+        # Active encounter state
+        self.active_monster: MonsterInstance | None = None
+        self.active_guardian_pos: tuple[int, int] | None = None
+        self.active_guardian_bonus_chest: bool = False
+
+        # Non-blocking prompt & cutscene queues
+        self.current_prompt: PendingPrompt | None = None
+        self._prompt_handler: Callable[[str], list[LogEvent | AudioEvent | CombatFxEvent]] | None = None
+        self._post_prompt_queue: deque[Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]]] = deque()
+        self.current_cutscene: CutscenePayload | None = None
+        self._cutscene_queue: deque[tuple[CutscenePayload, Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]] | None]] = deque()
+        self._cutscene_after: Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]] | None = None
+        self._return_mode: GameMode = GameMode.TOWN
+
+        # Death save counters
+        self._ds_successes: int = 0
+        self._ds_failures: int = 0
+
+        # Persistent recent adventure log (last 200 entries)
+        self.log_history: list[LogEvent] = []
+
+    # -----------------------------------------------------------------------
+    # Internal Helpers
+    # -----------------------------------------------------------------------
+
+    def _finish(self, events: list[LogEvent | AudioEvent | CombatFxEvent]) -> StepResult:
+        """Record log events, advance any queued cutscene/prompt, and return StepResult."""
+        for ev in events:
+            if isinstance(ev, LogEvent):
+                self.log_history.append(ev)
+        if len(self.log_history) > 250:
+            self.log_history = self.log_history[-250:]
+
+        # Drain queued cutscenes before prompts
+        if self.current_cutscene is None and self._cutscene_queue:
+            cs, after_cb = self._cutscene_queue.popleft()
+            self.current_cutscene = cs
+            self._cutscene_after = after_cb
+            self.mode = GameMode.CUTSCENE
+            if cs.voice_id:
+                events.append(AudioEvent("voice", cs.voice_id, loop=False))
+
+        # Drain queued prompts if not in cutscene or already prompting
+        if self.current_cutscene is None and self.current_prompt is None and self._post_prompt_queue:
+            nxt = self._post_prompt_queue.popleft()
+            events.extend(nxt())
+            for ev in events:
+                if isinstance(ev, LogEvent) and ev not in self.log_history[-10:]:
+                    self.log_history.append(ev)
+
+        return StepResult(
+            mode=self.mode,
+            events=events,
+            prompt=self.current_prompt,
+            cutscene=self.current_cutscene,
+        )
+
+    def _set_prompt(
+        self,
+        prompt: PendingPrompt,
+        handler: Callable[[str], list[LogEvent | AudioEvent | CombatFxEvent]],
+        *,
+        return_mode: GameMode | None = None,
+    ) -> None:
+        if return_mode is not None:
+            self._return_mode = return_mode
+        elif self.mode not in (GameMode.PROMPT, GameMode.CUTSCENE):
+            self._return_mode = self.mode
+        self.current_prompt = prompt
+        self._prompt_handler = handler
+        self.mode = GameMode.PROMPT
+
+    def _clear_prompt(self, next_mode: GameMode | None = None) -> None:
+        self.current_prompt = None
+        self._prompt_handler = None
+        if next_mode is not None:
+            self.mode = next_mode
+        elif self.active_monster is not None:
+            self.mode = GameMode.COMBAT
+        elif self.player is not None and not self.player.in_town:
+            self.mode = GameMode.EXPLORING
+        elif self.player is not None:
+            self.mode = GameMode.TOWN
+
+    def _queue_cutscene(
+        self,
+        cutscene_id: str,
+        *,
+        custom_body: str | None = None,
+        after: Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]] | None = None,
+    ) -> list[AudioEvent]:
+        meta = self.data.lore_data["cutscenes"][cutscene_id]
+        if custom_body is not None:
+            body = custom_body
+        else:
+            body = self.data.read_lore_file(meta["text_file"])
+            if "secondary_text_file" in meta:
+                body = body + "\n\n" + self.data.read_lore_file(meta["secondary_text_file"])
+
+        payload = CutscenePayload(
+            cutscene_id=cutscene_id,
+            title=meta["title"],
+            body=body,
+            portrait=meta.get("portrait", ""),
+            voice_id=meta.get("voice_id", ""),
+        )
+        self._cutscene_queue.append((payload, after))
+        music = meta.get("music")
+        return [AudioEvent("music", music, loop=True)] if music else []
+
+    def _load_current_floor(self) -> DungeonFloor:
+        assert self.player is not None
+        p = self.player
+        floor_key = f"pit_{p.dungeon_level}" if p.in_a_pit else f"level_{p.dungeon_level}"
+        cleared = set(p.cleared_rooms.get(floor_key, []))
+        self.floor = build_floor(
+            self.data,
+            p.dungeon_level,
+            p.world_seed,
+            in_pit=p.in_a_pit,
+            cleared_room_ids=cleared,
+        )
+        self._update_fov()
+        return self.floor
+
+    def _update_fov(self) -> None:
+        if self.player is None or self.floor is None:
+            return
+        _, biome_cfg = self.data.biome_for_floor(self.floor.level, in_pit=self.floor.is_pit)
+        radius = int(biome_cfg["torch_radius"])
+        self.visible_tiles = compute_fov(self.floor, (self.player.x, self.player.y), radius)
+
+        # Persist explored tiles (remembered fog-of-war) except in uncharted pits
+        if not self.floor.is_pit:
+            fkey = self.floor.floor_key
+            existing = {tuple(pt) for pt in self.player.explored_tiles.get(fkey, [])}
+            existing.update(self.visible_tiles)
+            self.player.explored_tiles[fkey] = [[tx, ty] for tx, ty in sorted(existing)]
+
+    def explored_set(self) -> set[tuple[int, int]]:
+        """Return explored (memory) tiles for the current floor."""
+        if self.player is None or self.floor is None or self.floor.is_pit:
+            return set(self.visible_tiles)
+        return {tuple(pt) for pt in self.player.explored_tiles.get(self.floor.floor_key, [])}
+
+    def compute_path_to(self, goal: tuple[int, int]) -> list[tuple[int, int]]:
+        """Compute strictly 4-way cardinal A* path for left-click movement."""
+        if self.player is None or self.floor is None or self.mode != GameMode.EXPLORING:
+            return []
+        return find_path_4way(
+            self.floor,
+            (self.player.x, self.player.y),
+            goal,
+            explored_only=self.explored_set() | self.visible_tiles,
+        )
+
+    # -----------------------------------------------------------------------
+    # Session Lifecycle: New Game, Load Game, Save Game
+    # -----------------------------------------------------------------------
+
+    def new_game(
+        self,
+        name: str,
+        stats: dict[str, int] | None = None,
+        world_seed: int | None = None,
+        *,
+        skip_intro: bool = False,
+    ) -> StepResult:
+        """Create a new character and enter the Town of Fieldenberg."""
+        cleaned = name.strip()
+        min_len = int(self.data.rules["starting_stats"]["min_name_length"])
+        if len(cleaned) < min_len:
+            return self._finish([LogEvent(f"Character name must be at least {min_len} characters.", "warning")])
+
+        chosen_stats = stats or dict(self.data.rules["starting_stats"]["defaults"])
+        seed = world_seed if world_seed is not None else self.rng.randint(1000, 9_999_999)
+        self.player = PlayerState.create_new(self.data, cleaned, chosen_stats, seed)
+        self.active_monster = None
+        self.current_prompt = None
+        self.current_cutscene = None
+        self._cutscene_queue.clear()
+        self._post_prompt_queue.clear()
+        self.log_history.clear()
+
+        # Prepare Level 1 staircase start coordinates
+        f1 = self._load_current_floor()
+        sx, sy = f1.landmarks["staircase"]
+        self.player.x, self.player.y = sx, sy
+        self.player.in_town = True
+        self.mode = GameMode.TOWN
+
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            LogEvent(f"{self.player.name} of Tinbar arrives at the town of Fieldenberg.", "lore"),
+            AudioEvent("music", "town", loop=True),
+        ]
+        if not skip_intro:
+            self._queue_cutscene("introduction", after=lambda: [AudioEvent("music", "town", loop=True)])
+        return self._finish(events)
+
+    def load_saved_game(self, path: Path) -> StepResult:
+        """Load a JSON save file and resume in Town or Dungeon."""
+        self.player = load_game(path)
+        self.active_monster = None
+        self.current_prompt = None
+        self.current_cutscene = None
+        self._cutscene_queue.clear()
+        self._post_prompt_queue.clear()
+        self.log_history.clear()
+        self._load_current_floor()
+
+        if self.player.in_town:
+            self.mode = GameMode.TOWN
+            music = "town"
+            msg = f"Loaded {self.player.name} (Lv {self.player.level}) in Fieldenberg."
+        else:
+            self.mode = GameMode.EXPLORING
+            music = "pit" if self.player.in_a_pit else "dungeon"
+            msg = f"Loaded {self.player.name} (Lv {self.player.level}) on Depth {self.player.dungeon_level}."
+        return self._finish([LogEvent(msg, "system"), AudioEvent("music", music, loop=True)])
+
+    def save_current_game(self) -> StepResult:
+        """Persist current player + world state cleanly to JSON."""
+        if self.player is None:
+            return self._finish([LogEvent("No active character to save.", "warning")])
+        path = save_game(self.player, save_dir=self.save_dir)
+        return self._finish([LogEvent(f"Character saved to {path.name}.", "system")])
+
+    def dismiss_cutscene(self) -> StepResult:
+        """Advance past the active cutscene plate."""
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+        if self.current_cutscene is None:
+            return self._finish(events)
+
+        after_cb = self._cutscene_after
+        self.current_cutscene = None
+        self._cutscene_after = None
+
+        # Restore default mode before running callback (which may start combat or prompt)
+        if self.mode == GameMode.CUTSCENE:
+            if self.active_monster is not None:
+                self.mode = GameMode.COMBAT
+            elif self.player is None:
+                self.mode = GameMode.TITLE
+            elif self.player.hit_points <= 0 and self._ds_failures >= 3:
+                self.mode = GameMode.GAME_OVER
+            elif self.player.in_town:
+                self.mode = GameMode.TOWN
+            else:
+                self.mode = GameMode.EXPLORING
+
+        if after_cb is not None:
+            events.extend(after_cb())
+        return self._finish(events)
+
+    def respond(self, choice_key: str) -> StepResult:
+        """Feed a user's choice into the active PendingPrompt (case-insensitive — Bug 6 fixed!)."""
+        if self.current_prompt is None or self._prompt_handler is None:
+            return self._finish([])
+        key = choice_key.strip().lower()
+        handler = self._prompt_handler
+        events = handler(key)
+        return self._finish(events)
+
+    # -----------------------------------------------------------------------
+    # Town of Fieldenberg (Tavern, Blacksmith, Chemist, Enter Dungeon)
+    # -----------------------------------------------------------------------
+
+    def town_action(self, action: str) -> StepResult:
+        """Handle a high-level command while in the Town of Fieldenberg."""
+        assert self.player is not None
+        act = action.strip().lower()
+        if self.player.forced_portal:
+            self.player.forced_portal = False
+            return self.open_tavern()
+
+        if act in ("e", "enter", "dungeon"):
+            return self.enter_dungeon()
+        if act in ("t", "tavern"):
+            return self.open_tavern()
+        if act in ("b", "blacksmith"):
+            return self.open_blacksmith()
+        if act in ("c", "chemist"):
+            return self.open_chemist()
+        if act in ("s", "save"):
+            return self.save_current_game()
+        if act in ("i", "inventory", "m", "manage"):
+            return self.open_equipment_manager()
+        return self._finish([LogEvent("Choose (E)nter Dungeon, (T)avern, (B)lacksmith, (C)hemist, (I)nventory, or (S)ave.", "info")])
+
+    def enter_dungeon(self) -> StepResult:
+        """Leave Fieldenberg and enter (or re-enter via portal) the current dungeon floor."""
+        assert self.player is not None
+        p = self.player
+        p.in_town = False
+        reentering = p.town_portal_exists
+        p.town_portal_exists = False
+        floor = self._load_current_floor()
+        self.mode = GameMode.EXPLORING
+
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+        music = "pit" if p.in_a_pit else "dungeon"
+        events.append(AudioEvent("music", music, loop=True))
+
+        if not p.first_descent_done:
+            p.first_descent_done = True
+            self._queue_cutscene("first_descent", after=lambda: [AudioEvent("music", music, loop=True)])
+            events.append(LogEvent(floor.intro, "lore"))
+        elif reentering:
+            events.append(LogEvent("You step back through the shimmering Town Portal into the gloom.", "quantum"))
+        else:
+            events.append(LogEvent(floor.intro, "lore"))
+
+        events.append(LogEvent(describe_location(self.data, floor, p.x, p.y), "info"))
+        return self._finish(events)
+
+    def open_tavern(self) -> StepResult:
+        """Enter the Slumbering Bear Inn, triggering any unlocked story hint cutscenes."""
+        assert self.player is not None
+        p = self.player
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("music", "tavern", loop=True)]
+
+        # Check pending boss-clue tavern cutscenes
+        if p.boss_hint_1 and not p.boss_hint_1_event:
+            p.boss_hint_1_event = True
+            self._queue_cutscene("hint_event_1", after=lambda: self._show_tavern_menu())
+            return self._finish(events)
+        if p.boss_hint_2 and not p.boss_hint_2_event:
+            p.boss_hint_2_event = True
+            self._queue_cutscene("hint_event_2", after=lambda: self._show_tavern_menu())
+            return self._finish(events)
+        if p.boss_hint_3 and not p.boss_hint_3_event:
+            p.boss_hint_3_event = True
+            self._queue_cutscene("hint_event_3", after=lambda: self._show_tavern_menu())
+            return self._finish(events)
+
+        events.extend(self._show_tavern_menu())
+        return self._finish(events)
+
+    def _show_tavern_menu(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        assert self.player is not None
+        p = self.player
+        cost = int(self.data.rules["town"]["tavern_room_cost"])
+        needs_rest = (
+            p.hit_points < p.maximum_hit_points
+            or p.quantum_units < p.maximum_quantum_units
+            or p.poisoned
+            or p.necrotic
+        )
+        prompt = PendingPrompt(
+            kind="tavern",
+            title="The Slumbering Bear Inn",
+            body=(
+                f"Jenna wipes down the scarred oak bar as hearthlight flickers across weary patrons.\n"
+                f"Gold: {p.gold} GP | HP: {p.hit_points}/{p.maximum_hit_points} | QU: {p.quantum_units}/{p.maximum_quantum_units}"
+            ),
+            portrait="portrait.jenna",
+            options=[
+                PromptOption("r", f"Rent a Room ({cost} GP)", enabled=(needs_rest and p.gold >= cost), detail="Full HP, QU & cure afflictions"),
+                PromptOption("t", "Talk to Jenna", enabled=True),
+                PromptOption("s", "Save Character (JSON)", enabled=True),
+                PromptOption("e", "Leave Tavern", enabled=True),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == "r":
+                if not needs_rest:
+                    return [LogEvent("You are already rested and hale—keep your coin.", "info")]
+                if p.gold < cost:
+                    return [LogEvent(f"You need {cost} GP for a room.", "warning")]
+                p.gold -= cost
+                if p.hit_points < p.maximum_hit_points:
+                    p.hit_points = p.maximum_hit_points
+                p.quantum_units = p.maximum_quantum_units
+                p.poisoned = False
+                p.poisoned_turns = 0
+                p.necrotic = False
+                p.necrotic_turns = 0
+                p.potion_of_strength_effect = False
+                p.potion_of_strength_uses = 0
+                p.quantum_strength_effect = False
+                p.quantum_strength_uses = 0
+                p.protection_effect = False
+                p.protection_effect_uses = 0
+                p.protection_effect_value = 0
+                self._show_tavern_menu()
+                return [LogEvent("You sleep deeply at the Slumbering Bear. HP, Quantum Units, and health fully restored!", "heal")]
+            if choice == "t":
+                if p.dungeon_level == 1:
+                    if "level 1 treasure chest" in p.discovered_interactives:
+                        tip = "Jenna grins: 'So you found that hidden hoard down in the catacombs! Careful—deeper floors hold far worse.'"
+                    else:
+                        tip = "Jenna leans in quietly: 'Old miners whisper of a pit in the Catacombs that hides a forgotten treasure hoard... and an iron cage to climb back out.'"
+                else:
+                    tip = f"Jenna whispers: '{self.rng.choice(self.data.lore_data['tavern_tips'])}'"
+                self._show_tavern_menu()
+                return [LogEvent(tip, "lore")]
+            if choice == "s":
+                path = save_game(p, save_dir=self.save_dir)
+                self._show_tavern_menu()
+                return [LogEvent(f"Character saved cleanly to {path.name}.", "system")]
+            self._clear_prompt(GameMode.TOWN)
+            return [AudioEvent("music", "town", loop=True)]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return []
+
+    def open_blacksmith(self) -> StepResult:
+        """Open Lucino's Forge menu (Buy / Sell / Liquidate All / Manage)."""
+        assert self.player is not None
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("music", "blacksmith", loop=True)]
+        self._show_blacksmith_root()
+        return self._finish(events)
+
+    def _show_blacksmith_root(self) -> None:
+        assert self.player is not None
+        p = self.player
+        pack_total = sum(len(v) for v in p.pack.values())
+        prompt = PendingPrompt(
+            kind="blacksmith",
+            title="Lucino's Blacksmith",
+            body=f"Sparks rain from Lucino's anvil. 'Steel keeps you breathing down there.'\nGold: {p.gold} GP | Pack items: {pack_total}",
+            portrait="portrait.lucino",
+            options=[
+                PromptOption("1", "Buy Weapons"),
+                PromptOption("2", "Buy Armor"),
+                PromptOption("3", "Buy Shields"),
+                PromptOption("4", "Buy Boots & Cloaks"),
+                PromptOption("l", f"Liquidate Entire Pack ({pack_total} items)", enabled=(pack_total > 0)),
+                PromptOption("m", "Equip / Manage Gear"),
+                PromptOption("e", "Leave Blacksmith"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == "1":
+                self._show_blacksmith_buy("Weapons")
+                return []
+            if choice == "2":
+                self._show_blacksmith_buy("Armor")
+                return []
+            if choice == "3":
+                self._show_blacksmith_buy("Shields")
+                return []
+            if choice == "4":
+                self._show_blacksmith_buy("BootsCloaks")
+                return []
+            if choice == "l":
+                earned = 0
+                count = 0
+                for cat in PACK_CATEGORIES:
+                    for it in p.pack[cat]:
+                        earned += it.sell_price
+                        count += 1
+                    p.pack[cat].clear()
+                p.gold += earned
+                self._show_blacksmith_root()
+                return [LogEvent(f"Liquidated {count} pack items for {earned} GP!", "loot")]
+            if choice == "m":
+                self._show_equipment_manager(on_close=self._show_blacksmith_root)
+                return []
+            self._clear_prompt(GameMode.TOWN)
+            return [AudioEvent("music", "town", loop=True)]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+    def _show_blacksmith_buy(self, category: str) -> None:
+        assert self.player is not None
+        p = self.player
+        stock = self.data.items_data["blacksmith_stock"]
+        item_ids = list(stock["Boots"]) + list(stock["Cloaks"]) if category == "BootsCloaks" else list(stock[category])
+        catalog_items = sorted(
+            [Item.from_catalog(self.data, iid) for iid in item_ids],
+            key=lambda it: it.buy_price,
+        )
+
+        options: list[PromptOption] = []
+        for idx, it in enumerate(catalog_items, start=1):
+            dup = p.has_duplicate_item(it.item_type, it.name)
+            can_buy = (p.gold >= it.buy_price) and (p.level >= it.minimum_level) and (not dup)
+            note = "Owned" if dup else f"Lv {it.minimum_level} | {it.buy_price} GP"
+            options.append(PromptOption(str(idx), f"{it.summary()} — {note}", enabled=can_buy))
+        options.append(PromptOption("b", "Back"))
+
+        prompt = PendingPrompt(
+            kind="blacksmith_buy",
+            title=f"Lucino's Forge — {category}",
+            body=f"Your Gold: {p.gold} GP | Your Level: {p.level}",
+            portrait="portrait.lucino",
+            options=options,
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice in ("b", "e", "cancel"):
+                self._show_blacksmith_root()
+                return []
+            if choice.isdigit():
+                idx = int(choice) - 1
+                if 0 <= idx < len(catalog_items):
+                    it = catalog_items[idx]
+                    if p.has_duplicate_item(it.item_type, it.name):
+                        self._show_blacksmith_buy(category)
+                        return [LogEvent(f"You already own {it.name}.", "warning")]
+                    if p.level < it.minimum_level:
+                        self._show_blacksmith_buy(category)
+                        return [LogEvent(f"{it.name} requires Level {it.minimum_level}.", "warning")]
+                    if p.gold < it.buy_price:
+                        self._show_blacksmith_buy(category)
+                        return [LogEvent(f"Not enough gold for {it.name} ({it.buy_price} GP).", "warning")]
+                    p.gold -= it.buy_price
+                    p.pack[it.item_type].append(it)
+                    self._show_blacksmith_buy(category)
+                    return [LogEvent(f"Purchased {it.name} for {it.buy_price} GP (placed in pack).", "loot")]
+            self._show_blacksmith_buy(category)
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+    def open_chemist(self) -> StepResult:
+        """Open Jahns' Quantum Chemist shop (buy/sell belt potions & scrolls)."""
+        assert self.player is not None
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("music", "chemist", loop=True)]
+        self._show_chemist_menu()
+        return self._finish(events)
+
+    def _show_chemist_menu(self) -> None:
+        assert self.player is not None
+        p = self.player
+        aroma = self.rng.choice(CHEMIST_AROMAS)
+        stock_map = [
+            ("1", "HealingPotion", "potions_of_healing", "Buy Potion of Healing"),
+            ("2", "StrengthPotion", "potions_of_strength", "Buy Potion of Strength"),
+            ("3", "Antidote", "antidotes", "Buy Vial of Antidote"),
+            ("4", "Elixir", "elixirs", "Buy Clarifying Elixir"),
+            ("5", "TownPortalImplements", "town_portals", "Buy Scroll of Town Portal"),
+        ]
+        options: list[PromptOption] = []
+        for key, iid, attr, label in stock_map:
+            it = Item.from_catalog(self.data, iid)
+            owned = getattr(p, attr)
+            options.append(
+                PromptOption(
+                    key,
+                    f"{label} ({it.buy_price} GP) [Have: {owned}]",
+                    enabled=(p.gold >= it.buy_price),
+                )
+            )
+        options.append(PromptOption("s", "Sell Excess Consumables (20-25 GP each)"))
+        options.append(PromptOption("e", "Leave Chemist"))
+
+        prompt = PendingPrompt(
+            kind="chemist",
+            title="Jahns — Quantum Chemist",
+            body=f"The apothecary smells faintly of {aroma}.\nGold: {p.gold} GP",
+            portrait="portrait.jahns",
+            options=options,
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            for key, iid, attr, _ in stock_map:
+                if choice == key:
+                    it = Item.from_catalog(self.data, iid)
+                    if p.gold < it.buy_price:
+                        self._show_chemist_menu()
+                        return [LogEvent("Not enough gold.", "warning")]
+                    p.gold -= it.buy_price
+                    setattr(p, attr, getattr(p, attr) + 1)
+                    self._show_chemist_menu()
+                    return [LogEvent(f"Bought {it.name} for {it.buy_price} GP.", "loot")]
+            if choice == "s":
+                self._show_chemist_sell()
+                return []
+            self._clear_prompt(GameMode.TOWN)
+            return [AudioEvent("music", "town", loop=True)]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+    def _show_chemist_sell(self) -> None:
+        assert self.player is not None
+        p = self.player
+        sell_map = [
+            ("1", "HealingPotion", "potions_of_healing"),
+            ("2", "StrengthPotion", "potions_of_strength"),
+            ("3", "Antidote", "antidotes"),
+            ("4", "Elixir", "elixirs"),
+            ("5", "TownPortalImplements", "town_portals"),
+        ]
+        options = []
+        for key, iid, attr in sell_map:
+            it = Item.from_catalog(self.data, iid)
+            cnt = getattr(p, attr)
+            options.append(PromptOption(key, f"Sell 1 {it.name} (+{it.sell_price} GP) [Have: {cnt}]", enabled=(cnt > 0)))
+        options.append(PromptOption("b", "Back"))
+
+        prompt = PendingPrompt(
+            kind="chemist_sell",
+            title="Sell to Jahns",
+            body=f"Gold: {p.gold} GP",
+            portrait="portrait.jahns",
+            options=options,
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            for key, iid, attr in sell_map:
+                if choice == key and getattr(p, attr) > 0:
+                    it = Item.from_catalog(self.data, iid)
+                    setattr(p, attr, getattr(p, attr) - 1)
+                    p.gold += it.sell_price
+                    self._show_chemist_sell()
+                    return [LogEvent(f"Sold {it.name} for {it.sell_price} GP.", "loot")]
+            self._show_chemist_menu()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+    def open_equipment_manager(self) -> StepResult:
+        """Open equipment swap prompt from Town or Exploration."""
+        self._show_equipment_manager(on_close=None)
+        return self._finish([])
+
+    def _show_equipment_manager(self, on_close: Callable[[], None] | None) -> None:
+        assert self.player is not None
+        p = self.player
+        entries: list[tuple[str, int, Item]] = []
+        for cat in PACK_CATEGORIES:
+            for idx, it in enumerate(p.pack[cat]):
+                entries.append((cat, idx, it))
+
+        body = (
+            f"Equipped:\n"
+            f"  Weapon: {p.wielded_weapon.summary()}\n"
+            f"  Armor:  {p.armor.summary()}\n"
+            f"  Shield: {p.shield.summary()}\n"
+            f"  Boots:  {p.boots.summary()}\n"
+            f"  Cloak:  {p.cloak.summary()}\n"
+            f"  Rings:  {p.ring_of_reg.summary()} | {p.ring_of_prot.summary()}\n"
+            f"Total AC: {p.armor_class} | Stealth: {p.stealth}"
+        )
+        options = [
+            PromptOption(str(i + 1), f"Equip {it.summary()} [{cat}]")
+            for i, (cat, _, it) in enumerate(entries)
+        ]
+        options.append(PromptOption("e", "Close Inventory"))
+
+        prompt = PendingPrompt(
+            kind="equipment",
+            title="Equipment & Pack",
+            body=body,
+            options=options,
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice.isdigit():
+                pick = int(choice) - 1
+                if 0 <= pick < len(entries):
+                    cat, idx, new_item = entries[pick]
+                    slot_attr = {
+                        "Weapons": "wielded_weapon",
+                        "Armor": "armor",
+                        "Shields": "shield",
+                        "Boots": "boots",
+                        "Cloaks": "cloak",
+                    }[cat]
+                    old_item: Item = getattr(p, slot_attr)
+                    # Properly pop new_item even when swapping off "No Shield"
+                    p.pack[cat].pop(idx)
+                    setattr(p, slot_attr, new_item)
+                    if old_item.name != "No Shield":
+                        p.pack[cat].append(old_item)
+                    self._show_equipment_manager(on_close=on_close)
+                    return [LogEvent(f"Equipped {new_item.summary()}. AC is now {p.armor_class}.", "info")]
+            if on_close is not None:
+                on_close()
+            else:
+                self._clear_prompt()
+            return []
+
+        self._set_prompt(prompt, _handle)
+
+    # -----------------------------------------------------------------------
+    # Dungeon Exploration (Strictly 4-Way N/S/E/W + OSR Encounters + Landmarks)
+    # -----------------------------------------------------------------------
+
+    def move(self, direction: str) -> StepResult:
+        """Move 1 tile in a cardinal direction (n/s/e/w or w/a/s/d) — NO diagonals."""
+        if self.mode != GameMode.EXPLORING or self.player is None or self.floor is None:
+            return self._finish([])
+
+        key = direction.strip().lower()
+        if key not in DIR_DELTAS:
+            return self._finish([LogEvent("Only 4-way cardinal movement (N, S, E, W) is permitted.", "warning")])
+
+        dx, dy = DIR_DELTAS[key]
+        return self.step_to_tile(self.player.x + dx, self.player.y + dy)
+
+    def step_to_tile(self, nx: int, ny: int) -> StepResult:
+        """Attempt to step onto an adjacent cardinal tile (nx, ny)."""
+        if self.mode != GameMode.EXPLORING or self.player is None or self.floor is None:
+            return self._finish([])
+
+        p = self.player
+        floor = self.floor
+        if abs(nx - p.x) + abs(ny - p.y) != 1:
+            return self._finish([LogEvent("Cannot skip tiles or move diagonally.", "warning")])
+
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+        if not floor.is_walkable(nx, ny):
+            _, bcfg = self.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
+            events.append(LogEvent(f"Your way is blocked by {bcfg['barrier_name']}.", "info"))
+            return self._finish(events)
+
+        p.x, p.y = nx, ny
+        p.steps_since_wandering_check += 1
+        self._update_fov()
+
+        # 1. Check OSR stocked room guardians (stepping onto or adjacent inside their room)
+        guardian_trigger = self._find_triggered_guardian(floor, nx, ny)
+        if guardian_trigger is not None:
+            gpos, ginfo = guardian_trigger
+            events.append(LogEvent("A lurking guardian steps out from the shadows of the chamber!", "warning"))
+            events.extend(
+                self._start_encounter(
+                    ginfo.get("kind", "regular"),
+                    guardian_pos=gpos,
+                    bonus_chest=bool(ginfo.get("bonus_chest", False)),
+                )
+            )
+            return self._finish(events)
+
+        # 2. Check handcrafted/procedural landmarks at (nx, ny)
+        landmark_events, triggered_combat_or_prompt = self._handle_landmarks(floor, nx, ny)
+        events.extend(landmark_events)
+
+        # 3. End-of-turn ticks (regen, buff decay, poison/necrosis DoT)
+        for cat, msg in p.apply_end_of_turn_ticks():
+            events.append(LogEvent(msg, cat))
+        if p.hit_points <= 0:
+            events.extend(self._begin_death_saves())
+            return self._finish(events)
+
+        # 4. OSR Wandering Monster Check (only if tile didn't already trigger combat/prompt/town)
+        if not triggered_combat_or_prompt and self.mode == GameMode.EXPLORING and self.current_cutscene is None:
+            events.extend(self._check_osr_wandering_monster(floor, noise=False))
+
+        if self.mode == GameMode.EXPLORING and self.current_cutscene is None:
+            events.append(LogEvent(describe_location(self.data, floor, p.x, p.y), "info"))
+        return self._finish(events)
+
+    def wait_turn(self) -> StepResult:
+        """Hold position for 1 dungeon turn (triggers OSR wandering check risk + regen/DoT)."""
+        if self.mode != GameMode.EXPLORING or self.player is None or self.floor is None:
+            return self._finish([])
+        p = self.player
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent("You pause and listen to the dripping dark...", "info")]
+        for cat, msg in p.apply_end_of_turn_ticks():
+            events.append(LogEvent(msg, cat))
+        if p.hit_points <= 0:
+            events.extend(self._begin_death_saves())
+            return self._finish(events)
+        p.steps_since_wandering_check += 2  # Waiting draws wandering beasts faster
+        events.extend(self._check_osr_wandering_monster(self.floor, noise=False))
+        return self._finish(events)
+
+    def _find_triggered_guardian(self, floor: DungeonFloor, px: int, py: int) -> tuple[tuple[int, int], dict[str, Any]] | None:
+        if (px, py) in floor.guardians:
+            return (px, py), floor.guardians[(px, py)]
+        # Also trigger if player steps cardinally adjacent to a visible guardian token
+        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            pos = (px + dx, py + dy)
+            if pos in floor.guardians:
+                return pos, floor.guardians[pos]
+        return None
+
+    def _check_osr_wandering_monster(self, floor: DungeonFloor, *, noise: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Classic OSR wandering monster roll (1d6 / 1d8 every N steps, or immediately on noise)."""
+        assert self.player is not None
+        p = self.player
+        _, bcfg = self.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
+        interval = int(bcfg["wandering_step_interval"])
+        die = int(self.data.rules["osr_encounters"]["noise_check_die"]) if noise else int(bcfg["wandering_die"])
+
+        if not noise and p.steps_since_wandering_check < interval:
+            return []
+        if not noise:
+            p.steps_since_wandering_check = 0
+
+        roll = self.rng.randint(1, die)
+        if roll != 1:
+            return []
+
+        # Stealth awareness roll (OSR perk for Elven Cloak / DEX)
+        dc = int(self.data.rules["osr_encounters"]["stealth_awareness_dc"])
+        aware_roll = self.rng.d20() + p.stealth + p.dexterity_modifier
+        stealth_bonus = 4 if aware_roll >= dc else 0
+        warn = (
+            "Your keen senses catch heavy footsteps in the dark before it spots you! (+4 Initiative)"
+            if stealth_bonus > 0
+            else "Something emerges silently from the darkness!"
+        )
+        return [LogEvent(warn, "warning")] + self._start_encounter("regular", stealth_bonus=stealth_bonus)
+
+    # -----------------------------------------------------------------------
+    # Landmarks & Interactive Dungeon Events
+    # -----------------------------------------------------------------------
+
+    def _handle_landmarks(
+        self,
+        floor: DungeonFloor,
+        x: int,
+        y: int,
+    ) -> tuple[list[LogEvent | AudioEvent | CombatFxEvent], bool]:
+        assert self.player is not None
+        p = self.player
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+        hit = floor.landmark_at(x, y)
+        if not hit:
+            return events, False
+
+        triggered = False
+        for key in hit:
+            if key == "deaf_one_portal_gate":
+                required = self.data.lore_data["story_milestones"]["forced_portal_floors"].get(str(floor.level))
+                if required and not getattr(p, f"{required}_event", False):
+                    p.forced_portal = True
+                    p.in_town = True
+                    p.town_portal_exists = True
+                    self.mode = GameMode.TOWN
+                    events.append(
+                        LogEvent(
+                            "A crackling Quantum Portal tears open before you, pulling you back to the Slumbering Bear Inn!",
+                            "quantum",
+                        )
+                    )
+                    events.append(AudioEvent("music", "town", loop=True))
+                    return events, True
+
+            elif key == "treasure_chest":
+                tag = f"level {floor.level} {'pit ' if floor.is_pit else ''}treasure chest"
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                    events.extend(self._open_treasure_chest(quantum=False))
+                    triggered = True
+
+            elif key == "quantum_treasure_chest":
+                tag = f"level {floor.level} quantum treasure chest"
+                if tag not in p.discovered_interactives:
+                    self._prompt_quantum_chest(tag)
+                    triggered = True
+
+            elif key == "altar":
+                tag = f"level {floor.level} altar"
+                if tag not in p.discovered_interactives:
+                    self._prompt_altar(tag)
+                    triggered = True
+
+            elif key == "throne":
+                self._prompt_throne(floor.level)
+                triggered = True
+
+            elif key == "fountain":
+                self._prompt_fountain()
+                triggered = True
+
+            elif key == "teleporter":
+                landing = floor.landmarks.get("teleporter_landing", floor.landmarks["staircase"])
+                p.x, p.y = landing
+                self._update_fov()
+                events.append(LogEvent("A flash of Quantum Weirdness hurls you across the dungeon!", "quantum"))
+                triggered = True
+
+            elif key == "pit" and not floor.is_pit:
+                events.extend(self._trigger_pit(floor))
+                triggered = True
+
+            elif key == "elevator" and floor.is_pit:
+                events.extend(self._trigger_elevator(floor))
+                triggered = True
+
+            elif key == "encounter_deaf_one_1":
+                tag = "deaf_one_1"
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                    if p.hit_points < p.maximum_hit_points:
+                        events.extend(self._apply_heal_event())
+                    events.extend(self._queue_cutscene("deaf_one_1", after=lambda: [AudioEvent("music", "dungeon", loop=True)]))
+                    triggered = True
+
+            elif key == "encounter_deaf_one_2":
+                tag = "deaf_one_2"
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                    if p.hit_points < p.maximum_hit_points:
+                        events.extend(self._apply_heal_event())
+                    events.append(LogEvent("The Deaf One materializes in pale mist along the Long Hallway and restores your vitality.", "lore"))
+                    triggered = True
+
+            elif key == "encounter_sikira":
+                tag = "encounter_sikira"
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                    p.sikira_ally = True
+                    events.append(LogEvent("Si'Kira, Child of the Waning Moon, joins your quest!", "lore"))
+                    events.extend(self._queue_cutscene("sikira_join", after=lambda: [AudioEvent("music", "dungeon", loop=True)]))
+                    triggered = True
+
+            elif key == "encounter_the_party":
+                tag = "encounter_the_party"
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                    p.torbron_ally = True
+                    p.magnus_ally = True
+                    p.vozzbozz_ally = True
+                    # Bug 5 dialogue polish: only greet Si'Kira if she actually joined!
+                    sikira_line = (
+                        " 'And I speak for us all when I say you are a welcome ally, Si'Kira!'"
+                        if p.sikira_ally
+                        else ""
+                    )
+                    intro = (
+                        f"Due east, Tor'Bron, Magnus, and Vozzbozz emerge from the torchlit haze!\n"
+                        f"'Well met, {p.name},' says Vozzbozz.{sikira_line}\n\n"
+                        + self.data.read_lore_file("encounter_the_party.txt")
+                    )
+                    events.append(LogEvent("Tor'Bron, Magnus, and Vozzbozz join your party!", "lore"))
+                    events.extend(self._queue_cutscene("party_reunion", custom_body=intro, after=lambda: [AudioEvent("music", "dungeon", loop=True)]))
+                    triggered = True
+
+            elif key == "elite_monster":
+                tag = f"level {floor.level} elite"
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                    events.extend(self._start_encounter("elite"))
+                    triggered = True
+
+            elif key == "legendary_monster":
+                tag = f"level {floor.level} legendary"
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                    events.extend(self._start_encounter("legendary"))
+                    triggered = True
+
+            elif key == "wicked_queen":
+                tag = "wicked_queen"
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                    events.extend(
+                        self._queue_cutscene(
+                            "queen_confrontation",
+                            after=lambda: self._start_encounter("queen"),
+                        )
+                    )
+                    triggered = True
+
+            elif key == "exit":
+                max_lvl = int(self.data.rules["progression"]["max_dungeon_level"])
+                if p.dungeon_level < max_lvl:
+                    p.dungeon_level += 1
+                    p.in_a_pit = False
+                    new_floor = self._load_current_floor()
+                    p.x, p.y = new_floor.landmarks["staircase"]
+                    self._update_fov()
+                    events.append(LogEvent(f"You descend to Depth {p.dungeon_level}: {new_floor.name}!", "lore"))
+                    events.extend(self._start_encounter("exit"))
+                    triggered = True
+
+        return events, triggered
+
+    def _open_treasure_chest(self, *, quantum: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        assert self.player is not None
+        p = self.player
+        gold = self.rng.d20() * p.dungeon_level + 1
+        p.gold += gold
+        label = "Quantum Treasure Chest" if quantum else "Treasure Chest"
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            LogEvent(f"You open the {label} and claim {gold} GP!", "loot")
+        ]
+        dc = int(self.data.rules["loot"]["chest_loot_dc"])
+        bonus = int(self.data.rules["loot"]["quantum_chest_level_bonus"]) if quantum else 0
+        drops = roll_loot_drops(self.data, p, self.rng, loot_dc=dc, level_bonus=bonus)
+        if not drops:
+            events.append(LogEvent("Only cobwebs and dust remain beside the coins.", "info"))
+        else:
+            events.extend(self._process_loot_items(drops))
+        return events
+
+    def _prompt_quantum_chest(self, tag: str) -> None:
+        assert self.player is not None
+        p = self.player
+        prompt = PendingPrompt(
+            kind="quantum_chest",
+            title="Quantum Treasure Chest",
+            body="A chest humming with unstable Quantum sigils rests before you. Unlocking requires Wisdom (DC 10); failure triggers a lethal blast.",
+            options=[
+                PromptOption("u", "Unlock with Quantum Focus (WIS check)"),
+                PromptOption("i", "Ignore and step back"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice != "u":
+                return [LogEvent("You leave the humming chest undisturbed.", "info")]
+            dc = int(self.data.rules["loot"]["quantum_chest_unlock_dc"])
+            total = self.rng.d20() + p.wisdom_modifier
+            if total >= dc:
+                p.discovered_interactives.append(tag)
+                return self._open_treasure_chest(quantum=True)
+            dmg = self.rng.roll(p.level, p.hit_dice)
+            p.hit_points -= dmg
+            evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                LogEvent(f"The Quantum seal detonates ({total} vs DC {dc}) for {dmg} damage!", "damage"),
+                CombatFxEvent("damage", "player", dmg, (180, 90, 255), f"-{dmg}"),
+            ]
+            if p.hit_points <= 0:
+                evs.extend(self._begin_death_saves())
+            elif self.floor is not None:
+                evs.extend(self._check_osr_wandering_monster(self.floor, noise=True))
+            return evs
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    def _prompt_altar(self, tag: str) -> None:
+        assert self.player is not None
+        p = self.player
+        prompt = PendingPrompt(
+            kind="altar",
+            title="Blood-Stained Altar",
+            body="An ancient obsidian altar glistens with offerings of gold and ominous runes.",
+            options=[
+                PromptOption("r", "Remove gold offerings (INT > 14)"),
+                PromptOption("d", "Demolish the altar (STR > 15 — loud!)"),
+                PromptOption("v", "Vandalize the sigils (Wild OSR fate)"),
+                PromptOption("i", "Ignore"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice == "r":
+                if self.rng.d20() + p.intelligence_modifier > 14:
+                    gp = self.rng.randint(7, 10) * p.dungeon_level * p.acumen
+                    p.gold += gp
+                    return [LogEvent(f"You deftly lift {gp} GP from the altar without waking its ward!", "loot")]
+                return [LogEvent("The altar shrieks—an Undead Prophet rises to punish your greed!", "warning")] + self._start_encounter("prophet")
+            if choice == "d":
+                if self.rng.d20() + p.strength_modifier > 15:
+                    p.discovered_interactives.append(tag)
+                    xp = p.level * 600
+                    aug, logs = apply_xp_and_level_up(self.data, p, xp, 0, self.rng)
+                    if aug > 0:
+                        self._queue_augmentation(aug)
+                    evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent("You smash the unholy altar to rubble!", "quantum")] + logs
+                    evs.extend(self._adjust_random_ability(1))
+                    return evs
+                return [LogEvent("Your blow wakes the dead—an Undead Prophet materializes!", "warning")] + self._start_encounter("prophet")
+            if choice == "v":
+                roll = self.rng.randint(1, 9)
+                if roll <= 4:
+                    return [LogEvent("Dark power answers your mockery—an Undead Prophet appears!", "warning")] + self._start_encounter("prophet")
+                if roll == 5:
+                    return self._adjust_random_ability(1)
+                if roll == 6:
+                    return self._adjust_random_ability(-1)
+                if roll == 7:
+                    return self._adjust_lowest_ability(1)
+                if roll == 8:
+                    return self._lose_random_item()
+                return self._apply_heal_event()
+            return [LogEvent("You step quietly past the altar.", "info")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    def _prompt_throne(self, level: int) -> None:
+        assert self.player is not None
+        p = self.player
+        pried_tag = f"level {level} throne gems"
+        can_pry = pried_tag not in p.discovered_interactives
+        prompt = PendingPrompt(
+            kind="throne",
+            title="Ancient Stone Throne",
+            body="A towering throne encrusted with dull jewels and carved with forgotten runes dominates the chamber.",
+            options=[
+                PromptOption("p", "Pry loose the gems (d20 > 12)", enabled=can_pry),
+                PromptOption("r", "Read the carved runes (WIS > 15, then INT > 8)"),
+                PromptOption("s", "Sit upon the throne (Wild OSR fate)"),
+                PromptOption("i", "Ignore"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice == "p" and can_pry:
+                if self.rng.d20() > 12:
+                    p.discovered_interactives.append(pried_tag)
+                    gp = self.rng.randint(7, 15) * p.dungeon_level * p.acumen
+                    p.gold += gp
+                    return [LogEvent(f"You pry loose precious gems worth {gp} GP!", "loot")]
+                return [LogEvent("A spectral sovereign rises to defend its throne!", "warning")] + self._start_encounter("king")
+            if choice == "r":
+                if self.rng.d20() + p.wisdom_modifier <= 15:
+                    return [LogEvent("You misread the royal ward—a spectral King awakens!", "warning")] + self._start_encounter("king")
+                if self.rng.d20() + p.intelligence_modifier <= 8:
+                    return [LogEvent("The translation falters—a spectral King rises in fury!", "warning")] + self._start_encounter("king")
+                xp = p.level * 700
+                aug, logs = apply_xp_and_level_up(self.data, p, xp, 0, self.rng)
+                if aug > 0:
+                    self._queue_augmentation(aug)
+                evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                    LogEvent("You decipher the ancient royal proverb—insight and hidden treasure reward you!", "lore")
+                ] + logs
+                evs.extend(self._adjust_random_ability(1))
+                drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(self.data.rules["loot"]["regular_loot_dc"]))
+                evs.extend(self._process_loot_items(drops))
+                return evs
+            if choice == "s":
+                roll = self.rng.randint(1, 14)
+                if roll <= 4:
+                    return [LogEvent("The dead monarch rejects your claim!", "warning")] + self._start_encounter("king")
+                if roll <= 7:
+                    return [LogEvent("Cold stone greets you. Nothing happens.", "info")]
+                if roll == 8:
+                    return self._adjust_random_ability(1)
+                if roll == 9:
+                    return self._adjust_random_ability(-1)
+                if roll == 10:
+                    return self._adjust_lowest_ability(1)
+                if roll == 11:
+                    return self._adjust_lowest_ability(-1)
+                if roll == 12 and self.floor is not None:
+                    landing = self.floor.landmarks.get("teleporter_landing", self.floor.landmarks["staircase"])
+                    p.x, p.y = landing
+                    self._update_fov()
+                    return [LogEvent("The throne flashes and teleports you elsewhere on this floor!", "quantum")]
+                if roll == 13:
+                    return self._lose_random_item()
+                return self._apply_heal_event()
+            return [LogEvent("You leave the ancient throne empty.", "info")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    def _prompt_fountain(self) -> None:
+        assert self.player is not None
+        p = self.player
+        color = self.rng.choice(FOUNTAIN_COLORS)
+        prompt = PendingPrompt(
+            kind="fountain",
+            title="Eerie Dungeon Fountain",
+            body=f"A cracked stone basin brims with {color} water. Dare you drink?",
+            options=[
+                PromptOption("y", "Drink from the fountain"),
+                PromptOption("n", "Step away"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice != "y":
+                return [LogEvent("You decide against drinking the strange water.", "info")]
+            roll = self.rng.randint(1, 10)
+            if roll <= 2:
+                return [LogEvent("The water tastes stale and metallic. Nothing happens.", "info")]
+            if roll == 3:
+                p.quantum_units = p.maximum_quantum_units
+                return [LogEvent("Weird luminescence refills your Quantum Units completely!", "quantum")]
+            if roll == 4:
+                p.dot_multiplier = max(1, p.dungeon_level)
+                p.dot_turns = self.rng.randint(1, 5)
+                p.poisoned = True
+                p.poisoned_turns = 0
+                return [LogEvent(f"Vile toxin burns your throat! Poisoned ({p.dot_multiplier} dmg/turn for {p.dot_turns} turns).", "status")]
+            if roll == 5:
+                return self._apply_heal_event()
+            if roll == 6:
+                return self._lose_random_item()
+            if roll == 7:
+                return self._adjust_random_ability(1)
+            if roll == 8:
+                return self._adjust_random_ability(-1)
+            if roll == 9:
+                return self._adjust_lowest_ability(1)
+            return self._adjust_lowest_ability(-1)
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    def _trigger_pit(self, floor: DungeonFloor) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        assert self.player is not None
+        p = self.player
+        check = self.rng.d20() + p.dexterity_modifier + p.intelligence_modifier
+        if check > 9:
+            prompt = PendingPrompt(
+                kind="pit",
+                title="Yawning Pit",
+                body="You spot a crumbling chasm dropping into a putrid cavern below. You can rappel down with your rope.",
+                options=[
+                    PromptOption("y", "Descend safely into the Pit"),
+                    PromptOption("n", "Stay on the main floor"),
+                ],
+                allow_cancel=True,
+            )
+
+            def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                self._clear_prompt(GameMode.EXPLORING)
+                if choice != "y":
+                    return [LogEvent("You step back from the pit's edge.", "info")]
+                return self._enter_pit_now(fell=False)
+
+            self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+            return []
+
+        return self._enter_pit_now(fell=True)
+
+    def _enter_pit_now(self, *, fell: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        assert self.player is not None
+        p = self.player
+        p.in_a_pit = True
+        pit_floor = self._load_current_floor()
+        p.x, p.y = pit_floor.landmarks["pit_landing"]
+        self._update_fov()
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("music", "pit", loop=True)]
+        if fell:
+            dmg = self.rng.randint(1, max(3, 3 * p.dungeon_level))
+            p.hit_points -= dmg
+            events.append(LogEvent(f"The floor collapses! You plummet into the putrid pit for {dmg} damage!", "damage"))
+            events.append(CombatFxEvent("damage", "player", dmg, (220, 60, 60), f"FALL -{dmg}"))
+        else:
+            events.append(LogEvent("You rappel down into the slime-slicked pit. Your map is useless here.", "lore"))
+        return events
+
+    def _trigger_elevator(self, floor: DungeonFloor) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        assert self.player is not None
+        p = self.player
+        if self.rng.d20() + p.intelligence_modifier >= 9:
+            prompt = PendingPrompt(
+                kind="elevator",
+                title="Rusted Iron Cage Elevator",
+                body="A creaking counterweighted iron cage leads back up out of the pit.",
+                options=[
+                    PromptOption("u", "Ascend back to the main dungeon"),
+                    PromptOption("s", "Stay in the pit"),
+                ],
+                allow_cancel=True,
+            )
+
+            def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                self._clear_prompt(GameMode.EXPLORING)
+                if choice != "u":
+                    return [LogEvent("You remain in the pit.", "info")]
+                return self._exit_pit_now(auto=False)
+
+            self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+            return []
+        return self._exit_pit_now(auto=True)
+
+    def _exit_pit_now(self, *, auto: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        assert self.player is not None
+        p = self.player
+        p.in_a_pit = False
+        main_floor = self._load_current_floor()
+        p.x, p.y = main_floor.landmarks.get("elevator_landing", main_floor.landmarks["staircase"])
+        self._update_fov()
+        msg = (
+            "The rusted cage snaps shut and winches you automatically back to the main dungeon!"
+            if auto
+            else "You haul the iron chain and ascend safely back to the main dungeon."
+        )
+        return [LogEvent(msg, "info"), AudioEvent("music", "dungeon", loop=True)]
+
+    def _apply_heal_event(self) -> list[LogEvent | CombatFxEvent]:
+        assert self.player is not None
+        p = self.player
+        p.poisoned = False
+        p.poisoned_turns = 0
+        p.necrotic = False
+        p.necrotic_turns = 0
+        if p.hit_points < p.maximum_hit_points:
+            p.hit_points = p.maximum_hit_points
+            return [
+                LogEvent("A wave of restorative Weirdness cures all afflictions and restores full HP!", "heal"),
+                CombatFxEvent("heal", "player", p.maximum_hit_points, (100, 240, 150), "FULL HP"),
+            ]
+        overage = 6 * p.dungeon_level + 1
+        p.hit_points += overage
+        return [
+            LogEvent(f"Overflowing vitality surges through you (+{overage} bonus overage HP)!", "heal"),
+            CombatFxEvent("heal", "player", overage, (130, 255, 190), f"+{overage} OVERAGE"),
+        ]
+
+    def _adjust_random_ability(self, delta: int) -> list[LogEvent]:
+        assert self.player is not None
+        stat = self.rng.choice(("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"))
+        old_v, new_v, con_boost = self.player.apply_ability_delta(stat, delta)
+        word = "increases" if delta > 0 else "decreases"
+        logs = [LogEvent(f"Weird fortune! Your {stat.capitalize()} {word} ({old_v} -> {new_v}).", "quantum" if delta > 0 else "warning")]
+        if con_boost:
+            logs.append(LogEvent("Higher Constitution bolsters your Maximum Hit Points!", "heal"))
+        return logs
+
+    def _adjust_lowest_ability(self, delta: int) -> list[LogEvent]:
+        assert self.player is not None
+        stats = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
+        lowest = min(stats, key=lambda s: getattr(self.player, s))
+        old_v, new_v, con_boost = self.player.apply_ability_delta(lowest, delta)
+        word = "increases" if delta > 0 else "decreases"
+        logs = [LogEvent(f"Your lowest trait, {lowest.capitalize()}, {word} ({old_v} -> {new_v}).", "quantum" if delta > 0 else "warning")]
+        if con_boost:
+            logs.append(LogEvent("Higher Constitution bolsters your Maximum Hit Points!", "heal"))
+        return logs
+
+    def _lose_random_item(self) -> list[LogEvent]:
+        assert self.player is not None
+        p = self.player
+        non_empty = [cat for cat in PACK_CATEGORIES if p.pack[cat]]
+        if non_empty:
+            cat = self.rng.choice(non_empty)
+            lost = p.pack[cat].pop(self.rng.randint(0, len(p.pack[cat]) - 1))
+            return [LogEvent(f"Quantum instability unravels your {lost.name} from your pack!", "warning")]
+        belt = [
+            ("potions_of_healing", "Potion of Healing"),
+            ("potions_of_strength", "Potion of Strength"),
+            ("antidotes", "Vial of Antidote"),
+            ("elixirs", "Clarifying Elixir"),
+            ("town_portals", "Scroll of Town Portal"),
+        ]
+        avail = [(a, lbl) for a, lbl in belt if getattr(p, a) > 0]
+        if avail:
+            a, lbl = self.rng.choice(avail)
+            setattr(p, a, getattr(p, a) - 1)
+            return [LogEvent(f"A {lbl} crumbles to dust on your belt!", "warning")]
+        return [LogEvent("Weird mist probes your empty pack and fades.", "info")]
+
+    # -----------------------------------------------------------------------
+    # Consumables & Anytime Spells (Both Exploration & Combat)
+    # -----------------------------------------------------------------------
+
+    def use_consumable(self, kind: str) -> StepResult:
+        """Use a belt potion or Scroll of Town Portal."""
+        if self.player is None or self.mode not in (GameMode.EXPLORING, GameMode.COMBAT):
+            return self._finish([])
+        p = self.player
+        k = kind.strip().lower()
+        in_combat = (self.mode == GameMode.COMBAT)
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+
+        if k in ("p", "portal", "town_portal"):
+            if in_combat:
+                return self._finish([LogEvent("You cannot open a Town Portal in the heat of battle!", "warning")])
+            if p.town_portals <= 0:
+                return self._finish([LogEvent("You have no Scrolls of Town Portal.", "warning")])
+            p.town_portals -= 1
+            p.in_town = True
+            p.town_portal_exists = True
+            self.mode = GameMode.TOWN
+            events.append(LogEvent("You read a Scroll of Town Portal and step back into Fieldenberg!", "quantum"))
+            events.append(AudioEvent("music", "town", loop=True))
+            return self._finish(events)
+
+        used = False
+        if k in ("h", "heal", "healing"):
+            if p.potions_of_healing <= 0:
+                return self._finish([LogEvent("You have no Potions of Healing.", "warning")])
+            if p.hit_points >= p.maximum_hit_points:
+                return self._finish([LogEvent("Your Hit Points are already full.", "info")])
+            p.potions_of_healing -= 1
+            before = p.hit_points
+            p.hit_points = min(p.maximum_hit_points, p.hit_points + math.ceil(p.maximum_hit_points * 0.66))
+            gained = p.hit_points - before
+            events.append(LogEvent(f"You drink a Potion of Healing and recover {gained} HP!", "heal"))
+            events.append(CombatFxEvent("heal", "player", gained, (90, 230, 120), f"+{gained} HP"))
+            used = True
+        elif k in ("g", "strength"):
+            if p.potions_of_strength <= 0:
+                return self._finish([LogEvent("You have no Potions of Strength.", "warning")])
+            p.potions_of_strength -= 1
+            p.potion_of_strength_effect = True
+            p.potion_of_strength_uses = -1
+            if p.hit_points < p.maximum_hit_points:
+                p.hit_points = p.maximum_hit_points
+            events.append(LogEvent("Giant strength surges through your arms (1.33x melee damage)!", "quantum"))
+            events.append(CombatFxEvent("spell", "player", 0, (240, 150, 70), "STR POTION"))
+            used = True
+        elif k in ("v", "antidote"):
+            if p.antidotes <= 0:
+                return self._finish([LogEvent("You have no Vials of Antidote.", "warning")])
+            if not p.poisoned:
+                return self._finish([LogEvent("You are not poisoned.", "info")])
+            p.antidotes -= 1
+            p.poisoned = False
+            p.poisoned_turns = 0
+            events.append(LogEvent("The Antidote neutralizes the poison in your veins!", "heal"))
+            used = True
+        elif k in ("c", "elixir"):
+            if p.elixirs <= 0:
+                return self._finish([LogEvent("You have no Clarifying Elixirs.", "warning")])
+            if not p.necrotic:
+                return self._finish([LogEvent("You are not afflicted by necrosis.", "info")])
+            p.elixirs -= 1
+            p.necrotic = False
+            p.necrotic_turns = 0
+            events.append(LogEvent("The Clarifying Elixir banishes the necrotic rot!", "heal"))
+            used = True
+
+        if not used:
+            return self._finish([LogEvent(f"Unknown consumable: {kind}", "warning")])
+
+        if in_combat:
+            events.extend(self._finish_player_combat_turn())
+        else:
+            for cat, msg in p.apply_end_of_turn_ticks():
+                events.append(LogEvent(msg, cat))
+            if p.hit_points <= 0:
+                events.extend(self._begin_death_saves())
+        return self._finish(events)
+
+    def cast_spell(self, spell_id: str) -> StepResult:
+        """Cast any Quantum Weirdness spell (anytime utility or combat attack)."""
+        if self.player is None or self.mode not in (GameMode.EXPLORING, GameMode.COMBAT):
+            return self._finish([])
+        p = self.player
+        monster = self.active_monster if self.mode == GameMode.COMBAT else None
+        res = cast_player_spell(self.data, p, monster, spell_id, self.rng)
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = list(res.events)
+
+        if not res.consumed_turn:
+            return self._finish(events)
+
+        if self.mode == GameMode.EXPLORING:
+            for cat, msg in p.apply_end_of_turn_ticks():
+                events.append(LogEvent(msg, cat))
+            if p.hit_points <= 0:
+                events.extend(self._begin_death_saves())
+            return self._finish(events)
+
+        # In combat:
+        assert monster is not None
+        if res.banished_or_erased:
+            events.extend(self._resolve_combat_victory(grant_loot=False))
+            return self._finish(events)
+
+        if res.damage > 0:
+            monster.reduce_health(res.damage)
+        if monster.is_dead:
+            events.extend(self._resolve_combat_victory(grant_loot=True))
+            return self._finish(events)
+
+        events.extend(self._finish_player_combat_turn())
+        return self._finish(events)
+
+    # -----------------------------------------------------------------------
+    # Turn-Based Combat Engine
+    # -----------------------------------------------------------------------
+
+    def _start_encounter(
+        self,
+        kind: str,
+        *,
+        guardian_pos: tuple[int, int] | None = None,
+        bonus_chest: bool = False,
+        stealth_bonus: int = 0,
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        assert self.player is not None
+        p = self.player
+        monster = spawn_monster_for_encounter(self.data, p, kind, self.rng)
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+
+        # Boss audio cues
+        if monster.is_boss:
+            events.append(AudioEvent("sfx", "gong", loop=False))
+            if monster.boss_kind == "king":
+                events.append(AudioEvent("music", "king_boss", loop=True))
+            elif monster.boss_kind == "queen":
+                events.append(AudioEvent("music", "queen_confrontation", loop=True))
+            else:
+                events.append(AudioEvent("music", "boss", loop=True))
+
+        events.append(LogEvent(f"ENCOUNTER: {monster.display_name} (Challenge Lv {monster.level}, AC {monster.armor_class})!", "warning"))
+        if monster.introduction:
+            events.append(LogEvent(monster.introduction, "lore"))
+
+        # Pre-combat OSR reaction checks (friendly gift or pickpocket escape)
+        peaceful, react_logs = check_pre_combat_reaction(self.data, p, monster, self.rng)
+        events.extend(react_logs)
+        if peaceful:
+            if guardian_pos is not None:
+                self._mark_guardian_cleared(guardian_pos)
+            return events
+
+        # Lock exploration and begin strictly turn-based combat
+        self.active_monster = monster
+        self.active_guardian_pos = guardian_pos
+        self.active_guardian_bonus_chest = bonus_chest
+        self.mode = GameMode.COMBAT
+
+        # Initiative roll
+        player_first, init_log = roll_initiative(p, monster, self.rng, stealth_bonus=stealth_bonus)
+        events.append(init_log)
+
+        if not player_first:
+            events.extend(monster_turn_vs_player(monster, p, self.rng))
+            if p.hit_points <= 0:
+                events.extend(self._begin_death_saves())
+            else:
+                events.extend(monster_turn_vs_allies(monster, p, self.rng))
+
+        return events
+
+    def combat_attack(self) -> StepResult:
+        """Execute a player melee attack during turn-based combat."""
+        if self.mode != GameMode.COMBAT or self.player is None or self.active_monster is None:
+            return self._finish([])
+        p = self.player
+        m = self.active_monster
+
+        dmg, events = player_melee(p, m, self.rng)
+        if dmg > 0:
+            m.reduce_health(dmg)
+        if m.is_dead:
+            events.extend(self._resolve_combat_victory(grant_loot=True))
+            return self._finish(events)
+
+        events.extend(self._finish_player_combat_turn())
+        return self._finish(events)
+
+    def combat_evade(self) -> StepResult:
+        """Attempt to evade a solo, non-boss encounter."""
+        if self.mode != GameMode.COMBAT or self.player is None or self.active_monster is None:
+            return self._finish([])
+        ok, log = attempt_evade(self.player, self.active_monster, self.rng)
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [log]
+        if ok:
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.active_guardian_bonus_chest = False
+            self.mode = GameMode.EXPLORING
+            return self._finish(events)
+
+        events.extend(self._finish_player_combat_turn())
+        return self._finish(events)
+
+    def _finish_player_combat_turn(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """After player acts (and monster survived), run ally attacks then monster turn."""
+        assert self.player is not None and self.active_monster is not None
+        p = self.player
+        m = self.active_monster
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+
+        # 1. Active allies attack
+        events.extend(allies_attack_turn(p, m, self.rng))
+        if m.is_dead:
+            events.extend(self._resolve_combat_victory(grant_loot=True))
+            return events
+
+        # 2. Monster strikes player (+ end-of-turn ticks + paralyze)
+        events.extend(monster_turn_vs_player(m, p, self.rng))
+        if p.hit_points <= 0:
+            events.extend(self._begin_death_saves())
+            return events
+
+        # 3. Monster multi-attack vs allies
+        events.extend(monster_turn_vs_allies(m, p, self.rng))
+        return events
+
+    def _mark_guardian_cleared(self, gpos: tuple[int, int]) -> None:
+        if self.player is None or self.floor is None:
+            return
+        ginfo = self.floor.guardians.pop(gpos, None)
+        if ginfo is not None:
+            rid = int(ginfo["room_id"])
+            fkey = self.floor.floor_key
+            cleared = self.player.cleared_rooms.setdefault(fkey, [])
+            if rid not in cleared:
+                cleared.append(rid)
+
+    def _resolve_combat_victory(self, *, grant_loot: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Handle victory rewards, ally recovery, boss clues, loot prompts, and Queen finale."""
+        assert self.player is not None and self.active_monster is not None
+        p = self.player
+        m = self.active_monster
+        is_queen = (m.boss_kind == "queen")
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+
+        # End-of-turn ticks still apply unless final boss defeated
+        if not is_queen:
+            for cat, msg in p.apply_end_of_turn_ticks():
+                events.append(LogEvent(msg, cat))
+            if p.hit_points <= 0:
+                self.active_monster = None
+                events.extend(self._begin_death_saves())
+                return events
+
+        p.vanquished_foes += 1
+        events.append(LogEvent(f"VICTORY! You vanquished {m.display_name}!", "loot"))
+
+        # Allies heal to full and rally
+        for ally in p.active_allies():
+            ally.heal_full_and_rally()
+
+        # Clear OSR guardian room so cleared chambers stay cleared
+        bonus_chest = self.active_guardian_bonus_chest
+        if self.active_guardian_pos is not None:
+            self._mark_guardian_cleared(self.active_guardian_pos)
+
+        # XP & Gold & Level Up
+        gold_award = m.gold if grant_loot else 0
+        aug_points, lvl_logs = apply_xp_and_level_up(self.data, p, m.experience_award, gold_award, self.rng)
+        events.extend(lvl_logs)
+        if aug_points > 0:
+            self._queue_augmentation(aug_points)
+
+        # Loot drops (normal + optional OSR room bonus chest)
+        if grant_loot:
+            lcfg = self.data.rules["loot"]
+            if m.is_boss:
+                if self.rng.d20() >= int(lcfg["boss_chest_dc"]):
+                    events.extend(self._open_treasure_chest(quantum=False))
+                drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["boss_loot_dc"]))
+                events.extend(self._process_loot_items(drops))
+            else:
+                if self.rng.d20() >= int(lcfg["regular_chest_dc"]):
+                    events.extend(self._open_treasure_chest(quantum=False))
+                else:
+                    drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["regular_loot_dc"]))
+                    events.extend(self._process_loot_items(drops))
+            if bonus_chest:
+                events.append(LogEvent("The slain guardian was hoarding a chest in this chamber!", "loot"))
+                events.extend(self._open_treasure_chest(quantum=False))
+
+        # Boss clues on exit bosses at milestone depths (or any exit boss if still missing)
+        if m.boss_kind == "exit":
+            events.extend(self._award_boss_clue())
+
+        # Clear encounter & restore dungeon music
+        was_boss = m.is_boss
+        self.active_monster = None
+        self.active_guardian_pos = None
+        self.active_guardian_bonus_chest = False
+
+        if is_queen:
+            # Final Victory! (Bug 1 fixed: saves cleanly in JSON format!)
+            p.wielded_weapon = Item.from_catalog(self.data, "WeirdSword")
+            p.sikira_ally = p.torbron_ally = p.magnus_ally = p.vozzbozz_ally = False
+            p.poisoned = p.necrotic = False
+            p.hit_points = p.maximum_hit_points
+            p.quantum_units = p.maximum_quantum_units
+            p.dungeon_level = 1
+            p.in_town = True
+            p.in_a_pit = False
+            p.town_portal_exists = True
+            save_path = save_game(p, save_dir=self.save_dir)
+            events.append(LogEvent(f"Queen Jannbrielle falls! You claim the legendary Weird Sword! Saved to {save_path.name}.", "quantum"))
+            self.mode = GameMode.VICTORY
+            events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_victory_mode()))
+            return events
+
+        self.mode = GameMode.EXPLORING
+        if was_boss:
+            events.append(AudioEvent("sfx", "gong", loop=False))
+            events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
+        return events
+
+    def _enter_victory_mode(self) -> list[LogEvent]:
+        self.mode = GameMode.VICTORY
+        return []
+
+    def _award_boss_clue(self) -> list[LogEvent]:
+        assert self.player is not None
+        p = self.player
+        m = self.data.lore_data["story_milestones"]
+        # Trigger clues at the biome exit depths (Floors 5, 10, 15 -> entered 6, 11, 16)
+        if not p.boss_hint_1 and p.dungeon_level > int(m["boss_clue_1_floor"]):
+            p.boss_hint_1 = True
+            return [LogEvent("CLUE FOUND: On the guardian's cloak is stitched a crowned woman ringed by skulls! Return to the Tavern in Fieldenberg.", "lore")]
+        if p.boss_hint_1 and not p.boss_hint_2 and p.dungeon_level > int(m["boss_clue_2_floor"]):
+            p.boss_hint_2 = True
+            return [LogEvent("CLUE FOUND: You recover an ancient runed dagger! Jenna and the regulars at the Tavern should see this.", "lore")]
+        if p.boss_hint_2 and not p.boss_hint_3 and p.dungeon_level > int(m["boss_clue_3_floor"]):
+            p.boss_hint_3 = True
+            return [LogEvent("CLUE FOUND: A dark emblem of a winged creature burns into your memory. Seek Vozzbozz at the Tavern!", "lore")]
+        return []
+
+    def _process_loot_items(self, items: list[Item]) -> list[LogEvent]:
+        assert self.player is not None
+        logs: list[LogEvent] = []
+        for it in items:
+            needs_prompt, auto_logs = apply_found_item_auto(self.player, it)
+            logs.extend(auto_logs)
+            if needs_prompt:
+                self._post_prompt_queue.append(lambda item=it: self._open_equip_prompt(item))
+        return logs
+
+    def _open_equip_prompt(self, item: Item) -> list[LogEvent]:
+        assert self.player is not None
+        p = self.player
+        current_map = {
+            "Weapons": p.wielded_weapon,
+            "Armor": p.armor,
+            "Shields": p.shield,
+            "Boots": p.boots,
+            "Cloaks": p.cloak,
+        }
+        cur = current_map[item.item_type]
+        prompt = PendingPrompt(
+            kind="equip_sub",
+            title="Treasure Found!",
+            body=f"You discovered {item.a_an} {item.summary()}!\nCurrently equipped: {cur.summary()}\nEquip it now?",
+            options=[
+                PromptOption("y", f"Equip {item.name}"),
+                PromptOption("n", "Keep current gear (stow in pack)"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent]:
+            self._clear_prompt()
+            return equip_found_item(p, item, accept=(choice == "y"))
+
+        self._set_prompt(prompt, _handle)
+        return []
+
+    def _queue_augmentation(self, points: int) -> None:
+        for _ in range(points):
+            self._post_prompt_queue.append(self._open_augment_prompt)
+
+    def _open_augment_prompt(self) -> list[LogEvent]:
+        assert self.player is not None
+        p = self.player
+        stats = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
+        options = [
+            PromptOption(
+                str(i),
+                f"{s.capitalize()} ({getattr(p, s)} -> {getattr(p, s) + 1})",
+                enabled=(getattr(p, s) < 20),
+            )
+            for i, s in enumerate(stats, start=1)
+        ]
+        if not any(o.enabled for o in options):
+            return []
+
+        prompt = PendingPrompt(
+            kind="augment",
+            title="Ability Augmentation",
+            body="Your understanding of Quantum Weirdness and battle deepens. Choose an attribute to raise by +1 (max 20):",
+            options=options,
+        )
+
+        def _handle(choice: str) -> list[LogEvent]:
+            if choice.isdigit():
+                idx = int(choice) - 1
+                if 0 <= idx < len(stats):
+                    stat = stats[idx]
+                    if getattr(p, stat) < 20:
+                        old_v, new_v, con_b = p.apply_ability_delta(stat, 1)
+                        self._clear_prompt()
+                        logs = [LogEvent(f"Augmented {stat.capitalize()}: {old_v} -> {new_v}!", "quantum")]
+                        if con_b:
+                            logs.append(LogEvent("Increased Constitution raised your Max HP and restored you to full health!", "heal"))
+                        return logs
+            return [LogEvent("Select an attribute below 20.", "warning")]
+
+        self._set_prompt(prompt, _handle)
+        return []
+
+    # -----------------------------------------------------------------------
+    # Non-Blocking D&D 5e Death Saves
+    # -----------------------------------------------------------------------
+
+    def _begin_death_saves(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        self._ds_successes = 0
+        self._ds_failures = 0
+        self._show_death_save_prompt()
+        return [LogEvent("You collapse to the cold stone! Roll Death Saving Throws to cling to life!", "warning")]
+
+    def _show_death_save_prompt(self) -> None:
+        prompt = PendingPrompt(
+            kind="death_save",
+            title="On the Brink of Death",
+            body=(
+                f"You lie bleeding in the dark.\n"
+                f"Death Saves — Successes: {self._ds_successes}/3 | Failures: {self._ds_failures}/3\n"
+                f"Roll 1d20: 10+ succeeds, Nat 20 revives instantly, Nat 1 counts as 2 failures."
+            ),
+            portrait="cutscene.grim_reaper",
+            options=[PromptOption("r", "Roll Death Saving Throw (1d20)")],
+        )
+
+        def _handle(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None
+            status, self._ds_successes, self._ds_failures, log = roll_death_save(
+                self._ds_successes, self._ds_failures, self.rng
+            )
+            events: list[LogEvent | AudioEvent | CombatFxEvent] = [log]
+            if status == "revived":
+                self.player.hit_points = 1
+                self._clear_prompt()
+                return events
+            if status == "dead":
+                self.current_prompt = None
+                self._prompt_handler = None
+                self.active_monster = None
+                self.mode = GameMode.GAME_OVER
+                events.extend(self._queue_cutscene("death", after=lambda: self._enter_game_over()))
+                return events
+            self._show_death_save_prompt()
+            return events
+
+        self._set_prompt(prompt, _handle)
+
+    def _enter_game_over(self) -> list[LogEvent]:
+        self.mode = GameMode.GAME_OVER
+        return []

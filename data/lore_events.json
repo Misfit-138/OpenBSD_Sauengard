@@ -1,0 +1,107 @@
+{
+  "_notes": "Extensible registry binding text/*.txt cutscenes, portraits, music tracks, and optional future voice acting files (voice_id -> assets/voice/<voice_id>.ogg/.wav).",
+  "story_milestones": {
+    "boss_clue_1_floor": 5,
+    "boss_clue_2_floor": 10,
+    "sikira_floor": 12,
+    "boss_clue_3_floor": 15,
+    "forced_portal_floors": {
+      "6": "boss_hint_1",
+      "11": "boss_hint_2",
+      "16": "boss_hint_3"
+    },
+    "final_floor": 20
+  },
+  "cutscenes": {
+    "introduction": {
+      "title": "The Fall of Tinbar",
+      "text_file": "introduction.txt",
+      "portrait": "cutscene.title_splash",
+      "music": "sad_cello",
+      "voice_id": "narration_introduction"
+    },
+    "first_descent": {
+      "title": "First Descent",
+      "text_file": "first_descent.txt",
+      "portrait": "cutscene.first_descent",
+      "music": "dungeon",
+      "voice_id": "narration_first_descent"
+    },
+    "hint_event_1": {
+      "title": "Whispers at the Slumbering Bear",
+      "text_file": "hint_event_1.txt",
+      "secondary_text_file": "hint_event_1b.txt",
+      "portrait": "portrait.vozzbozz",
+      "music": "tavern",
+      "voice_id": "tavern_hint_1"
+    },
+    "hint_event_2": {
+      "title": "The Runed Dagger",
+      "text_file": "hint_event_2.txt",
+      "portrait": "portrait.torbron",
+      "music": "tavern",
+      "voice_id": "tavern_hint_2"
+    },
+    "hint_event_3": {
+      "title": "Oath of the Depths",
+      "text_file": "hint_event_3.txt",
+      "portrait": "portrait.magnus",
+      "music": "tavern",
+      "voice_id": "tavern_hint_3"
+    },
+    "deaf_one_1": {
+      "title": "The Deaf One",
+      "text_file": "deafone.txt",
+      "portrait": "portrait.deaf_one",
+      "music": "pit",
+      "voice_id": "npc_deaf_one_1"
+    },
+    "sikira_join": {
+      "title": "Si'Kira, Child of the Waning Moon",
+      "text_file": "sikira.txt",
+      "portrait": "portrait.sikira",
+      "music": "dungeon",
+      "voice_id": "npc_sikira_join"
+    },
+    "party_reunion": {
+      "title": "The Party Reunited",
+      "text_file": "encounter_the_party.txt",
+      "portrait": "portrait.vozzbozz",
+      "music": "dungeon",
+      "voice_id": "npc_party_reunion"
+    },
+    "queen_confrontation": {
+      "title": "Queen Jannbrielle the Wicked",
+      "text_file": "queen_confrontation.txt",
+      "portrait": "cutscene.queen_throne",
+      "music": "queen_confrontation",
+      "voice_id": "boss_queen_confrontation"
+    },
+    "end_game": {
+      "title": "Victory Over Sauengard",
+      "text_file": "end_game.txt",
+      "secondary_text_file": "end_game2.txt",
+      "portrait": "cutscene.victory",
+      "music": "final_victory",
+      "voice_id": "narration_end_game"
+    },
+    "death": {
+      "title": "Claimed by the Dark",
+      "text_file": "grim_reaper.txt",
+      "portrait": "cutscene.grim_reaper",
+      "music": "sad_cello",
+      "voice_id": "narration_death"
+    }
+  },
+  "tavern_tips": [
+    "Beware of the deep pits—your map will fail you in uncharted territory, and wandering beasts prowl more frequently down there.",
+    "Quantum Strength doubles your melee power, but never stacks with a Potion of Strength.",
+    "Fused rings of Regeneration and Protection can never be sold, yet every duplicate found strengthens them further.",
+    "A Stealthy cloak helps you sense wandering monsters in the dark before they ambush you.",
+    "Undead creatures are immune to Sleep, Charm, Fear, and Phantasm—rely on Turn Undead, steel, and raw Quantum force.",
+    "Demolishing altars or prying throne gems makes noise and risks waking ancient guardians.",
+    "Always keep a Scroll of Town Portal on your belt; the dungeon doors bar shut behind every descent.",
+    "At levels 4, 6, 8, 10, 12, 14, 16, and 18, your understanding deepens—augment your core attributes wisely.",
+    "If you fall below 1 Hit Point, cling to life—three successful Death Saves pull you back from the brink."
+  ]
+}

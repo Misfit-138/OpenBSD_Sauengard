@@ -1,0 +1,133 @@
+"""Pathlib-based loader for all extensible JSON data and text lore files.
+
+Everything lives under `<repo_root>/data/` and `<repo_root>/text/`.
+Because paths are resolved cleanly through pathlib (and handle PyInstaller
+`_MEIPASS` bundles), Sauengard works identically on Windows, Linux, and OpenBSD.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+def get_project_root() -> Path:
+    """Return the root directory containing data/, text/, sound/, and assets/."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)  # type: ignore[attr-defined]
+    # sauengard/core/data_loader.py -> parents[2] is the repo root
+    return Path(__file__).resolve().parents[2]
+
+
+def get_save_directory() -> Path:
+    """Return a cross-platform directory for JSON save files."""
+    base = Path(sys.executable).parent if getattr(sys, "frozen", False) else get_project_root()
+    save_dir = base / "saves"
+    save_dir.mkdir(parents=True, exist_ok=True)
+    return save_dir
+
+
+@dataclass
+class GameData:
+    """Read-only container holding all loaded JSON registries and lore lookup."""
+
+    root: Path
+    rules: dict[str, Any]
+    monsters_data: dict[str, Any]
+    items_data: dict[str, Any]
+    spells_data: dict[str, Any]
+    biomes_data: dict[str, Any]
+    lore_data: dict[str, Any]
+
+    @property
+    def monsters(self) -> dict[str, dict[str, Any]]:
+        return self.monsters_data["monsters"]
+
+    @property
+    def items(self) -> dict[str, dict[str, Any]]:
+        return self.items_data["items"]
+
+    @property
+    def spells_by_id(self) -> dict[str, dict[str, Any]]:
+        return {s["id"]: s for s in self.spells_data["player_spells"]}
+
+    @property
+    def spells_by_tier(self) -> dict[int, list[dict[str, Any]]]:
+        grouped: dict[int, list[dict[str, Any]]] = {t: [] for t in range(1, 7)}
+        for sp in self.spells_data["player_spells"]:
+            grouped.setdefault(int(sp["tier"]), []).append(sp)
+        for tier_list in grouped.values():
+            tier_list.sort(key=lambda s: int(s["slot"]))
+        return grouped
+
+    def biome_for_floor(self, floor_num: int, *, in_pit: bool = False) -> tuple[str, dict[str, Any]]:
+        """Look up the biome ID and config dict for a given dungeon floor."""
+        biomes = self.biomes_data["biomes"]
+        if in_pit:
+            return "pit", biomes["pit"]
+        for biome_id, cfg in biomes.items():
+            if biome_id == "pit":
+                continue
+            if int(cfg["floor_min"]) <= floor_num <= int(cfg["floor_max"]):
+                return biome_id, cfg
+        return "catacombs", biomes["catacombs"]
+
+    def handcrafted_dungeon(self, floor_num: int) -> dict[str, Any] | None:
+        """Load `data/dungeons/level_XX.json` if a handcrafted floor exists."""
+        path = self.root / "data" / "dungeons" / f"level_{floor_num:02d}.json"
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def read_lore_file(self, filename: str) -> str:
+        """Read a plain text lore/cutscene file from `text/`."""
+        path = self.root / "text" / filename
+        if not path.exists():
+            return f"[Missing lore file: {filename}]"
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+
+    def level_row_for_xp(self, xp: int) -> dict[str, Any]:
+        """Return the highest level_table row whose min_xp <= xp."""
+        best = self.rules["level_table"][0]
+        for row in self.rules["level_table"]:
+            if xp >= int(row["min_xp"]):
+                best = row
+        return best
+
+    def level_row(self, level: int) -> dict[str, Any]:
+        """Return the level_table row for a specific level (clamped 1..20)."""
+        table = self.rules["level_table"]
+        idx = max(0, min(level - 1, len(table) - 1))
+        return table[idx]
+
+
+_CACHED_DATA: GameData | None = None
+
+
+def load_game_data(root: Path | None = None, *, force_reload: bool = False) -> GameData:
+    """Load and cache all JSON registries from `data/`."""
+    global _CACHED_DATA
+    if _CACHED_DATA is not None and not force_reload and root is None:
+        return _CACHED_DATA
+
+    base = root or get_project_root()
+    data_dir = base / "data"
+
+    def _read_json(name: str) -> dict[str, Any]:
+        return json.loads((data_dir / name).read_text(encoding="utf-8"))
+
+    loaded = GameData(
+        root=base,
+        rules=_read_json("rules.json"),
+        monsters_data=_read_json("monsters.json"),
+        items_data=_read_json("items.json"),
+        spells_data=_read_json("spells.json"),
+        biomes_data=_read_json("biomes.json"),
+        lore_data=_read_json("lore_events.json"),
+    )
+    if root is None:
+        _CACHED_DATA = loaded
+    return loaded

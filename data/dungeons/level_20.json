@@ -1,0 +1,71 @@
+{
+  "level": 20,
+  "biome": "long_hallway",
+  "name": "The Long Hallway",
+  "casual_name": "the long hallway",
+  "intro": "You enter a torchlit, long hallway of solid granite which stretches far into the distance.\nThe stone walls and echoes create strange acoustic effects from even the most innocuous sounds- footsteps, the clank of armor,\neven your breathing. At the extreme end of the tunnel, to the east, you see a dimly glowing circle, which appears\nto be an entrance to a chamber or room of some sort.\n",
+  "handcrafted": true,
+  "width": 20,
+  "height": 20,
+  "grid": [
+    "********************",
+    "********************",
+    "********************",
+    "********************",
+    "*SCCCCCCCCCCCCCCCC**",
+    "********************",
+    "********************",
+    "********************",
+    "********************",
+    "********************",
+    "********************",
+    "********************",
+    "********************",
+    "********************",
+    "*....***************",
+    "*....***************",
+    "*....***************",
+    "*....***************",
+    "*....***************",
+    "********************"
+  ],
+  "landmarks": {
+    "staircase": [
+      1,
+      4
+    ],
+    "treasure_chest": [
+      4,
+      4
+    ],
+    "quantum_treasure_chest": [
+      9,
+      4
+    ],
+    "elite_monster": [
+      11,
+      4
+    ],
+    "legendary_monster": [
+      14,
+      4
+    ],
+    "encounter_deaf_one_2": [
+      15,
+      4
+    ],
+    "encounter_the_party": [
+      7,
+      4
+    ],
+    "wicked_queen": [
+      17,
+      4
+    ],
+    "deaf_one_portal_gate": [
+      2,
+      4
+    ]
+  },
+  "pit_in_main_grid": false
+}

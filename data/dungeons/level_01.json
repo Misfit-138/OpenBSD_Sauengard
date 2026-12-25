@@ -1,0 +1,75 @@
+{
+  "level": 1,
+  "biome": "catacombs",
+  "name": "The Fieldenberg Catacombs",
+  "casual_name": "the catacombs",
+  "intro": "Pressing onward, you soon come to a domed, circular chamber, with a large, spiral staircase at the center.\nYou descend the steep, crumbling steps, finding yourself in a dense, dark atmosphere more oppressive\nthan any you have ever known. Taking a moment to adjust to the thick gloom, you hear a disturbance\nfrom above, as the great doors are slammed and barred shut! As the echoes throughout the emptiness linger,\nyou hear the muffled scraping of a mighty chain being quickly wrestled into place, and finally,\nlocked and released with a thud. Blackness and the stench of filth surround you.\n\nBEWARE . . .\n\n",
+  "handcrafted": true,
+  "width": 20,
+  "height": 20,
+  "grid": [
+    "**********E*********",
+    "**********C*********",
+    "**********..********",
+    "**********..********",
+    "***********C********",
+    "*****CCCVCFC********",
+    "*****C****C*********",
+    "*****C..**P*********",
+    "******..************",
+    "*******C************",
+    "*******CCC**********",
+    "*********C**********",
+    "******..CC**********",
+    "******..************",
+    "*LC..**C************",
+    "*C*..**C************",
+    "*C*..*CC************",
+    "*C**.*C*************",
+    "*CCC^*S*************",
+    "********************"
+  ],
+  "landmarks": {
+    "staircase": [
+      6,
+      18
+    ],
+    "exit": [
+      10,
+      0
+    ],
+    "treasure_chest": [
+      3,
+      16
+    ],
+    "altar": [
+      6,
+      7
+    ],
+    "fountain": [
+      10,
+      5
+    ],
+    "elevator": [
+      4,
+      18
+    ],
+    "elevator_landing": [
+      8,
+      5
+    ],
+    "pit": [
+      10,
+      7
+    ],
+    "pit_landing": [
+      1,
+      14
+    ],
+    "encounter_deaf_one_1": [
+      7,
+      14
+    ]
+  },
+  "pit_in_main_grid": true
+}

@@ -1,0 +1,499 @@
+{
+  "_notes": "All Sauengard weapons, armor, shields, boots, cloaks, rings, and belt consumables. Add new items here and include their ID in loot_categories or shop_stock.",
+  "loot_categories": {
+    "Armor": [
+      "LeatherArmor",
+      "StuddedLeatherArmor",
+      "ScaleMail",
+      "HalfPlate",
+      "FullPlate"
+    ],
+    "Shields": [
+      "Buckler",
+      "KiteShield",
+      "QuantumTowerShield"
+    ],
+    "Boots": [
+      "ElvenBoots",
+      "AncestralFootsteps"
+    ],
+    "Cloaks": [
+      "ElvenCloak"
+    ],
+    "Weapons": [
+      "ShortAxe",
+      "BroadSword",
+      "GreatSword",
+      "ElvishGreatSword",
+      "QuantumSword",
+      "BattleAxe",
+      "GreatAxe",
+      "QuantumAxe"
+    ],
+    "Elixirs": [
+      "Elixir"
+    ],
+    "Healing": [
+      "HealingPotion"
+    ],
+    "Rings of Regeneration": [
+      "RingOfRegeneration"
+    ],
+    "Rings of Protection": [
+      "RingOfProtection"
+    ],
+    "Town Portal Implements": [
+      "TownPortalImplements"
+    ],
+    "Potions of Strength": [
+      "StrengthPotion"
+    ],
+    "Antidotes": [
+      "Antidote"
+    ]
+  },
+  "blacksmith_stock": {
+    "Weapons": [
+      "ShortAxe",
+      "BroadSword",
+      "GreatSword",
+      "ElvishGreatSword",
+      "QuantumSword",
+      "BattleAxe",
+      "GreatAxe",
+      "ElvishGreatAxe",
+      "QuantumAxe"
+    ],
+    "Armor": [
+      "LeatherArmor",
+      "StuddedLeatherArmor",
+      "ScaleMail",
+      "HalfPlate",
+      "FullPlate"
+    ],
+    "Shields": [
+      "Buckler",
+      "KiteShield",
+      "QuantumTowerShield"
+    ],
+    "Boots": [
+      "ElvenBoots",
+      "AncestralFootsteps"
+    ],
+    "Cloaks": [
+      "ElvenCloak"
+    ]
+  },
+  "chemist_stock": [
+    "StrengthPotion",
+    "HealingPotion",
+    "TownPortalImplements",
+    "Elixir",
+    "Antidote"
+  ],
+  "items": {
+    "ShortSword": {
+      "id": "ShortSword",
+      "base": "Weapon",
+      "name": "Short Sword",
+      "item_type": "Weapons",
+      "damage_bonus": 0,
+      "to_hit_bonus": 0,
+      "sell_price": 5,
+      "buy_price": 10,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "BroadSword": {
+      "id": "BroadSword",
+      "base": "Weapon",
+      "name": "Broad Sword",
+      "item_type": "Weapons",
+      "damage_bonus": 2,
+      "to_hit_bonus": 1,
+      "sell_price": 5,
+      "buy_price": 25,
+      "minimum_level": 2,
+      "a_an": "a"
+    },
+    "GreatSword": {
+      "id": "GreatSword",
+      "base": "Weapon",
+      "name": "Great Sword",
+      "item_type": "Weapons",
+      "damage_bonus": 3,
+      "to_hit_bonus": 2,
+      "sell_price": 150,
+      "buy_price": 500,
+      "minimum_level": 4,
+      "a_an": "a"
+    },
+    "ElvishGreatSword": {
+      "id": "ElvishGreatSword",
+      "base": "Weapon",
+      "name": "Elvish Great Sword",
+      "item_type": "Weapons",
+      "damage_bonus": 10,
+      "to_hit_bonus": 4,
+      "sell_price": 2500,
+      "buy_price": 5000,
+      "minimum_level": 10,
+      "a_an": "an"
+    },
+    "WeirdSword": {
+      "id": "WeirdSword",
+      "base": "Weapon",
+      "name": "Weird Sword",
+      "item_type": "Weapons",
+      "damage_bonus": 15,
+      "to_hit_bonus": 7,
+      "sell_price": 6000,
+      "buy_price": 55000,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "QuantumSword": {
+      "id": "QuantumSword",
+      "base": "Weapon",
+      "name": "Quantum Sword",
+      "item_type": "Weapons",
+      "damage_bonus": 12,
+      "to_hit_bonus": 5,
+      "sell_price": 5000,
+      "buy_price": 8000,
+      "minimum_level": 12,
+      "a_an": "a"
+    },
+    "QuantumAxe": {
+      "id": "QuantumAxe",
+      "base": "Weapon",
+      "name": "Quantum Axe",
+      "item_type": "Weapons",
+      "damage_bonus": 15,
+      "to_hit_bonus": 5,
+      "sell_price": 5000,
+      "buy_price": 8000,
+      "minimum_level": 12,
+      "a_an": "a"
+    },
+    "ShortAxe": {
+      "id": "ShortAxe",
+      "base": "Weapon",
+      "name": "Short Axe",
+      "item_type": "Weapons",
+      "damage_bonus": 2,
+      "to_hit_bonus": -1,
+      "sell_price": 1,
+      "buy_price": 5,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "BattleAxe": {
+      "id": "BattleAxe",
+      "base": "Weapon",
+      "name": "Battle Axe",
+      "item_type": "Weapons",
+      "damage_bonus": 3,
+      "to_hit_bonus": 0,
+      "sell_price": 5,
+      "buy_price": 50,
+      "minimum_level": 3,
+      "a_an": "a"
+    },
+    "GreatAxe": {
+      "id": "GreatAxe",
+      "base": "Weapon",
+      "name": "Great Axe",
+      "item_type": "Weapons",
+      "damage_bonus": 4,
+      "to_hit_bonus": 0,
+      "sell_price": 15,
+      "buy_price": 500,
+      "minimum_level": 4,
+      "a_an": "a"
+    },
+    "ElvishGreatAxe": {
+      "id": "ElvishGreatAxe",
+      "base": "Weapon",
+      "name": "Elvish Great Axe",
+      "item_type": "Weapons",
+      "damage_bonus": 12,
+      "to_hit_bonus": 4,
+      "sell_price": 2750,
+      "buy_price": 6000,
+      "minimum_level": 12,
+      "a_an": "an"
+    },
+    "PaddedArmor": {
+      "id": "PaddedArmor",
+      "base": "Armor",
+      "name": "Padded Armor",
+      "item_type": "Armor",
+      "ac": 10,
+      "armor_bonus": 0,
+      "sell_price": 1,
+      "buy_price": 5,
+      "minimum_level": 1,
+      "a_an": "a set of"
+    },
+    "LeatherArmor": {
+      "id": "LeatherArmor",
+      "base": "Armor",
+      "name": "Leather Armor",
+      "item_type": "Armor",
+      "ac": 11,
+      "armor_bonus": 0,
+      "sell_price": 5,
+      "buy_price": 15,
+      "minimum_level": 1,
+      "a_an": "a set of"
+    },
+    "StuddedLeatherArmor": {
+      "id": "StuddedLeatherArmor",
+      "base": "Armor",
+      "name": "Studded Leather Armor",
+      "item_type": "Armor",
+      "ac": 12,
+      "armor_bonus": 0,
+      "sell_price": 30,
+      "buy_price": 45,
+      "minimum_level": 2,
+      "a_an": "a set of"
+    },
+    "ScaleMail": {
+      "id": "ScaleMail",
+      "base": "Armor",
+      "name": "Scale Mail",
+      "item_type": "Armor",
+      "ac": 14,
+      "armor_bonus": 0,
+      "sell_price": 300,
+      "buy_price": 500,
+      "minimum_level": 7,
+      "a_an": "a set of"
+    },
+    "HalfPlate": {
+      "id": "HalfPlate",
+      "base": "Armor",
+      "name": "Half Plate Armor",
+      "item_type": "Armor",
+      "ac": 16,
+      "armor_bonus": 0,
+      "sell_price": 550,
+      "buy_price": 750,
+      "minimum_level": 12,
+      "a_an": "a set of"
+    },
+    "FullPlate": {
+      "id": "FullPlate",
+      "base": "Armor",
+      "name": "Full Plate Armor",
+      "item_type": "Armor",
+      "ac": 18,
+      "armor_bonus": 0,
+      "sell_price": 1000,
+      "buy_price": 1500,
+      "minimum_level": 15,
+      "a_an": "a set of"
+    },
+    "NoShield": {
+      "id": "NoShield",
+      "base": "Shield",
+      "name": "No Shield",
+      "item_type": "Shields",
+      "ac": 0,
+      "sell_price": 0,
+      "buy_price": 0,
+      "minimum_level": 1,
+      "a_an": ""
+    },
+    "Buckler": {
+      "id": "Buckler",
+      "base": "Shield",
+      "name": "Buckler",
+      "item_type": "Shields",
+      "ac": 1,
+      "sell_price": 5,
+      "buy_price": 50,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "KiteShield": {
+      "id": "KiteShield",
+      "base": "Shield",
+      "name": "Kite Shield",
+      "item_type": "Shields",
+      "ac": 2,
+      "sell_price": 50,
+      "buy_price": 100,
+      "minimum_level": 7,
+      "a_an": "a"
+    },
+    "QuantumTowerShield": {
+      "id": "QuantumTowerShield",
+      "base": "Shield",
+      "name": "Quantum Tower Shield",
+      "item_type": "Shields",
+      "ac": 3,
+      "sell_price": 375,
+      "buy_price": 700,
+      "minimum_level": 12,
+      "a_an": "a"
+    },
+    "LeatherBoots": {
+      "id": "LeatherBoots",
+      "base": "Boots",
+      "name": "Leather Boots",
+      "item_type": "Boots",
+      "ac": 0,
+      "sell_price": 1,
+      "buy_price": 1,
+      "minimum_level": 1,
+      "a_an": "a pair of"
+    },
+    "ElvenBoots": {
+      "id": "ElvenBoots",
+      "base": "Boots",
+      "name": "Elven Boots",
+      "item_type": "Boots",
+      "ac": 1,
+      "sell_price": 30,
+      "buy_price": 50,
+      "minimum_level": 1,
+      "a_an": "a pair of"
+    },
+    "AncestralFootsteps": {
+      "id": "AncestralFootsteps",
+      "base": "Boots",
+      "name": "Ancestral Footsteps",
+      "item_type": "Boots",
+      "ac": 2,
+      "sell_price": 300,
+      "buy_price": 500,
+      "minimum_level": 10,
+      "a_an": "a pair of"
+    },
+    "CanvasCloak": {
+      "id": "CanvasCloak",
+      "base": "Cloak",
+      "name": "Canvas Cloak",
+      "item_type": "Cloaks",
+      "stealth": 0,
+      "sell_price": 1,
+      "buy_price": 0,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "ElvenCloak": {
+      "id": "ElvenCloak",
+      "base": "Cloak",
+      "name": "Elven Cloak",
+      "item_type": "Cloaks",
+      "stealth": 1,
+      "sell_price": 25,
+      "buy_price": 50,
+      "minimum_level": 1,
+      "a_an": "an"
+    },
+    "Elixir": {
+      "id": "Elixir",
+      "base": "Elixir",
+      "name": "Clarifying Elixir",
+      "item_type": "Elixirs",
+      "uses": 0,
+      "buy_price": 50,
+      "sell_price": 20,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "Antidote": {
+      "id": "Antidote",
+      "base": "Antidote",
+      "name": "Vial of Antidote",
+      "item_type": "Antidotes",
+      "uses": 0,
+      "buy_price": 50,
+      "sell_price": 20,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "HealingPotion": {
+      "id": "HealingPotion",
+      "base": "Healing",
+      "name": "Potion of Healing",
+      "item_type": "Healing",
+      "heal_points": 0,
+      "buy_price": 50,
+      "sell_price": 20,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "StrengthPotion": {
+      "id": "StrengthPotion",
+      "base": "StrengthPotion",
+      "name": "Potion of Strength",
+      "item_type": "Potions of Strength",
+      "duration": 5,
+      "buy_price": 50,
+      "sell_price": 20,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "TownPortalImplements": {
+      "id": "TownPortalImplements",
+      "base": "TownPortalImplements",
+      "name": "Scroll of Town Portal",
+      "item_type": "Town Portal Implements",
+      "protect": 1,
+      "sell_price": 25,
+      "buy_price": 50,
+      "minimum_level": 1,
+      "uses": 1,
+      "a_an": "a"
+    },
+    "DefaultRingOfRegeneration": {
+      "id": "DefaultRingOfRegeneration",
+      "base": "Regeneration",
+      "name": "No Ring of Regeneration",
+      "item_type": "Rings of Regeneration",
+      "regenerate": 0,
+      "sell_price": 10000,
+      "buy_price": 10000,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "RingOfRegeneration": {
+      "id": "RingOfRegeneration",
+      "base": "Regeneration",
+      "name": "Ring of Regeneration",
+      "item_type": "Rings of Regeneration",
+      "regenerate": 1,
+      "sell_price": 10000,
+      "buy_price": 10000,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "DefaultRingOfProtection": {
+      "id": "DefaultRingOfProtection",
+      "base": "Protection",
+      "name": "No Ring of Protection",
+      "item_type": "Rings of Protection",
+      "protect": 0,
+      "sell_price": 10000,
+      "buy_price": 10000,
+      "minimum_level": 1,
+      "a_an": "a"
+    },
+    "RingOfProtection": {
+      "id": "RingOfProtection",
+      "base": "Protection",
+      "name": "Ring of Protection",
+      "item_type": "Rings of Protection",
+      "protect": 1,
+      "sell_price": 10000,
+      "buy_price": 10000,
+      "minimum_level": 1,
+      "a_an": "a"
+    }
+  }
+}

@@ -53,7 +53,8 @@
     "cutscene.title_splash": "assets/cutscenes/title_splash.png",
     "cutscene.first_descent": "assets/cutscenes/first_descent.png",
     "cutscene.victory": "assets/cutscenes/victory.png",
-    "cutscene.town_fieldenberg": "assets/cutscenes/town_fieldenberg.png"
+    "cutscene.town_fieldenberg": "assets/cutscenes/town_fieldenberg.png",
+    "cutscene.gnarled_oaks": "assets/cutscenes/gnarled_oaks_forest.png"
   },
   "voice_dir": "assets/voice"
 }

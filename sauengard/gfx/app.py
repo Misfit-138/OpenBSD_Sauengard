@@ -63,6 +63,7 @@ class SauengardApp:
         self.step_cooldown: float = 0.0
         self.viewport: pygame.Rect = pygame.Rect(420, 44, width - 420, height - 110)
         self.floating_fx: list[dict[str, Any]] = []
+        self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
 
     def toggle_fullscreen(self) -> None:
         """Toggle seamlessly between Fullscreen and Resizable Windowed mode (F11 / Alt+Enter)."""
@@ -102,6 +103,7 @@ class SauengardApp:
             self.engine.save_current_game()
         self.audio.stop_voice()
         self.audio.stop_music()
+        self._delayed_audio.clear()
         self.engine.mode = GameMode.TITLE
         self.engine.player = None
         self.engine.floor = None
@@ -120,11 +122,18 @@ class SauengardApp:
     def _consume_result(self, res: StepResult) -> None:
         """Process audio cues, floating combat VFX, and path cancellations from a StepResult."""
         fx_index = 0
+        sfx_index = 0
         p_tile = (self.engine.player.x, self.engine.player.y) if self.engine.player else (0, 0)
         m_tile = self.engine.last_combat_tile or p_tile
         for ev in res.events:
             if isinstance(ev, AudioEvent):
-                self.audio.handle_event(ev)
+                if ev.channel == "sfx" and sfx_index > 0:
+                    # Stagger subsequent combat SFX (e.g. enemy counterattack / victory stinger) cleanly
+                    self._delayed_audio.append([0.38 * sfx_index, ev])
+                else:
+                    self.audio.handle_event(ev)
+                if ev.channel == "sfx":
+                    sfx_index += 1
             elif isinstance(ev, CombatFxEvent):
                 # Snapshot exact world tile NOW so even a killing blow (after active_monster clears)
                 # floats up from the slain monster's actual tile rather than the player!
@@ -152,8 +161,19 @@ class SauengardApp:
         self.hud.log_scroll_offset = 0
 
     def update(self, dt: float) -> None:
-        """Advance smooth interpolation, queued 4-way A* walking, and floating VFX."""
+        """Advance smooth interpolation, queued 4-way A* walking, staggered SFX, and floating VFX."""
         self.renderer.update(self.engine, dt)
+
+        # Fire staggered turn-based combat SFX cleanly in sequence
+        if self._delayed_audio:
+            remaining: list[list[Any]] = []
+            for item in self._delayed_audio:
+                item[0] -= dt
+                if item[0] <= 0.0:
+                    self.audio.handle_event(item[1])
+                else:
+                    remaining.append(item)
+            self._delayed_audio = remaining
 
         # Update floating damage/heal numbers
         if self.floating_fx:
@@ -510,6 +530,11 @@ class SauengardApp:
                 else:
                     # Non-cancelable prompts (e.g. Death Saves) still allow opening the Expedition Menu
                     self._dispatch_button("toggle_system_menu")
+                return
+            if ev.key in (pygame.K_SPACE, pygame.K_RETURN) and len(self.engine.current_prompt.options) == 1:
+                only = self.engine.current_prompt.options[0]
+                if only.enabled:
+                    self._consume_result(self.engine.respond(only.key))
                 return
             if ev.unicode:
                 ch = ev.unicode.lower()

@@ -257,6 +257,24 @@ class AssetManager:
             pygame.draw.circle(surf, (110, 245, 235), (cx, cy), ts // 3, 2)
             pygame.draw.circle(surf, (185, 125, 255), (cx, cy), ts // 5, 2)
 
+        elif prop_id == "shadow_unknown":
+            # Ambiguous shifting shadow in dim outer gloom — indistinguishable between monster, chest, throne, or altar
+            pygame.draw.ellipse(surf, (4, 4, 7, 175), (8, ts - 18, ts - 16, 13))
+            pygame.draw.circle(surf, (22, 20, 30, 145), (cx, cy + 2), ts // 3 + 1)
+            pts = [
+                (cx - 12, ts - 12),
+                (cx - 10, cy - 4),
+                (cx - 4, 13),
+                (cx + 4, 13),
+                (cx + 10, cy - 3),
+                (cx + 12, ts - 12),
+            ]
+            pygame.draw.polygon(surf, (12, 11, 16, 235), pts)
+            pygame.draw.polygon(surf, (92, 88, 108, 185), pts, 2)
+            # Subtle pale-smoke '?' / shimmer wisp at the center of the gloom
+            pygame.draw.circle(surf, (155, 148, 172, 120), (cx, cy - 4), 4)
+            pygame.draw.circle(surf, (195, 188, 212, 150), (cx, cy - 4), 2)
+
         elif prop_id in ("encounter_deaf_one_1", "encounter_deaf_one_2", "encounter_sikira", "encounter_the_party"):
             # Distinct eerie pale-silver mist lantern sigil for friendly/mysterious NPCs (never looks like a monster!)
             pygame.draw.circle(surf, (140, 195, 225, 65), (cx, cy), ts // 3)

@@ -125,6 +125,9 @@ class GameEngine:
         # Live room/corridor banner text (displayed cleanly in HUD without spamming the Chronicle Log)
         self.current_location_note: str = ""
 
+        # OSR distant-shadow Perception cache: (floor_key, x, y) -> True if identified, False if still shadowed
+        self._perception_rolls: dict[tuple[str, int, int], bool] = {}
+
         # Persistent recent adventure log (last 200 entries)
         self.log_history: list[LogEvent] = []
 
@@ -254,16 +257,59 @@ class GameEngine:
     def _update_fov(self) -> None:
         if self.player is None or self.floor is None:
             return
-        _, biome_cfg = self.data.biome_for_floor(self.floor.level, in_pit=self.floor.is_pit)
+        p = self.player
+        floor = self.floor
+        _, biome_cfg = self.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
         radius = int(biome_cfg["torch_radius"])
-        self.visible_tiles = compute_fov(self.floor, (self.player.x, self.player.y), radius)
+        self.visible_tiles = compute_fov(floor, (p.x, p.y), radius)
 
         # Persist explored tiles (remembered fog-of-war) except in uncharted pits
-        if not self.floor.is_pit:
-            fkey = self.floor.floor_key
-            existing = {tuple(pt) for pt in self.player.explored_tiles.get(fkey, [])}
+        fkey = floor.floor_key
+        if not floor.is_pit:
+            existing = {tuple(pt) for pt in p.explored_tiles.get(fkey, [])}
             existing.update(self.visible_tiles)
-            self.player.explored_tiles[fkey] = [[tx, ty] for tx, ty in sorted(existing)]
+            p.explored_tiles[fkey] = [[tx, ty] for tx, ty in sorted(existing)]
+
+        # Fair OSR Distant Shadow Perception: objects at distance >= dim_distance get ONE
+        # 1d20 + WIS_mod + INT_mod//2 check against DC (10 + 3*(dist-2) + depth + pit).
+        # Closing within 2 tiles always reveals clearly in close torchlight.
+        pcfg = self.data.rules.get("osr_perception", {})
+        dim_dist = int(pcfg.get("dim_distance", 3))
+        base_dc = int(pcfg.get("base_dc", 10))
+        dc_per_tile = int(pcfg.get("dc_per_tile_beyond_close", 3))
+        pit_pen = int(pcfg.get("pit_dc_penalty", 2)) if floor.is_pit else 0
+        depth_step = max(1, int(pcfg.get("depth_step_floors", 5)))
+        max_depth_pen = int(pcfg.get("max_depth_dc_penalty", 3))
+        depth_pen = min(max_depth_pen, floor.level // depth_step)
+        perc_bonus = p.wisdom_modifier + (p.intelligence_modifier // 2)
+
+        poi_tiles: set[tuple[int, int]] = set(floor.guardians.keys())
+        for name, pos in floor.landmarks.items():
+            if name not in ("staircase", "pit_landing", "elevator_landing", "teleporter_landing"):
+                poi_tiles.add(pos)
+
+        for tx, ty in poi_tiles:
+            if (tx, ty) not in self.visible_tiles:
+                continue
+            dist = abs(tx - p.x) + abs(ty - p.y)
+            key = (fkey, tx, ty)
+            if dist < dim_dist:
+                self._perception_rolls[key] = True
+            elif key not in self._perception_rolls:
+                roll = self.rng.d20()
+                dc = base_dc + max(1, dist - (dim_dist - 1)) * dc_per_tile + depth_pen + pit_pen
+                self._perception_rolls[key] = (roll == 20) or (roll != 1 and (roll + perc_bonus) >= dc)
+
+    def is_tile_identified(self, tx: int, ty: int) -> bool:
+        """Return True if an object at (tx, ty) is clearly identified vs an ambiguous distant shadow."""
+        if self.player is None or self.floor is None:
+            return True
+        pcfg = self.data.rules.get("osr_perception", {})
+        dim_dist = int(pcfg.get("dim_distance", 3))
+        dist = abs(tx - self.player.x) + abs(ty - self.player.y)
+        if dist < dim_dist:
+            return True
+        return self._perception_rolls.get((self.floor.floor_key, tx, ty), False)
 
     def explored_set(self) -> set[tuple[int, int]]:
         """Return explored (memory) tiles for the current floor."""
@@ -308,6 +354,7 @@ class GameEngine:
         self.current_cutscene = None
         self._cutscene_queue.clear()
         self._post_prompt_queue.clear()
+        self._perception_rolls.clear()
         self.log_history.clear()
 
         # Prepare Level 1 staircase start coordinates
@@ -334,6 +381,7 @@ class GameEngine:
         self.current_cutscene = None
         self._cutscene_queue.clear()
         self._post_prompt_queue.clear()
+        self._perception_rolls.clear()
         self.log_history.clear()
         self._load_current_floor()
 
@@ -1828,37 +1876,21 @@ class GameEngine:
         if self.active_guardian_pos is not None:
             self._mark_guardian_cleared(self.active_guardian_pos)
 
-        # XP & Gold & Level Up
+        # XP & Gold & Level Up (recorded immediately, with augmentation & spoils segmented after Victory pause)
         gold_award = m.gold if grant_loot else 0
         aug_points, lvl_logs = apply_xp_and_level_up(self.data, p, m.experience_award, gold_award, self.rng)
         events.extend(lvl_logs)
-        if aug_points > 0:
-            self._queue_augmentation(aug_points)
-
-        # Loot drops (normal + optional OSR room bonus chest)
-        if grant_loot:
-            lcfg = self.data.rules["loot"]
-            if m.is_boss:
-                if self.rng.d20() >= int(lcfg["boss_chest_dc"]):
-                    events.extend(self._open_treasure_chest(quantum=False))
-                drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["boss_loot_dc"]))
-                events.extend(self._process_loot_items(drops))
-            else:
-                if self.rng.d20() >= int(lcfg["regular_chest_dc"]):
-                    events.extend(self._open_treasure_chest(quantum=False))
-                else:
-                    drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["regular_loot_dc"]))
-                    events.extend(self._process_loot_items(drops))
-            if bonus_chest:
-                events.append(LogEvent("The slain guardian was hoarding a chest in this chamber!", "loot"))
-                events.extend(self._open_treasure_chest(quantum=False))
 
         # Boss clues on exit bosses at milestone depths (or any exit boss if still missing)
+        clue_events: list[LogEvent] = []
         if m.boss_kind == "exit":
-            events.extend(self._award_boss_clue())
+            clue_events = self._award_boss_clue()
+            events.extend(clue_events)
 
-        # Clear encounter & restore dungeon music
+        # Clear encounter state & capture victory metadata for the segmented Victory pause
         was_boss = m.is_boss
+        slain_name = m.display_name
+        xp_award = m.experience_award
         self.active_monster = None
         self.active_guardian_pos = None
         self.active_guardian_bonus_chest = False
@@ -1880,15 +1912,71 @@ class GameEngine:
             events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_victory_mode()))
             return events
 
-        self.mode = GameMode.EXPLORING
+        # Play distinct victory stinger (or gong for bosses) and restore exploration theme
         if was_boss:
             events.append(AudioEvent("sfx", "gong", loop=False))
             events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
+        else:
+            events.append(AudioEvent("sfx", "victory_stinger", loop=False))
 
-        # If a guardian/ambush interrupted stepping onto a landmark (NPC, chest, altar), trigger it now!
-        if self.floor is not None and not is_queen:
-            lm_events, _ = self._handle_landmarks(self.floor, p.x, p.y)
-            events.extend(lm_events)
+        # Segmented Turn-Based Pacing: show a clean Victory pause BEFORE spoils/level-up/landmarks pop up!
+        summary_lines = [
+            f"You have vanquished {slain_name}!",
+            "",
+            f"Experience Gained: +{xp_award} XP",
+        ]
+        if gold_award > 0:
+            summary_lines.append(f"Gold Recovered: +{gold_award} GP")
+        for lg in lvl_logs:
+            if "LEVEL UP" in lg.text.upper() or "level" in lg.text.lower():
+                summary_lines.append("")
+                summary_lines.append(lg.text)
+                break
+        if bonus_chest:
+            summary_lines.append("")
+            summary_lines.append("A shadowed chest glints where the fallen guardian stood.")
+        if clue_events:
+            summary_lines.append("")
+            summary_lines.append(clue_events[0].text)
+
+        btn_label = "Inspect Spoils & Continue" if (grant_loot or aug_points > 0 or bonus_chest) else "Continue Exploring"
+        victory_prompt = PendingPrompt(
+            kind="combat_victory",
+            title=f"{slain_name} Slain!",
+            body="\n".join(summary_lines),
+            options=[PromptOption("c", btn_label)],
+            allow_cancel=True,
+        )
+
+        def _after_victory(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.EXPLORING)
+            after_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+            if aug_points > 0:
+                self._queue_augmentation(aug_points)
+            if grant_loot:
+                lcfg = self.data.rules["loot"]
+                if was_boss:
+                    if self.rng.d20() >= int(lcfg["boss_chest_dc"]):
+                        after_events.extend(self._open_treasure_chest(quantum=False))
+                    drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["boss_loot_dc"]))
+                    after_events.extend(self._process_loot_items(drops))
+                else:
+                    if self.rng.d20() >= int(lcfg["regular_chest_dc"]):
+                        after_events.extend(self._open_treasure_chest(quantum=False))
+                    else:
+                        drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["regular_loot_dc"]))
+                        after_events.extend(self._process_loot_items(drops))
+                if bonus_chest:
+                    after_events.append(LogEvent("The slain guardian was hoarding a chest in this chamber!", "loot"))
+                    after_events.extend(self._open_treasure_chest(quantum=False))
+
+            # If a guardian/ambush interrupted stepping onto a landmark (NPC, chest, altar), trigger it now!
+            if self.floor is not None:
+                lm_events, _ = self._handle_landmarks(self.floor, p.x, p.y)
+                after_events.extend(lm_events)
+            return after_events
+
+        self._set_prompt(victory_prompt, _after_victory, return_mode=GameMode.EXPLORING)
         return events
 
     def _enter_victory_mode(self) -> list[LogEvent]:

@@ -218,23 +218,35 @@ class DungeonRenderer:
                 if tag in discovered or (lx, ly) not in visible:
                     continue
                 sx, sy = self.tile_to_screen(viewport, lx, ly)
-                surface.blit(self.assets.get_entity("boss"), (sx, sy))
+                if engine.is_tile_identified(lx, ly):
+                    surface.blit(self.assets.get_entity("boss"), (sx, sy))
+                else:
+                    shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
+                    surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
                 continue
 
             sx, sy = self.tile_to_screen(viewport, lx, ly)
-            prop_surf = self.assets.get_prop(lkey)
-            surface.blit(prop_surf, (sx, sy))
+            if lkey == "staircase" or engine.is_tile_identified(lx, ly):
+                prop_surf = self.assets.get_prop(lkey)
+                surface.blit(prop_surf, (sx, sy))
+            else:
+                shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
+                surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
             if (lx, ly) not in visible:
                 surface.blit(dim_overlay, (sx, sy))
 
-        # 4. Draw Visible OSR Stocked Room Guardians (skip the active combat guardian so it is never drawn twice!)
+        # 4. Draw Visible OSR Stocked Room Guardians (skip active combat guardian; distant unidentified guardians render as ambiguous shadow!)
         active_gpos = engine.active_guardian_pos if engine.mode == GameMode.COMBAT else None
         for (gx, gy), ginfo in floor.guardians.items():
             if (gx, gy) not in visible or (gx, gy) == active_gpos:
                 continue
             sx, sy = self.tile_to_screen(viewport, gx, gy)
-            bob = int(round(math.sin(self._time * 3.5 + gx) * 2))
-            surface.blit(self.assets.get_entity("guardian"), (sx, sy + bob))
+            if engine.is_tile_identified(gx, gy):
+                bob = int(round(math.sin(self._time * 3.5 + gx) * 2))
+                surface.blit(self.assets.get_entity("guardian"), (sx, sy + bob))
+            else:
+                shimmer = int(round(math.sin(self._time * 2.4 + gx) * 1))
+                surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
 
         # 5. Draw Player & Active Allies & Single Active Combat Monster
         psx, psy = self.tile_to_screen(viewport, self.visual_x, self.visual_y)

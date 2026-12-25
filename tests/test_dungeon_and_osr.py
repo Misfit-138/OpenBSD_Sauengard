@@ -154,3 +154,27 @@ def test_pit_passages_prose_and_iron_cage_prompt() -> None:
     assert engine.player.in_a_pit is False
     assert engine.floor is not None and not engine.floor.is_pit
 
+
+def test_osr_distant_shadow_perception_rolls_once_and_reveals_close() -> None:
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=99))
+    engine.new_game("Watcher", world_seed=99, skip_intro=True)
+    engine.enter_dungeon()
+    engine.dismiss_cutscene()
+    assert engine.player is not None and engine.floor is not None
+
+    # Place a guardian 3 tiles north of (6, 17) -> (6, 14) with low WIS/INT so Perception fails cleanly
+    engine.player.wisdom = 6
+    engine.player.intelligence = 6
+    engine.player.x, engine.player.y = 6, 17
+    target = (6, 14)
+    engine.floor.guardians[target] = {"room_id": 99, "kind": "regular", "bonus_chest": False}
+    engine._perception_rolls[(engine.floor.floor_key, target[0], target[1])] = False
+    assert engine.is_tile_identified(*target) is False, "Failed distant Perception must stay shadowed at 3 tiles"
+
+    # Stepping closer to (6, 16) brings distance to 2 tiles -> close torchlight automatically reveals it!
+    engine.player.x, engine.player.y = 6, 16
+    engine._update_fov()
+    assert engine.is_tile_identified(*target) is True, "Objects within 2 tiles must always resolve in close torchlight"
+
+

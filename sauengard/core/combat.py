@@ -16,7 +16,7 @@ from typing import Any
 
 from sauengard.core.data_loader import GameData
 from sauengard.core.dice import DiceRoller
-from sauengard.core.events import CombatFxEvent, LogEvent
+from sauengard.core.events import AudioEvent, CombatFxEvent, LogEvent
 from sauengard.core.models import Ally, Item, MonsterInstance, PlayerState
 from sauengard.core.spells import cast_vozzbozz_spell
 
@@ -275,9 +275,9 @@ def player_melee(
     player: PlayerState,
     monster: MonsterInstance,
     rng: DiceRoller,
-) -> tuple[int, list[LogEvent | CombatFxEvent]]:
+) -> tuple[int, list[LogEvent | AudioEvent | CombatFxEvent]]:
     """Resolve player melee attack (exact DEX-to-hit, crit margin >= 10, Lv5 extra attack)."""
-    events: list[LogEvent | CombatFxEvent] = []
+    events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if player.quantum_strength_effect:
         str_mult = 2.0
     elif player.potion_of_strength_effect:
@@ -287,6 +287,7 @@ def player_melee(
 
     roll = rng.d20()
     if roll == 1:
+        events.append(AudioEvent("sfx", "sword_miss", loop=False))
         events.append(LogEvent("You swing wildly (natural 1) and miss!", "combat"))
         events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS"))
         return 0, events
@@ -300,6 +301,7 @@ def player_melee(
         dmg = math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus) * str_mult)
         dmg = max(1, dmg)
         crit_str = "CRITICAL HIT! " if is_crit else ""
+        events.append(AudioEvent("sfx", "sword_crit" if is_crit else "sword_hit", loop=False))
         events.append(
             LogEvent(
                 f"{crit_str}You strike the {monster.display_name} with your {player.wielded_weapon.name} "
@@ -317,6 +319,7 @@ def player_melee(
         if roll2 == 20 or total2 >= monster.armor_class:
             dmg_roll = rng.roll(player.level, player.hit_dice)
             dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus) * str_mult))
+            events.append(AudioEvent("sfx", "sword_hit", loop=False))
             events.append(
                 LogEvent(
                     f"Your first swing misses, but your Extra Attack lands ({total2} vs AC {monster.armor_class}) for {dmg} damage!",
@@ -326,6 +329,7 @@ def player_melee(
             events.append(CombatFxEvent("damage", "monster", dmg, (235, 110, 80), f"-{dmg}"))
             return dmg, events
 
+    events.append(AudioEvent("sfx", "sword_miss", loop=False))
     events.append(LogEvent(f"Your strike misses the {monster.display_name} ({total} vs AC {monster.armor_class}).", "combat"))
     events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS"))
     return 0, events
@@ -471,11 +475,12 @@ def monster_turn_vs_player(
     return events
 
 
-def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | CombatFxEvent]:
-    events: list[LogEvent | CombatFxEvent] = []
+def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)
     roll = rng.d20()
     if roll == 1:
+        events.append(AudioEvent("sfx", "sword_miss", loop=False))
         events.append(LogEvent(f"The {monster.display_name} lunges awkwardly (nat 1) and you easily block.", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "BLOCKED"))
         return events
@@ -492,13 +497,16 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
         if dmg > 0:
             player.hit_points -= dmg
             crit_txt = "CRITICAL HIT! " if is_crit else ""
+            events.append(AudioEvent("sfx", "monster_hit", loop=False))
             if phrase:
                 events.append(LogEvent(phrase, "combat"))
             events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
             events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}"))
         else:
+            events.append(AudioEvent("sfx", "sword_hit", loop=False))
             events.append(LogEvent(f"The {monster.display_name} strikes, but your armor absorbs the blow!", "combat"))
     else:
+        events.append(AudioEvent("sfx", "sword_miss", loop=False))
         events.append(LogEvent(f"The {monster.display_name} misses you ({total} vs AC {player.armor_class}).", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "MISS"))
     return events

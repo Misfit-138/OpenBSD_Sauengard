@@ -86,6 +86,15 @@
     "noise_check_die": 6,
     "stealth_awareness_dc": 12
   },
+  "osr_perception": {
+    "_notes": "Ambiguous shadow sighting in outer gloom (distance >= dim_distance). Roll 1d20 + WIS_mod + INT_mod//2 vs DC.",
+    "dim_distance": 3,
+    "base_dc": 10,
+    "dc_per_tile_beyond_close": 3,
+    "pit_dc_penalty": 2,
+    "depth_step_floors": 5,
+    "max_depth_dc_penalty": 3
+  },
   "audio_tracks": {
     "town": "town_(tavern)_loop_by_alexander_nakarada.wav",
     "tavern": "silvermansound_the medieval_banquet.wav",
@@ -98,6 +107,11 @@
     "queen_confrontation": "queen_confrontation.wav",
     "final_victory": "final_victory.wav",
     "sad_cello": "sad_cello_darren_curtis.wav",
-    "gong": "gong.wav"
+    "gong": "gong.wav",
+    "sword_hit": "assets/sfx/sword_hit.wav",
+    "sword_crit": "assets/sfx/sword_crit.wav",
+    "sword_miss": "assets/sfx/sword_miss.wav",
+    "monster_hit": "assets/sfx/monster_hit.wav",
+    "victory_stinger": "assets/sfx/victory_stinger.wav"
   }
 }

@@ -23,11 +23,13 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
     app = SauengardApp(width=1280, height=760, engine=engine)
 
     try:
-        # 1. Title screen + loaded grimdark artwork (including Town gnarled trees!)
+        # 1. Title screen + loaded grimdark artwork (including medieval Town, First Descent conifers, & preserved gnarled oaks!)
         assert app.assets.get_artwork("cutscene.title_splash", 800, 500) is not None
         assert app.assets.get_artwork("cutscene.grim_reaper", 400, 500) is not None
         assert app.assets.get_artwork("cutscene.queen_throne", 400, 500) is not None
         assert app.assets.get_artwork("cutscene.town_fieldenberg", 800, 500) is not None
+        assert app.assets.get_artwork("cutscene.first_descent", 500, 650) is not None
+        assert app.assets.get_artwork("cutscene.gnarled_oaks", 800, 500) is not None
         assert app.assets.get_artwork("portrait.sikira", 300, 400) is not None
         app.render_frame()
 

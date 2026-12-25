@@ -93,11 +93,11 @@ class AudioManager:
             pass
 
     def play_sfx(self, track_id: str) -> None:
-        """Play a one-shot sound effect if not muted."""
+        """Play a one-shot sound effect if not muted (supports both sound/ and assets/sfx/ paths)."""
         if not self._ready or self.muted:
             return
         filename = self.tracks.get(track_id, track_id)
-        path = self.sound_dir / filename
+        path = self.data.root / filename if ("/" in filename or "\\" in filename) else self.sound_dir / filename
         if not _is_valid_audio_file(path):
             return
         snd = self._sfx_cache.get(track_id)

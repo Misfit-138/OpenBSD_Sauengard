@@ -371,16 +371,16 @@ class SauengardApp:
                 self.show_automap = not self.show_automap
             elif ev.key in (pygame.K_w, pygame.K_UP):
                 self.path_queue.clear()
-                self._consume_result(self.engine.move("n"))
+                self._consume_result(self.engine.move("north"))
             elif ev.key in (pygame.K_s, pygame.K_DOWN):
                 self.path_queue.clear()
-                self._consume_result(self.engine.move("s"))
+                self._consume_result(self.engine.move("south"))
             elif ev.key in (pygame.K_a, pygame.K_LEFT):
                 self.path_queue.clear()
-                self._consume_result(self.engine.move("w"))
+                self._consume_result(self.engine.move("west"))
             elif ev.key in (pygame.K_d, pygame.K_RIGHT):
                 self.path_queue.clear()
-                self._consume_result(self.engine.move("e"))
+                self._consume_result(self.engine.move("east"))
             elif ev.key == pygame.K_SPACE:
                 self.path_queue.clear()
                 self._consume_result(self.engine.wait_turn())

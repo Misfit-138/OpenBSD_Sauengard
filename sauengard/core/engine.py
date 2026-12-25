@@ -50,14 +50,15 @@ from sauengard.core.models import Item, MonsterInstance, PACK_CATEGORIES, Player
 from sauengard.core.save_load import load_game, save_game
 from sauengard.core.spells import cast_player_spell
 
-# Strictly 4-way cardinal movement deltas (NO diagonals — Telengard / Eye of the Beholder style)
+# Strictly 4-way cardinal compass directions (NO diagonals, NO WASD key collision)
+# Keyboard/UI layers translate WASD -> north/south/west/east before calling engine.move().
 DIR_DELTAS: dict[str, tuple[int, int]] = {
     "n": (0, -1),
-    "w": (0, -1),  # WASD alias
+    "north": (0, -1),
     "s": (0, 1),
-    "a": (-1, 0),  # WASD alias
+    "south": (0, 1),
+    "w": (-1, 0),
     "west": (-1, 0),
-    "d": (1, 0),   # WASD alias
     "e": (1, 0),
     "east": (1, 0),
 }

@@ -55,10 +55,18 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         app.update(0.016)
         app.render_frame()
 
-        # 5. Strictly 4-way WASD movement + 4-way A* path queueing
+        # 5. Strictly 4-way WASD movement (verify all 4 directions including West at (9, 10) -> (8, 10)!)
         start_pos = (engine.player.x, engine.player.y)
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_w, unicode="w"))
         assert (engine.player.x, engine.player.y) == (start_pos[0], start_pos[1] - 1)
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_s, unicode="s"))
+        assert (engine.player.x, engine.player.y) == start_pos
+        # Test exact reported tile (9, 10) going West with A / Left Arrow
+        engine.player.x, engine.player.y = 9, 10
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_a, unicode="a"))
+        assert (engine.player.x, engine.player.y) == (8, 10)
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d"))
+        assert (engine.player.x, engine.player.y) == (9, 10)
         app.update(0.05)
         app.render_frame()
 

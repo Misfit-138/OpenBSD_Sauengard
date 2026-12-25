@@ -104,8 +104,14 @@ def run_cli() -> None:
             cmd = input("[Dungeon] Move (W/A/S/D) (Q)uantum (H/G/V/C/P) (I)nv (Stay) (Quit): ").strip().lower()
             if cmd == "quit":
                 break
-            if cmd in ("w", "a", "s", "d", "n", "e"):
-                _print_events(engine.move(cmd))
+            wasd_map = {
+                "w": "north", "north": "north", "n": "north",
+                "s": "south", "south": "south",
+                "a": "west", "west": "west",
+                "d": "east", "east": "east", "e": "east",
+            }
+            if cmd in wasd_map:
+                _print_events(engine.move(wasd_map[cmd]))
             elif cmd == "stay":
                 _print_events(engine.wait_turn())
             elif cmd in ("h", "g", "v", "c", "p"):

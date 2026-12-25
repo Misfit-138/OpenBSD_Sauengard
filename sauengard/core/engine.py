@@ -991,18 +991,54 @@ class GameEngine:
                 tag = "deaf_one_1"
                 if tag not in p.discovered_interactives:
                     p.discovered_interactives.append(tag)
+                    orient = self.rng.choice(("north", "south", "east", "west"))
+                    tpl = self.data.lore_data["cutscenes"]["deaf_one_1"]["dialogue"]
+                    body = tpl.format(
+                        orientation=orient,
+                        weapon_name=p.wielded_weapon.name,
+                        player_name=p.name,
+                    )
                     if p.hit_points < p.maximum_hit_points:
+                        events.append(LogEvent("The remnants of the low-lying fog pulse with Weirdness...", "quantum"))
                         events.extend(self._apply_heal_event())
-                    events.extend(self._queue_cutscene("deaf_one_1", after=lambda: [AudioEvent("music", "dungeon", loop=True)]))
+                    events.extend(
+                        self._queue_cutscene(
+                            "deaf_one_1",
+                            custom_body=body,
+                            after=lambda: [AudioEvent("music", "dungeon", loop=True)],
+                        )
+                    )
                     triggered = True
 
             elif key == "encounter_deaf_one_2":
                 tag = "deaf_one_2"
                 if tag not in p.discovered_interactives:
                     p.discovered_interactives.append(tag)
+                    orient = self.rng.choice(("north", "south", "east", "west"))
+                    ally_reaction = (
+                        "With nearly perfectly synchronized actions, your allies ready themselves toward the perceived threat, "
+                        "as Deaf One remains perfectly still, relaxed, and disaffected.\n"
+                        "'Peace, my friends! Peace!' you cry out, gesturing to the party to calm themselves. 'He is not an enemy!'\n"
+                        "Deaf One nods, and you detect the hint of a smile forming on his gray flesh.\n\n"
+                        if len(p.active_allies()) > 1
+                        else ""
+                    )
+                    tpl = self.data.lore_data["cutscenes"]["deaf_one_2"]["dialogue"]
+                    body = tpl.format(
+                        orientation=orient,
+                        ally_reaction=ally_reaction,
+                        player_name=p.name,
+                    )
                     if p.hit_points < p.maximum_hit_points:
+                        events.append(LogEvent("The remnants of the low-lying fog pulse with Weirdness...", "quantum"))
                         events.extend(self._apply_heal_event())
-                    events.append(LogEvent("The Deaf One materializes in pale mist along the Long Hallway and restores your vitality.", "lore"))
+                    events.extend(
+                        self._queue_cutscene(
+                            "deaf_one_2",
+                            custom_body=body,
+                            after=lambda: [AudioEvent("music", "dungeon", loop=True)],
+                        )
+                    )
                     triggered = True
 
             elif key == "encounter_sikira":
@@ -1010,8 +1046,25 @@ class GameEngine:
                 if tag not in p.discovered_interactives:
                     p.discovered_interactives.append(tag)
                     p.sikira_ally = True
+                    tier = str(min(20, max(1, p.level + 1)))
+                    foe_id = self.rng.choice(self.data.monsters_data["challenge_table"][tier])
+                    foe_name = self.data.monsters[foe_id]["name"]
+                    flank = self.rng.choice(("left", "right", "rear"))
+                    tpl = self.data.lore_data["cutscenes"]["sikira_join"]["dialogue"]
+                    body = tpl.format(
+                        monster_name=foe_name,
+                        weapon_name=p.wielded_weapon.name,
+                        flank=flank,
+                        player_name=p.name,
+                    )
                     events.append(LogEvent("Si'Kira, Child of the Waning Moon, joins your quest!", "lore"))
-                    events.extend(self._queue_cutscene("sikira_join", after=lambda: [AudioEvent("music", "dungeon", loop=True)]))
+                    events.extend(
+                        self._queue_cutscene(
+                            "sikira_join",
+                            custom_body=body,
+                            after=lambda: [AudioEvent("music", "dungeon", loop=True)],
+                        )
+                    )
                     triggered = True
 
             elif key == "encounter_the_party":
@@ -1783,6 +1836,11 @@ class GameEngine:
         if was_boss:
             events.append(AudioEvent("sfx", "gong", loop=False))
             events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
+
+        # If a guardian/ambush interrupted stepping onto a landmark (NPC, chest, altar), trigger it now!
+        if self.floor is not None and not is_queen:
+            lm_events, _ = self._handle_landmarks(self.floor, p.x, p.y)
+            events.extend(lm_events)
         return events
 
     def _enter_victory_mode(self) -> list[LogEvent]:

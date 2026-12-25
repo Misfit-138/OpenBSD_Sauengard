@@ -183,11 +183,16 @@ def _load_handcrafted_floor(
                 rm.stock_type = "empty"
                 floor.rooms.append(rm)
                 continue
-            # 1d6 OSR room stocking
+            # 1d6 OSR room stocking (keep guardians off & away from story NPC tiles like Deaf One at 7,14!)
             roll = rng.randint(1, 6)
             if roll <= 3:
-                gx, gy = rm.center
-                if floor.is_walkable(gx, gy) and not floor.landmark_at(gx, gy):
+                gx, gy = rm.x, rm.y  # top-left corner of room stays clear of corridor choke points
+                story_tiles = [
+                    pos for k, pos in floor.landmarks.items()
+                    if k.startswith("encounter_") or k in ("staircase", "exit")
+                ]
+                too_close = any(abs(gx - sx) + abs(gy - sy) <= 1 for sx, sy in story_tiles)
+                if floor.is_walkable(gx, gy) and not floor.landmark_at(gx, gy) and not too_close:
                     rm.has_guardian = True
                     rm.guardian_pos = (gx, gy)
                     floor.guardians[(gx, gy)] = {

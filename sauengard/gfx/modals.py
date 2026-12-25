@@ -412,25 +412,28 @@ class ModalRenderer:
             text_x = ar.right + 26
             text_w = box.right - text_x - 26
 
-        # Scrollable lore text (skip raw ASCII blocks if high-res portrait art is already shown!)
+        # Only replace raw ASCII death banner with grimdark caption; preserve 100% of NPC/story dialogue!
         body_text = cutscene.body
-        if art is not None and cutscene.cutscene_id in ("death", "sikira_join", "deaf_one_1"):
-            # Show atmospheric caption alongside generated dark art instead of raw ASCII density chars
-            captions = {
-                "death": "The cold embrace of the Grim Reaper closes around your failing breath.\n\nYour expedition into the depths of Sauengard has ended.",
-                "sikira_join": "Pale as moonlight, crimson-eyed and blade drawn, Si'Kira — Child of the Waning Moon — binds her fate to yours.\n\nTogether you hunt Queen Jannbrielle the Wicked.",
-                "deaf_one_1": "Out of low-lying, pulsing fog steps the hooded apparition known as The Deaf One.\n\nHe speaks in Quantum riddles of uncertainty, healing your wounds before vanishing back into mist.",
-            }
-            body_text = captions.get(cutscene.cutscene_id, body_text)
+        if art is not None and cutscene.cutscene_id == "death":
+            body_text = (
+                "The cold embrace of the Grim Reaper closes around your failing breath.\n\n"
+                "Your expedition into the depths of Sauengard has ended."
+            )
 
         lines = wrap_text(body_text, self.fonts.body, text_w)
         line_h = 22
         max_lines = max(1, content_h // line_h)
-        self.cutscene_scroll = max(0, min(max(0, len(lines) - max_lines), self.cutscene_scroll))
+        max_scroll = max(0, len(lines) - max_lines)
+        self.cutscene_scroll = max(0, min(max_scroll, self.cutscene_scroll))
         ly = content_top
         for ln in lines[self.cutscene_scroll : self.cutscene_scroll + max_lines]:
             surface.blit(self.fonts.body.render(ln, True, TEXT_BONE), (text_x, ly))
             ly += line_h
+
+        if max_scroll > 0:
+            scroll_hint = f"Scroll: Mouse Wheel or Up/Down ({self.cutscene_scroll + 1}/{max_scroll + 1})"
+            sh_surf = self.fonts.small_bold.render(scroll_hint, True, TEXT_GOLD)
+            surface.blit(sh_surf, (box.right - sh_surf.get_width() - 24, box.bottom - 44))
 
         cont_btn = UIButton(
             pygame.Rect(box.centerx - 130, box.bottom - 52, 260, 38),

@@ -95,3 +95,25 @@ def test_osr_stocked_room_clears_permanently_after_victory() -> None:
         cleared_room_ids=set(engine.player.cleared_rooms[engine.floor.floor_key]),
     )
     assert gpos not in rebuilt.guardians
+
+
+def test_deaf_one_triggers_with_full_dialogue_at_7_14() -> None:
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=101))
+    engine.new_game("Jules", world_seed=101, skip_intro=True)
+    engine.enter_dungeon()
+    engine.dismiss_cutscene()
+    assert engine.floor is not None
+
+    # No guardian should sit right next to Deaf One at (7, 14)
+    for gx, gy in engine.floor.guardians:
+        assert abs(gx - 7) + abs(gy - 14) > 1
+
+    # Stepping onto (7, 14) from (7, 15) immediately opens Deaf One cutscene with full verbatim dialogue
+    engine.player.x, engine.player.y = 7, 15
+    res = engine.move("north")
+    assert res.mode == GameMode.CUTSCENE
+    assert res.cutscene is not None
+    assert "Though hearing, I hear in vain" in res.cutscene.body
+    assert "ontological, or epistemological" in res.cutscene.body
+    assert "Jules" in res.cutscene.body

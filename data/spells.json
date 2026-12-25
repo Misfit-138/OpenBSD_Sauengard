@@ -1,5 +1,5 @@
 {
-  "_notes": "All 29 Quantum Weirdness spells (Tiers 1-6) and Vozzbozz ally spells. Edit descriptions, VFX colors, or add new entries mapped to a handler in sauengard/core/spells.py.",
+  "_notes": "All 29 Quantum Wyrdness spells (Tiers 1-6) and Vozzbozz ally spells. Edit descriptions, VFX colors, or add new entries mapped to a handler in sauengard/core/spells.py.",
   "player_spells": [
     {
       "id": "quantum_missile",
@@ -26,7 +26,7 @@
       "living_only": true,
       "target": "WIS",
       "vfx_color": [150, 120, 220],
-      "description": "Your knowledge of Quantum Weirdness allows you to attempt to lull your enemy into a dream-like and utterly vulnerable state. Initial success based on Player Intelligence vs Enemy Wisdom. Final success depends on Enemy AC."
+      "description": "Your knowledge of Quantum Wyrdness allows you to attempt to lull your enemy into a dream-like and utterly vulnerable state. Initial success based on Player Intelligence vs Enemy Wisdom. Final success depends on Enemy AC."
     },
     {
       "id": "quantum_medicine",
@@ -66,7 +66,7 @@
       "undead_only": true,
       "target": "WIS",
       "vfx_color": [240, 230, 175],
-      "description": "Attempt to strike panic into the Undead by turning the very improbable forces responsible for their weird existence against them. Success based on Player Wisdom vs Enemy Wisdom."
+      "description": "Attempt to strike panic into the Undead by turning the very improbable forces responsible for their wyrd existence against them. Success based on Player Wisdom vs Enemy Wisdom."
     },
     {
       "id": "quantum_web",
@@ -92,7 +92,7 @@
       "tag": "Purify",
       "target": "SELF",
       "vfx_color": [120, 240, 200],
-      "description": "Works only when poisoned or necrotic, but once engaged, Quantum Weirdness at the molecular level purifies the flesh from these effects and also increases Hit Points."
+      "description": "Works only when poisoned or necrotic, but once engaged, Quantum Wyrdness at the molecular level purifies the flesh from these effects and also increases Hit Points."
     },
     {
       "id": "quantum_strength",
@@ -251,7 +251,7 @@
       "living_only": true,
       "target": "WIS",
       "vfx_color": [145, 70, 175],
-      "description": "Strike terror into the hearts of the living with Quantum Weirdness, sending them retreating. Success based on Player Wisdom vs Enemy Wisdom. (Undead are unbelieving.)"
+      "description": "Strike terror into the hearts of the living with Quantum Wyrdness, sending them retreating. Success based on Player Wisdom vs Enemy Wisdom. (Undead are unbelieving.)"
     },
     {
       "id": "finger_of_death",

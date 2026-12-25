@@ -1340,11 +1340,11 @@
       "quantum_attacks": [
         {
           "bonus": 2,
-          "phrase": "It releases weird quantum flames from its outstretched hand!!"
+          "phrase": "It releases wyrd quantum flames from its outstretched hand!!"
         },
         {
           "bonus": 2,
-          "phrase": "Weird electrical energies dance over its form as it unleashes a volley of flames and lightning from both of its outstretched hands!"
+          "phrase": "Wyrd electrical energies dance over its form as it unleashes a volley of flames and lightning from both of its outstretched hands!"
         },
         {
           "bonus": 2,
@@ -1356,7 +1356,7 @@
         },
         {
           "bonus": 3,
-          "phrase": "Crying out wildly, and thrusting its arms forward, it shoots the weirdness of entangled quantum flames and energies at you!"
+          "phrase": "Crying out wildly, and thrusting its arms forward, it shoots the wyrdness of entangled quantum flames and energies at you!"
         }
       ],
       "introduction": "You have encountered a Dark Elf Underling; A race that, in many ways, resembles other elves, yet, sinister, twisted and evil. Its chiseled, attractive face, and wiry, athletic frame belie its true nature.",
@@ -1807,11 +1807,11 @@
       "quantum_attacks": [
         {
           "bonus": 2,
-          "phrase": "He releases weird smouldering energies from his outstretched hand!!"
+          "phrase": "He releases wyrd smouldering energies from his outstretched hand!!"
         },
         {
           "bonus": 2,
-          "phrase": "Dark weaponry is released from his palms in the form of weird Quantum flames!!"
+          "phrase": "Dark weaponry is released from his palms in the form of wyrd Quantum flames!!"
         },
         {
           "bonus": 2,
@@ -1826,7 +1826,7 @@
           "phrase": "With a horrible cry, he releases a green mist from his hands that envelopes you!"
         }
       ],
-      "introduction": "You have encountered a Cult Fanatic. Decked in a grand robe of black and gold symbology and with face hidden in shadow, he cries aloud in dark allegiance to his fell religious creed. His hands glow dimly with Quantum Weirdness...",
+      "introduction": "You have encountered a Cult Fanatic. Decked in a grand robe of black and gold symbology and with face hidden in shadow, he cries aloud in dark allegiance to his fell religious creed. His hands glow dimly with Quantum Wyrdness...",
       "paralyze_phrase": "He points at you with one hand and slowly raises the other. Suddenly, he clenches the raised hand into a fist...",
       "paralyze_free_attack_phrase": "Patiently and sadistically, he slices at you with his crooked dagger as you helplessly watch!",
       "poison_phrase": "",
@@ -2429,7 +2429,7 @@
       "quantum_attacks": [
         {
           "bonus": 2,
-          "phrase": "It releases weird draining energies from its outstretched hand!!"
+          "phrase": "It releases wyrd draining energies from its outstretched hand!!"
         },
         {
           "bonus": 2,
@@ -2557,7 +2557,7 @@
       "quantum_attacks": [
         {
           "bonus": 2,
-          "phrase": "He releases weird draining energies from its outstretched hand!!"
+          "phrase": "He releases wyrd draining energies from its outstretched hand!!"
         },
         {
           "bonus": 2,
@@ -3407,7 +3407,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Zombie Ogre; an abomination of nature which should not be. Devoid of life energy, and, through some evil Quantum Manipulation, its giant hulking mass now exists in an indefinite, mindless quest of seeking out the living and devouring them entirely! Its towering, undead form bristles with quantum weirdness..",
+      "introduction": "You have encountered a Zombie Ogre; an abomination of nature which should not be. Devoid of life energy, and, through some evil Quantum Manipulation, its giant hulking mass now exists in an indefinite, mindless quest of seeking out the living and devouring them entirely! Its towering, undead form bristles with quantum wyrdness..",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -3936,7 +3936,7 @@
         },
         {
           "bonus": 11,
-          "phrase": "Dark weaponry is released from his palms in the form of weird Quantum flames!"
+          "phrase": "Dark weaponry is released from his palms in the form of wyrd Quantum flames!"
         },
         {
           "bonus": 12,
@@ -3951,7 +3951,7 @@
           "phrase": "He releases a frigid ice storm from his hands that envelopes you!"
         }
       ],
-      "introduction": "You see a fuzzy silhouette of a humanoid approaching, as the air bristles with Quantum Weirdness. You have encountered a Dark Elf Manipulator! It phases into form and approaches you.",
+      "introduction": "You see a fuzzy silhouette of a humanoid approaching, as the air bristles with Quantum Wyrdness. You have encountered a Dark Elf Manipulator! It phases into form and approaches you.",
       "paralyze_phrase": "The manipulator holds out a hand, and you fight the gripping Quantum Forces holding you fast!",
       "paralyze_free_attack_phrase": "With perfect and pragmatic poise, he slices at you with his nasty knife!",
       "poison_phrase": "He attacks with a poisonous dagger!",
@@ -4062,7 +4062,7 @@
           "phrase": "It points a bony finger at your arm. You lose control of it! You stand, helplessly striking at yourself!"
         }
       ],
-      "introduction": "You have encountered a Reptoranicus; A hideous, tyrannical reptilian-humanoid covered with Quantum-entangled tentacles. Endowed with evil Quantum insights and innate understanding, these foul Manipulators tunnel through realities in search of victims for untold wicked schemes. Those who succumb to their mind-enfeebling Weirdness are reduced to helpless slaves through unnatural manipulations..",
+      "introduction": "You have encountered a Reptoranicus; A hideous, tyrannical reptilian-humanoid covered with Quantum-entangled tentacles. Endowed with evil Quantum insights and innate understanding, these foul Manipulators tunnel through realities in search of victims for untold wicked schemes. Those who succumb to their mind-enfeebling Wyrdness are reduced to helpless slaves through unnatural manipulations..",
       "paralyze_phrase": "Its tentacles shoot out and wrap around your head! You feel your motor skills diminish!",
       "paralyze_free_attack_phrase": "It tears at your flesh with pure evil and precision!",
       "poison_phrase": "Its tentacles wrap around you, as a protruding, poisonous stinger approaches your face!",
@@ -4210,7 +4210,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Bolt Thrower; A powerful race of warriors possessing both impressive physical strength as well as expansive Quantum abilities. With thick, armored skin and standing some 8 feet tall, a flattened cranium, immense, muscled appendages, and armed with a deadly arsenal of weapons including a whip endowed with electrified Quantum Weirdness, he fearlessly approaches you.",
+      "introduction": "You have encountered a Bolt Thrower; A powerful race of warriors possessing both impressive physical strength as well as expansive Quantum abilities. With thick, armored skin and standing some 8 feet tall, a flattened cranium, immense, muscled appendages, and armed with a deadly arsenal of weapons including a whip endowed with electrified Quantum Wyrdness, he fearlessly approaches you.",
       "paralyze_phrase": "He encircles you with his whip!",
       "paralyze_free_attack_phrase": "In your helplessness, he hammers you mercilessly!",
       "poison_phrase": "",
@@ -4606,7 +4606,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered an Assassin; An amoral killer for hire, schooled in all manner of poisons and stealth. From his boots to his hood, his garb is so dark, light seems to simply fall into it. On his face he wears the only element of discernible color; a smooth, white mask with exaggerated human features and an ear-wide grin of sinister delight that contradicts his stoic eyes. His movements are fluid, smooth, and deadly quiet. His silhouette is so difficult to track, you conclude he must be manipulating reflections with Quantum Weirdness!",
+      "introduction": "You have encountered an Assassin; An amoral killer for hire, schooled in all manner of poisons and stealth. From his boots to his hood, his garb is so dark, light seems to simply fall into it. On his face he wears the only element of discernible color; a smooth, white mask with exaggerated human features and an ear-wide grin of sinister delight that contradicts his stoic eyes. His movements are fluid, smooth, and deadly quiet. His silhouette is so difficult to track, you conclude he must be manipulating reflections with Quantum Wyrdness!",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "Suddenly appearing behind you, he stabs at you with a poison blade!!",
@@ -5012,7 +5012,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "A black mist coalesces in front of you; You have encountered a Wraith. Floating before you in a field of Quantum Weirdness, and hidden from your mind's full comprehension, your eyes strain to see its true form; A crowned, skull-ish head, gaping bony arms, grand, kingly armor, and a long, deadly sword gripped within fleshless fingers. You feel the air around you surge with energy.",
+      "introduction": "A black mist coalesces in front of you; You have encountered a Wraith. Floating before you in a field of Quantum Wyrdness, and hidden from your mind's full comprehension, your eyes strain to see its true form; A crowned, skull-ish head, gaping bony arms, grand, kingly armor, and a long, deadly sword gripped within fleshless fingers. You feel the air around you surge with energy.",
       "paralyze_phrase": "It clutches your arm with an ironclad grip!",
       "paralyze_free_attack_phrase": "You look on, completely helpless as it gores you mercilessly!",
       "poison_phrase": "",
@@ -5321,7 +5321,7 @@
         },
         {
           "bonus": 11,
-          "phrase": "Chains, spikes and living steel burst forth from 12 fingered hands and shoot toward you with serpentine Weirdness!"
+          "phrase": "Chains, spikes and living steel burst forth from 12 fingered hands and shoot toward you with serpentine Wyrdness!"
         },
         {
           "bonus": 15,
@@ -5329,7 +5329,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You see a vaguely humanoid silhouette of ever-changing dark, random patterns and colors. You have encountered a Chaos Monster. Its large stature and limbs churn continually with shape-shifting confusion which covers every inch of its form. Its arms grow long, and then shorten, a tail appears and becomes nonexistent. An impossibly large and completely disproportional, gaping mouth of jagged, chromatic teeth chomp menacingly, and then morph into nothingness. It approaches in haphazard, unpredictable zig-zags and leaps. The air is alight with Quantum Weirdness..",
+      "introduction": "You see a vaguely humanoid silhouette of ever-changing dark, random patterns and colors. You have encountered a Chaos Monster. Its large stature and limbs churn continually with shape-shifting confusion which covers every inch of its form. Its arms grow long, and then shorten, a tail appears and becomes nonexistent. An impossibly large and completely disproportional, gaping mouth of jagged, chromatic teeth chomp menacingly, and then morph into nothingness. It approaches in haphazard, unpredictable zig-zags and leaps. The air is alight with Quantum Wyrdness..",
       "paralyze_phrase": "Dark, twisted energy wraps around you in a rapid, boiling froth!!",
       "paralyze_free_attack_phrase": "Terrible tentacles and trails of Quantum weaponry penetrate your flesh as you stare, helplessly mesmerized and moribund!",
       "poison_phrase": "",
@@ -5582,7 +5582,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Corpsegrinder; An other-dimensional, barbaric race of immense size, strength and skill, similar to their cousins, the Bolt Throwers.Named for their pure savagery, and unlike Bolt Throwers, Corpsegrinders have very little regard for any sort of hierarchical or social structure or code. Mayhem, chaos and victory are their only pursuits. With a thick, naturally camouflaged exoskeleton and standing some 8 feet tall, an other-worldly helm, and a deadly arsenal of weapons including a sadistic, spiked chain endowed with electrified Quantum Weirdness, it rushes toward you in an unpredictable, serpentine pattern.",
+      "introduction": "You have encountered a Corpsegrinder; An other-dimensional, barbaric race of immense size, strength and skill, similar to their cousins, the Bolt Throwers.Named for their pure savagery, and unlike Bolt Throwers, Corpsegrinders have very little regard for any sort of hierarchical or social structure or code. Mayhem, chaos and victory are their only pursuits. With a thick, naturally camouflaged exoskeleton and standing some 8 feet tall, an other-worldly helm, and a deadly arsenal of weapons including a sadistic, spiked chain endowed with electrified Quantum Wyrdness, it rushes toward you in an unpredictable, serpentine pattern.",
       "paralyze_phrase": "It encircles you with its Quantum-electrified chain!",
       "paralyze_free_attack_phrase": "In your helplessness, it slams, gores and cuts you with reckless abandon. Drunk on violence, it jumps in the air, landing with a thud. Steadying itself with hands on bent knees, it thrashes its head wildly!",
       "poison_phrase": "",
@@ -5834,7 +5834,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Morbid Assassin; An amoral killer for hire in life, and now undead through the Weirdness of a Quantum Mentor's evil will. The light simply falls into him. His movements resemble the shifts of mere black, humanoid smoke. He approaches you in pure silence and stands still long enough for you to see his true form- dark garb, criss-crossed leather belts full of knives and vials, black boots, skegg beard, and an aristocratic smugness that has followed him beyond natural life. Concealing his entire face is a smooth, white mask of grotesque features and an unsettling, animated grin.",
+      "introduction": "You have encountered a Morbid Assassin; An amoral killer for hire in life, and now undead through the Wyrdness of a Quantum Mentor's evil will. The light simply falls into him. His movements resemble the shifts of mere black, humanoid smoke. He approaches you in pure silence and stands still long enough for you to see his true form- dark garb, criss-crossed leather belts full of knives and vials, black boots, skegg beard, and an aristocratic smugness that has followed him beyond natural life. Concealing his entire face is a smooth, white mask of grotesque features and an unsettling, animated grin.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "Suddenly appearing behind you, he stabs at you with a poison blade!!",
@@ -5928,11 +5928,11 @@
         },
         {
           "bonus": 15,
-          "phrase": "A storm of ice and hail encircles you within a frigid wind of Weirdness!"
+          "phrase": "A storm of ice and hail encircles you within a frigid wind of Wyrdness!"
         },
         {
           "bonus": 18,
-          "phrase": "Weird, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
+          "phrase": "Wyrd, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
         },
         {
           "bonus": 20,
@@ -5943,7 +5943,7 @@
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
-      "introduction": "You have encountered a Torin Manipulator; A human formally schooled in the Weird Arts by a Quantum Mentor, who bends their students to their own sadistic ends. In the hierarchy of Weirdness, the Torin fall into the middle ranks, and are quite competent with Quantum Necrosis. His eyes glow with a reddish tinge, illuminating a face that has been twisted by the greedy gain of power..",
+      "introduction": "You have encountered a Torin Manipulator; A human formally schooled in the Wyrd Arts by a Quantum Mentor, who bends their students to their own sadistic ends. In the hierarchy of Wyrdness, the Torin fall into the middle ranks, and are quite competent with Quantum Necrosis. His eyes glow with a reddish tinge, illuminating a face that has been twisted by the greedy gain of power..",
       "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice... ..your limbs begin to freeze up!",
       "paralyze_free_attack_phrase": "Spinning his staff to an attack position, he patiently swings at you as you stand, halted and helpless!",
       "poison_phrase": "",
@@ -6413,7 +6413,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Morbid Troll; Undead by Quantum Weirdness and more dangerous in its new state of unnatural existence than in life, its pale, blind eyes see you with an impossible clarity of purpose. Its huge frame towers above as it languishes toward you with a dreary and dreadful lilt.",
+      "introduction": "You have encountered a Morbid Troll; Undead by Quantum Wyrdness and more dangerous in its new state of unnatural existence than in life, its pale, blind eyes see you with an impossible clarity of purpose. Its huge frame towers above as it languishes toward you with a dreary and dreadful lilt.",
       "paralyze_phrase": "",
       "paralyze_free_attack_phrase": "",
       "poison_phrase": "",
@@ -6493,7 +6493,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a She-Stalker; A statuesque female humanoid brought to being by an evil Quantum Mentor for dark, alluring schemes and purposes. High black boots, large, leathery wings and a mouthful of fangs adorn her natural beauty with unnatural Weirdness. She approaches with a vivacious and fell smile..",
+      "introduction": "You have encountered a She-Stalker; A statuesque female humanoid brought to being by an evil Quantum Mentor for dark, alluring schemes and purposes. High black boots, large, leathery wings and a mouthful of fangs adorn her natural beauty with unnatural Wyrdness. She approaches with a vivacious and fell smile..",
       "paralyze_phrase": "Her lovely, impish beauty begins to transfix you..",
       "paralyze_free_attack_phrase": "Taking full advantage of your frozen flesh, she strikes at you with swiftness and skill!",
       "poison_phrase": "",
@@ -6582,11 +6582,11 @@
         },
         {
           "bonus": 16,
-          "phrase": "A storm of ice and hail encircles you within a frigid wind of Weirdness!"
+          "phrase": "A storm of ice and hail encircles you within a frigid wind of Wyrdness!"
         },
         {
           "bonus": 19,
-          "phrase": "Weird, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
+          "phrase": "Wyrd, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
         },
         {
           "bonus": 22,
@@ -6597,7 +6597,7 @@
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
-      "introduction": "You have encountered an Absconditus Manipulator; A human formally schooled in the Weird Arts by a Quantum Mentor, who bends their students to their own sadistic ends. In the hierarchy of Weirdness, the Absconditus fall into the middle ranks, and are quite adept at Quantum Necrosis. His eyes glow with a reddish tinge, illuminating a face that has been twisted by the greedy gain of power..",
+      "introduction": "You have encountered an Absconditus Manipulator; A human formally schooled in the Wyrd Arts by a Quantum Mentor, who bends their students to their own sadistic ends. In the hierarchy of Wyrdness, the Absconditus fall into the middle ranks, and are quite adept at Quantum Necrosis. His eyes glow with a reddish tinge, illuminating a face that has been twisted by the greedy gain of power..",
       "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice... ..your limbs begin to freeze up!",
       "paralyze_free_attack_phrase": "Spinning his staff to an attack position, he patiently swings at you as you stand, halted and helpless!",
       "poison_phrase": "",
@@ -6774,11 +6774,11 @@
         },
         {
           "bonus": 16,
-          "phrase": "A storm of ice and hail encircles you within a frigid wind of Weirdness!"
+          "phrase": "A storm of ice and hail encircles you within a frigid wind of Wyrdness!"
         },
         {
           "bonus": 19,
-          "phrase": "Weird, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
+          "phrase": "Wyrd, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
         },
         {
           "bonus": 22,
@@ -6789,7 +6789,7 @@
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
-      "introduction": "You have encountered an Altior Manipulator; A human formally schooled in the Weird Arts by an evil Quantum Mentor. In the hierarchy of Weirdness, the Altior are the highest rank of Manipulators, but still below the Quantum Mentors who teach them. Like the Torin and Absconditus, the Altior are obsessed with Quantum Necrosis, but also adept at paralyzing effects..",
+      "introduction": "You have encountered an Altior Manipulator; A human formally schooled in the Wyrd Arts by an evil Quantum Mentor. In the hierarchy of Wyrdness, the Altior are the highest rank of Manipulators, but still below the Quantum Mentors who teach them. Like the Torin and Absconditus, the Altior are obsessed with Quantum Necrosis, but also adept at paralyzing effects..",
       "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice... ..your limbs begin to freeze up!",
       "paralyze_free_attack_phrase": "Spinning his staff to an attack position, he patiently swings at you as you stand, halted and helpless!",
       "poison_phrase": "",
@@ -6868,7 +6868,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Diamond King Patrician; A vested member of the self-proclaimed high-born order. His deep-set, smouldering eyes focus upon you behind lustrous locks of long, dark hair. Every vestige of his black garb and form bristles with Weirdness as he approaches you in silence and solemnity.",
+      "introduction": "You have encountered a Diamond King Patrician; A vested member of the self-proclaimed high-born order. His deep-set, smouldering eyes focus upon you behind lustrous locks of long, dark hair. Every vestige of his black garb and form bristles with Wyrdness as he approaches you in silence and solemnity.",
       "paralyze_phrase": "He gazes upon you with narrowed, burning eyes! You feel your muscles start to freeze..",
       "paralyze_free_attack_phrase": "With a gaping hiss, he silently approaches and sinks his fangs deep!",
       "poison_phrase": "In a blurred motion of time-bending mist, he attacks with his poisonous fangs!",
@@ -7129,11 +7129,11 @@
         },
         {
           "bonus": 16,
-          "phrase": "A storm of ice and hail encircles you within a frigid wind of Weirdness!"
+          "phrase": "A storm of ice and hail encircles you within a frigid wind of Wyrdness!"
         },
         {
           "bonus": 20,
-          "phrase": "Weird, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
+          "phrase": "Wyrd, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
         },
         {
           "bonus": 24,
@@ -7144,7 +7144,7 @@
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
-      "introduction": "You have encountered a Mentor; A human formally schooled in the Weird Arts by an evil Quantum Master. In the hierarchy of Weirdness, the Mentors rank above the highest Manipulators, but still below the Quantum Masters who teach them. Like all who peer into the darkness, Mentors are obsessed with Quantum Necrosis and adept at paralyzing effects..",
+      "introduction": "You have encountered a Mentor; A human formally schooled in the Wyrd Arts by an evil Quantum Master. In the hierarchy of Wyrdness, the Mentors rank above the highest Manipulators, but still below the Quantum Masters who teach them. Like all who peer into the darkness, Mentors are obsessed with Quantum Necrosis and adept at paralyzing effects..",
       "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice... ..your limbs begin to freeze up!",
       "paralyze_free_attack_phrase": "Spinning his staff to an attack position, he patiently swings at you as you stand, halted and helpless!",
       "poison_phrase": "",
@@ -7221,7 +7221,7 @@
         }
       ],
       "quantum_attacks": [],
-      "introduction": "You have encountered a Berserk Corpsegrinder; An other-dimensional, barbaric race of immense size, strength and skill, similar to their cousins, the Bolt Throwers.Named for their pure savagery, and unlike Bolt Throwers, Corpsegrinders have very little regard for any sort of hierarchical or social structure or code. Mayhem, chaos and victory are their only pursuits. With a thick, naturally camouflaged exoskeleton and standing some 8 feet tall, an other-worldly helm, and a deadly arsenal of weapons including a sadistic, spiked chain endowed with electrified Quantum Weirdness, it rushes toward you in an unpredictable, serpentine pattern.",
+      "introduction": "You have encountered a Berserk Corpsegrinder; An other-dimensional, barbaric race of immense size, strength and skill, similar to their cousins, the Bolt Throwers.Named for their pure savagery, and unlike Bolt Throwers, Corpsegrinders have very little regard for any sort of hierarchical or social structure or code. Mayhem, chaos and victory are their only pursuits. With a thick, naturally camouflaged exoskeleton and standing some 8 feet tall, an other-worldly helm, and a deadly arsenal of weapons including a sadistic, spiked chain endowed with electrified Quantum Wyrdness, it rushes toward you in an unpredictable, serpentine pattern.",
       "paralyze_phrase": "It encircles you with its Quantum-electrified chain!",
       "paralyze_free_attack_phrase": "In your helplessness, it slams, gores and cuts you with reckless abandon. Drunk on violence, it jumps in the air, landing with a thud. Steadying itself with hands on bent knees, it thrashes its head wildly!",
       "poison_phrase": "",
@@ -7614,11 +7614,11 @@
         },
         {
           "bonus": 16,
-          "phrase": "A storm of ice and hail encircles you within a frigid wind of Weirdness!"
+          "phrase": "A storm of ice and hail encircles you within a frigid wind of Wyrdness!"
         },
         {
           "bonus": 20,
-          "phrase": "Weird, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
+          "phrase": "Wyrd, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
         },
         {
           "bonus": 25,
@@ -7629,7 +7629,7 @@
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
-      "introduction": "You have encountered a Quantum Master; A being who has nearly transcended existence by the very Weird Arts they sought.",
+      "introduction": "You have encountered a Quantum Master; A being who has nearly transcended existence by the very Wyrd Arts they sought.",
       "paralyze_phrase": "'HALT!', he calls out to you with a powerful voice... ..your limbs begin to freeze up!",
       "paralyze_free_attack_phrase": "Spinning his staff to an attack position, he patiently swings at you as you stand, halted and helpless!",
       "poison_phrase": "",
@@ -7733,7 +7733,7 @@
       "weapon_bonus": 0,
       "to_hit_bonus": 8,
       "armor_class": 25,
-      "armor_name": "Weird Armor",
+      "armor_name": "Wyrd Armor",
       "strength": 30,
       "dexterity": 30,
       "constitution": 30,

@@ -143,7 +143,7 @@
     "WeirdSword": {
       "id": "WeirdSword",
       "base": "Weapon",
-      "name": "Weird Sword",
+      "name": "Wyrd Sword",
       "item_type": "Weapons",
       "damage_bonus": 15,
       "to_hit_bonus": 7,

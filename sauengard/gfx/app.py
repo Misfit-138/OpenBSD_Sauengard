@@ -38,7 +38,7 @@ class SauengardApp:
         engine: GameEngine | None = None,
     ) -> None:
         pygame.init()
-        pygame.display.set_caption("SAUENGARD — Depths of Quantum Weirdness")
+        pygame.display.set_caption("SAUENGARD — Depths of Quantum Wyrdness")
         self.screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
         self.clock = pygame.time.Clock()
 
@@ -262,6 +262,9 @@ class SauengardApp:
                 self.engine,
                 fullscreen=self.fullscreen,
                 mouse_pos=mouse_pos,
+                music_volume=self.audio.music_volume,
+                sfx_volume=self.audio.sfx_volume,
+                muted=self.audio.muted,
             )
         elif self.modals.grimoire_open:
             self.modals.draw_grimoire(self.screen, self.viewport, self.engine, mouse_pos)
@@ -320,6 +323,28 @@ class SauengardApp:
             self._handle_left_click(ev.pos)
             return
 
+        if ev.type == pygame.MOUSEMOTION:
+            dragging = getattr(self.modals, "dragging_slider", None)
+            if dragging and self.modals.system_menu_open:
+                val = self.modals.slider_value_for_x(dragging, ev.pos[0])
+                if dragging == "music":
+                    self.audio.set_music_volume(val, persist=False)
+                elif dragging == "sfx":
+                    self.audio.set_sfx_volume(val, persist=False)
+            return
+
+        if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
+            dragging = getattr(self.modals, "dragging_slider", None)
+            if dragging:
+                self.modals.dragging_slider = None
+                if dragging == "music":
+                    self.audio.set_music_volume(self.audio.music_volume, persist=True)
+                elif dragging == "sfx":
+                    self.audio.set_sfx_volume(self.audio.sfx_volume, persist=True)
+                    # Crisp audible feedback so the player immediately hears their chosen SFX level
+                    self.audio.play_sfx("sword_hit")
+            return
+
         if ev.type == pygame.KEYDOWN:
             self._handle_key(ev)
 
@@ -331,6 +356,18 @@ class SauengardApp:
             self.modals.cutscene_reached_bottom = True
 
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
+        # 0. Check ESC Expedition Menu Music / SFX volume sliders first
+        if self.modals.system_menu_open:
+            hit = self.modals.slider_at(pos)
+            if hit is not None:
+                sname, sval = hit
+                self.modals.dragging_slider = sname
+                if sname == "music":
+                    self.audio.set_music_volume(sval, persist=False)
+                else:
+                    self.audio.set_sfx_volume(sval, persist=False)
+                return
+
         # 1. Check active modal/title/cutscene/town/system-menu buttons first
         m_btn = self.modals.button_at(pos)
         if m_btn is not None:

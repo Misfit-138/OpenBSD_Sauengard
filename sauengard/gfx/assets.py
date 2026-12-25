@@ -353,7 +353,7 @@ class AssetManager:
                 pygame.draw.line(surf, (118, 92, 74), (x, 12), (x, ts - 13), 2)
 
         elif prop_id == "teleporter":
-            # Concentric Quantum Weirdness rings
+            # Concentric Quantum Wyrdness rings
             pygame.draw.circle(surf, (95, 220, 215, 70), (cx, cy), ts // 3 + 2)
             pygame.draw.circle(surf, (110, 245, 235), (cx, cy), ts // 3, 2)
             pygame.draw.circle(surf, (185, 125, 255), (cx, cy), ts // 5, 2)

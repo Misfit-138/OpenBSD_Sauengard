@@ -51,7 +51,7 @@ def test_bug1_victory_save_and_json_roundtrip(tmp_path: Path) -> None:
     engine.player.gold = 999
     engine.player.torbron_ally = True
 
-    # Simulate beating Wicked Queen Jannbrielle -> clean JSON save with Weird Sword
+    # Simulate beating Wicked Queen Jannbrielle -> clean JSON save with Wyrd Sword
     engine.enter_dungeon()
     engine._start_encounter("queen")
     assert engine.active_monster is not None
@@ -62,7 +62,7 @@ def test_bug1_victory_save_and_json_roundtrip(tmp_path: Path) -> None:
     assert len(saves) == 1
     loaded = load_game(Path(str(saves[0]["path"])))
     assert loaded.name == "Conqueror"
-    assert loaded.wielded_weapon.name == "Weird Sword"
+    assert loaded.wielded_weapon.name == "Wyrd Sword"
     assert loaded.world_seed == 5555
     assert loaded.in_town is True
 

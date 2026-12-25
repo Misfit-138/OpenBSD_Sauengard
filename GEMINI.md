@@ -2,7 +2,7 @@
 
 ## Project Identity
 - **Game:** Sauengard — a grimdark, eerie, haunting graphical spiritual successor to *Telengard* and *Eye of the Beholder* built in Python 3 + `pygame-ce`.
-- **Tone & Lore:** Preserve 100% of existing lore (`text/*.txt`), Quantum Weirdness terminology (never rename to generic "magic" or "mana"), heavy-metal monster roster, and oppressive dungeon atmosphere. Never introduce cutesy or JRPG aesthetics.
+- **Tone & Lore:** Preserve 100% of existing lore (`text/*.txt`), Quantum Wyrdness terminology (never rename to generic "magic" or "mana"), heavy-metal monster roster, and oppressive dungeon atmosphere. Never introduce cutesy or JRPG aesthetics.
 
 ## Git & Workflow
 - Active development branch: `Sauengard-graphical-pygame`.
@@ -11,7 +11,7 @@
 
 ## Architecture Constraints (Non-Negotiable)
 1. **Preserve Core Mechanics 100% (With All Latent Bugs Squashed):**
-   - Keep all intentional combat math (DEX-based to-hit, crit thresholds, level-5 extra attack, strength potion `1.33x` vs Quantum Strength `2x`, D&D 5e death saves), status tick order (`regenerate -> potion_of_strength -> quantum_strength -> protection_effect -> poison -> necrosis`), 6-tier Quantum Weirdness spells (all 29 spells + 4 Vozzbozz spells), loot/chest/ring-fusion logic, 4 NPC allies (`Si'Kira`, `Tor'Bron`, `Magnus`, `Vozzbozz`), Blacksmith/Chemist/Tavern flows, and story progression intact.
+   - Keep all intentional combat math (DEX-based to-hit, crit thresholds, level-5 extra attack, strength potion `1.33x` vs Quantum Strength `2x`, D&D 5e death saves), status tick order (`regenerate -> potion_of_strength -> quantum_strength -> protection_effect -> poison -> necrosis`), 6-tier Quantum Wyrdness spells (all 29 spells + 4 Vozzbozz spells), loot/chest/ring-fusion logic, 4 NPC allies (`Si'Kira`, `Tor'Bron`, `Magnus`, `Vozzbozz`), Blacksmith/Chemist/Tavern flows, and story progression intact.
    - All 6 audited latent bugs are fixed:
      1. Victory save uses the same clean JSON save path as normal saves.
      2. Boss generators always instantiate fresh monster copies (no shared-instance mutation).
@@ -49,5 +49,5 @@
 ## Verification Standards
 - Run the test suite after every change to `sauengard/core/`:
   - `tests/test_no_io_in_core.py` (AST check enforcing zero I/O in `sauengard/core/`).
-  - Deterministic unit/smoke tests for combat math, all 6 Quantum Weirdness tiers, status ticks, OSR encounters, procedural dungeon solvability, loot/chests/shops, and JSON save/load.
+  - Deterministic unit/smoke tests for combat math, all 6 Quantum Wyrdness tiers, status ticks, OSR encounters, procedural dungeon solvability, loot/chests/shops, and JSON save/load.
 - Run headless `pygame-ce` smoke tests (`SDL_VIDEODRIVER=dummy`) for Phases 2 and 3.

@@ -148,7 +148,7 @@ def _cli_cast_menu(engine: GameEngine, *, in_combat: bool) -> None:
         if ok:
             castable.append(sp)
     if not castable:
-        print("  No Quantum Weirdness effects available right now.")
+        print("  No Quantum Wyrdness effects available right now.")
         return
     for i, sp in enumerate(castable, start=1):
         print(f"  [{i}] T{sp['tier']} {sp['name']} ({sp['qe_cost']} QU) — {sp['target']}")

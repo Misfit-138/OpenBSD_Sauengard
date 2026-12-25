@@ -502,7 +502,7 @@ class ModalRenderer:
             y += step_y
 
     # -----------------------------------------------------------------------
-    # 3. Quantum Weirdness Grimoire Modal (Anchored inside Dungeon Viewport!)
+    # 3. Quantum Wyrdness Grimoire Modal (Anchored inside Dungeon Viewport!)
     # -----------------------------------------------------------------------
 
     def draw_grimoire(
@@ -528,7 +528,7 @@ class ModalRenderer:
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
         draw_stone_panel(surface, box, bg=(18, 15, 26), border=QUANTUM_BRIGHT, ornate=True)
 
-        hdr = f"QUANTUM WEIRDNESS GRIMOIRE   •   QLv {p.quantum_level}   •   QU {p.quantum_units}/{p.maximum_quantum_units}"
+        hdr = f"QUANTUM WYRDNESS GRIMOIRE   •   QLv {p.quantum_level}   •   QU {p.quantum_units}/{p.maximum_quantum_units}"
         draw_text_shadow(surface, self.fonts.heading, hdr, QUANTUM_BRIGHT, (box.x + 20, box.y + 16))
 
         close_btn = UIButton(pygame.Rect(box.right - 108, box.y + 12, 90, 30), "close_grimoire", "Close", hotkey="Esc")
@@ -843,6 +843,62 @@ class ModalRenderer:
     # 6. In-Game System / Pause / Title / Exit Menu (Anchored inside Viewport!)
     # -----------------------------------------------------------------------
 
+    def slider_at(self, pos: tuple[int, int]) -> tuple[str, float] | None:
+        """Return ('music'|'sfx', 0.0..1.0) if `pos` hits either ESC menu volume slider."""
+        if not self.system_menu_open:
+            return None
+        for name, rect in (("music", getattr(self, "music_slider_rect", None)), ("sfx", getattr(self, "sfx_slider_rect", None))):
+            if rect is not None and rect.inflate(10, 16).collidepoint(pos):
+                return name, self.slider_value_for_x(name, pos[0])
+        return None
+
+    def slider_value_for_x(self, name: str, x: int) -> float:
+        """Convert screen X pixel coordinate into a clamped [0.0, 1.0] volume level."""
+        rect = getattr(self, "music_slider_rect", None) if name == "music" else getattr(self, "sfx_slider_rect", None)
+        if rect is None or rect.width <= 0:
+            return 0.5
+        return max(0.0, min(1.0, (x - rect.x) / float(rect.width)))
+
+    def _draw_volume_slider(
+        self,
+        surface: pygame.Surface,
+        label: str,
+        value: float,
+        track_rect: pygame.Rect,
+        *,
+        fill_color: tuple[int, int, int],
+        muted: bool,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        """Render a tactile grimdark iron-and-brass horizontal volume slider."""
+        lbl_surf = self.fonts.small_bold.render(label, True, TEXT_BONE if not muted else TEXT_MUTED)
+        surface.blit(lbl_surf, (track_rect.x, track_rect.y - 22))
+        pct_txt = "MUTED" if muted else f"{int(round(value * 100))}%"
+        pct_col = BLOOD_BRIGHT if muted else TEXT_GOLD
+        pct_surf = self.fonts.small_bold.render(pct_txt, True, pct_col)
+        surface.blit(pct_surf, (track_rect.right - pct_surf.get_width(), track_rect.y - 22))
+
+        # Recessed dark iron trough
+        pygame.draw.rect(surface, PANEL_INNER, track_rect, border_radius=5)
+        fill_w = max(0, int(round(track_rect.width * max(0.0, min(1.0, value)))))
+        if fill_w > 0:
+            active_fill = (68, 60, 70) if muted else fill_color
+            pygame.draw.rect(
+                surface,
+                active_fill,
+                pygame.Rect(track_rect.x, track_rect.y, fill_w, track_rect.height),
+                border_radius=5,
+            )
+        hovered = track_rect.inflate(10, 14).collidepoint(mouse_pos)
+        pygame.draw.rect(surface, BORDER_GOLD if hovered else BORDER_IRON, track_rect, 1, border_radius=5)
+
+        # Tactile beveled brass slider knob
+        knob_x = track_rect.x + fill_w
+        knob_y = track_rect.centery
+        pygame.draw.circle(surface, BORDER_SHADOW, (knob_x + 1, knob_y + 1), 9)
+        pygame.draw.circle(surface, TEXT_GOLD if (hovered and not muted) else BRASS_RIVET, (knob_x, knob_y), 8)
+        pygame.draw.circle(surface, PANEL_DARK, (knob_x, knob_y), 3)
+
     def draw_system_menu(
         self,
         surface: pygame.Surface,
@@ -851,6 +907,9 @@ class ModalRenderer:
         *,
         fullscreen: bool,
         mouse_pos: tuple[int, int],
+        music_volume: float = 0.55,
+        sfx_volume: float = 0.75,
+        muted: bool = False,
     ) -> None:
         """Render the in-game Expedition Menu cleanly inside `viewport` without obscuring the Chronicle Log."""
         self.buttons.clear()
@@ -872,14 +931,14 @@ class ModalRenderer:
             and not in_death_save
         )
 
-        box_w = min(460, viewport.width - 40)
-        box_h = 382
+        box_w = min(470, viewport.width - 36)
+        box_h = min(492, viewport.height - 20)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
         draw_stone_panel(surface, box, bg=PANEL_DARK, border=BORDER_GOLD, ornate=True)
 
         hdr = "EXPEDITION MENU"
         hdr_w = self.fonts.heading.size(hdr)[0]
-        draw_text_shadow(surface, self.fonts.heading, hdr, TEXT_GOLD, (box.centerx - hdr_w // 2, box.y + 18))
+        draw_text_shadow(surface, self.fonts.heading, hdr, TEXT_GOLD, (box.centerx - hdr_w // 2, box.y + 16))
 
         sub_txt = (
             "Save before leaving so your descent is preserved."
@@ -887,8 +946,34 @@ class ModalRenderer:
             else "Saving is unavailable during combat or death saves."
         )
         sub_surf = self.fonts.small.render(sub_txt, True, TEXT_SOFT if can_save else BLOOD_BRIGHT)
-        surface.blit(sub_surf, (box.centerx - sub_surf.get_width() // 2, box.y + 48))
-        draw_divider(surface, box.x + 24, box.y + 74, box.width - 48, BORDER_GOLD)
+        surface.blit(sub_surf, (box.centerx - sub_surf.get_width() // 2, box.y + 44))
+        draw_divider(surface, box.x + 24, box.y + 68, box.width - 48, BORDER_GOLD)
+
+        # Separate Music Volume & Sound FX Volume Sliders (click or drag smoothly!)
+        slider_w = box.width - 56
+        slider_x = box.x + 28
+        self.music_slider_rect = pygame.Rect(slider_x, box.y + 104, slider_w, 12)
+        self._draw_volume_slider(
+            surface,
+            "Music Volume",
+            music_volume,
+            self.music_slider_rect,
+            fill_color=BLOOD_RED,
+            muted=muted,
+            mouse_pos=mouse_pos,
+        )
+
+        self.sfx_slider_rect = pygame.Rect(slider_x, box.y + 150, slider_w, 12)
+        self._draw_volume_slider(
+            surface,
+            "Sound FX Volume",
+            sfx_volume,
+            self.sfx_slider_rect,
+            fill_color=QUANTUM_BRIGHT,
+            muted=muted,
+            mouse_pos=mouse_pos,
+        )
+        draw_divider(surface, box.x + 24, box.y + 178, box.width - 48, BORDER_IRON)
 
         fs_lbl = "Switch to Windowed Mode" if fullscreen else "Switch to Fullscreen"
         specs = [
@@ -911,11 +996,13 @@ class ModalRenderer:
             ),
         ]
 
-        y = box.y + 92
+        y = box.y + 192
         btn_w = box.width - 48
+        avail = max(180, box.bottom - 14 - y)
+        btn_h = min(42, max(32, (avail - 8 * (len(specs) - 1)) // len(specs)))
         for aid, lbl, hk, en, acc in specs:
             btn = UIButton(
-                pygame.Rect(box.x + 24, y, btn_w, 44),
+                pygame.Rect(box.x + 24, y, btn_w, btn_h),
                 aid,
                 lbl,
                 enabled=en,
@@ -924,5 +1011,5 @@ class ModalRenderer:
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
-            y += 54
+            y += btn_h + 8
 

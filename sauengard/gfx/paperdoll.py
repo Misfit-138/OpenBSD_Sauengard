@@ -121,7 +121,7 @@ def _add_arcane_glow(
     *,
     tint_rgb: tuple[int, int, int] | None = None,
 ) -> pygame.Surface:
-    """Apply a crisp subtle magical aura behind an arcane weapon/shield layer (Elvish/Weird/Quantum)."""
+    """Apply a crisp subtle magical aura behind an arcane weapon/shield layer (Elvish/Wyrd/Quantum)."""
     halo = layer.copy()
     halo.fill((0, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
     halo.fill((glow_rgb[0], glow_rgb[1], glow_rgb[2], 0), special_flags=pygame.BLEND_RGBA_ADD)
@@ -172,7 +172,7 @@ def _resolve_weapon_layer(
         return ("great_axe", (212, 196, 255), (155, 92, 255))
     if "quantum" in wl:
         return ("zweihander", (208, 218, 255), (145, 115, 255))
-    if "weird" in wl:
+    if "weird" in wl or "wyrd" in wl:
         return ("greatsword_clean", (214, 178, 255), (172, 72, 240))
     if "elvish" in wl and "axe" in wl:
         return ("great_axe", (210, 244, 244), (105, 220, 215))

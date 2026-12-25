@@ -1,4 +1,4 @@
-"""Quantum Weirdness magic system (all 29 player spells + 4 Vozzbozz spells).
+"""Quantum Wyrdness magic system (all 29 player spells + 4 Vozzbozz spells).
 
 Every single formula, QE cost, saving throw, immunity, `evil_bonus` resistance,
 `acumen` / 2x-crit vulnerability, instant-kill vs turning/banishing no-loot rule,
@@ -18,7 +18,7 @@ from sauengard.core.events import AudioEvent, CombatFxEvent, LogEvent
 from sauengard.core.models import Ally, MonsterInstance, PlayerState
 
 
-# Dedicated grimdark SFX for every single Quantum Weirdness spell (extensible via data/rules.json)
+# Dedicated grimdark SFX for every single Quantum Wyrdness spell (extensible via data/rules.json)
 SPELL_SFX: dict[str, str] = {
     "quantum_missile": "spell_missile",
     "quantum_sleep": "spell_mind",
@@ -54,7 +54,7 @@ SPELL_SFX: dict[str, str] = {
 
 @dataclass
 class SpellResult:
-    """Structured outcome returned by casting any Quantum Weirdness spell."""
+    """Structured outcome returned by casting any Quantum Wyrdness spell."""
 
     consumed_turn: bool = True
     damage: int = 0
@@ -99,7 +99,7 @@ def cast_player_spell(
     spell_id: str,
     rng: DiceRoller,
 ) -> SpellResult:
-    """Validate and cast a player Quantum Weirdness spell by ID."""
+    """Validate and cast a player Quantum Wyrdness spell by ID."""
     meta = data.spells_by_id.get(spell_id)
     if meta is None:
         return SpellResult(consumed_turn=False, events=[LogEvent(f"Unknown Quantum Effect: {spell_id}", "warning")])
@@ -193,7 +193,7 @@ def _spell_protection_from_evil(player: PlayerState, monster: MonsterInstance | 
     return SpellResult(
         events=[
             LogEvent(
-                f"Weird protective probabilities shimmer around you (+{player.protection_effect_value} Protection from Evil)!",
+                f"Wyrd protective probabilities shimmer around you (+{player.protection_effect_value} Protection from Evil)!",
                 "quantum",
             ),
             CombatFxEvent("spell", "player", player.protection_effect_value, _vfx_color(meta), "PROT/EVIL"),

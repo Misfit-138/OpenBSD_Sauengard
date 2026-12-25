@@ -91,7 +91,7 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         app.update(0.05)
         app.render_frame()
 
-        # 6. Open Quantum Weirdness Grimoire modal and render
+        # 6. Open Quantum Wyrdness Grimoire modal and render
         app._dispatch_button("open_grimoire")
         assert app.modals.grimoire_open is True
         app.render_frame()
@@ -160,13 +160,30 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert app.fullscreen is False
         app.render_frame()
 
-        # Open Expedition Menu with Esc, verify all buttons anchor strictly inside viewport
+        # Open Expedition Menu with Esc, verify sliders & all buttons anchor strictly inside viewport
+        app.audio._settings_path = tmp_path / "audio_settings.json"
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
         assert app.modals.system_menu_open is True
         app.render_frame()
         assert len(app.modals.buttons) == 5
         for btn in app.modals.buttons:
             assert app.viewport.contains(btn.rect), f"Expedition Menu button {btn.action_id} obscured sidebar!"
+        m_rect = app.modals.music_slider_rect
+        s_rect = app.modals.sfx_slider_rect
+        assert m_rect is not None and s_rect is not None
+        assert app.viewport.contains(m_rect) and app.viewport.contains(s_rect)
+
+        # Drag Music slider to ~25% and SFX slider to ~90% independently
+        m_pos = (m_rect.x + int(m_rect.width * 0.25), m_rect.centery)
+        app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=m_pos))
+        app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=m_pos))
+        assert abs(app.audio.music_volume - 0.25) < 0.05
+
+        s_pos = (s_rect.x + int(s_rect.width * 0.90), s_rect.centery)
+        app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=s_pos))
+        app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=s_pos))
+        assert abs(app.audio.sfx_volume - 0.90) < 0.05
+        assert (tmp_path / "audio_settings.json").is_file()
 
         # Save & Return to Title cleanly writes JSON save and resets back to TITLE
         app._dispatch_button("menu_save_title")

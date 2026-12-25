@@ -1,4 +1,4 @@
-"""Deterministic tests for combat math, all 29 Quantum Weirdness spells, and bug fixes 2, 3, 4."""
+"""Deterministic tests for combat math, all 29 Quantum Wyrdness spells, and bug fixes 2, 3, 4."""
 
 from __future__ import annotations
 

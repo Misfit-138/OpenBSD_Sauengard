@@ -1287,7 +1287,7 @@ class GameEngine:
                 p.x, p.y = landing
                 self._update_fov()
                 events.append(AudioEvent("sfx", "portal_warp", loop=False))
-                events.append(LogEvent("A flash of Quantum Weirdness hurls you across the dungeon!", "quantum"))
+                events.append(LogEvent("A flash of Quantum Wyrdness hurls you across the dungeon!", "quantum"))
                 triggered = True
 
             elif key == "pit" and not floor.is_pit:
@@ -1314,7 +1314,7 @@ class GameEngine:
                         player_name=p.name,
                     )
                     if p.hit_points < p.maximum_hit_points:
-                        events.append(LogEvent("The remnants of the low-lying fog pulse with Weirdness...", "quantum"))
+                        events.append(LogEvent("The remnants of the low-lying fog pulse with Wyrdness...", "quantum"))
                         events.extend(self._apply_heal_event())
                     events.extend(
                         self._queue_cutscene(
@@ -1345,7 +1345,7 @@ class GameEngine:
                         player_name=p.name,
                     )
                     if p.hit_points < p.maximum_hit_points:
-                        events.append(LogEvent("The remnants of the low-lying fog pulse with Weirdness...", "quantum"))
+                        events.append(LogEvent("The remnants of the low-lying fog pulse with Wyrdness...", "quantum"))
                         events.extend(self._apply_heal_event())
                     events.extend(
                         self._queue_cutscene(
@@ -2043,7 +2043,7 @@ class GameEngine:
                 p.quantum_units = p.maximum_quantum_units
                 evs = [
                     AudioEvent("sfx", "spell_heal", loop=False),
-                    LogEvent("Weird luminescence courses through you — your Quantum Units are completely RESTORED!", "quantum"),
+                    LogEvent("Wyrd luminescence courses through you — your Quantum Units are completely RESTORED!", "quantum"),
                 ]
             elif roll == 4:
                 p.dot_multiplier = max(1, p.dungeon_level)
@@ -2234,7 +2234,7 @@ class GameEngine:
         if p.hit_points < p.maximum_hit_points:
             p.hit_points = p.maximum_hit_points
             return [
-                LogEvent("A wave of restorative Weirdness — all afflictions are CURED! and your Hit Points are RESTORED!", "heal"),
+                LogEvent("A wave of restorative Wyrdness — all afflictions are CURED! and your Hit Points are RESTORED!", "heal"),
                 CombatFxEvent("heal", "player", p.maximum_hit_points, (100, 240, 150), "FULL HP"),
             ]
         overage = 6 * p.dungeon_level + 1
@@ -2249,7 +2249,7 @@ class GameEngine:
         stat = self.rng.choice(("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"))
         old_v, new_v, con_boost = self.player.apply_ability_delta(stat, delta)
         if delta > 0:
-            logs = [LogEvent(f"Weird fortune! Your {stat.capitalize()} INCREASES! ({old_v} -> {new_v})", "quantum")]
+            logs = [LogEvent(f"Wyrd fortune! Your {stat.capitalize()} INCREASES! ({old_v} -> {new_v})", "quantum")]
         else:
             logs = [LogEvent(f"Foul fortune! Your {stat.capitalize()} DECREASES! ({old_v} -> {new_v})", "warning")]
         if con_boost:
@@ -2289,7 +2289,7 @@ class GameEngine:
             a, lbl = self.rng.choice(avail)
             setattr(p, a, getattr(p, a) - 1)
             return [LogEvent(f"A {lbl} CRUMBLES! It turns to dust upon your belt!", "warning")]
-        return [LogEvent("Weird mist probes your empty pack and fades.", "info")]
+        return [LogEvent("Wyrd mist probes your empty pack and fades.", "info")]
 
     # -----------------------------------------------------------------------
     # Consumables & Anytime Spells (Both Exploration & Combat)
@@ -2381,7 +2381,7 @@ class GameEngine:
         return self._finish(events)
 
     def cast_spell(self, spell_id: str) -> StepResult:
-        """Cast any Quantum Weirdness spell (anytime utility or combat attack)."""
+        """Cast any Quantum Wyrdness spell (anytime utility or combat attack)."""
         if self.player is None or self.mode not in (GameMode.EXPLORING, GameMode.COMBAT):
             return self._finish([])
         p = self.player
@@ -2723,7 +2723,7 @@ class GameEngine:
             p.in_a_pit = False
             p.town_portal_exists = True
             save_path = save_game(p, save_dir=self.save_dir)
-            events.append(LogEvent(f"Queen Jannbrielle falls! You claim the legendary Weird Sword! Saved to {save_path.name}.", "quantum"))
+            events.append(LogEvent(f"Queen Jannbrielle falls! You claim the legendary Wyrd Sword! Saved to {save_path.name}.", "quantum"))
             self.mode = GameMode.VICTORY
             events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_victory_mode()))
             return events
@@ -2892,7 +2892,7 @@ class GameEngine:
             kind="augment",
             title=f"Ability Augmentation ({rem} {pts_word} Left)",
             body=(
-                "Your understanding of Quantum Weirdness and battle deepens.\n"
+                "Your understanding of Quantum Wyrdness and battle deepens.\n"
                 f"Attribute Points Remaining to Spend: {rem}\n\n"
                 "Choose an attribute to raise by +1 (max 20):"
             ),

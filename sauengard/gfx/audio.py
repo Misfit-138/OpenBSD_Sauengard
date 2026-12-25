@@ -16,6 +16,7 @@ Design highlights:
 from __future__ import annotations
 
 from pathlib import Path
+import json
 
 import pygame
 
@@ -37,18 +38,20 @@ def _is_valid_audio_file(path: Path) -> bool:
 
 
 class AudioManager:
-    """Global audio controller supporting music, SFX, voice acting, and instant mute."""
+    """Global audio controller supporting music, SFX, voice acting, volume sliders, and instant mute."""
 
     def __init__(self, data: GameData) -> None:
         self.data = data
         self.sound_dir = data.root / "sound"
         self.voice_dir = data.root / "assets" / "voice"
         self.tracks: dict[str, str] = dict(data.rules.get("audio_tracks", {}))
+        self._settings_path = data.root / "saves" / "audio_settings.json"
 
         self.muted: bool = False
         self.music_volume: float = 0.55
         self.sfx_volume: float = 0.75
         self.voice_volume: float = 0.90
+        self._load_volume_settings()
 
         self._ready: bool = False
         self._current_music_id: str | None = None
@@ -64,6 +67,55 @@ class AudioManager:
         except pygame.error:
             # Headless environment or missing audio device — degrade silently
             self._ready = False
+
+    def _load_volume_settings(self) -> None:
+        """Restore persisted Music & Sound FX slider levels if present."""
+        if not self._settings_path.is_file():
+            return
+        try:
+            raw = json.loads(self._settings_path.read_text(encoding="utf-8"))
+            if "music_volume" in raw:
+                self.music_volume = max(0.0, min(1.0, float(raw["music_volume"])))
+            if "sfx_volume" in raw:
+                self.sfx_volume = max(0.0, min(1.0, float(raw["sfx_volume"])))
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def _save_volume_settings(self) -> None:
+        """Persist Music & Sound FX slider levels cross-platform."""
+        try:
+            self._settings_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "music_volume": round(self.music_volume, 3),
+                "sfx_volume": round(self.sfx_volume, 3),
+            }
+            self._settings_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+    def set_music_volume(self, level: float, *, persist: bool = True) -> float:
+        """Set background music volume in [0.0, 1.0] and apply immediately."""
+        self.music_volume = max(0.0, min(1.0, float(level)))
+        if self._ready and not self.muted:
+            try:
+                pygame.mixer.music.set_volume(self.music_volume)
+            except pygame.error:
+                pass
+        if persist:
+            self._save_volume_settings()
+        return self.music_volume
+
+    def set_sfx_volume(self, level: float, *, persist: bool = True) -> float:
+        """Set sound effects volume in [0.0, 1.0] and update all cached SFX immediately."""
+        self.sfx_volume = max(0.0, min(1.0, float(level)))
+        for snd in self._sfx_cache.values():
+            try:
+                snd.set_volume(self.sfx_volume)
+            except pygame.error:
+                pass
+        if persist:
+            self._save_volume_settings()
+        return self.sfx_volume
 
     def handle_event(self, event: AudioEvent) -> None:
         """Dispatch an engine AudioEvent to the appropriate channel."""
@@ -100,7 +152,7 @@ class AudioManager:
 
     def play_sfx(self, track_id: str) -> None:
         """Play a one-shot sound effect if not muted (supports assets/audio, assets/sfx, and sound/ paths)."""
-        if not self._ready or self.muted:
+        if not self._ready or self.muted or self.sfx_volume <= 0.0:
             return
         path = self._resolve_track_path(track_id)
         if not _is_valid_audio_file(path):
@@ -109,10 +161,10 @@ class AudioManager:
         if snd is None:
             try:
                 snd = pygame.mixer.Sound(str(path))
-                snd.set_volume(self.sfx_volume)
                 self._sfx_cache[track_id] = snd
             except pygame.error:
                 return
+        snd.set_volume(self.sfx_volume)
         snd.play()
 
     def play_voice(self, voice_id: str) -> None:

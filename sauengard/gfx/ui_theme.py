@@ -77,44 +77,158 @@ class UIButton:
     accent: tuple[int, int, int] = BORDER_IRON
 
 
+def _first_existing(paths: tuple[Path, ...]) -> Path | None:
+    for p in paths:
+        if p.is_file():
+            return p
+    return None
+
+
 def _load_font(
-    custom_path: Path,
+    custom_paths: tuple[Path, ...],
     family_list: str,
     size: int,
     *,
     bold: bool = False,
 ) -> pygame.font.Font:
-    if custom_path.is_file():
+    chosen = _first_existing(custom_paths)
+    if chosen is not None:
         try:
-            f = pygame.font.Font(str(custom_path), size)
-            f.set_bold(bold)
+            f = pygame.font.Font(str(chosen), size)
+            if bold:
+                f.set_bold(True)
             return f
         except pygame.error:
             pass
     return pygame.font.SysFont(family_list, size, bold=bold)
 
 
+class SafeDisplayFont:
+    """Wrapper around decorative display fonts (e.g. MISFITS_.TTF) preventing missing-glyph boxes.
+
+    Any character missing from the primary display font (such as `/`, `(`, `)`, `+`, `&`)
+    seamlessly falls back to the companion Gothica font on the same baseline, while `—` and `•`
+    normalize cleanly to `-`. Full `.render()` and `.size()` compatibility with `pygame.font.Font`.
+    """
+
+    def __init__(self, primary: pygame.font.Font, fallback: pygame.font.Font) -> None:
+        self._primary = primary
+        self._fallback = fallback
+        self._supported_cache: dict[str, bool] = {" ": True}
+        # Capture the primary font's `.notdef` (tofu box) glyph bytes once for exact detection
+        self._tofu_bytes = pygame.image.tobytes(primary.render("\u2603", True, (255, 255, 255)), "RGBA")
+
+    def _is_supported(self, ch: str) -> bool:
+        hit = self._supported_cache.get(ch)
+        if hit is not None:
+            return hit
+        raw = pygame.image.tobytes(self._primary.render(ch, True, (255, 255, 255)), "RGBA")
+        ok = (raw != self._tofu_bytes)
+        self._supported_cache[ch] = ok
+        return ok
+
+    @staticmethod
+    def _normalize(text: str) -> str:
+        return text.replace("—", "-").replace("•", "-")
+
+    def _split_runs(self, text: str) -> list[tuple[str, bool]]:
+        norm = self._normalize(text)
+        if not norm:
+            return []
+        runs: list[tuple[str, bool]] = []
+        cur = norm[0]
+        cur_ok = self._is_supported(norm[0])
+        for ch in norm[1:]:
+            ok = self._is_supported(ch)
+            if ok == cur_ok:
+                cur += ch
+            else:
+                runs.append((cur, cur_ok))
+                cur = ch
+                cur_ok = ok
+        runs.append((cur, cur_ok))
+        return runs
+
+    def size(self, text: str) -> tuple[int, int]:
+        runs = self._split_runs(text)
+        if not runs:
+            return (0, self._primary.get_height())
+        if len(runs) == 1 and runs[0][1]:
+            return self._primary.size(runs[0][0])
+        total_w = 0
+        max_h = self._primary.get_height()
+        for seg, use_primary in runs:
+            f = self._primary if use_primary else self._fallback
+            sw, sh = f.size(seg)
+            total_w += sw
+            max_h = max(max_h, sh)
+        return (total_w, max_h)
+
+    def get_height(self) -> int:
+        return self._primary.get_height()
+
+    def get_linesize(self) -> int:
+        return self._primary.get_linesize()
+
+    def render(
+        self,
+        text: str,
+        antialias: bool,
+        color: tuple[int, int, int],
+    ) -> pygame.Surface:
+        runs = self._split_runs(text)
+        if not runs:
+            return pygame.Surface((1, self._primary.get_height()), pygame.SRCALPHA)
+        if len(runs) == 1 and runs[0][1]:
+            return self._primary.render(runs[0][0], antialias, color)
+
+        pieces: list[pygame.Surface] = []
+        total_w = 0
+        max_h = self._primary.get_height()
+        for seg, use_primary in runs:
+            f = self._primary if use_primary else self._fallback
+            s = f.render(seg, antialias, color)
+            pieces.append(s)
+            total_w += s.get_width()
+            max_h = max(max_h, s.get_height())
+
+        out = pygame.Surface((max(1, total_w), max_h), pygame.SRCALPHA)
+        cx = 0
+        for s in pieces:
+            out.blit(s, (cx, (max_h - s.get_height()) // 2))
+            cx += s.get_width()
+        return out
+
+
 class FontSet:
-    """Legible, cohesive cross-platform typography set for Sauengard."""
+    """Grimdark typography set: MISFITS_.TTF for big titles/headings, Gothica-Book.ttf for UI & lore."""
 
     def __init__(self) -> None:
         fonts_dir = get_project_root() / "assets" / "fonts"
-        disp_ttf = fonts_dir / "display.ttf"
-        body_ttf = fonts_dir / "body.ttf"
+        disp_paths = (fonts_dir / "MISFITS_.TTF", fonts_dir / "display.ttf")
+        body_paths = (fonts_dir / "Gothica-Book.ttf", fonts_dir / "body.ttf")
 
         serif_stack = "palatinolinotype,bookantiqua,georgia,liberationserif,dejavuserif,serif"
         sans_stack = "segoeui,trebuchetms,liberationsans,dejavusans,sans-serif"
-        mono_stack = "consolas,liberationmono,dejavusansmono,monospace"
 
-        self.title = _load_font(disp_ttf, serif_stack, 34, bold=True)
-        self.heading = _load_font(disp_ttf, serif_stack, 20, bold=True)
-        self.lore = _load_font(disp_ttf, serif_stack, 17, bold=False)
-        self.body = _load_font(body_ttf, sans_stack, 15, bold=False)
-        self.body_bold = _load_font(body_ttf, sans_stack, 15, bold=True)
-        self.small = _load_font(body_ttf, sans_stack, 14, bold=False)
-        self.small_bold = _load_font(body_ttf, sans_stack, 14, bold=True)
-        self.micro = _load_font(body_ttf, sans_stack, 12, bold=True)
-        self.mono = pygame.font.SysFont(mono_stack, 14)
+        # Big display headings: MISFITS_.TTF paired with Gothica fallback for rare punctuation
+        raw_title = _load_font(disp_paths, serif_stack, 40, bold=False)
+        fb_title = _load_font(body_paths, serif_stack, 32, bold=True)
+        self.title = SafeDisplayFont(raw_title, fb_title)
+
+        raw_heading = _load_font(disp_paths, serif_stack, 24, bold=False)
+        fb_heading = _load_font(body_paths, serif_stack, 20, bold=True)
+        self.heading = SafeDisplayFont(raw_heading, fb_heading)
+
+        # Smaller lore, body, Chronicle, stat cards, and buttons: Gothica-Book.ttf
+        self.lore = _load_font(body_paths, serif_stack, 19, bold=False)
+        self.body = _load_font(body_paths, sans_stack, 16, bold=False)
+        self.body_bold = _load_font(body_paths, sans_stack, 16, bold=True)
+        self.small = _load_font(body_paths, sans_stack, 15, bold=False)
+        self.small_bold = _load_font(body_paths, sans_stack, 15, bold=True)
+        self.micro = _load_font(body_paths, sans_stack, 13, bold=True)
+        self.mono = _load_font(body_paths, sans_stack, 14, bold=False)
+
 
 
 def draw_text_shadow(

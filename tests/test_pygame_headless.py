@@ -54,6 +54,8 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert engine.mode == GameMode.EXPLORING
         app.update(0.016)
         app.render_frame()
+        assert app.viewport.x > 0, "Hero Sheet & Chronicle sidebar should sit on the left side"
+        assert app.hud.log_rect.right <= app.viewport.x, "Chronicle log should remain cleanly inside the left sidebar"
 
         # 5. Strictly 4-way WASD movement (verify all 4 directions including West at (9, 10) -> (8, 10)!)
         start_pos = (engine.player.x, engine.player.y)

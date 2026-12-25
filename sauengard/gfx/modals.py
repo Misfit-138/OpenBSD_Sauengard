@@ -485,7 +485,7 @@ class ModalRenderer:
         draw_stone_panel(surface, pane, bg=PANEL_INNER, border=BORDER_IRON)
 
         lines = wrap_text(body_text, self.fonts.lore, text_w - 14)
-        line_h = 26
+        line_h = 27
         max_lines = max(1, (content_h - 8) // line_h)
         max_scroll = max(0, len(lines) - max_lines)
         self.cutscene_scroll = max(0, min(max_scroll, self.cutscene_scroll))

@@ -61,7 +61,7 @@ class SauengardApp:
         self.show_automap: bool = True
         self.path_queue: list[tuple[int, int]] = []
         self.step_cooldown: float = 0.0
-        self.viewport: pygame.Rect = pygame.Rect(0, 40, width - 360, height - 108)
+        self.viewport: pygame.Rect = pygame.Rect(420, 44, width - 420, height - 110)
         self.floating_fx: list[dict[str, Any]] = []
 
     def toggle_fullscreen(self) -> None:

@@ -77,10 +77,11 @@ class GameHUD:
         bottom_h = 66
         sidebar_w = min(430, max(360, int(screen_w * 0.33)))
 
-        viewport = pygame.Rect(0, top_h, screen_w - sidebar_w, screen_h - top_h - bottom_h)
+        # Left-hand Hero Sheet & Chronicle column; right-hand Dungeon Viewport & Action Bar
         top_rect = pygame.Rect(0, 0, screen_w, top_h)
-        side_rect = pygame.Rect(screen_w - sidebar_w, top_h, sidebar_w, screen_h - top_h)
-        bot_rect = pygame.Rect(0, screen_h - bottom_h, screen_w - sidebar_w, bottom_h)
+        side_rect = pygame.Rect(0, top_h, sidebar_w, screen_h - top_h)
+        viewport = pygame.Rect(sidebar_w, top_h, screen_w - sidebar_w, screen_h - top_h - bottom_h)
+        bot_rect = pygame.Rect(sidebar_w, screen_h - bottom_h, screen_w - sidebar_w, bottom_h)
 
         self._draw_top_bar(
             surface,
@@ -105,17 +106,17 @@ class GameHUD:
         if note.startswith("[") and "] " in note:
             note = note.split("] ", 1)[1]
         lines = wrap_text(note, self.fonts.small, viewport.width - 46)[:2]
-        bar_h = 16 + len(lines) * 20
+        bar_h = 16 + len(lines) * 21
         bar_rect = pygame.Rect(viewport.x + 10, viewport.bottom - bar_h - 8, viewport.width - 20, bar_h)
         ov = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
         ov.fill((14, 12, 19, 224))
         surface.blit(ov, bar_rect.topleft)
         pygame.draw.rect(surface, BORDER_IRON, bar_rect, 1, border_radius=4)
         pygame.draw.rect(surface, BORDER_GOLD, (bar_rect.x + 1, bar_rect.y + 4, 3, bar_rect.height - 8), border_radius=1)
-        ly = bar_rect.y + 8
+        ly = bar_rect.y + 7
         for ln in lines:
             surface.blit(self.fonts.small.render(ln, True, TEXT_BONE), (bar_rect.x + 14, ly))
-            ly += 20
+            ly += 21
 
     def _draw_top_bar(
         self,
@@ -192,16 +193,18 @@ class GameHUD:
                 loc = f"{engine.floor.name}  ({p.x}, {p.y})" if not engine.floor.is_pit else engine.floor.name
             else:
                 loc = f"Depth {p.dungeon_level}"
-            title_surf = self.fonts.body_bold.render(f"SAUENGARD   •   {loc}", True, TEXT_GOLD)
-            draw_text_shadow(surface, self.fonts.body_bold, f"SAUENGARD   •   {loc}", TEXT_GOLD, (16, rect.y + 12))
+
+            brand_surf = draw_text_shadow(surface, self.fonts.heading, "SAUENGARD", TEXT_GOLD, (16, rect.y + 9))
+            loc_x = 16 + brand_surf.get_width() + 14
+            loc_surf = draw_text_shadow(surface, self.fonts.body_bold, f"•   {loc}", TEXT_BONE, (loc_x, rect.y + 12))
+            title_right = loc_x + loc_surf.get_width()
 
             # Right-aligned gold & kills summary positioned cleanly clear of utility buttons & title
             stats_txt = f"Gold: {p.gold} GP   |   Foes Slain: {p.vanquished_foes}"
-            st_surf = self.fonts.small_bold.render(stats_txt, True, TEXT_BONE)
+            st_surf = self.fonts.small_bold.render(stats_txt, True, TEXT_GOLD)
             stats_x = cursor_x - 16 - st_surf.get_width()
-            if stats_x > 24 + title_surf.get_width():
+            if stats_x > title_right + 16:
                 surface.blit(st_surf, (stats_x, rect.y + 13))
-
 
     def _draw_sidebar(self, surface: pygame.Surface, rect: pygame.Rect, engine: GameEngine) -> None:
         draw_stone_panel(surface, rect, bg=PANEL_DARK, border=BORDER_IRON, ornate=True)
@@ -211,13 +214,13 @@ class GameHUD:
 
         x = rect.x + 14
         w = rect.width - 28
-        y = rect.y + 12
+        y = rect.y + 10
 
-        # Hero Identity Header
+        # Hero Identity Header (Misfits display name + Gothica subtitle)
         draw_text_shadow(surface, self.fonts.heading, p.name, TEXT_GOLD, (x, y))
         lvl_txt = f"Lv {p.level} ({p.level}d{p.hit_dice})  •  QLv {p.quantum_level}  •  AC {p.armor_class}  •  XP {p.experience}"
-        surface.blit(self.fonts.small.render(lvl_txt, True, TEXT_SOFT), (x, y + 25))
-        y += 48
+        surface.blit(self.fonts.small.render(lvl_txt, True, TEXT_SOFT), (x, y + 28))
+        y += 52
 
         # Glossy Beveled HP & Quantum Resource Bars
         hp_fill = OVERAGE_GLOW if p.hit_points > p.maximum_hit_points else BLOOD_RED
@@ -364,7 +367,7 @@ class GameHUD:
                 visual_rows.append((ln, col, e_idx))
             visual_rows.append(("", col, -1))  # Clean breathing space between entries
 
-        line_h = 20
+        line_h = 22
         max_visible = max(1, (log_h - 14) // line_h)
         max_scroll = max(0, len(visual_rows) - max_visible)
         self.log_scroll_offset = min(self.log_scroll_offset, max_scroll)
@@ -379,7 +382,7 @@ class GameHUD:
                 same_prev = (i > 0 and visible_slice[i - 1][2] == e_idx)
                 same_next = (i + 1 < len(visible_slice) and visible_slice[i + 1][2] == e_idx)
                 bar_top = ly if same_prev else ly + 3
-                bar_bot = (ly + line_h) if same_next else (ly + 16)
+                bar_bot = (ly + line_h) if same_next else (ly + 18)
                 pygame.draw.rect(surface, col, (self.log_rect.x + 8, bar_top, 3, max(4, bar_bot - bar_top)))
                 surface.blit(self.fonts.small.render(ln, True, col), (self.log_rect.x + 17, ly))
             ly += line_h

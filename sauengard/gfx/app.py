@@ -461,11 +461,15 @@ class SauengardApp:
                     self.modals.appearance["cloak_color"] = "charcoal"
         elif action_id == "start_default":
             if len(self.modals.name_input.strip()) >= 3:
+                self.modals.name_too_short_error = False
                 res = self.engine.new_game(self.modals.name_input, appearance=dict(self.modals.appearance))
                 self._consume_result(res)
                 self.renderer.snap_to_player(self.engine)
+            else:
+                self.modals.name_too_short_error = True
         elif action_id == "start_custom":
             if len(self.modals.name_input.strip()) >= 3 and len(self.modals.assigned_stats) == 6:
+                self.modals.name_too_short_error = False
                 res = self.engine.new_game(
                     self.modals.name_input,
                     stats=dict(self.modals.assigned_stats),
@@ -473,6 +477,8 @@ class SauengardApp:
                 )
                 self._consume_result(res)
                 self.renderer.snap_to_player(self.engine)
+            elif len(self.modals.name_input.strip()) < 3:
+                self.modals.name_too_short_error = True
         elif action_id.startswith("load_save:"):
             path = Path(action_id.split(":", 1)[1])
             res = self.engine.load_saved_game(path)
@@ -527,13 +533,17 @@ class SauengardApp:
         if self.engine.mode == GameMode.TITLE:
             if ev.key == pygame.K_BACKSPACE:
                 self.modals.name_input = self.modals.name_input[:-1]
-            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and len(self.modals.name_input.strip()) >= 3:
+                if len(self.modals.name_input.strip()) == 0:
+                    self.modals.name_too_short_error = False
+            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 if not self.modals.custom_stats_mode:
                     self._dispatch_button("start_default")
                 elif len(self.modals.assigned_stats) == 6:
                     self._dispatch_button("start_custom")
             elif ev.unicode and ev.unicode.isprintable() and len(self.modals.name_input) < 20:
                 self.modals.name_input += ev.unicode
+                if len(self.modals.name_input.strip()) >= 3:
+                    self.modals.name_too_short_error = False
             return
 
         # GLOBAL INSTANT MUTE — works anywhere outside title name entry!

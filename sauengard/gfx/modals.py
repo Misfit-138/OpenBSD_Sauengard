@@ -152,7 +152,11 @@ class ModalRenderer:
         draw_divider(surface, box.x + 40, box.y + 88, box.width - 80)
 
         y = box.y + 102
-        surface.blit(self.fonts.body_bold.render("Hero Name (3+ letters):", True, TEXT_BONE), (box.x + 36, y))
+        surface.blit(self.fonts.body_bold.render("Hero Name:", True, TEXT_BONE), (box.x + 36, y))
+        trimmed_name = self.name_input.strip()
+        if (0 < len(trimmed_name) <= 2) or (getattr(self, "name_too_short_error", False) and len(trimmed_name) <= 2):
+            warn = self.fonts.small_bold.render("At least 3 letters required.", True, BLOOD_BRIGHT)
+            surface.blit(warn, (box.x + 150, y + 2))
         y += 24
         inp_rect = pygame.Rect(box.x + 36, y, box.width - 72, 36)
         pygame.draw.rect(surface, PANEL_INNER, inp_rect, border_radius=4)
@@ -188,7 +192,7 @@ class ModalRenderer:
                 "start_default",
                 "Begin Descent",
                 hotkey="Enter",
-                enabled=(len(self.name_input.strip()) >= 3),
+                enabled=True,
                 accent=BLOOD_BRIGHT,
             )
             cust_btn = UIButton(
@@ -220,7 +224,7 @@ class ModalRenderer:
                     "start_custom",
                     "Begin Descent",
                     hotkey="Enter",
-                    enabled=(len(self.name_input.strip()) >= 3),
+                    enabled=True,
                     accent=BLOOD_BRIGHT,
                 )
                 self.buttons.append(start_btn)

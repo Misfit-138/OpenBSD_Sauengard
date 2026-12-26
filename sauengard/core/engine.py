@@ -229,6 +229,15 @@ class GameEngine:
             if self.player is not None and self.player.in_town:
                 self.pursuer = None
 
+        # Defensive invariant: never leave the player stranded in COMBAT with no monster and no active modal/cutscene
+        if (
+            self.mode == GameMode.COMBAT
+            and self.active_monster is None
+            and self.current_prompt is None
+            and self.current_cutscene is None
+        ):
+            self.mode = GameMode.TOWN if (self.player is not None and self.player.in_town) else GameMode.EXPLORING
+
         return StepResult(
             mode=self.mode,
             events=events,
@@ -1344,7 +1353,7 @@ class GameEngine:
                 str(i + 1),
                 f"Equip {it.summary()}{' ×' + str(cnt) if cnt > 1 else ''} [{cat}]",
             )
-            for i, (cat, _, it, cnt) in enumerate(grouped[:8])
+            for i, (cat, _, it, cnt) in enumerate(grouped)
         ]
         options.append(PromptOption("e", "Exit Inventory"))
 
@@ -1354,12 +1363,13 @@ class GameEngine:
             body=body,
             options=options,
             allow_cancel=True,
+            context={"scrollable": True, "total_pack": total_pack},
         )
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             if choice.isdigit():
                 pick = int(choice) - 1
-                if 0 <= pick < len(grouped[:8]):
+                if 0 <= pick < len(grouped):
                     cat, idx, new_item, _cnt = grouped[pick]
                     slot_attr = {
                         "Weapons": "wielded_weapon",
@@ -1369,11 +1379,12 @@ class GameEngine:
                         "Cloaks": "cloak",
                     }[cat]
                     old_item: Item = getattr(p, slot_attr)
-                    # Properly pop new_item even when swapping off "No Shield"
-                    p.pack[cat].pop(idx)
                     setattr(p, slot_attr, new_item)
                     if old_item.name not in ("No Shield", "Bare Fists", "No Cloak"):
-                        p.pack[cat].append(old_item)
+                        # Replace in-place so remaining items never jump or cycle unpredictably
+                        p.pack[cat][idx] = old_item
+                    else:
+                        p.pack[cat].pop(idx)
                     self._show_equipment_manager(on_close=on_close)
                     return [
                         AudioEvent("sfx", "equip_gear", loop=False),
@@ -2567,7 +2578,9 @@ class GameEngine:
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             self._clear_prompt(GameMode.EXPLORING)
             if choice == "p" and can_pry:
-                if self.rng.d20() > 12:
+                pry_roll = self.rng.d20()
+                pry_ok = (pry_roll == 20) or (pry_roll != 1 and (pry_roll + p.dexterity_modifier) >= 10)
+                if pry_ok:
                     p.discovered_interactives.append(pried_tag)
                     gp = self.rng.randint(7, 15) * p.dungeon_level * p.acumen
                     p.gold += gp
@@ -3139,13 +3152,18 @@ class GameEngine:
                 return evs
 
             m_events = monster_turn_vs_player(monster, p, self.rng)
-            player_died = p.hit_points <= 0
+            if p.invulnerable and p.hit_points <= 0:
+                p.hit_points = 1
+                m_events.append(LogEvent("Playtest Invulnerability catches you at 1 HP!", "system"))
+            player_died = (p.hit_points <= 0)
+            ally_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
             if not player_died:
-                m_events.extend(monster_turn_vs_allies(monster, p, self.rng))
+                ally_events = monster_turn_vs_allies(monster, p, self.rng)
 
             beats = self._build_dramatic_turn_beats(
                 monster,
                 m_events,
+                ally_events=ally_events,
                 is_opening=True,
                 init_log=init_log,
                 player_died=player_died,
@@ -3156,7 +3174,7 @@ class GameEngine:
                     after=(self._begin_death_saves if player_died else None),
                 )
 
-            evs = [init_log] + m_events
+            evs = [init_log] + m_events + ally_events
             if player_died:
                 evs.extend(self._begin_death_saves())
             self._record_combat_ticker(evs)
@@ -3164,16 +3182,38 @@ class GameEngine:
 
         self._set_prompt(prompt, _engage, return_mode=GameMode.COMBAT)
 
+    @staticmethod
+    def _paginate_beat(
+        title: str,
+        lines: list[str],
+        events: list[LogEvent | AudioEvent | CombatFxEvent],
+        is_danger: bool,
+        max_lines: int = 5,
+    ) -> list[tuple[str, str, list[LogEvent | AudioEvent | CombatFxEvent], bool]]:
+        """Split a verbose beat cleanly into <= max_lines sequential cards so no text is ever truncated."""
+        clean = [ln for ln in lines if ln is not None]
+        if len(clean) <= max_lines:
+            return [(title, "\n".join(clean), events, is_danger)]
+        chunks = [clean[i : i + max_lines] for i in range(0, len(clean), max_lines)]
+        total = len(chunks)
+        out: list[tuple[str, str, list[LogEvent | AudioEvent | CombatFxEvent], bool]] = []
+        for idx, ch in enumerate(chunks):
+            page_title = f"{title} ({idx + 1}/{total})"
+            # Emit SFX/VFX/logs on the first page so nothing duplicates in the Chronicle
+            out.append((page_title, "\n".join(ch), events if idx == 0 else [], is_danger))
+        return out
+
     def _build_dramatic_turn_beats(
         self,
         monster: MonsterInstance,
         turn_events: list[LogEvent | AudioEvent | CombatFxEvent],
         *,
+        ally_events: list[LogEvent | AudioEvent | CombatFxEvent] | None = None,
         is_opening: bool,
         init_log: LogEvent | None,
         player_died: bool,
     ) -> list[tuple[str, str, list[LogEvent | AudioEvent | CombatFxEvent], bool]]:
-        """Split high-stakes boss ambush / paralysis / mortal-blow turns into readable bottom-docked beats.
+        """Split high-stakes boss ambush / paralysis / companion sweep / mortal-blow turns into readable beats.
 
         Returns a list of `(title, body, beat_events, is_danger)` tuples, or an empty list for routine
         turns so regular skirmishes stay snappy.
@@ -3210,14 +3250,14 @@ class GameEngine:
             pre_lines = [e.text for e in pre_events if isinstance(e, LogEvent)]
             if pre_lines:
                 pre_title = f"{monster.display_name} Strikes First!" if is_opening else f"{monster.display_name}'s Assault"
-                beats.append((pre_title, "\n".join(pre_lines), pre_events, False))
+                beats.extend(self._paginate_beat(pre_title, pre_lines, pre_events, False))
 
             para_events = list(turn_events[split_idx:])
             para_lines = [e.text for e in para_events if isinstance(e, LogEvent)]
             if player_died:
                 para_lines.append("")
                 para_lines.append("You collapse beneath the onslaught — brace for Death Saving Throws!")
-            beats.append(("PARALYZED!", "\n".join(para_lines), para_events, True))
+            beats.extend(self._paginate_beat("PARALYZED!", para_lines, para_events, True))
         else:
             all_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
             if init_log is not None:
@@ -3234,7 +3274,20 @@ class GameEngine:
                 title = f"{monster.display_name} Strikes First!"
             else:
                 title = f"{monster.display_name}'s Assault"
-            beats.append((title, "\n".join(lines), all_events, player_died))
+            beats.extend(self._paginate_beat(title, lines, all_events, player_died))
+
+        # Keep companion multi-attack results on their own clean beat so paralysis dialog is never crowded or clipped!
+        if ally_events:
+            ally_lines = [e.text for e in ally_events if isinstance(e, LogEvent)]
+            if ally_lines:
+                beats.extend(
+                    self._paginate_beat(
+                        f"{monster.display_name} Sweeps Your Companions!",
+                        ally_lines,
+                        list(ally_events),
+                        False,
+                    )
+                )
 
         return beats
 
@@ -3503,14 +3556,19 @@ class GameEngine:
 
         # 2. Monster strikes player (+ end-of-turn ticks + paralyze)
         m_events = monster_turn_vs_player(m, p, self.rng)
-        player_died = p.hit_points <= 0
+        if p.invulnerable and p.hit_points <= 0:
+            p.hit_points = 1
+            m_events.append(LogEvent("Playtest Invulnerability catches you at 1 HP!", "system"))
+        player_died = (p.hit_points <= 0)
+        ally_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
         if not player_died:
             # 3. Monster multi-attack vs allies
-            m_events.extend(monster_turn_vs_allies(m, p, self.rng))
+            ally_events = monster_turn_vs_allies(m, p, self.rng)
 
         beats = self._build_dramatic_turn_beats(
             m,
             m_events,
+            ally_events=ally_events,
             is_opening=False,
             init_log=None,
             player_died=player_died,
@@ -3525,6 +3583,7 @@ class GameEngine:
             return events
 
         events.extend(m_events)
+        events.extend(ally_events)
         if player_died:
             events.extend(self._begin_death_saves())
         return events
@@ -3553,9 +3612,17 @@ class GameEngine:
             for cat, msg in p.apply_end_of_turn_ticks():
                 events.append(LogEvent(msg, cat))
             if p.hit_points <= 0:
-                self.active_monster = None
-                events.extend(self._begin_death_saves())
-                return events
+                if p.invulnerable:
+                    # Playtest invulnerability catches lethal post-kill DoT at 1 HP and completes victory cleanly!
+                    p.hit_points = 1
+                    events.append(LogEvent("Playtest Invulnerability catches you at 1 HP!", "system"))
+                else:
+                    self.active_monster = None
+                    self.active_guardian_pos = None
+                    self.active_guardian_bonus_chest = False
+                    self.mode = GameMode.EXPLORING
+                    events.extend(self._begin_death_saves())
+                    return events
 
         p.vanquished_foes += 1
         p.slain_counts[m.id] = int(p.slain_counts.get(m.id, 0)) + 1

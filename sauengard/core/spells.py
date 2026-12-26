@@ -416,6 +416,9 @@ def _resolve_incapacitate_kill(
         return SpellResult(events=events)
 
     events.append(LogEvent(incap_text.format(name=monster.display_name), "quantum"))
+    is_web_spell = (meta.get("id") == "quantum_web" or meta.get("tag") == "Web")
+    if is_web_spell:
+        monster.webbed_turns = 2
 
     # Stage 2: Finishing strike against monster AC
     strike_roll = rng.d20()
@@ -433,6 +436,9 @@ def _resolve_incapacitate_kill(
         events.append(CombatFxEvent("crit", "monster", dmg, _vfx_color(meta), f"EXECUTION -{dmg}"))
         return SpellResult(damage=dmg, events=events)
 
+    if is_web_spell:
+        # Leave lingering spiderwebbing strands draped on the monster through its turn so the player sees it webbed!
+        monster.webbed_turns = 1
     events.append(
         LogEvent(
             f"Your finishing strike glances off its {monster.armor_name} ({strike_total} vs AC {monster.armor_class})—it breaks free!",
@@ -867,7 +873,17 @@ def cast_vozzbozz_spell(ally: Ally, monster: MonsterInstance, rng: DiceRoller) -
         dmg = monster.hit_points if monster.hit_points < 125 else 0
         events.append(AudioEvent("sfx", "spell_death", loop=False))
         events.append(LogEvent(f"Vozzbozz speaks the Quantum Word of Kill—the {monster.display_name} falls dead!", "quantum"))
-        events.append(CombatFxEvent("crit", "monster", dmg, (255, 235, 190), f"-{dmg}"))
+        events.append(
+            CombatFxEvent(
+                "crit",
+                "monster",
+                dmg,
+                (255, 235, 190),
+                f"-{dmg}",
+                source=f"ally:{ally.id}",
+                effect_id="quantum_spoken_word",
+            )
+        )
         return dmg, events
 
     dc = ally.base_dc + ally.wisdom_modifier + ally.acumen
@@ -897,5 +913,15 @@ def cast_vozzbozz_spell(ally: Ally, monster: MonsterInstance, rng: DiceRoller) -
 
     events.append(AudioEvent("sfx", SPELL_SFX.get(spell_choice, "spell_void"), loop=False))
     events.append(LogEvent(f"Vozzbozz unleashes {label} upon the {monster.display_name} for {dmg} damage!", "quantum"))
-    events.append(CombatFxEvent("spell", "monster", dmg, color, f"-{dmg}"))
+    events.append(
+        CombatFxEvent(
+            "spell",
+            "monster",
+            dmg,
+            color,
+            f"-{dmg}",
+            source=f"ally:{ally.id}",
+            effect_id=spell_choice,
+        )
+    )
     return dmg, events

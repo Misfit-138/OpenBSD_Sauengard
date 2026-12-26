@@ -13,6 +13,7 @@ Rendering pipeline (strictly viewport-culled for 60 FPS on any map size):
 
 from __future__ import annotations
 
+from collections import deque
 import math
 from typing import Any
 
@@ -45,6 +46,11 @@ class DungeonRenderer:
         self._prev_player_x: int | None = None
         self._prev_player_y: int | None = None
 
+        # Single-file companion breadcrumb trail & smooth per-ally positions/facing
+        self._hero_trail: list[tuple[int, int]] = []
+        self._ally_visual_pos: dict[str, list[float]] = {}
+        self._ally_facing_left: dict[str, bool] = {}
+
         # Continuous 8-frame hero walking animation cadence (zero tile-boundary stutter!)
         self._walk_phase: float = 0.0
         self._walk_grace: float = 0.0
@@ -57,8 +63,9 @@ class DungeonRenderer:
         self._bump_duration: float = 0.22
         self._bump_amplitude_px: float = 6.5
 
-        # Pre-built dark vignette, ambient occlusion shadows, & torch glow cache
+        # Pre-built dark vignette, ambient occlusion shadows, webbed overlay cache, & torch glow cache
         self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self._web_overlay_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._font_small: pygame.font.Font | None = None
         self._dim_overlay = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
         self._dim_overlay.fill((6, 6, 12, 165))
@@ -117,8 +124,168 @@ class DungeonRenderer:
             self._font_small = pygame.font.SysFont("serif", 14, bold=True)
         return self._font_small
 
+    def _bfs_walkable_tiles(
+        self,
+        engine: GameEngine,
+        origin: tuple[int, int],
+        *,
+        limit: int = 24,
+        avoid: set[tuple[int, int]] | None = None,
+    ) -> list[tuple[int, int]]:
+        """Collect nearby walkable tiles ordered by BFS step distance from `origin`."""
+        floor = engine.floor
+        if floor is None:
+            return []
+        blocked = avoid or set()
+        seen: set[tuple[int, int]] = {origin}
+        q: deque[tuple[int, int]] = deque([origin])
+        out: list[tuple[int, int]] = []
+        while q and len(out) < limit:
+            cx, cy = q.popleft()
+            for dx, dy in ((0, 1), (-1, 0), (1, 0), (0, -1), (-1, 1), (1, 1), (-1, -1), (1, -1)):
+                nx, ny = cx + dx, cy + dy
+                if (nx, ny) in seen or (nx, ny) in blocked:
+                    continue
+                if not floor.is_walkable(nx, ny):
+                    continue
+                if dx != 0 and dy != 0:
+                    if not (floor.is_walkable(cx + dx, cy) and floor.is_walkable(cx, cy + dy)):
+                        continue
+                seen.add((nx, ny))
+                out.append((nx, ny))
+                q.append((nx, ny))
+        return out
+
+    def _seed_trail_behind_player(self, engine: GameEngine) -> None:
+        """Seed a clean single-file walkable trail behind the hero on floor entry or recruitment."""
+        if engine.player is None or engine.floor is None:
+            self._hero_trail = []
+            return
+        origin = (engine.player.x, engine.player.y)
+        nearby = self._bfs_walkable_tiles(engine, origin, limit=12)
+        self._hero_trail = nearby[:8]
+
+    def _compute_ally_targets(
+        self,
+        engine: GameEngine,
+        m_tile: tuple[int, int] | None,
+    ) -> dict[str, tuple[int, int]]:
+        """Compute exact tile targets for every active companion.
+
+        - Exploration: strict single-file breadcrumb trail behind the hero (1, 2, 3, 4 tiles back).
+        - Combat in an open room: melee allies fan out to open flanking tiles around the enemy while
+          Vozzbozz (caster) holds a crisp ranged spot 1-2 tiles back.
+        - Combat in a narrow 1-tile corridor: allies queue single-file on walkable corridor tiles
+          behind the hero, facing the enemy.
+        """
+        if engine.player is None or engine.floor is None:
+            return {}
+        p = engine.player
+        floor = engine.floor
+        allies = p.active_allies()
+        if not allies:
+            return {}
+
+        p_tile = (p.x, p.y)
+        targets: dict[str, tuple[int, int]] = {}
+        used: set[tuple[int, int]] = {p_tile}
+        if m_tile is not None:
+            used.add(m_tile)
+
+        # Ensure we always have enough distinct walkable trail slots behind the hero
+        clean_trail = [t for t in self._hero_trail if t not in used and floor.is_walkable(t[0], t[1])]
+        if len(clean_trail) < len(allies):
+            extra = self._bfs_walkable_tiles(engine, p_tile, limit=16, avoid=used | set(clean_trail))
+            clean_trail.extend(extra)
+
+        if m_tile is None:
+            # Exploration: crisp single-file march behind the hero!
+            for idx, ally in enumerate(allies):
+                if idx < len(clean_trail):
+                    tile = clean_trail[idx]
+                    targets[ally.id] = tile
+                    used.add(tile)
+                else:
+                    targets[ally.id] = p_tile
+            return targets
+
+        # Combat formation: find open flanking tiles around the enemy vs single-file corridor queue behind hero
+        mx, my = m_tile
+        flank_candidates: list[tuple[int, int]] = []
+        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0), (-1, -1), (1, -1), (-1, 1), (1, 1)):
+            tx, ty = mx + dx, my + dy
+            if (tx, ty) in used or not floor.is_walkable(tx, ty):
+                continue
+            if dx != 0 and dy != 0:
+                if not (floor.is_walkable(mx + dx, my) and floor.is_walkable(mx, my + dy)):
+                    continue
+            flank_candidates.append((tx, ty))
+        # Prefer flanking tiles closest to the hero (same room / side) so allies don't wrap behind walls
+        flank_candidates.sort(key=lambda t: (abs(t[0] - p.x) + abs(t[1] - p.y), abs(t[0] - mx) + abs(t[1] - my)))
+
+        # Rear-line walkable queue (for Vozzbozz or tight 1-tile corridors) sorted away from enemy
+        rear_candidates = self._bfs_walkable_tiles(engine, p_tile, limit=20, avoid={m_tile})
+        rear_queue = [t for t in rear_candidates if t not in used]
+        # In a corridor or behind the hero, prefer tiles behind/beside hero (further from enemy than hero is)
+        hero_m_dist = abs(p.x - mx) + abs(p.y - my)
+        rear_queue.sort(
+            key=lambda t: (
+                0 if (abs(t[0] - mx) + abs(t[1] - my)) >= hero_m_dist else 1,
+                abs(t[0] - p.x) + abs(t[1] - p.y),
+            )
+        )
+
+        # Assign melee companions to flanking room tiles first, falling back cleanly to rear single-file queue
+        melee_allies = [a for a in allies if not a.uses_quantum_spells]
+        caster_allies = [a for a in allies if a.uses_quantum_spells]
+
+        for ally in melee_allies:
+            chosen: tuple[int, int] | None = None
+            for cand in flank_candidates:
+                if cand not in used:
+                    chosen = cand
+                    break
+            if chosen is None:
+                for cand in rear_queue:
+                    if cand not in used:
+                        chosen = cand
+                        break
+            if chosen is None and clean_trail:
+                for cand in clean_trail:
+                    if cand not in used:
+                        chosen = cand
+                        break
+            targets[ally.id] = chosen or p_tile
+            if chosen is not None:
+                used.add(chosen)
+
+        # Assign ranged caster (Vozzbozz) to a clean rear/ranged tile 1-2 steps back, or open flank if cramped
+        for ally in caster_allies:
+            chosen = None
+            for cand in rear_queue:
+                if cand not in used:
+                    chosen = cand
+                    break
+            if chosen is None:
+                for cand in flank_candidates:
+                    if cand not in used:
+                        chosen = cand
+                        break
+            targets[ally.id] = chosen or p_tile
+            if chosen is not None:
+                used.add(chosen)
+
+        return targets
+
+    def ally_combat_tiles(self, engine: GameEngine) -> dict[str, tuple[int, int]]:
+        """Public helper returning each active ally's current tactical tile (for combat VFX origins)."""
+        m_tile: tuple[int, int] | None = None
+        if engine.active_monster is not None or engine.last_combat_tile is not None:
+            m_tile = engine.last_combat_tile
+        return self._compute_ally_targets(engine, m_tile)
+
     def snap_to_player(self, engine: GameEngine) -> None:
-        """Immediately snap visual position & camera to player (e.g., on floor change/teleport)."""
+        """Immediately snap visual position, companions, & camera to player (e.g., floor change/teleport)."""
         if engine.player is None:
             return
         self.visual_x = float(engine.player.x)
@@ -133,6 +300,13 @@ class DungeonRenderer:
         self.glide_speed: float = 3.6  # Constant-velocity tile glide (tiles/sec, zero ease-out lilt!)
         if engine.floor is not None:
             self._last_floor_key = engine.floor.floor_key
+        self._seed_trail_behind_player(engine)
+        self._ally_visual_pos.clear()
+        self._ally_facing_left.clear()
+        targets = self._compute_ally_targets(engine, None)
+        for aid, (tx, ty) in targets.items():
+            self._ally_visual_pos[aid] = [float(tx), float(ty)]
+            self._ally_facing_left[aid] = self.facing_left
 
     def is_gliding(self, engine: GameEngine) -> bool:
         """Return True while the hero sprite is actively gliding toward the current logical tile."""
@@ -184,8 +358,51 @@ class DungeonRenderer:
             int(round(self._bump_dy * self._bump_amplitude_px * k)),
         )
 
+    def _update_allies(self, engine: GameEngine, dt: float) -> None:
+        """Smoothly glide recruited allies along their single-file trail or tactical combat formation."""
+        if engine.player is None or engine.floor is None:
+            return
+        allies = engine.player.active_allies()
+        if not allies:
+            self._ally_visual_pos.clear()
+            return
+        m_tile: tuple[int, int] | None = None
+        if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
+            m_tile = self._resolve_combat_monster_tile(engine)
+        targets = self._compute_ally_targets(engine, m_tile)
+        ally_speed = self.glide_speed * (1.55 if m_tile is not None else 1.12)
+        step = ally_speed * dt
+        active_ids = {a.id for a in allies}
+        for stale in [k for k in self._ally_visual_pos if k not in active_ids]:
+            self._ally_visual_pos.pop(stale, None)
+            self._ally_facing_left.pop(stale, None)
+
+        for ally in allies:
+            tx, ty = targets.get(ally.id, (engine.player.x, engine.player.y))
+            if ally.id not in self._ally_visual_pos:
+                self._ally_visual_pos[ally.id] = [float(tx), float(ty)]
+                self._ally_facing_left[ally.id] = self.facing_left
+                continue
+            pos = self._ally_visual_pos[ally.id]
+            adx = tx - pos[0]
+            ady = ty - pos[1]
+            adist = math.hypot(adx, ady)
+            if adist > 4.5:
+                pos[0], pos[1] = float(tx), float(ty)
+            elif adist > 1e-4:
+                if abs(adx) > 0.05:
+                    self._ally_facing_left[ally.id] = (adx < 0.0)
+                if adist <= step:
+                    pos[0], pos[1] = float(tx), float(ty)
+                else:
+                    pos[0] += (adx / adist) * step
+                    pos[1] += (ady / adist) * step
+            if m_tile is not None:
+                if abs(m_tile[0] - pos[0]) > 0.05:
+                    self._ally_facing_left[ally.id] = (m_tile[0] < pos[0])
+
     def update(self, engine: GameEngine, dt: float) -> float:
-        """Advance constant-velocity glide, walk cycle, wall-bump cushion, and locked camera.
+        """Advance constant-velocity glide, walk cycle, single-file allies, wall-bump cushion, and locked camera.
 
         Returns leftover `dt` (in seconds) when arriving at the target tile mid-frame so seamless
         held/A* movement can immediately continue onto the next tile with zero hitch.
@@ -206,8 +423,16 @@ class DungeonRenderer:
             self.snap_to_player(engine)
             return 0.0
 
-        # Track true 8-way facing on every cardinal or diagonal dungeon step
+        # Track true 8-way facing & record breadcrumb trail on every cardinal or diagonal dungeon step
         if self._prev_player_x is not None and self._prev_player_y is not None:
+            moved = (engine.player.x != self._prev_player_x or engine.player.y != self._prev_player_y)
+            if moved:
+                old_tile = (self._prev_player_x, self._prev_player_y)
+                new_tile = (engine.player.x, engine.player.y)
+                # Prepend vacated tile to trail (deduplicated) so allies follow single-file in exact footsteps!
+                self._hero_trail = [old_tile] + [t for t in self._hero_trail if t != old_tile and t != new_tile]
+                if len(self._hero_trail) > 12:
+                    self._hero_trail = self._hero_trail[:12]
             step_dir = self._delta_to_dir8(
                 engine.player.x - self._prev_player_x,
                 engine.player.y - self._prev_player_y,
@@ -235,6 +460,9 @@ class DungeonRenderer:
                 self.visual_y += (dy / dist) * step
         else:
             self._walk_grace = max(0.0, self._walk_grace - dt)
+
+        # Smoothly glide companions along single-file trail or into tactical combat lineup
+        self._update_allies(engine, dt)
 
         # Classic Diablo locked camera: hero stays dead-center while dungeon glides smoothly underneath!
         self.cam_x = self.visual_x * self.ts + self.ts * 0.5
@@ -266,6 +494,7 @@ class DungeonRenderer:
         show_automap: bool = False,
         floating_fx: list[dict[str, Any]] | None = None,
         combat_anim: Any = None,
+        dying_monster: dict[str, Any] | None = None,
     ) -> None:
         """Render the complete 2.5D claustrophobic dungeon into `viewport`."""
         if engine.player is None or engine.floor is None:
@@ -474,23 +703,47 @@ class DungeonRenderer:
             pygame.draw.circle(halo, (*torch_col, alpha), (halo_r, halo_r), r)
         surface.blit(halo, (psx + ts // 2 - halo_r, psy + ts // 2 - halo_r))
 
-        # Resolve combat monster tile first so player & foe face each other cleanly in battle
+        # Resolve combat monster tile first so player & companions face the foe cleanly in battle
         m_tile: tuple[int, int] | None = None
         if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
             m_tile = self._resolve_combat_monster_tile(engine)
             self._set_facing(self._delta_to_dir8(m_tile[0] - p.x, m_tile[1] - p.y))
+        elif dying_monster is not None and dying_monster.get("tile") is not None:
+            dtile = dying_monster["tile"]
+            self._set_facing(self._delta_to_dir8(dtile[0] - p.x, dtile[1] - p.y))
 
-        # Allies trailing closely beside player (mirrored cleanly with party facing)
-        ally_offsets = [(-22, 10), (22, 10), (-22, -12), (22, -12)]
-        for idx, ally in enumerate(p.active_allies()):
-            ox, oy = ally_offsets[idx % len(ally_offsets)]
-            tok = self.assets.get_entity(f"ally.{ally.id}")
-            small = pygame.transform.smoothscale(tok, (int(ts * 0.80), int(ts * 0.80)))
-            if self.facing_left:
-                small = pygame.transform.flip(small, True, False)
-            if ally.retreating:
-                small.set_alpha(110)
-            surface.blit(small, (psx + ox + 5, psy + oy + 6))
+        # Ensure every recruited ally has a clean non-overlapping tile position (single-file trail or combat lineup)
+        active_allies = p.active_allies()
+        if active_allies:
+            ally_targets = self._compute_ally_targets(engine, m_tile)
+            for ally in active_allies:
+                if ally.id not in self._ally_visual_pos:
+                    tx, ty = ally_targets.get(ally.id, (p.x, p.y))
+                    self._ally_visual_pos[ally.id] = [float(tx), float(ty)]
+                    self._ally_facing_left[ally.id] = self.facing_left
+
+        # Depth-sort hero, companions, and active/dying monster by world Y so 2.5D overlap looks natural
+        draw_queue: list[tuple[float, int, Any]] = []
+
+        for idx, ally in enumerate(active_allies):
+            apos = self._ally_visual_pos.get(ally.id, [float(p.x), float(p.y)])
+            draw_queue.append((apos[1], idx, ("ally", ally, apos[0], apos[1])))
+
+        draw_queue.append((self.visual_y, 10, ("player", None, self.visual_x, self.visual_y)))
+
+        monster_screen_pos: tuple[int, int] | None = None
+        if m_tile is not None and engine.active_monster is not None:
+            mx, my = self.tile_to_screen(viewport, m_tile[0], m_tile[1])
+            monster_screen_pos = (mx, my)
+            draw_queue.append((float(m_tile[1]), 20, ("monster", engine.active_monster, m_tile[0], m_tile[1])))
+        elif dying_monster is not None and dying_monster.get("monster") is not None:
+            dm = dying_monster["monster"]
+            dtile = dying_monster["tile"]
+            mx, my = self.tile_to_screen(viewport, dtile[0], dtile[1])
+            monster_screen_pos = (mx, my)
+            draw_queue.append((float(dtile[1]), 20, ("dying_monster", dm, dtile[0], dtile[1])))
+
+        draw_queue.sort(key=lambda item: (item[0], item[1]))
 
         walk_f = self.current_walk_frame(engine)
         bx, by = self.wall_bump_offset_px()
@@ -498,29 +751,72 @@ class DungeonRenderer:
         lunge_x = lunge_y = 0
         if combat_anim is not None:
             c_pose, lunge_x, lunge_y = combat_anim.player_pose_and_offset()
-        p_tok = self.assets.get_player_sprite(
-            p, direction=self.facing_dir, walk_frame=walk_f, combat_pose=c_pose
-        )
-        surface.blit(
-            p_tok,
-            (psx + (ts - p_tok.get_width()) // 2 + bx + lunge_x, psy + ts - p_tok.get_height() + by + lunge_y),
-        )
 
-        # Resolve the single exact tile for the active combat monster (never duplicated, never overlapping player!)
-        monster_screen_pos: tuple[int, int] | None = None
-        if m_tile is not None and engine.active_monster is not None:
-            m = engine.active_monster
-            mx, my = self.tile_to_screen(viewport, m_tile[0], m_tile[1])
-            monster_screen_pos = (mx, my)
-            # Subtle crimson engagement ring beneath the active enemy
-            pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
-            mon_flip = (p.x < m_tile[0])
-            m_rx = m_ry = 0
-            if combat_anim is not None:
-                m_rx, m_ry, _ = combat_anim.monster_impact_offset()
-            self._draw_monster_token(
-                surface, mx, my, m, flip_x=mon_flip, phase_seed=0.4, in_combat=True, anim_dx=m_rx, anim_dy=m_ry
-            )
+        for _, _, entry in draw_queue:
+            kind, obj, ex, ey = entry
+            if kind == "ally":
+                ally = obj
+                asx, asy = self.tile_to_screen(viewport, ex, ey)
+                tok = self.assets.get_entity(f"ally.{ally.id}")
+                target_h = int(round(ts * 1.18))
+                scale_w = max(24, int(round(tok.get_width() * (target_h / max(1, tok.get_height())))))
+                spr = pygame.transform.smoothscale(tok, (scale_w, target_h))
+                a_flip = self._ally_facing_left.get(ally.id, self.facing_left)
+                if a_flip:
+                    spr = pygame.transform.flip(spr, True, False)
+                if ally.retreating:
+                    spr.set_alpha(115)
+                # Subtle grounded shadow disc beneath companion
+                sh = pygame.Surface((int(ts * 0.56), int(ts * 0.18)), pygame.SRCALPHA)
+                pygame.draw.ellipse(sh, (6, 4, 10, 120), (0, 0, sh.get_width(), sh.get_height()))
+                surface.blit(sh, (asx + (ts - sh.get_width()) // 2, asy + ts - sh.get_height() - 3))
+                surface.blit(spr, (asx + (ts - spr.get_width()) // 2, asy + ts - spr.get_height() - 2))
+            elif kind == "player":
+                p_tok = self.assets.get_player_sprite(
+                    p, direction=self.facing_dir, walk_frame=walk_f, combat_pose=c_pose
+                )
+                surface.blit(
+                    p_tok,
+                    (psx + (ts - p_tok.get_width()) // 2 + bx + lunge_x, psy + ts - p_tok.get_height() + by + lunge_y),
+                )
+            elif kind == "monster":
+                m = obj
+                mx, my = self.tile_to_screen(viewport, ex, ey)
+                # Subtle crimson engagement ring beneath the active enemy
+                pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
+                mon_flip = (p.x < ex)
+                m_rx = m_ry = 0
+                if combat_anim is not None:
+                    m_rx, m_ry, _ = combat_anim.monster_impact_offset()
+                self._draw_monster_token(
+                    surface, mx, my, m, flip_x=mon_flip, phase_seed=0.4, in_combat=True, anim_dx=m_rx, anim_dy=m_ry
+                )
+            elif kind == "dying_monster":
+                dm = obj
+                mx, my = self.tile_to_screen(viewport, ex, ey)
+                mon_flip = bool(dying_monster.get("flip_x", p.x < ex)) if dying_monster else (p.x < ex)
+                age = float(dying_monster.get("age", 0.0)) if dying_monster else 0.0
+                dur = max(0.25, float(dying_monster.get("duration", 0.50))) if dying_monster else 0.50
+                frac = max(0.0, min(1.0, age / dur))
+                # Stay solid through the impact blow, then collapse & fade cleanly across the final 45%
+                fade_alpha = 255 if frac < 0.55 else int(round(255 * (1.0 - (frac - 0.55) / 0.45)))
+                drop_y = 0 if frac < 0.55 else int(round(10.0 * ((frac - 0.55) / 0.45)))
+                m_rx = m_ry = 0
+                if combat_anim is not None:
+                    m_rx, m_ry, _ = combat_anim.monster_impact_offset()
+                if fade_alpha > 4:
+                    self._draw_monster_token(
+                        surface,
+                        mx,
+                        my,
+                        dm,
+                        flip_x=mon_flip,
+                        phase_seed=0.4,
+                        in_combat=True,
+                        anim_dx=m_rx,
+                        anim_dy=m_ry + drop_y,
+                        alpha=fade_alpha,
+                    )
 
         # 5b. Active Player Weapon Slash Arcs, Shield Block Sparks, and All 29 Quantum Spell VFX
         if combat_anim is not None:
@@ -563,6 +859,77 @@ class DungeonRenderer:
 
         surface.set_clip(old_clip)
 
+    def _get_web_pattern(self, w: int, h: int) -> pygame.Surface:
+        """Build a reusable white-grey spiderwebbing shroud pattern sized to `(w, h)`."""
+        key = (w, h)
+        if key in self._web_overlay_cache:
+            return self._web_overlay_cache[key]
+        pat = pygame.Surface((w, h), pygame.SRCALPHA)
+        # Soft translucent cobweb veil covering the trapped body
+        pat.fill((218, 222, 228, 72))
+
+        cx, cy = w // 2, int(h * 0.48)
+        # Radial silk anchor lines crisscrossing limbs & torso
+        spokes = 14
+        max_r = int(math.hypot(w, h) * 0.60)
+        for i in range(spokes):
+            ang = (i / spokes) * math.tau + 0.19
+            ex = cx + int(round(math.cos(ang) * max_r))
+            ey = cy + int(round(math.sin(ang) * max_r))
+            col = (242, 244, 248, 220) if (i % 2 == 0) else (188, 194, 202, 185)
+            pygame.draw.line(pat, col, (cx, cy), (ex, ey), 2 if (i % 3 == 0) else 1)
+
+        # Concentric sticky cocoon loops wrapped around the figure
+        for ring in range(1, 7):
+            r = int(max(6, min(w, h) * 0.11 * ring))
+            pts: list[tuple[int, int]] = []
+            for i in range(spokes + 1):
+                ang = (i / spokes) * math.tau + 0.19
+                sag = 0.88 if (i % 2 == 0) else 1.04
+                px = cx + int(round(math.cos(ang) * r * sag))
+                py = cy + int(round(math.sin(ang) * r * 1.15 * sag))
+                pts.append((px, py))
+            col = (238, 240, 245, 215) if (ring % 2 == 1) else (196, 202, 210, 195)
+            if len(pts) >= 2:
+                pygame.draw.lines(pat, col, False, pts, 2 if ring in (2, 4) else 1)
+
+        # Diagonal binding bands across chest, shoulders, and knees
+        bands = (
+            ((int(w * 0.12), int(h * 0.24)), (int(w * 0.88), int(h * 0.42))),
+            ((int(w * 0.86), int(h * 0.26)), (int(w * 0.14), int(h * 0.56))),
+            ((int(w * 0.16), int(h * 0.52)), (int(w * 0.86), int(h * 0.68))),
+            ((int(w * 0.82), int(h * 0.62)), (int(w * 0.18), int(h * 0.84))),
+            ((int(w * 0.20), int(h * 0.36)), (int(w * 0.82), int(h * 0.80))),
+        )
+        for p_a, p_b in bands:
+            pygame.draw.line(pat, (245, 247, 250, 230), p_a, p_b, 2)
+            pygame.draw.line(pat, (170, 176, 186, 170), (p_a[0], p_a[1] + 2), (p_b[0], p_b[1] + 2), 1)
+
+        # Subtle silky gossamer knots scattered across the cocoon
+        for kx, ky, kr in (
+            (int(w * 0.36), int(h * 0.32), 4),
+            (int(w * 0.62), int(h * 0.44), 5),
+            (int(w * 0.44), int(h * 0.60), 4),
+            (int(w * 0.58), int(h * 0.72), 3),
+        ):
+            pygame.draw.circle(pat, (238, 240, 244, 155), (kx, ky), kr)
+
+        self._web_overlay_cache[key] = pat
+        return pat
+
+    def _apply_webbed_overlay(self, tok: pygame.Surface) -> pygame.Surface:
+        """Mask white-grey spiderwebbing strictly onto the monster's non-transparent body silhouette."""
+        w, h = tok.get_size()
+        out = tok.copy()
+        pat = self._get_web_pattern(w, h)
+        # Build an alpha-clipped copy of the web pattern using the monster's exact silhouette mask
+        mask = pygame.mask.from_surface(tok, 24)
+        sil = mask.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0)).convert_alpha()
+        clipped = pat.copy()
+        clipped.blit(sil, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        out.blit(clipped, (0, 0))
+        return out
+
     def _draw_monster_token(
         self,
         surface: pygame.Surface,
@@ -575,8 +942,9 @@ class DungeonRenderer:
         in_combat: bool = False,
         anim_dx: int = 0,
         anim_dy: int = 0,
+        alpha: int = 255,
     ) -> None:
-        """Draw a dungeon monster token with profile-authentic float, hover, or grounded breathing."""
+        """Draw a dungeon monster token with profile-authentic float, hover, grounded breathing, & webbing."""
         from sauengard.gfx.monster_motion import motion_profile_for_monster, sample_monster_idle_motion
 
         ts = self.ts
@@ -595,7 +963,8 @@ class DungeonRenderer:
             sh_w = max(14, int(round(ts * 0.62 * pose.hover_shadow_scale)))
             sh_h = max(6, int(round(ts * 0.19 * pose.hover_shadow_scale)))
             sh_surf = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
-            pygame.draw.ellipse(sh_surf, (6, 4, 10, pose.hover_shadow_alpha), (0, 0, sh_w, sh_h))
+            sh_a = int(round(pose.hover_shadow_alpha * (alpha / 255.0)))
+            pygame.draw.ellipse(sh_surf, (6, 4, 10, sh_a), (0, 0, sh_w, sh_h))
             surface.blit(sh_surf, (sx + (ts - sh_w) // 2 + anim_dx, sy + ts - sh_h - 4 + anim_dy))
 
         tok = (
@@ -603,6 +972,12 @@ class DungeonRenderer:
             if pose.breath_px > 0
             else base_tok
         )
+        is_webbed = bool(getattr(monster_or_key, "webbed_turns", 0) > 0)
+        if is_webbed:
+            tok = self._apply_webbed_overlay(tok)
+        if alpha < 255:
+            tok = tok.copy()
+            tok.set_alpha(max(0, min(255, alpha)))
         surface.blit(
             tok,
             (

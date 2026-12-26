@@ -77,6 +77,13 @@ class ModalRenderer:
         self._bestiary_cache: list[BestiaryEntry] | None = None
         self._bestiary_cache_source_id: int = 0
 
+        # Scrollable prompt option list state (e.g., unlimited Equipment & Pack manager)
+        self.prompt_list_scroll: int = 0
+        self.prompt_list_max_scroll: int = 0
+        self.prompt_list_visible_rows: int = 8
+        self.prompt_list_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self._last_prompt_kind: str = ""
+
         self.name_input: str = ""
         self.custom_stats_mode: bool = False
         self.stat_pool: list[int] = [15, 14, 13, 12, 10, 9]
@@ -582,12 +589,26 @@ class ModalRenderer:
         is_boss_enc = is_encounter and bool(ctx.get("is_boss"))
         is_theft = prompt.kind in ("theft_spotted", "theft_vanished")
         is_combat_danger = (prompt.kind == "combat_beat") and bool(ctx.get("danger"))
+        is_scrollable = bool(ctx.get("scrollable"))
         is_crimson = is_death or is_encounter or is_theft or is_combat_danger
         frame_rim = 14 if is_bottom_dock else 22
         box_w = (viewport.width - (frame_rim * 2 + 16)) if is_bottom_dock else min(706 if has_scene_bg else 656, viewport.width - (frame_rim * 2 + 16))
 
+        if prompt.kind != self._last_prompt_kind:
+            self._last_prompt_kind = prompt.kind
+            self.prompt_list_scroll = 0
+
+        if is_scrollable and len(prompt.options) > 1:
+            scroll_opts = prompt.options[:-1]
+            footer_opt = prompt.options[-1]
+        else:
+            scroll_opts = []
+            footer_opt = None
+
         n_opts = len(prompt.options)
-        if is_bottom_dock:
+        if is_scrollable:
+            btn_h, gap = 31, 4
+        elif is_bottom_dock:
             btn_h, gap = 34, 5
         elif n_opts >= 9:
             btn_h, gap = 28, 4
@@ -598,10 +619,16 @@ class ModalRenderer:
         else:
             btn_h, gap = 39, 7
 
-        options_block = max(1, n_opts) * (btn_h + gap) - gap
-        max_box_h = min(230, viewport.height // 3 + 26) if is_bottom_dock else (viewport.height - (frame_rim * 2 + 16))
+        body_line_h = 21 if is_bottom_dock else 23
+        if is_scrollable:
+            vis_rows_target = min(max(1, len(scroll_opts)), 7)
+            options_block = vis_rows_target * (btn_h + gap) + 28 + 38
+        else:
+            options_block = max(1, n_opts) * (btn_h + gap) - gap
+
+        max_box_h = min(300, viewport.height // 2 - 18) if is_bottom_dock else (viewport.height - (frame_rim * 2 + 16))
         # Compute how much vertical space remains for the portrait + prose above the option buttons
-        max_header_h = max(64 if is_bottom_dock else 124, max_box_h - 100 - options_block)
+        max_header_h = max(72 if is_bottom_dock else 124, max_box_h - 102 - options_block)
 
         if is_bottom_dock:
             art = None
@@ -615,19 +642,26 @@ class ModalRenderer:
             art = self.assets.get_artwork(prompt.portrait, target_port_w, target_port_h) if prompt.portrait else None
 
         text_w = box_w - 48 - ((art.get_width() + 20) if art is not None else 0)
-        max_body = 6 if is_bottom_dock else (12 if n_opts <= 3 else (9 if n_opts <= 6 else 6))
-        body_lines = wrap_text(prompt.body, self.fonts.body, text_w)[:max_body]
-
         enc_stats = str(ctx.get("stats_line", "")) if is_encounter else ""
         enc_traits = str(ctx.get("traits_line", "")) if is_encounter else ""
         enc_extra_h = (34 if enc_stats else 0) + (22 if enc_traits else 0)
 
+        if is_bottom_dock:
+            # Dynamically fit as many lines as cleanly clear the bottom Continue button (zero overlap!)
+            avail_text_h = max(body_line_h * 2, max_box_h - 58 - options_block - 26)
+            max_body = max(3, avail_text_h // body_line_h)
+        elif is_scrollable:
+            max_body = 9
+        else:
+            max_body = 12 if n_opts <= 3 else (9 if n_opts <= 6 else 6)
+        body_lines = wrap_text(prompt.body, self.fonts.body, text_w)[:max_body]
+
         header_block = max(
             (art.get_height() + 8) if art is not None else 0,
-            len(body_lines) * (21 if is_bottom_dock else 23) + enc_extra_h + (112 if is_death else (8 if is_bottom_dock else 14)),
+            len(body_lines) * body_line_h + enc_extra_h + (112 if is_death else (10 if is_bottom_dock else 14)),
         )
-        min_box_h = 124 if is_bottom_dock else 240
-        box_h = min(max_box_h, max(min_box_h, (66 if is_bottom_dock else 74) + header_block + options_block + 18))
+        min_box_h = 132 if is_bottom_dock else 240
+        box_h = min(max_box_h, max(min_box_h, (68 if is_bottom_dock else 76) + header_block + options_block + 18))
 
         if is_bottom_dock:
             # Dock cleanly along the bottom edge of the viewport so the Hero & Monster tokens stay 100% unobstructed!
@@ -700,9 +734,13 @@ class ModalRenderer:
                 surface.blit(self.fonts.small_bold.render(enc_traits, True, (235, 170, 120)), (text_x, by))
                 by += 22
 
+        # Hard text-bottom ceiling above the option buttons so Continue can NEVER cover a single line of text
+        text_bottom_limit = box.bottom - options_block - 20
         for ln in body_lines:
+            if by + body_line_h > text_bottom_limit and not is_death:
+                break
             draw_rich_line(surface, self.fonts.body, ln, TEXT_BONE, (text_x, by))
-            by += 23
+            by += body_line_h
 
         # Dedicated Death Save Pips & Live Roll Readout right inside the modal!
         if is_death:
@@ -741,7 +779,79 @@ class ModalRenderer:
             by = roll_box.bottom + 10
 
         opt_y = max(by + 10, (content_top + art.get_height() + 10) if art is not None else by + 10)
-        # Ensure ALL options always fit cleanly inside box bottom without clipping!
+
+        if is_scrollable and footer_opt is not None:
+            # Scrollable Pack List Pane (unlimited items!) with scrollbar & pinned Exit button
+            footer_h = 36
+            footer_y = box.bottom - footer_h - 14
+            list_top = min(opt_y, footer_y - 68)
+            list_h = max(44, footer_y - 10 - list_top)
+            list_rect = pygame.Rect(box.x + 20, list_top, box.width - 40, list_h)
+            self.prompt_list_rect = list_rect
+            draw_stone_panel(surface, list_rect, bg=PANEL_INNER, border=BORDER_IRON)
+
+            # Header strip inside pack pane showing item range & scroll hint
+            row_step = btn_h + gap
+            hdr_h = 20
+            inner_h = max(row_step, list_rect.height - hdr_h - 10)
+            vis_rows = max(1, inner_h // row_step)
+            self.prompt_list_visible_rows = vis_rows
+            total_items = len(scroll_opts)
+            max_scroll = max(0, total_items - vis_rows)
+            self.prompt_list_max_scroll = max_scroll
+            self.prompt_list_scroll = max(0, min(max_scroll, self.prompt_list_scroll))
+
+            if total_items == 0:
+                empty_s = self.fonts.small.render("Your pack is currently empty.", True, TEXT_MUTED)
+                surface.blit(empty_s, (list_rect.x + 12, list_rect.y + 12))
+            else:
+                start_i = self.prompt_list_scroll
+                end_i = min(total_items, start_i + vis_rows)
+                hdr_left = f"Pack Items ({start_i + 1}-{end_i} of {total_items})"
+                hdr_right = "Mouse Wheel / Up / Down to scroll" if max_scroll > 0 else "Click or press number to equip"
+                surface.blit(self.fonts.micro.render(hdr_left, True, TEXT_GOLD), (list_rect.x + 10, list_rect.y + 4))
+                hr_s = self.fonts.micro.render(hdr_right, True, TEXT_MUTED)
+                surface.blit(hr_s, (list_rect.right - hr_s.get_width() - 16, list_rect.y + 4))
+
+                bar_pad = 18 if max_scroll > 0 else 10
+                ry = list_rect.y + hdr_h + 4
+                for opt in scroll_opts[start_i:end_i]:
+                    hk_label = opt.key.upper()
+                    btn = UIButton(
+                        pygame.Rect(list_rect.x + 8, ry, list_rect.width - 8 - bar_pad, btn_h),
+                        f"prompt:{opt.key}",
+                        opt.label,
+                        enabled=opt.enabled,
+                        hotkey=hk_label,
+                        accent=BORDER_GOLD if opt.enabled else BORDER_IRON,
+                    )
+                    self.buttons.append(btn)
+                    draw_button(surface, btn, self.fonts, mouse_pos)
+                    ry += row_step
+
+                # Crisp vertical scrollbar thumb when pack exceeds visible rows
+                if max_scroll > 0:
+                    track = pygame.Rect(list_rect.right - 10, list_rect.y + hdr_h + 4, 5, list_rect.height - hdr_h - 10)
+                    pygame.draw.rect(surface, (28, 25, 34), track, border_radius=2)
+                    thumb_h = max(22, int(track.height * (vis_rows / max(1, total_items))))
+                    thumb_y = track.y + int((track.height - thumb_h) * (self.prompt_list_scroll / max(1, max_scroll)))
+                    pygame.draw.rect(surface, BORDER_GOLD, (track.x, thumb_y, track.width, thumb_h), border_radius=2)
+
+            f_btn = UIButton(
+                pygame.Rect(box.x + 22, footer_y, box.width - 44, footer_h),
+                f"prompt:{footer_opt.key}",
+                footer_opt.label,
+                enabled=footer_opt.enabled,
+                hotkey=footer_opt.key.upper(),
+                accent=BORDER_IRON,
+            )
+            self.buttons.append(f_btn)
+            draw_button(surface, f_btn, self.fonts, mouse_pos)
+            return
+
+        self.prompt_list_rect = pygame.Rect(0, 0, 0, 0)
+        self.prompt_list_max_scroll = 0
+        # Ensure ALL non-scrollable options always fit cleanly inside box bottom without clipping!
         n_btn = max(1, n_opts)
         avail_h = max(32, box.bottom - 14 - opt_y)
         if n_btn * (btn_h + gap) - gap > avail_h:
@@ -762,6 +872,10 @@ class ModalRenderer:
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
             opt_y += btn_h + gap
+
+    def scroll_prompt_list(self, delta: int) -> None:
+        """Scroll the active scrollable prompt list (e.g., Equipment Manager) within bounds."""
+        self.prompt_list_scroll = max(0, min(self.prompt_list_max_scroll, self.prompt_list_scroll + delta))
 
     # -----------------------------------------------------------------------
     # 5. Full-Screen Grimdark Cutscene / Lore Scroll Viewer

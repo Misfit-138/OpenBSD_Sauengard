@@ -448,28 +448,39 @@ class GameHUD:
                 y += 18
             y += 4
 
-        # Active Enemy Combat Card
+        # Active Enemy Combat Card (cleanly wraps long boss names & trait lists inside sidebar width)
         if engine.mode == GameMode.COMBAT and engine.active_monster is not None:
             m = engine.active_monster
-            m_rows: list[tuple[str, tuple[int, int, int]]] = [
+            m_inner_w = max(120, w - 20)
+            hdr_txt = f"{m.display_name}{'  [UNDEAD]' if m.undead else ''}"
+            hdr_lines = wrap_text(hdr_txt, self.fonts.body_bold, m_inner_w)
+            raw_rows: list[tuple[str, tuple[int, int, int]]] = [
                 (f"Challenge Lv {m.level}   •   AC {m.armor_class}   •   {m.number_of_hd}d{m.hit_dice}", TEXT_BONE)
             ]
             if m.immunities:
-                m_rows.append(("Immune: " + ", ".join(m.immunities), (235, 130, 130)))
+                raw_rows.append(("Immune: " + ", ".join(m.immunities), (235, 130, 130)))
             if m.resistances:
-                m_rows.append(("Resist: " + ", ".join(m.resistances), (235, 185, 110)))
+                raw_rows.append(("Resist: " + ", ".join(m.resistances), (235, 185, 110)))
             if m.vulnerabilities:
-                m_rows.append(("Vulnerable: " + ", ".join(m.vulnerabilities), EMERALD_OK))
+                raw_rows.append(("Vulnerable: " + ", ".join(m.vulnerabilities), EMERALD_OK))
+            wrapped_rows: list[tuple[str, tuple[int, int, int]]] = []
+            for rtxt, rcol in raw_rows:
+                for wln in wrap_text(rtxt, self.fonts.small, m_inner_w):
+                    wrapped_rows.append((wln, rcol))
 
-            plate_h = 34 + len(m_rows) * 19
+            hdr_line_h = 20
+            row_line_h = 18
+            plate_h = 14 + len(hdr_lines) * hdr_line_h + 4 + len(wrapped_rows) * row_line_h + 6
             plate = pygame.Rect(x, y, w, plate_h)
             draw_stone_panel(surface, plate, bg=(36, 15, 20), border=BLOOD_BRIGHT, ornate=True)
-            hdr_txt = f"{m.display_name}{'  [UNDEAD]' if m.undead else ''}"
-            draw_text_shadow(surface, self.fonts.body_bold, hdr_txt, BLOOD_BRIGHT, (x + 10, y + 7))
-            my = y + 30
-            for txt, col in m_rows:
-                surface.blit(self.fonts.small.render(txt[:48], True, col), (x + 10, my))
-                my += 19
+            my = y + 7
+            for hln in hdr_lines:
+                draw_text_shadow(surface, self.fonts.body_bold, hln, BLOOD_BRIGHT, (x + 10, my))
+                my += hdr_line_h
+            my += 4
+            for txt, col in wrapped_rows:
+                surface.blit(self.fonts.small.render(txt, True, col), (x + 10, my))
+                my += row_line_h
             y += plate_h + 10
 
         draw_divider(surface, x, y + 2, w, BORDER_GOLD)

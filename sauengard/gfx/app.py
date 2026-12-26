@@ -110,8 +110,15 @@ class SauengardApp:
         self.viewport: pygame.Rect = pygame.Rect(420, 44, width - 420, height - 110)
         self.floating_fx: list[dict[str, Any]] = []
         self.combat_anim = CombatAnimManager()
+        self._dying_monster_ghost: dict[str, Any] | None = None
+        self._defer_prompt_timer: float = 0.0
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
         self._wall_bump_sfx_cd: float = 0.0  # Smooth rate-limit so rapid wall taps never machine-gun thuds
+        # Diablo 1 style point-and-hold Left Mouse Button steering state
+        self._mouse_hold_active: bool = False
+        self._mouse_hold_time: float = 0.0
+        self._mouse_hold_moved: bool = False
+        self._mouse_press_pos: tuple[int, int] | None = None
 
     def _init_joysticks(self) -> None:
         """Safely initialize connected gamepads / Steam Deck controllers (no-op in headless setups)."""
@@ -127,11 +134,28 @@ class SauengardApp:
             pass
 
     def _clear_held_movement(self) -> None:
-        """Immediately cancel any held directional repeat (safe when entering combat/prompts/menus)."""
+        """Immediately cancel any held directional repeat or mouse steering (safe when entering combat/prompts/menus)."""
         self._held_move_keys.clear()
         self._buffered_tap_dir = None
         self._blocked_hold_dir = None
         self._pad_last_dir = None
+        self._mouse_hold_active = False
+        self._mouse_hold_time = 0.0
+        self._mouse_hold_moved = False
+        self._mouse_press_pos = None
+
+    def _mouse_hold_direction(self, mouse_pos: tuple[int, int]) -> str | None:
+        """Convert cursor offset from viewport hero center into an 8-way Diablo-1 walk direction."""
+        if not self.viewport.collidepoint(mouse_pos):
+            return None
+        dx_px = float(mouse_pos[0] - self.viewport.centerx)
+        dy_px = float(mouse_pos[1] - self.viewport.centery)
+        # Stop smoothly once the cursor hovers over the hero's own center tile
+        if math.hypot(dx_px, dy_px) < self.renderer.ts * 0.42:
+            return None
+        ang = math.atan2(dy_px, dx_px)
+        idx = int(math.floor((ang + math.pi / 8.0) / (math.pi / 4.0))) % 8
+        return _STICK_8WAY_SECTORS[idx]
 
     @staticmethod
     def _combine_axes(v_dir: str | None, h_dir: str | None) -> str | None:
@@ -270,6 +294,8 @@ class SauengardApp:
         self.path_queue.clear()
         self.floating_fx.clear()
         self.combat_anim.clear()
+        self._dying_monster_ghost = None
+        self._defer_prompt_timer = 0.0
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
@@ -277,14 +303,51 @@ class SauengardApp:
         self.modals.sandbox_open = False
         self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
 
-    def _consume_result(self, res: StepResult) -> None:
-        """Process audio cues, player weapon/spell animations, floating VFX, and path cancellations."""
+    def _consume_result(
+        self,
+        res: StepResult,
+        *,
+        pre_monster: Any = None,
+        pre_tile: tuple[int, int] | None = None,
+    ) -> None:
+        """Process audio cues, player/ally weapon & spell animations, floating VFX, and path cancellations."""
         fx_index = 0
         sfx_index = 0
         p_tile = (self.engine.player.x, self.engine.player.y) if self.engine.player else (0, 0)
-        m_tile = self.engine.last_combat_tile or p_tile
-        impact_beat = self.combat_anim.enqueue_from_events(res.events, player_tile=p_tile, monster_tile=m_tile)
+        m_tile = pre_tile or self.engine.last_combat_tile or p_tile
+        ally_tiles = self.renderer.ally_combat_tiles(self.engine)
+        impact_beat = self.combat_anim.enqueue_from_events(
+            res.events,
+            player_tile=p_tile,
+            monster_tile=m_tile,
+            ally_tiles=ally_tiles,
+        )
         first_fx_delay = min(0.16, impact_beat * 0.42) if impact_beat > 0.0 else 0.0
+
+        # If a killing blow just ended combat, hold back the "Monster Slain!" modal briefly so the full
+        # swing/spell animation + dying monster recoil & fade-out play 100% unobstructed!
+        if (
+            pre_monster is not None
+            and self.engine.active_monster is None
+            and res.mode == GameMode.PROMPT
+            and self.engine.current_prompt is not None
+            and self.engine.current_prompt.kind == "combat_victory"
+        ):
+            off_dur = self.combat_anim.total_offensive_duration()
+            kill_dur = max(0.46, min(0.95, off_dur + 0.14))
+            self._dying_monster_ghost = {
+                "monster": pre_monster,
+                "tile": m_tile,
+                "flip_x": (p_tile[0] < m_tile[0]),
+                "age": 0.0,
+                "duration": kill_dur,
+            }
+            self._defer_prompt_timer = kill_dur
+        elif self.engine.mode != GameMode.PROMPT or (
+            self.engine.current_prompt is not None and self.engine.current_prompt.kind != "combat_victory"
+        ):
+            self._dying_monster_ghost = None
+            self._defer_prompt_timer = 0.0
 
         for ev in res.events:
             if isinstance(ev, AudioEvent):
@@ -331,9 +394,15 @@ class SauengardApp:
             self.hud.notify_log_activity()
 
     def update(self, dt: float) -> None:
-        """Advance constant-velocity glide, combat animations, Chronicle scroll, held/gamepad/A* movement, and VFX."""
+        """Advance constant-velocity glide, combat animations, Chronicle scroll, held/mouse/gamepad/A* movement, and VFX."""
         if self._wall_bump_sfx_cd > 0.0:
             self._wall_bump_sfx_cd = max(0.0, self._wall_bump_sfx_cd - dt)
+        if self._defer_prompt_timer > 0.0:
+            self._defer_prompt_timer = max(0.0, self._defer_prompt_timer - dt)
+        if self._dying_monster_ghost is not None:
+            self._dying_monster_ghost["age"] += dt
+            if self._dying_monster_ghost["age"] >= self._dying_monster_ghost["duration"]:
+                self._dying_monster_ghost = None
         self.combat_anim.update(dt)
         leftover_dt = self.renderer.update(self.engine, dt)
         self.hud.update(dt)
@@ -355,7 +424,7 @@ class SauengardApp:
                 fx["age"] += dt
             self.floating_fx = [fx for fx in self.floating_fx if fx["age"] < fx["ttl"]]
 
-        # Seamless tile-arrival-driven movement (WASD/Arrows, Steam Deck/gamepad stick & D-pad, and A* path)
+        # Seamless tile-arrival-driven movement (WASD/Arrows, Diablo-1 LMB hold, gamepad, and A* path)
         can_explore = (
             self.engine.mode == GameMode.EXPLORING
             and not self.modals.grimoire_open
@@ -365,7 +434,28 @@ class SauengardApp:
         )
         if not can_explore:
             self._pad_last_dir = None
+            self._mouse_hold_active = False
             return
+
+        # Advance Diablo-1 point-and-hold timer while Left Mouse Button stays pressed
+        if self._mouse_hold_active:
+            if not pygame.mouse.get_pressed(3)[0]:
+                self._mouse_hold_active = False
+            else:
+                self._mouse_hold_time += dt
+                cur_mpos = pygame.mouse.get_pos()
+                if (
+                    not self._mouse_hold_moved
+                    and (
+                        self._mouse_hold_time >= 0.14
+                        or (
+                            self._mouse_press_pos is not None
+                            and math.hypot(cur_mpos[0] - self._mouse_press_pos[0], cur_mpos[1] - self._mouse_press_pos[1]) >= 16.0
+                        )
+                    )
+                ):
+                    self._mouse_hold_moved = True
+                    self.path_queue.clear()
 
         # Step onto the next tile the exact frame the hero lands on tile center (0 ms gap, zero lilt!)
         if not self.renderer.is_gliding(self.engine):
@@ -380,6 +470,15 @@ class SauengardApp:
                 if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
                     self.renderer.update(self.engine, leftover_dt)
                 return
+
+            # Diablo 1 continuous point-and-hold Left Mouse Button steering
+            if self._mouse_hold_active and self._mouse_hold_moved:
+                m_dir = self._mouse_hold_direction(pygame.mouse.get_pos())
+                if m_dir is not None:
+                    self._step_held_direction(m_dir, is_repeat=True)
+                    if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
+                        self.renderer.update(self.engine, leftover_dt)
+                    return
 
             self._pad_last_dir = None
             self._blocked_hold_dir = None
@@ -453,6 +552,7 @@ class SauengardApp:
                 show_automap=self.show_automap,
                 floating_fx=self.floating_fx,
                 combat_anim=self.combat_anim,
+                dying_monster=self._dying_monster_ghost,
             )
             self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
 
@@ -474,7 +574,11 @@ class SauengardApp:
             )
         elif self.modals.grimoire_open:
             self.modals.draw_grimoire(self.screen, self.viewport, self.engine, mouse_pos)
-        elif self.engine.mode == GameMode.PROMPT and self.engine.current_prompt is not None:
+        elif (
+            self.engine.mode == GameMode.PROMPT
+            and self.engine.current_prompt is not None
+            and self._defer_prompt_timer <= 0.0
+        ):
             self.modals.draw_prompt(self.screen, self.viewport, self.engine.current_prompt, mouse_pos)
 
         pygame.display.flip()
@@ -533,6 +637,14 @@ class SauengardApp:
                     self.modals.scroll_bestiary_list(-ev.y * 3)
             elif self.engine.mode == GameMode.CUTSCENE:
                 self._scroll_cutscene(-ev.y * 2)
+            elif (
+                self.engine.mode == GameMode.PROMPT
+                and self.engine.current_prompt is not None
+                and self.engine.current_prompt.context.get("scrollable")
+                and self._defer_prompt_timer <= 0.0
+                and not self.hud.log_rect.collidepoint(mouse_pos)
+            ):
+                self.modals.scroll_prompt_list(-ev.y * 2)
             elif self.hud.log_rect.collidepoint(mouse_pos):
                 self.hud.scroll_log(ev.y * 3)
             return
@@ -561,6 +673,16 @@ class SauengardApp:
                     self.audio.set_sfx_volume(self.audio.sfx_volume, persist=True)
                     # Crisp audible feedback so the player immediately hears their chosen SFX level
                     self.audio.play_sfx("sword_hit")
+            if self._mouse_hold_active:
+                was_holding = self._mouse_hold_moved
+                self._mouse_hold_active = False
+                self._mouse_hold_time = 0.0
+                self._mouse_hold_moved = False
+                self._mouse_press_pos = None
+                self._blocked_hold_dir = None
+                if was_holding:
+                    # Released after Diablo-1 continuous hold steering -> halt cleanly on current tile
+                    self.path_queue.clear()
             return
 
         if ev.type == pygame.KEYDOWN:
@@ -625,11 +747,12 @@ class SauengardApp:
                     self.audio.set_sfx_volume(sval, persist=False)
                 return
 
-        # 1. Check active modal/title/cutscene/town/system-menu buttons first
-        m_btn = self.modals.button_at(pos)
-        if m_btn is not None:
-            self._dispatch_button(m_btn.action_id)
-            return
+        # 1. Check active modal/title/cutscene/town/system-menu buttons first (skip while killing-blow prompt is deferred)
+        if not (self.engine.mode == GameMode.PROMPT and self._defer_prompt_timer > 0.0):
+            m_btn = self.modals.button_at(pos)
+            if m_btn is not None:
+                self._dispatch_button(m_btn.action_id)
+                return
 
         # 2. Always allow clicking top-bar global utility buttons (Mute, Fullscreen, Menu) even when a modal/prompt is open
         if self.engine.mode not in (GameMode.TITLE, GameMode.CUTSCENE, GameMode.GAME_OVER, GameMode.VICTORY):
@@ -653,21 +776,23 @@ class SauengardApp:
                 self._dispatch_button(h_btn.action_id)
                 return
 
-        # 4. Left-click inside dungeon viewport -> 8-way A* Click-to-Move (or smooth bump if clicking adjacent wall!)
-        if self.engine.mode == GameMode.EXPLORING and not self.modals.grimoire_open:
+        # 4. Left-click / point-and-hold inside dungeon viewport:
+        #    Quick click-and-release -> 8-way A* Click-to-Move; holding LMB -> Diablo 1 continuous steering!
+        if self.engine.mode == GameMode.EXPLORING and not self.modals.grimoire_open and self.viewport.collidepoint(pos):
+            self._mouse_hold_active = True
+            self._mouse_hold_time = 0.0
+            self._mouse_hold_moved = False
+            self._mouse_press_pos = pos
+            self._blocked_hold_dir = None
             tile = self.renderer.screen_to_tile(self.viewport, pos)
             if tile is not None:
                 path = self.engine.compute_path_to(tile)
                 if path:
                     self.path_queue = path
-                elif self.engine.player is not None and not self.renderer.is_gliding(self.engine):
-                    dx = tile[0] - self.engine.player.x
-                    dy = tile[1] - self.engine.player.y
-                    if max(abs(dx), abs(dy)) == 1:
-                        for d_name, (ddx, ddy) in DIR_DELTAS.items():
-                            if (ddx, ddy) == (dx, dy) and len(d_name) > 2:
-                                self._step_held_direction(d_name, is_repeat=False)
-                                break
+                elif not self.renderer.is_gliding(self.engine):
+                    m_dir = self._mouse_hold_direction(pos)
+                    if m_dir is not None:
+                        self._step_held_direction(m_dir, is_repeat=False)
 
     def _dispatch_button(self, action_id: str) -> None:
         if action_id == "toggle_mute":
@@ -814,15 +939,21 @@ class SauengardApp:
                 return
             spell_id = action_id.split(":", 1)[1]
             self.modals.grimoire_open = False
-            self._consume_result(self.engine.cast_spell(spell_id))
+            pre_m = self.engine.active_monster
+            pre_t = self.engine.last_combat_tile
+            self._consume_result(self.engine.cast_spell(spell_id), pre_monster=pre_m, pre_tile=pre_t)
         elif action_id == "combat_attack":
             if self.combat_anim.is_blocking_input():
                 return
-            self._consume_result(self.engine.combat_attack())
+            pre_m = self.engine.active_monster
+            pre_t = self.engine.last_combat_tile
+            self._consume_result(self.engine.combat_attack(), pre_monster=pre_m, pre_tile=pre_t)
         elif action_id == "combat_evade":
             if self.combat_anim.is_blocking_input():
                 return
-            self._consume_result(self.engine.combat_evade())
+            pre_m = self.engine.active_monster
+            pre_t = self.engine.last_combat_tile
+            self._consume_result(self.engine.combat_evade(), pre_monster=pre_m, pre_tile=pre_t)
         elif action_id == "wait_turn":
             self._consume_result(self.engine.wait_turn())
         elif action_id == "open_equip":
@@ -830,7 +961,9 @@ class SauengardApp:
         elif action_id.startswith("use_"):
             if self.engine.mode == GameMode.COMBAT and self.combat_anim.is_blocking_input():
                 return
-            self._consume_result(self.engine.use_consumable(action_id.split("_")[1]))
+            pre_m = self.engine.active_monster
+            pre_t = self.engine.last_combat_tile
+            self._consume_result(self.engine.use_consumable(action_id.split("_")[1]), pre_monster=pre_m, pre_tile=pre_t)
 
     def _handle_key(self, ev: pygame.event.Event) -> None:
         # GLOBAL FULLSCREEN TOGGLE — works everywhere via F11 or Alt+Enter!
@@ -964,6 +1097,29 @@ class SauengardApp:
             return
 
         if self.engine.mode == GameMode.PROMPT and self.engine.current_prompt is not None:
+            # Wait for killing-blow swing/spell animation to complete before accepting Victory prompt dismissal
+            if self._defer_prompt_timer > 0.0:
+                return
+            if self.engine.current_prompt.context.get("scrollable"):
+                page_step = max(3, self.modals.prompt_list_visible_rows - 1)
+                if ev.key in (pygame.K_UP, pygame.K_w):
+                    self.modals.scroll_prompt_list(-1)
+                    return
+                if ev.key in (pygame.K_DOWN, pygame.K_s):
+                    self.modals.scroll_prompt_list(1)
+                    return
+                if ev.key == pygame.K_PAGEUP:
+                    self.modals.scroll_prompt_list(-page_step)
+                    return
+                if ev.key == pygame.K_PAGEDOWN:
+                    self.modals.scroll_prompt_list(page_step)
+                    return
+                if ev.key == pygame.K_HOME:
+                    self.modals.prompt_list_scroll = 0
+                    return
+                if ev.key == pygame.K_END:
+                    self.modals.prompt_list_scroll = self.modals.prompt_list_max_scroll
+                    return
             if ev.key == pygame.K_ESCAPE:
                 if self.engine.current_prompt.allow_cancel:
                     # Pick last option (exit/ignore/back) cleanly

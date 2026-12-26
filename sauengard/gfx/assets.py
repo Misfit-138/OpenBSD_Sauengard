@@ -548,6 +548,7 @@ class AssetManager:
     MONSTER_HEIGHT_SCALE: dict[str, float] = {
         "crimson_ghost": 1.85,
         "ancient_dragon": 1.62,
+        "bolt_thrower": 1.60,
         "morbid_behemoth": 1.50,
         "fire_giant": 1.48,
         "frost_giant": 1.46,
@@ -559,6 +560,7 @@ class AssetManager:
         "cyclops": 1.38,
         "quantum_master": 1.38,
         "corpsegrinder": 1.32,
+        "hobgoblin_captain": 1.32,
         "wyvern": 1.32,
         "zombie_ogre": 1.32,
         "specter_king": 1.30,
@@ -579,7 +581,6 @@ class AssetManager:
         "wrathful_avenger": 1.14,
         "bugbear": 1.12,
         "diamond_king_initiate": 1.12,
-        "hobgoblin_captain": 1.12,
         "dark_elf_manipulator": 1.10,
         "assassin": 1.04,
         "mummy": 1.04,

@@ -355,6 +355,7 @@ class MonsterInstance:
     necrotic_phrase: str
     is_boss: bool = False
     boss_kind: str = ""  # "", "elite", "legendary", "prophet", "king", "exit", "queen"
+    webbed_turns: int = 0
 
     @property
     def display_name(self) -> str:

@@ -154,20 +154,30 @@ class CombatAnimManager:
             b.age += dt
         self.beats = [b for b in self.beats if not b.done]
 
+    def total_offensive_duration(self) -> float:
+        """Return remaining seconds until all active player/ally offensive strike/spell beats complete."""
+        rem = 0.0
+        for b in self.beats:
+            if b.kind in ("player_melee", "player_spell", "ally_melee", "ally_spell"):
+                rem = max(rem, max(0.0, (b.delay + b.duration) - b.age))
+        return rem
+
     def enqueue_from_events(
         self,
         events: list[Any],
         *,
         player_tile: tuple[int, int],
         monster_tile: tuple[int, int],
+        ally_tiles: dict[str, tuple[int, int]] | None = None,
     ) -> float:
-        """Inspect `CombatFxEvent`s from a turn result and queue synced player melee, spell, block & recoil beats.
+        """Inspect `CombatFxEvent`s from a turn result and queue synced player, ally, block & recoil beats.
 
         Returns the impact delay (seconds) for any player attack beat so floating numbers/SFX align cleanly.
         """
         player_beat_dur = 0.0
         saw_player_action = False
         saw_monster_action = False
+        ally_delay = 0.0
 
         for ev in events:
             if not isinstance(ev, CombatFxEvent):
@@ -193,6 +203,7 @@ class CombatAnimManager:
                     )
                     player_beat_dur = dur
                     saw_player_action = True
+                    ally_delay = dur * 0.72
                     self._lock_timer = max(self._lock_timer, min(0.48, dur * 0.85))
                 elif ev.target == "monster":
                     spec = weapon_anim_spec(eff)
@@ -210,7 +221,42 @@ class CombatAnimManager:
                     )
                     player_beat_dur = spec.duration
                     saw_player_action = True
+                    ally_delay = spec.duration * 0.72
                     self._lock_timer = max(self._lock_timer, spec.duration * 0.90)
+
+            elif src.startswith("ally:") and ev.target == "monster":
+                ally_id = src.split(":", 1)[1]
+                a_src = (ally_tiles or {}).get(ally_id, player_tile)
+                if eff in SPELL_VFX_SPECS:
+                    _, col1, _, dur, _ = SPELL_VFX_SPECS[eff]
+                    self.beats.append(
+                        CombatAnimBeat(
+                            kind="ally_spell",
+                            effect_id=eff,
+                            outcome=ev.kind,
+                            src_tile=a_src,
+                            dst_tile=monster_tile,
+                            delay=ally_delay,
+                            duration=min(0.46, dur),
+                            color=col1,
+                        )
+                    )
+                    ally_delay += 0.24
+                else:
+                    spec = weapon_anim_spec(eff)
+                    self.beats.append(
+                        CombatAnimBeat(
+                            kind="ally_melee",
+                            effect_id=eff or "ShortSword",
+                            outcome=ev.kind,
+                            src_tile=a_src,
+                            dst_tile=monster_tile,
+                            delay=ally_delay,
+                            duration=min(0.28, spec.duration),
+                            color=spec.trail_rgb,
+                        )
+                    )
+                    ally_delay += 0.18
 
             elif src == "monster" and ev.target == "player" and not saw_monster_action:
                 beat_delay = max(0.0, player_beat_dur + 0.06) if saw_player_action else 0.0
@@ -293,15 +339,15 @@ class CombatAnimManager:
         return ("", 0, 0)
 
     def monster_impact_offset(self) -> tuple[int, int, bool]:
-        """Return `(recoil_dx, recoil_dy, flash_impact)` when player strike/spell connects with the monster."""
+        """Return `(recoil_dx, recoil_dy, flash_impact)` when player/ally strike or spell connects with the monster."""
         for b in self.beats:
             if not b.active:
                 continue
             if b.outcome in ("miss", "heal"):
                 continue
-            if b.kind in ("player_melee", "player_spell") and b.dst_tile != b.src_tile:
+            if b.kind in ("player_melee", "player_spell", "ally_melee", "ally_spell") and b.dst_tile != b.src_tile:
                 p = b.progress
-                hit_start = 0.34 if b.kind == "player_melee" else 0.44
+                hit_start = 0.34 if b.kind in ("player_melee", "ally_melee") else 0.44
                 hit_end = hit_start + 0.34
                 if hit_start <= p <= hit_end:
                     u = (p - hit_start) / (hit_end - hit_start)
@@ -328,9 +374,9 @@ class CombatAnimManager:
             p0 = (sx0 + ts // 2, sy0 + ts // 2 - 4)
             p1 = (dx0 + ts // 2, dy0 + ts // 2 - 4)
 
-            if b.kind == "player_melee":
+            if b.kind in ("player_melee", "ally_melee"):
                 self._draw_melee_vfx(surface, b, p0, p1)
-            elif b.kind == "player_spell":
+            elif b.kind in ("player_spell", "ally_spell"):
                 self._draw_spell_vfx(surface, b, p0, p1)
             elif b.kind == "player_block":
                 self._draw_block_sparks(surface, b, p1)

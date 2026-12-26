@@ -535,7 +535,17 @@ def ally_melee(
         dmg = max(1, math.ceil((dmg_roll + ally.strength_modifier + ally.wielded_weapon.damage_bonus) * ally.strength_bonus))
         crit_str = "CRITICAL! " if is_crit else ""
         events.append(LogEvent(f"{crit_str}{ally.name} strikes the {monster.display_name} for {dmg} damage!", "combat"))
-        events.append(CombatFxEvent("crit" if is_crit else "damage", "monster", dmg, (210, 175, 110), f"-{dmg}"))
+        events.append(
+            CombatFxEvent(
+                "crit" if is_crit else "damage",
+                "monster",
+                dmg,
+                (210, 175, 110),
+                f"-{dmg}",
+                source=f"ally:{ally.id}",
+                effect_id=ally.wielded_weapon.id,
+            )
+        )
         return dmg, events
 
     if ally.level > 4:
@@ -545,7 +555,17 @@ def ally_melee(
             dmg_roll = rng.roll(ally.level, ally.hit_dice)
             dmg = max(1, math.ceil((dmg_roll + ally.strength_modifier + ally.wielded_weapon.damage_bonus) * ally.strength_bonus))
             events.append(LogEvent(f"{ally.name} lands a follow-up strike for {dmg} damage!", "combat"))
-            events.append(CombatFxEvent("damage", "monster", dmg, (210, 175, 110), f"-{dmg}"))
+            events.append(
+                CombatFxEvent(
+                    "damage",
+                    "monster",
+                    dmg,
+                    (210, 175, 110),
+                    f"-{dmg}",
+                    source=f"ally:{ally.id}",
+                    effect_id=ally.wielded_weapon.id,
+                )
+            )
             return dmg, events
 
     events.append(LogEvent(f"{ally.name} misses the {monster.display_name}.", "combat"))
@@ -650,6 +670,9 @@ def monster_turn_vs_player(
     # Paralyze follow-up if player is still standing
     if player.hit_points > 0 and monster.can_paralyze:
         events.extend(_monster_paralyze(monster, player, rng))
+
+    if monster.webbed_turns > 0:
+        monster.webbed_turns = max(0, monster.webbed_turns - 1)
 
     return events
 

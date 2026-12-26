@@ -443,6 +443,13 @@ class AssetManager:
         self._surface_cache[key] = surf
         return surf
 
+    # Dungeon map height multipliers for the v2 pre-rendered 3D hero sprites
+    # (Female = +10% over original 1.0x male; Male = +10% over new female = 1.21x)
+    PLAYER_HEIGHT_SCALE: dict[str, float] = {
+        "valkyrie": 1.10,
+        "warrior": 1.21,
+    }
+
     def get_player_sprite(
         self,
         player: Any,
@@ -451,10 +458,20 @@ class AssetManager:
         flip_x: bool = False,
     ) -> pygame.Surface:
         """Return a cached pre-rendered 3D Diablo-1 player token matching appearance, gear & facing."""
-        from sauengard.gfx.paperdoll import render_player_paperdoll
+        from sauengard.gfx.paperdoll import HERO_PORTRAITS, render_player_paperdoll
 
-        target = int(size or self.tile_size)
         app = getattr(player, "appearance", None) or {}
+        portrait_id = app.get("portrait", "warrior_grim")
+        build = app.get("build", "warrior")
+        if portrait_id in HERO_PORTRAITS:
+            build = HERO_PORTRAITS[portrait_id][1]
+
+        if size is not None:
+            target = int(size)
+        else:
+            p_scale = self.PLAYER_HEIGHT_SCALE.get(build, 1.21)
+            target = max(1, int(round(self.tile_size * p_scale)))
+
         arm_id = getattr(getattr(player, "armor", None), "id", "PaddedArmor")
         wpn_id = getattr(getattr(player, "wielded_weapon", None), "id", "ShortSword")
         shd_id = getattr(getattr(player, "shield", None), "id", "NoShield")
@@ -462,7 +479,7 @@ class AssetManager:
         clk_id = getattr(getattr(player, "cloak", None), "id", "CanvasCloak")
 
         key = (
-            f"player_3d:{target}:{int(flip_x)}:{app.get('portrait','warrior_grim')}:{app.get('build','warrior')}:"
+            f"player_3d:{target}:{int(flip_x)}:{portrait_id}:{build}:"
             f"{app.get('hair_style','short')}:{app.get('hair_color','raven')}:"
             f"{app.get('cloak_color','crimson')}:{arm_id}:{wpn_id}:{shd_id}:{bts_id}:{clk_id}"
         )

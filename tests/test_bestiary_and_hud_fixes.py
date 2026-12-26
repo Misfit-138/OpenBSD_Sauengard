@@ -248,3 +248,53 @@ def test_fiend_folio_accessible_from_title_town_and_esc_menu(monkeypatch: pytest
         assert app.modals.system_menu_open is True
     finally:
         pygame.quit()
+
+
+def test_player_3d_model_scaling_and_balanced_chest_hinge_sfx(monkeypatch: pytest.MonkeyPatch) -> None:
+    import math
+    import struct
+    import av
+
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app.modals.name_input = "Kaelen"
+        app._dispatch_button("start_default")
+        while app.engine.mode == GameMode.CUTSCENE:
+            app.engine.dismiss_cutscene()
+        p = app.engine.player
+        assert p is not None
+
+        ts = app.assets.tile_size
+        p.appearance["build"] = "valkyrie"
+        p.appearance["portrait"] = "valkyrie_raven"
+        fem = app.assets.get_player_sprite(p)
+        assert fem.get_height() == int(round(ts * 1.10))
+
+        p.appearance["build"] = "warrior"
+        p.appearance["portrait"] = "warrior_grim"
+        mal = app.assets.get_player_sprite(p)
+        assert mal.get_height() == int(round(ts * 1.21))
+        assert 1.08 <= (mal.get_height() / fem.get_height()) <= 1.12
+
+        # Explicit size requests (e.g., HUD thumbnail) still honor caller's exact pixel size
+        assert app.assets.get_player_sprite(p, size=44).get_size() == (44, 44)
+    finally:
+        pygame.quit()
+
+    # Verify chest_open.ogg has prominent, audible hinge creak (0.15s-0.65s) relative to lid settle
+    ogg_path = Path(__file__).resolve().parents[1] / "assets" / "sfx" / "chest_open.ogg"
+    assert ogg_path.exists()
+    container = av.open(str(ogg_path))
+    stream = container.streams.audio[0]
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=44100)
+    samples: list[float] = []
+    for frame in container.decode(stream):
+        for rf in resampler.resample(frame):
+            raw_b = bytes(rf.planes[0])
+            samples.extend(v / 32768.0 for v in struct.unpack(f"<{len(raw_b)//2}h", raw_b))
+    creak_seg = samples[int(0.15 * 44100) : int(0.65 * 44100)]
+    creak_rms = math.sqrt(sum(x * x for x in creak_seg) / max(1, len(creak_seg)))
+    assert creak_rms >= 0.08, f"Chest hinge creak too quiet (rms={creak_rms:.4f})"
+

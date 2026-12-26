@@ -395,7 +395,8 @@ class DungeonRenderer:
                 small.set_alpha(110)
             surface.blit(small, (psx + ox + 5, psy + oy + 6))
 
-        surface.blit(self.assets.get_player_sprite(p, flip_x=self.facing_left), (psx, psy))
+        p_tok = self.assets.get_player_sprite(p, flip_x=self.facing_left)
+        surface.blit(p_tok, (psx + (ts - p_tok.get_width()) // 2, psy + ts - p_tok.get_height()))
 
         # Resolve the single exact tile for the active combat monster (never duplicated, never overlapping player!)
         monster_screen_pos: tuple[int, int] | None = None

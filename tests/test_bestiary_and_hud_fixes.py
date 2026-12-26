@@ -730,3 +730,64 @@ def test_victory_sfx_has_zero_digital_crackle_and_3d_directional_elven_cloak(
         pygame.quit()
 
 
+def test_monster_idle_motion_profiles_and_planted_foot_breathing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sauengard.gfx.monster_motion import (
+        apply_planted_breath,
+        motion_profile_for_monster,
+        sample_monster_idle_motion,
+    )
+
+    data = load_game_data()
+    floaters = {mid for mid in data.monsters if motion_profile_for_monster(mid) == "float"}
+    hoverers = {mid for mid in data.monsters if motion_profile_for_monster(mid) == "hover"}
+    grounded = {mid for mid in data.monsters if motion_profile_for_monster(mid) == "grounded"}
+
+    assert floaters == {"Wraith", "Shadow", "Specter", "SpecterKing", "CrimsonGhost"}
+    assert hoverers == {"WingedKobold", "Harpy", "QueenWasp", "Wyvern"}
+    assert len(floaters) + len(hoverers) + len(grounded) == len(data.monsters)
+    for must_ground in ("Gargoyle", "WhiteDragonWyrmling", "AncientDragon", "Apocryphage", "QuantumMaster", "Orc", "FireGiant"):
+        assert must_ground in grounded
+
+    # Grounded monsters NEVER bob/float vertically (offset_y == 0 always), while subtly breathing
+    g_breaths = set()
+    for step in range(40):
+        pose = sample_monster_idle_motion("grounded", step * 0.15, in_combat=True, sprite_h=96)
+        assert pose.offset_y == 0
+        assert pose.hover_shadow_scale == 0.0
+        g_breaths.add(pose.breath_px)
+    assert g_breaths == {0, 1, 2}
+
+    # Floaters & hoverers lift off the ground with anchored shadows and zero breath stretch
+    for prof in ("float", "hover"):
+        ys = set()
+        for step in range(30):
+            pose = sample_monster_idle_motion(prof, step * 0.12, in_combat=True, sprite_h=72)
+            assert pose.breath_px == 0
+            assert pose.hover_shadow_scale > 0.5
+            assert pose.hover_shadow_alpha > 30
+            ys.add(pose.offset_y)
+        assert len(ys) >= 4
+
+    # apply_planted_breath keeps bottom foot rows pixel-identical at the bottom edge while expanding height upward
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    pygame.display.set_mode((1, 1))
+    try:
+        from sauengard.gfx.assets import AssetManager
+
+        assets = AssetManager(data)
+        base = assets.get_monster_sprite("Orc", breath_px=0)
+        inhale = assets.get_monster_sprite("Orc", breath_px=1)
+        assert inhale.get_size() == (base.get_width(), base.get_height() + 1)
+        # Bottom-most foot row must match 100% identically
+        bw, bh = base.get_size()
+        for x in range(bw):
+            assert inhale.get_at((x, bh)) == base.get_at((x, bh - 1))
+    finally:
+        pygame.quit()
+
+
+

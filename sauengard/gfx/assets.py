@@ -590,6 +590,7 @@ class AssetManager:
         *,
         size: int | None = None,
         flip_x: bool = False,
+        breath_px: int = 0,
     ) -> pygame.Surface:
         """Return the pre-rendered 3D Diablo-1 sprite for any Sauengard monster or sprite key."""
         target = int(size or self.tile_size)
@@ -608,28 +609,43 @@ class AssetManager:
             mkey = pick_monster_sprite_key(mid, mname, is_boss=is_boss, boss_kind=boss_kind)
             fallback_ent = "queen_jannbrielle" if mkey == "queen_jannbrielle" else ("boss" if is_boss else "guardian")
 
-        cache_key = f"monster:{mkey}:{target}:{int(flip_x)}"
+        bpx = max(0, int(breath_px))
+        cache_key = f"monster:{mkey}:{target}:{int(flip_x)}:b{bpx}"
         cached = self._surface_cache.get(cache_key)
         if cached is not None:
             return cached
 
-        rel = self.manifest.get("monsters", {}).get(mkey) or self.manifest.get("entities", {}).get(mkey)
-        png = self._try_load_png(rel)
-        if png is not None:
-            h_scale = self.MONSTER_HEIGHT_SCALE.get(mkey, 1.0)
-            pw, ph = png.get_size()
-            if h_scale != 1.0 or (ph > 0 and pw != ph):
-                out_h = max(1, int(round(target * h_scale)))
-                out_w = max(1, int(round(out_h * (pw / max(1, ph)))))
-                surf = pygame.transform.smoothscale(png, (out_w, out_h))
+        # Load/build base neutral sprite (b0) first so breathing variants share the exact base pixels
+        base_key = f"monster:{mkey}:{target}:{int(flip_x)}:b0"
+        base_surf = self._surface_cache.get(base_key)
+        if base_surf is None:
+            rel = self.manifest.get("monsters", {}).get(mkey) or self.manifest.get("entities", {}).get(mkey)
+            png = self._try_load_png(rel)
+            if png is not None:
+                h_scale = self.MONSTER_HEIGHT_SCALE.get(mkey, 1.0)
+                pw, ph = png.get_size()
+                if h_scale != 1.0 or (ph > 0 and pw != ph):
+                    out_h = max(1, int(round(target * h_scale)))
+                    out_w = max(1, int(round(out_h * (pw / max(1, ph)))))
+                    surf = pygame.transform.smoothscale(png, (out_w, out_h))
+                else:
+                    surf = pygame.transform.smoothscale(png, (target, target))
+                if flip_x:
+                    surf = pygame.transform.flip(surf, True, False)
+                base_surf = surf
             else:
-                surf = pygame.transform.smoothscale(png, (target, target))
-            if flip_x:
-                surf = pygame.transform.flip(surf, True, False)
-            self._surface_cache[cache_key] = surf
-            return surf
-        base = self.get_entity(fallback_ent)
-        return pygame.transform.flip(base, True, False) if flip_x else base
+                base = self.get_entity(fallback_ent)
+                base_surf = pygame.transform.flip(base, True, False) if flip_x else base
+            self._surface_cache[base_key] = base_surf
+
+        if bpx <= 0:
+            return base_surf
+
+        from sauengard.gfx.monster_motion import apply_planted_breath
+
+        animated = apply_planted_breath(base_surf, bpx)
+        self._surface_cache[cache_key] = animated
+        return animated
 
 
 def pick_monster_sprite_key(

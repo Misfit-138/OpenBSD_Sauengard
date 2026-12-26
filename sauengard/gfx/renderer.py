@@ -437,11 +437,11 @@ class DungeonRenderer:
                 continue
             sx, sy = self.tile_to_screen(viewport, gx, gy)
             if engine.is_tile_identified(gx, gy):
-                bob = int(round(math.sin(self._time * 3.5 + gx) * 2))
                 g_mid = ginfo.get("monster_id") or "orc_warrior"
                 g_flip = (p.x < gx)
-                gtok = self.assets.get_monster_sprite(g_mid, flip_x=g_flip)
-                surface.blit(gtok, (sx + (ts - gtok.get_width()) // 2, sy + ts - gtok.get_height() + bob))
+                self._draw_monster_token(
+                    surface, sx, sy, g_mid, flip_x=g_flip, phase_seed=(gx * 1.3 + gy * 0.7), in_combat=False
+                )
             else:
                 shimmer = int(round(math.sin(self._time * 2.4 + gx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
@@ -451,13 +451,14 @@ class DungeonRenderer:
             px_m, py_m = engine.pursuer["pos"]
             if (px_m, py_m) in visible:
                 sx, sy = self.tile_to_screen(viewport, px_m, py_m)
-                bob = int(round(math.sin(self._time * 5.0) * 2))
                 if engine.is_tile_identified(px_m, py_m):
                     p_flip = (p.x < px_m)
-                    ptok = self.assets.get_monster_sprite(engine.pursuer["monster"], flip_x=p_flip)
-                    surface.blit(ptok, (sx + (ts - ptok.get_width()) // 2, sy + ts - ptok.get_height() + bob))
+                    self._draw_monster_token(
+                        surface, sx, sy, engine.pursuer["monster"], flip_x=p_flip, phase_seed=1.1, in_combat=True
+                    )
                 else:
-                    surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + bob))
+                    shimmer = int(round(math.sin(self._time * 2.4 + px_m) * 1))
+                    surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
 
         # 5. Draw Player & Active Allies & Single Active Combat Monster
         psx, psy = self.tile_to_screen(viewport, self.visual_x, self.visual_y)
@@ -501,12 +502,12 @@ class DungeonRenderer:
             m = engine.active_monster
             mx, my = self.tile_to_screen(viewport, m_tile[0], m_tile[1])
             monster_screen_pos = (mx, my)
-            pulse = int(round(math.sin(self._time * 5.0) * 3))
             # Subtle crimson engagement ring beneath the active enemy
             pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
             mon_flip = (p.x < m_tile[0])
-            m_tok = self.assets.get_monster_sprite(m, flip_x=mon_flip)
-            surface.blit(m_tok, (mx + (ts - m_tok.get_width()) // 2, my + ts - m_tok.get_height() + pulse))
+            self._draw_monster_token(
+                surface, mx, my, m, flip_x=mon_flip, phase_seed=0.4, in_combat=True
+            )
 
         # 6. Floating Combat VFX (anchored to each event's snapshotted world tile — works even on killing blows!)
         if floating_fx:
@@ -544,6 +545,54 @@ class DungeonRenderer:
             self._draw_pursuit_indicator(surface, viewport, engine, hud_top_y)
 
         surface.set_clip(old_clip)
+
+    def _draw_monster_token(
+        self,
+        surface: pygame.Surface,
+        sx: int,
+        sy: int,
+        monster_or_key: Any,
+        *,
+        flip_x: bool,
+        phase_seed: float = 0.0,
+        in_combat: bool = False,
+        anim_dx: int = 0,
+        anim_dy: int = 0,
+    ) -> None:
+        """Draw a dungeon monster token with profile-authentic float, hover, or grounded breathing."""
+        from sauengard.gfx.monster_motion import motion_profile_for_monster, sample_monster_idle_motion
+
+        ts = self.ts
+        profile = motion_profile_for_monster(monster_or_key)
+        base_tok = self.assets.get_monster_sprite(monster_or_key, flip_x=flip_x)
+        pose = sample_monster_idle_motion(
+            profile,
+            self._time,
+            phase_seed=phase_seed,
+            in_combat=in_combat,
+            sprite_h=base_tok.get_height(),
+        )
+
+        # True spectral floaters & winged hoverers cast an anchored stone shadow underneath as they lift
+        if pose.hover_shadow_scale > 0.0 and pose.hover_shadow_alpha > 0:
+            sh_w = max(14, int(round(ts * 0.62 * pose.hover_shadow_scale)))
+            sh_h = max(6, int(round(ts * 0.19 * pose.hover_shadow_scale)))
+            sh_surf = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+            pygame.draw.ellipse(sh_surf, (6, 4, 10, pose.hover_shadow_alpha), (0, 0, sh_w, sh_h))
+            surface.blit(sh_surf, (sx + (ts - sh_w) // 2 + anim_dx, sy + ts - sh_h - 4 + anim_dy))
+
+        tok = (
+            self.assets.get_monster_sprite(monster_or_key, flip_x=flip_x, breath_px=pose.breath_px)
+            if pose.breath_px > 0
+            else base_tok
+        )
+        surface.blit(
+            tok,
+            (
+                sx + (ts - tok.get_width()) // 2 + anim_dx,
+                sy + ts - tok.get_height() + pose.offset_y + anim_dy,
+            ),
+        )
 
     def _resolve_combat_monster_tile(self, engine: GameEngine) -> tuple[int, int]:
         """Return the single map tile where the active combat monster stands."""

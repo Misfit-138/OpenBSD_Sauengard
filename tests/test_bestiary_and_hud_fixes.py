@@ -411,3 +411,113 @@ def test_spoils_recovered_does_not_play_chest_sfx_before_chest_opens(tmp_path: P
     assert eng.current_prompt is not None and "Chest Opened!" in eng.current_prompt.title
 
 
+# ---------------------------------------------------------------------------
+# 8. 8-Directional 3D Hero Tokens & 8-Way Compass Facing
+# ---------------------------------------------------------------------------
+
+
+def test_hero_8dir_assets_exist_for_all_armors_and_genders() -> None:
+    root = Path(__file__).resolve().parents[1] / "assets" / "sprites" / "hero"
+    armors = ("armor_padded", "armor_leather", "armor_studded", "armor_scale", "armor_half_plate", "armor_full_plate")
+    for folder in ("male_v2", "female_v2"):
+        for armor in armors:
+            se_path = root / folder / f"{armor}.png"
+            assert se_path.is_file(), f"Missing primary SE hero sprite: {se_path}"
+            for d in ("s", "e", "ne", "n"):
+                dir_path = root / folder / "dirs" / f"{armor}_{d}.png"
+                assert dir_path.is_file(), f"Missing directional hero sprite: {dir_path}"
+                assert dir_path.stat().st_size > 1024
+
+
+def test_paperdoll_renders_8_distinct_directions_with_gear(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    pygame.display.set_mode((1, 1))
+    try:
+        from sauengard.gfx.paperdoll import VALID_DIRECTIONS, render_player_paperdoll
+
+        for app in (
+            {"build": "warrior", "portrait": "warrior_grim"},
+            {"build": "valkyrie", "portrait": "valkyrie_raven"},
+        ):
+            blobs: dict[str, bytes] = {}
+            for d in VALID_DIRECTIONS:
+                surf = render_player_paperdoll(
+                    app,
+                    armor_id="ScaleMail",
+                    weapon_id="BattleAxe",
+                    shield_id="KiteShield",
+                    cloak_id="ElvenCloak",
+                    boots_id="ElvenBoots",
+                    size=96,
+                    direction=d,
+                )
+                assert surf.get_size() == (96, 96)
+                raw = pygame.image.tobytes(surf, "RGBA")
+                assert any(raw[i] > 0 for i in range(3, len(raw), 4)), f"Empty sprite for {app['build']} dir={d}"
+                blobs[d] = raw
+            # All 8 compass directions must produce visually distinct rendered sprites
+            assert len(set(blobs.values())) == 8
+    finally:
+        pygame.quit()
+
+
+def test_dungeon_renderer_tracks_8_way_movement_and_combat_facing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    pygame.display.set_mode((320, 280))
+    try:
+        from sauengard.gfx.assets import AssetManager
+        from sauengard.gfx.renderer import DungeonRenderer
+
+        eng = _make_engine(tmp_path)
+        eng.town_action("d")
+        while eng.mode == GameMode.CUTSCENE:
+            eng.dismiss_cutscene()
+
+        assets = AssetManager(eng.data)
+        renderer = DungeonRenderer(assets)
+        renderer.snap_to_player(eng)
+        p = eng.player
+        assert p is not None
+
+        # Verify all 8 step deltas update facing_dir & facing_left cleanly
+        expected = [
+            ((0, -1), "n"),
+            ((1, -1), "ne"),
+            ((1, 0), "e"),
+            ((1, 1), "se"),
+            ((0, 1), "s"),
+            ((-1, 1), "sw"),
+            ((-1, 0), "w"),
+            ((-1, -1), "nw"),
+        ]
+        for (dx, dy), want_dir in expected:
+            renderer.visual_x = float(p.x)
+            renderer.visual_y = float(p.y)
+            renderer._prev_player_x = p.x
+            renderer._prev_player_y = p.y
+            p.x += dx
+            p.y += dy
+            renderer.update(eng, 0.05)
+            assert renderer.facing_dir == want_dir
+            if want_dir in ("w", "nw", "sw"):
+                assert renderer.facing_left is True
+            elif want_dir in ("e", "ne", "se"):
+                assert renderer.facing_left is False
+
+        # Verify combat facing aims toward the active monster in 8 directions
+        gnoll = MonsterInstance.spawn(eng.data, "Gnoll", eng.rng)
+        eng.active_monster = gnoll
+        eng.mode = GameMode.COMBAT
+        eng.last_combat_tile = (p.x - 1, p.y - 1)
+        surf = pygame.Surface((320, 280), pygame.SRCALPHA)
+        renderer.draw(surf, pygame.Rect(0, 0, 320, 280), eng)
+        assert renderer.facing_dir == "nw"
+        assert renderer.facing_left is True
+    finally:
+        pygame.quit()

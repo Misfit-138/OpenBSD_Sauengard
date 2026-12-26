@@ -313,6 +313,102 @@ def _resolve_v2_boots(boots_id: str) -> str | None:
     return None
 
 
+# Canonical 8-way compass directions -> (base_dir_file, mirror_horizontally)
+# SE uses the existing primary v2 pose; S/E/NE/N load dedicated turnaround sprites from `dirs/`;
+# SW/W/NW cleanly mirror SE/E/NE so all 8 directions stay pixel-aligned and zero-glitched!
+VALID_DIRECTIONS: tuple[str, ...] = ("n", "ne", "e", "se", "s", "sw", "w", "nw")
+_DIR_CANONICAL: dict[str, tuple[str, bool]] = {
+    "s": ("s", False),
+    "se": ("se", False),
+    "sw": ("se", True),
+    "e": ("e", False),
+    "w": ("e", True),
+    "ne": ("ne", False),
+    "nw": ("ne", True),
+    "n": ("n", False),
+}
+
+# Per-direction gear anchor offsets for the 128x128 v2 compositor (base_dir -> dict)
+# Keys: wpn=(dx, dy, flip_x, behind), shd=(dx, dy, flip_x, behind),
+#       cloak_back=(dx, dy, over_body), cloak_front=(dx, dy, show), boots=(dx, dy, show)
+_V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
+    "male": {
+        "se": {
+            "wpn": (0, 0, False, False),
+            "shd": (0, 0, False, False),
+            "cloak_back": (0, 0, False),
+            "cloak_front": (0, 0, True),
+            "boots": (0, 0, True),
+        },
+        "s": {
+            "wpn": (0, 2, False, False),
+            "shd": (-4, 12, False, False),
+            "cloak_back": (14, 0, False),
+            "cloak_front": (5, 0, True),
+            "boots": (0, 0, False),
+        },
+        "e": {
+            "wpn": (-11, 3, True, False),
+            "shd": (-4, 12, False, True),
+            "cloak_back": (-8, 0, False),
+            "cloak_front": (2, 0, True),
+            "boots": (0, 0, False),
+        },
+        "ne": {
+            "wpn": (1, 2, True, False),
+            "shd": (3, 12, True, True),
+            "cloak_back": (11, 2, True),
+            "cloak_front": (0, 0, False),
+            "boots": (0, 0, False),
+        },
+        "n": {
+            "wpn": (4, 2, True, True),
+            "shd": (1, 12, True, True),
+            "cloak_back": (14, 2, True),
+            "cloak_front": (0, 0, False),
+            "boots": (0, 0, False),
+        },
+    },
+    "female": {
+        "se": {
+            "wpn": (0, 0, False, False),
+            "shd": (0, 0, False, False),
+            "cloak_back": (0, 0, False),
+            "cloak_front": (0, 0, True),
+            "boots": (0, 0, True),
+        },
+        "s": {
+            "wpn": (1, 0, False, False),
+            "shd": (-4, 2, False, False),
+            "cloak_back": (11, 0, False),
+            "cloak_front": (3, 0, True),
+            "boots": (0, 0, False),
+        },
+        "e": {
+            "wpn": (-13, 0, True, False),
+            "shd": (-3, 1, False, True),
+            "cloak_back": (-8, 0, False),
+            "cloak_front": (0, 0, True),
+            "boots": (0, 0, False),
+        },
+        "ne": {
+            "wpn": (-2, 0, True, False),
+            "shd": (3, 1, True, True),
+            "cloak_back": (9, 1, True),
+            "cloak_front": (0, 0, False),
+            "boots": (0, 0, False),
+        },
+        "n": {
+            "wpn": (0, 0, True, True),
+            "shd": (0, 1, True, True),
+            "cloak_back": (11, 1, True),
+            "cloak_front": (0, 0, False),
+            "boots": (0, 0, False),
+        },
+    },
+}
+
+
 def render_player_paperdoll(
     appearance: Mapping[str, str],
     *,
@@ -324,9 +420,10 @@ def render_player_paperdoll(
     helm_id: str = "",
     size: int = 56,
     flip_x: bool = False,
+    direction: str | None = None,
     root: Path | None = None,
 ) -> pygame.Surface:
-    """Composite a pre-rendered 3D grimdark hero sprite matching portrait + every equipped gear slot."""
+    """Composite a pre-rendered 3D grimdark hero sprite matching portrait, gear, & 8-way facing."""
     base_root = root or _DEFAULT_ROOT
     portrait_id = appearance.get("portrait", "")
     build = appearance.get("build", "warrior")
@@ -335,44 +432,76 @@ def render_player_paperdoll(
     gender = "female" if build == "valkyrie" else "male"
     is_elven_cloak = "elven" in (cloak_id or "").lower()
 
-    # Primary v2 modular grimdark miniature pipeline (128x128 matching Wave 1 monsters & portraits!)
+    # Resolve 8-way facing cleanly while preserving backwards compatibility with flip_x
+    eff_dir = (direction or ("sw" if flip_x else "se")).lower()
+    base_dir, mirror_x = _DIR_CANONICAL.get(eff_dir, ("se", bool(flip_x)))
+
+    # Primary v2 modular grimdark miniature pipeline (128x128 matching Wave 1-3 monsters & portraits!)
     v2_folder = f"{gender}_v2"
-    v2_armor = _load_layer(base_root, v2_folder, _resolve_v2_armor(armor_id))
+    armor_key = _resolve_v2_armor(armor_id)
+    v2_armor: pygame.Surface | None = None
+    if base_dir != "se":
+        v2_armor = _load_layer(base_root, f"{v2_folder}/dirs", f"{armor_key}_{base_dir}")
+    if v2_armor is None:
+        v2_armor = _load_layer(base_root, v2_folder, armor_key)
+        base_dir = "se"
+
     if v2_armor is not None:
         canvas = pygame.Surface(v2_armor.get_size(), pygame.SRCALPHA)
+        layout = _V2_GEAR_LAYOUT[gender][base_dir]
 
-        if is_elven_cloak:
-            c_back = _load_layer(base_root, v2_folder, "cloak_elven_back")
-            if c_back is not None:
-                canvas.blit(c_back, (0, 0))
+        c_back_dx, c_back_dy, cloak_over_body = layout["cloak_back"]
+        c_front_dx, c_front_dy, show_cloak_front = layout["cloak_front"]
+        w_dx, w_dy, w_flip, w_behind = layout["wpn"]
+        s_dx, s_dy, s_flip, s_behind = layout["shd"]
+        b_dx, b_dy, show_boots = layout["boots"]
 
-        canvas.blit(v2_armor, (0, 0))
-
-        boots_key = _resolve_v2_boots(boots_id)
-        if boots_key:
-            b_surf = _load_layer(base_root, v2_folder, boots_key)
-            if b_surf is not None:
-                canvas.blit(b_surf, (0, 0))
-
-        if is_elven_cloak:
-            c_surf = _load_layer(base_root, v2_folder, "cloak_elven")
-            if c_surf is not None:
-                canvas.blit(c_surf, (0, 0))
+        c_back = _load_layer(base_root, v2_folder, "cloak_elven_back") if is_elven_cloak else None
+        c_front = _load_layer(base_root, v2_folder, "cloak_elven") if (is_elven_cloak and show_cloak_front) else None
 
         wpn_key = _resolve_v2_weapon(weapon_id)
-        if wpn_key:
-            w_surf = _load_layer(base_root, v2_folder, wpn_key)
-            if w_surf is not None:
-                canvas.blit(w_surf, (0, 0))
+        w_surf = _load_layer(base_root, v2_folder, wpn_key) if wpn_key else None
+        if w_surf is not None and w_flip:
+            w_surf = pygame.transform.flip(w_surf, True, False)
 
         shd_key = _resolve_v2_shield(shield_id)
-        if shd_key:
-            s_surf = _load_layer(base_root, v2_folder, shd_key)
-            if s_surf is not None:
-                canvas.blit(s_surf, (0, 0))
+        s_surf = _load_layer(base_root, v2_folder, shd_key) if shd_key else None
+        if s_surf is not None and s_flip:
+            s_surf = pygame.transform.flip(s_surf, True, False)
+
+        # 1. Behind-body layers (cloak drape when facing front/side, far-side shield/weapon)
+        if c_back is not None and not cloak_over_body:
+            canvas.blit(c_back, (c_back_dx, c_back_dy))
+        if s_surf is not None and s_behind:
+            canvas.blit(s_surf, (s_dx, s_dy))
+        if w_surf is not None and w_behind:
+            canvas.blit(w_surf, (w_dx, w_dy))
+
+        # 2. Hero armored body (exact 8-direction turnaround sprite)
+        canvas.blit(v2_armor, (0, 0))
+
+        # 3. Boots overlay (aligned for SE; rear/side views display armored/leather boots natively)
+        if show_boots:
+            boots_key = _resolve_v2_boots(boots_id)
+            if boots_key:
+                b_surf = _load_layer(base_root, v2_folder, boots_key)
+                if b_surf is not None:
+                    canvas.blit(b_surf, (b_dx, b_dy))
+
+        # 4. Elven cloak over shoulders/back (drapes visibly across back on N / NE / NW!)
+        if c_back is not None and cloak_over_body:
+            canvas.blit(c_back, (c_back_dx, c_back_dy))
+        if c_front is not None:
+            canvas.blit(c_front, (c_front_dx, c_front_dy))
+
+        # 5. Foreground weapon & shield
+        if w_surf is not None and not w_behind:
+            canvas.blit(w_surf, (w_dx, w_dy))
+        if s_surf is not None and not s_behind:
+            canvas.blit(s_surf, (s_dx, s_dy))
 
         scaled = pygame.transform.smoothscale(canvas, (size, size))
-        return pygame.transform.flip(scaled, True, False) if flip_x else scaled
+        return pygame.transform.flip(scaled, True, False) if mirror_x else scaled
 
     # Fallback legacy Flare compositor (kept for backwards compatibility)
     hair_style = appearance.get("hair_style", "long" if gender == "female" else "short")

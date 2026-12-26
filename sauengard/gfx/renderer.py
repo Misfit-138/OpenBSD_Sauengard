@@ -39,9 +39,11 @@ class DungeonRenderer:
         self._initialized: bool = False
         self._last_floor_key: str = ""
         self._time: float = 0.0
-        # Horizontal sprite facing: False = facing right (default SE), True = mirrored facing left (SW)
+        # Full 8-way compass sprite facing ('n','ne','e','se','s','sw','w','nw') + legacy facing_left mirror
+        self.facing_dir: str = "se"
         self.facing_left: bool = False
         self._prev_player_x: int | None = None
+        self._prev_player_y: int | None = None
 
         # Pre-built dark vignette, ambient occlusion shadows, & torch glow cache
         self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
@@ -64,6 +66,31 @@ class DungeonRenderer:
             a = int(85 * ((col + 1) / 8.0) ** 1.4)
             pygame.draw.line(self._sh_east, (0, 0, 0, a), (col, 0), (col, self.ts))
 
+    @staticmethod
+    def _delta_to_dir8(dx: int, dy: int) -> str | None:
+        """Convert any non-zero tile step delta (dx, dy) into an 8-way compass facing."""
+        sx = 1 if dx > 0 else (-1 if dx < 0 else 0)
+        sy = 1 if dy > 0 else (-1 if dy < 0 else 0)
+        return {
+            (0, -1): "n",
+            (1, -1): "ne",
+            (1, 0): "e",
+            (1, 1): "se",
+            (0, 1): "s",
+            (-1, 1): "sw",
+            (-1, 0): "w",
+            (-1, -1): "nw",
+        }.get((sx, sy))
+
+    def _set_facing(self, direction: str | None) -> None:
+        if not direction:
+            return
+        self.facing_dir = direction
+        if direction in ("w", "nw", "sw"):
+            self.facing_left = True
+        elif direction in ("e", "ne", "se"):
+            self.facing_left = False
+
     def _get_font(self) -> pygame.font.Font:
         if self._font_small is None:
             gothica = self.assets.data.root / "assets" / "fonts" / "Gothica-Book.ttf"
@@ -85,6 +112,7 @@ class DungeonRenderer:
         self.visual_x = float(engine.player.x)
         self.visual_y = float(engine.player.y)
         self._prev_player_x = engine.player.x
+        self._prev_player_y = engine.player.y
         self.cam_x = self.visual_x * self.ts + self.ts * 0.5
         self.cam_y = self.visual_y * self.ts + self.ts * 0.5
         self._initialized = True
@@ -111,14 +139,6 @@ class DungeonRenderer:
         if engine.player is None or engine.floor is None:
             return 0.0
 
-        # Mirror hero left when walking West, right when walking East (preserve facing on North/South)
-        if self._prev_player_x is not None:
-            if engine.player.x < self._prev_player_x:
-                self.facing_left = True
-            elif engine.player.x > self._prev_player_x:
-                self.facing_left = False
-        self._prev_player_x = engine.player.x
-
         # Snap instantaneously on floor transitions or teleports (> 2 tiles jump)
         dx = engine.player.x - self.visual_x
         dy = engine.player.y - self.visual_y
@@ -126,6 +146,17 @@ class DungeonRenderer:
         if not self._initialized or engine.floor.floor_key != self._last_floor_key or dist > 2.2:
             self.snap_to_player(engine)
             return 0.0
+
+        # Track true 8-way facing on every cardinal or diagonal dungeon step
+        if self._prev_player_x is not None and self._prev_player_y is not None:
+            step_dir = self._delta_to_dir8(
+                engine.player.x - self._prev_player_x,
+                engine.player.y - self._prev_player_y,
+            )
+            if step_dir is not None:
+                self._set_facing(step_dir)
+        self._prev_player_x = engine.player.x
+        self._prev_player_y = engine.player.y
 
         leftover_dt = 0.0
         step = self.glide_speed * dt
@@ -378,10 +409,7 @@ class DungeonRenderer:
         m_tile: tuple[int, int] | None = None
         if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
             m_tile = self._resolve_combat_monster_tile(engine)
-            if m_tile[0] < p.x:
-                self.facing_left = True
-            elif m_tile[0] > p.x:
-                self.facing_left = False
+            self._set_facing(self._delta_to_dir8(m_tile[0] - p.x, m_tile[1] - p.y))
 
         # Allies trailing closely beside player (mirrored cleanly with party facing)
         ally_offsets = [(-22, 10), (22, 10), (-22, -12), (22, -12)]
@@ -395,7 +423,7 @@ class DungeonRenderer:
                 small.set_alpha(110)
             surface.blit(small, (psx + ox + 5, psy + oy + 6))
 
-        p_tok = self.assets.get_player_sprite(p, flip_x=self.facing_left)
+        p_tok = self.assets.get_player_sprite(p, direction=self.facing_dir)
         surface.blit(p_tok, (psx + (ts - p_tok.get_width()) // 2, psy + ts - p_tok.get_height()))
 
         # Resolve the single exact tile for the active combat monster (never duplicated, never overlapping player!)

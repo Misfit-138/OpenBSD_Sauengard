@@ -372,9 +372,11 @@ class AssetManager:
             for ox, oy, rx, ry, alpha in offsets:
                 pygame.draw.ellipse(surf, (2, 1, 4, alpha), (cx + ox - rx, cy + oy - ry, rx * 2, ry * 2))
 
-        elif prop_id in ("encounter_deaf_one_1", "encounter_deaf_one_2", "encounter_sikira", "encounter_the_party"):
+        elif prop_id.startswith("encounter_"):
             # Use the exact same eerie misty shadow as every other unidentified presence in the dungeon (no bullseye!)
-            return self.get_prop("shadow_unknown")
+            sh = self.get_prop("shadow_unknown")
+            self._surface_cache[key] = sh
+            return sh
 
         else:
             # Generic arcane rune marker

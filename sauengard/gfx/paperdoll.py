@@ -148,8 +148,8 @@ def _resolve_armor_layers(
         return ("leather_chest", "leather_pants", "chain_gloves", (188, 174, 168))
     if "leather" in al:
         return ("leather_chest", "leather_pants", "leather_gloves", None)
-    # Starting Padded Armor: weathered grimdark quilted gambeson (subtle forest hue if wearing Elven Cloak)
-    tint = (168, 198, 174) if is_elven_cloak else _CLOTH_TINTS.get(cloak_color, (194, 178, 168))
+    # Starting Padded Armor: natural olive-green when paired with Elven Cloak, otherwise grimdark quilted gambeson
+    tint = None if is_elven_cloak else _CLOTH_TINTS.get(cloak_color, (194, 178, 168))
     return ("cloth_shirt", "cloth_pants", "cloth_gloves", tint)
 
 
@@ -222,7 +222,7 @@ def _resolve_head_layer(
         if "coif" in hl or "chain" in hl or "mail" in hl:
             return ("chain_coif", None)
         if "hood" in hl or "leather" in hl:
-            return ("leather_hood", None)
+            return ("elven_hood", None)
         return ("plate_helm", None)
 
     al = armor_id.lower()
@@ -235,7 +235,8 @@ def _resolve_head_layer(
         return ("chain_coif", None)
 
     if is_elven_cloak:
-        return ("leather_hood", (134, 158, 140))
+        # Natural forest-green Elven hood matching the green shirt with the hero's face clearly showing
+        return ("elven_hood", None)
 
     if gender == "female":
         if portrait_id == "valkyrie_auburn" or hair_color == "blood":

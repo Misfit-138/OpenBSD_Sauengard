@@ -262,6 +262,13 @@ class DungeonRenderer:
                 }
                 if tag_map[lkey] in discovered:
                     continue
+                # Story NPC spots ALWAYS render as the same eerie misty cast shadow (even up close — never a bullseye!)
+                sx, sy = self.tile_to_screen(viewport, lx, ly)
+                shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
+                surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
+                if (lx, ly) not in visible:
+                    surface.blit(dim_overlay, (sx, sy))
+                continue
             if lkey in ("elite_monster", "legendary_monster", "wicked_queen"):
                 tag = "wicked_queen" if lkey == "wicked_queen" else f"level {floor.level} {'elite' if lkey == 'elite_monster' else 'legendary'}"
                 if tag in discovered or (lx, ly) not in visible:

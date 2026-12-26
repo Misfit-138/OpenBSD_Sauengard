@@ -538,6 +538,7 @@ class AssetManager:
     # Towering monsters scaled taller than the 6-foot hero (e.g. Crimson Ghost ~11 ft tall = 1.85x tile height!)
     MONSTER_HEIGHT_SCALE: dict[str, float] = {
         "crimson_ghost": 1.85,
+        "frost_giant": 1.46,
         "queen_jannbrielle": 1.42,
         "cyclops": 1.38,
         "zombie_ogre": 1.32,
@@ -546,9 +547,14 @@ class AssetManager:
         "troll": 1.28,
         "half_ogre": 1.26,
         "minotaur": 1.24,
+        "reptoranicus": 1.22,
+        "morbid_knight": 1.18,
         "harpy": 1.14,
+        "wrathful_avenger": 1.14,
         "bugbear": 1.12,
         "hobgoblin_captain": 1.12,
+        "dark_elf_manipulator": 1.10,
+        "assassin": 1.04,
         "mummy": 1.04,
         "dark_dwarf": 0.94,
         "gnoll": 0.84,
@@ -616,15 +622,19 @@ def pick_monster_sprite_key(
     if boss_kind == "queen" or "jannbrielle" in s or "wickedqueen" in s or "wicked queen" in s:
         return "queen_jannbrielle"
 
+    # Reptoranicus (tentacled reptilian-humanoid Quantum horror — distinct from winged wyverns!)
+    if "reptoranicus" in s:
+        return "reptoranicus"
+
     # Dragons, Wyverns, & Draconic Titans
-    if any(k in s for k in ("dragon", "wyvern", "reptoranicus", "gojira", "leviathan")):
+    if any(k in s for k in ("dragon", "wyvern", "gojira", "leviathan")):
         if "white" in s:
             return "wyvern_white"
         if "red" in s:
             return "wyvern_red"
         if "blue" in s or "leviathan" in s:
             return "wyvern_blue"
-        if "green" in s or "wyvern" in s or "reptoranicus" in s:
+        if "green" in s or "wyvern" in s:
             return "wyvern_green"
         return "wyvern_black"
 
@@ -708,15 +718,19 @@ def pick_monster_sprite_key(
     if "goblin" in s:
         return "goblin"
 
-    # Dark Elf Underlings (sleek obsidian-leather skirmisher) vs Cult Fanatics & Cultists/Manipulators
+    # Dark Elf Underlings, Quantum Manipulators, Cult Fanatics, & Cultists
     if "underling" in s and ("darkelf" in s or "dark elf" in s):
         return "dark_elf_underling"
+    if "manipulator" in s:
+        return "dark_elf_manipulator"
     if "fanatic" in s:
         return "cult_fanatic"
-    if any(k in s for k in ("cult", "manipulator", "quantum", "mentor", "darkelf", "dark elf", "diamondking", "diamond king")):
+    if any(k in s for k in ("cult", "quantum", "mentor", "darkelf", "dark elf", "diamondking", "diamond king")):
         return "cultist"
 
-    # Towering Brutes: Cyclops, Trolls (Troll & Morbid Troll), Half-Ogres, & Ogres/Giants
+    # Towering Brutes: Frost Giants, Cyclops, Trolls, Half-Ogres, & Ogres/Giants
+    if "frostgiant" in s or "frost giant" in s:
+        return "frost_giant"
     if "cyclops" in s:
         return "cyclops"
     if "troll" in s:
@@ -730,9 +744,17 @@ def pick_monster_sprite_key(
     if "dwarf" in s:
         return "dark_dwarf"
 
-    # Dark Armored Warriors, Morbid Knights/Assassins, Defenders
-    if any(k in s for k in ("assassin", "knight", "defender", "vastator", "avenger", "morbid")):
-        return "dark_warrior"
+    # Masked Shadow Assassins (Assassin & Morbid Assassin)
+    if "assassin" in s:
+        return "assassin"
+
+    # Wrathful Avengers (Quantum-infused undead revenants in splint mail)
+    if "avenger" in s:
+        return "wrathful_avenger"
+
+    # Undead Royal Sentinels (Morbid Knight, Morbid Defender, Morbid Vastator)
+    if any(k in s for k in ("knight", "defender", "vastator", "morbid")):
+        return "morbid_knight"
 
     return "skeleton_king" if is_boss else "orc_warrior"
 

@@ -223,6 +223,20 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
         "Troll": "troll",
         "MorbidTroll": "troll",
         "Cyclops": "cyclops",
+        # Wave 3C (Deep Realms Lv 6-8 & variants)
+        "WrathfulAvenger": "wrathful_avenger",
+        "DarkElfManipulator": "dark_elf_manipulator",
+        "TorinManipulator": "dark_elf_manipulator",
+        "AbsconditusManipulator": "dark_elf_manipulator",
+        "AltiorManipulator": "dark_elf_manipulator",
+        "Reptoranicus": "reptoranicus",
+        "Assassin": "assassin",
+        "MorbidAssassin": "assassin",
+        "MorbidKnight": "morbid_knight",
+        "MorbidDefender": "morbid_knight",
+        "MorbidVastator": "morbid_knight",
+        "FrostGiant": "frost_giant",
+        "FrostGiantChampion": "frost_giant",
     }
     for mid, skey in expected_sprites.items():
         assert pick_monster_sprite_key(mid) == skey

@@ -4,14 +4,16 @@ Wiring highlights:
 - Global instant mute (`M` key or top-right button) works in EVERY mode
   (title, cutscenes, town, exploration, combat, prompts, grimoire), except
   while typing a hero name on the title screen.
-- Exploration supports BOTH WASD / Arrow keys AND Left-Click 4-way cardinal A*
-  pathfinding with smooth tile interpolation. Any encounter, prompt, cutscene,
+- Exploration supports 8-way WASD / Arrow chords, Numpad 1-9, 8-way Gamepad
+  D-pad / Left Stick, AND Left-Click 8-way A* pathfinding with constant-velocity
+  tile glide and strict no-corner-cutting. Any encounter, prompt, cutscene,
   or death immediately cancels the remaining A* path and locks exploration.
 - Combat is 100% turn-based through `GameEngine`.
 """
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,23 @@ from sauengard.gfx.audio import AudioManager
 from sauengard.gfx.hud import GameHUD
 from sauengard.gfx.modals import ModalRenderer
 from sauengard.gfx.renderer import DungeonRenderer
+
+_DIAG_COMPONENTS: dict[str, tuple[str, str]] = {
+    "northeast": ("north", "east"),
+    "northwest": ("north", "west"),
+    "southeast": ("south", "east"),
+    "southwest": ("south", "west"),
+}
+_STICK_8WAY_SECTORS: tuple[str, ...] = (
+    "east",
+    "southeast",
+    "south",
+    "southwest",
+    "west",
+    "northwest",
+    "north",
+    "northeast",
+)
 
 
 class SauengardApp:
@@ -61,18 +80,26 @@ class SauengardApp:
         self.show_automap: bool = True
         self.path_queue: list[tuple[int, int]] = []
         self.step_cooldown: float = 0.0
-        # Unified hold-to-move state (keyboard WASD/Arrows + Steam Deck / gamepad D-pad & left stick)
+        # Unified 8-way hold-to-move state (WASD/Arrow chords + Numpad 1-9 + Steam Deck / gamepad D-pad & stick)
         self._key_to_dir: dict[int, str] = {
             pygame.K_w: "north",
             pygame.K_UP: "north",
+            pygame.K_KP8: "north",
             pygame.K_s: "south",
             pygame.K_DOWN: "south",
+            pygame.K_KP2: "south",
             pygame.K_a: "west",
             pygame.K_LEFT: "west",
+            pygame.K_KP4: "west",
             pygame.K_d: "east",
             pygame.K_RIGHT: "east",
+            pygame.K_KP6: "east",
+            pygame.K_KP7: "northwest",
+            pygame.K_KP9: "northeast",
+            pygame.K_KP1: "southwest",
+            pygame.K_KP3: "southeast",
         }
-        self._held_move_keys: list[int] = []  # Stack so most recently pressed held direction wins
+        self._held_move_keys: list[int] = []  # Ordered stack so newest held axis wins & chords combine cleanly
         self._buffered_tap_dir: str | None = None
         self._blocked_hold_dir: str | None = None
         self._pad_last_dir: str | None = None
@@ -103,54 +130,85 @@ class SauengardApp:
         self._blocked_hold_dir = None
         self._pad_last_dir = None
 
+    @staticmethod
+    def _combine_axes(v_dir: str | None, h_dir: str | None) -> str | None:
+        """Combine independent vertical ('north'/'south') and horizontal ('east'/'west') axes into an 8-way direction."""
+        if v_dir and h_dir:
+            return f"{v_dir}{h_dir}"
+        return v_dir or h_dir
+
     def _poll_gamepad_direction(self) -> str | None:
-        """Read strictly 4-way cardinal intent from a connected Steam Deck / gamepad D-pad or left stick."""
+        """Read 8-way directional intent from a connected Steam Deck / gamepad D-pad or left stick."""
         for joy in self._joysticks.values():
             try:
-                # 1. D-pad hat takes priority (strictly 4-way cardinal)
+                # 1. D-pad hat takes priority (supports all 8 directions including diagonals)
                 if joy.get_numhats() > 0:
                     hx, hy = joy.get_hat(0)
-                    if hy > 0:
-                        return "north"
-                    if hy < 0:
-                        return "south"
-                    if hx > 0:
-                        return "east"
-                    if hx < 0:
-                        return "west"
-                # 2. Left analog stick (dominant axis exceeding deadzone -> strictly 4-way cardinal)
+                    v_dir = "north" if hy > 0 else ("south" if hy < 0 else None)
+                    h_dir = "east" if hx > 0 else ("west" if hx < 0 else None)
+                    hat_dir = self._combine_axes(v_dir, h_dir)
+                    if hat_dir is not None:
+                        return hat_dir
+                # 2. Left analog stick (8-sector quantization beyond radial deadzone)
                 if joy.get_numaxes() >= 2:
                     ax = float(joy.get_axis(0))
                     ay = float(joy.get_axis(1))
-                    if max(abs(ax), abs(ay)) >= self._stick_deadzone:
-                        if abs(ay) >= abs(ax):
-                            return "north" if ay < 0 else "south"
-                        return "east" if ax > 0 else "west"
+                    if math.hypot(ax, ay) >= self._stick_deadzone:
+                        ang = math.atan2(ay, ax)
+                        idx = int(math.floor((ang + math.pi / 8.0) / (math.pi / 4.0))) % 8
+                        return _STICK_8WAY_SECTORS[idx]
             except pygame.error:
                 continue
         return None
 
     def _active_held_direction(self) -> tuple[str | None, bool]:
-        """Return (direction, from_gamepad) for the currently held directional input."""
+        """Return (direction, from_gamepad) for the currently held 8-way directional input."""
         if self._held_move_keys:
-            return self._key_to_dir.get(self._held_move_keys[-1]), False
+            # Direct single-key Numpad diagonal (7/9/1/3) takes immediate precedence when newest
+            newest_dir = self._key_to_dir.get(self._held_move_keys[-1])
+            if newest_dir in _DIAG_COMPONENTS:
+                return newest_dir, False
+            # Otherwise combine the newest held vertical & horizontal WASD/Arrow keys into a clean chord
+            v_dir: str | None = None
+            h_dir: str | None = None
+            for k in self._held_move_keys:
+                d = self._key_to_dir.get(k)
+                if d in ("north", "south"):
+                    v_dir = d
+                elif d in ("east", "west"):
+                    h_dir = d
+            combined = self._combine_axes(v_dir, h_dir)
+            if combined is not None:
+                return combined, False
         pad_dir = self._poll_gamepad_direction()
         if pad_dir is not None:
             return pad_dir, True
         return None, False
 
     def _step_held_direction(self, direction: str, *, is_repeat: bool) -> None:
-        """Execute a single cardinal exploration step, avoiding Chronicle spam when holding into a wall."""
-        if is_repeat and self._blocked_hold_dir == direction:
+        """Execute a single 8-way exploration step with smooth diagonal wall-sliding and zero wall-spam."""
+        # If holding a diagonal chord against a single straight wall (one axis open, the other blocked),
+        # slide cleanly along the open corridor instead of snagging awkwardly on the wall edge.
+        step_dir = direction
+        if direction in _DIAG_COMPONENTS and not self.engine.can_step_direction(direction):
+            v_dir, h_dir = _DIAG_COMPONENTS[direction]
+            can_v = self.engine.can_step_direction(v_dir)
+            can_h = self.engine.can_step_direction(h_dir)
+            if can_v and not can_h:
+                step_dir = v_dir
+            elif can_h and not can_v:
+                step_dir = h_dir
+
+        if is_repeat and self._blocked_hold_dir == step_dir:
             return
         self.path_queue.clear()
         p = self.engine.player
         before_pos = (p.x, p.y) if p is not None else None
-        res = self.engine.move(direction)
+        res = self.engine.move(step_dir)
         self._consume_result(res)
         after_pos = (self.engine.player.x, self.engine.player.y) if self.engine.player is not None else None
         if res.mode == GameMode.EXPLORING and before_pos == after_pos:
-            self._blocked_hold_dir = direction
+            self._blocked_hold_dir = step_dir
         else:
             self._blocked_hold_dir = None
 
@@ -791,14 +849,18 @@ class SauengardApp:
             elif ev.key == pygame.K_TAB:
                 self.show_automap = not self.show_automap
             elif ev.key in self._key_to_dir:
-                direction = self._key_to_dir[ev.key]
                 self._held_move_keys = [k for k in self._held_move_keys if k != ev.key]
                 self._held_move_keys.append(ev.key)
-                self._buffered_tap_dir = None
+                direction, _ = self._active_held_direction()
                 self._blocked_hold_dir = None
                 self.path_queue.clear()
-                self._step_held_direction(direction, is_repeat=False)
-            elif ev.key == pygame.K_SPACE:
+                if direction is not None:
+                    if direction in _DIAG_COMPONENTS and self.renderer.is_gliding(self.engine):
+                        self._buffered_tap_dir = direction
+                    else:
+                        self._buffered_tap_dir = None
+                        self._step_held_direction(direction, is_repeat=False)
+            elif ev.key in (pygame.K_SPACE, pygame.K_KP5):
                 self.path_queue.clear()
                 self._consume_result(self.engine.wait_turn())
             elif ev.key == pygame.K_q:

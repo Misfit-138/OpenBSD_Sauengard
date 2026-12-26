@@ -58,7 +58,8 @@
     "crit_margin": 10,
     "protection_effect_cap": 10,
     "death_save_dc": 10,
-    "death_save_target_count": 3
+    "death_save_target_count": 3,
+    "equipped_theft_dc": 16
   },
   "loot": {
     "regular_loot_dc": 10,
@@ -99,9 +100,11 @@
     "max_depth_dc_penalty": 3
   },
   "osr_pursuit": {
-    "_notes": "Telengard-style non-boss pursuit. Dregs (WIS/INT <= 9) allow shake-off after 1 step; hunters (10-13) after 2 steps; wise/intelligent foes (14+) after 3 steps.",
-    "evade_chase_base_dc": 10,
-    "shadow_stalk_base_dc": 14,
+    "_notes": "Telengard-style non-boss pursuit. Primary trigger is a successful [E]vade; deeper floors scale monster chase tenacity and awareness. Dregs (WIS/INT <= 9) allow shake-off after 1 step; hunters (10-13) after 2 steps; wise/intelligent foes (14+) after 3 steps.",
+    "evade_chase_base_dc": 7,
+    "evade_depth_bonus_divisor": 2,
+    "shadow_stalk_base_dc": 15,
+    "shadow_stalk_depth_bonus_divisor": 3,
     "dreg_max_cunning": 9,
     "hunter_max_cunning": 13,
     "dreg_steps": 1,
@@ -109,7 +112,8 @@
     "wise_steps": 3,
     "dreg_shake_dc": 9,
     "hunter_shake_dc": 11,
-    "wise_shake_dc": 13
+    "wise_shake_dc": 13,
+    "shake_depth_bonus_divisor": 4
   },
   "audio_tracks": {
     "town": "assets/audio/town.ogg",
@@ -127,6 +131,7 @@
     "sword_hit": "assets/sfx/sword_hit.ogg",
     "sword_crit": "assets/sfx/sword_crit.ogg",
     "sword_miss": "assets/sfx/sword_miss.ogg",
+    "fist_hit": "assets/sfx/fist_hit.ogg",
     "shield_block": "assets/sfx/shield_block.ogg",
     "block_sword": "assets/sfx/block_sword.ogg",
     "block_shield_wood": "assets/sfx/block_shield_wood.ogg",
@@ -173,6 +178,8 @@
     "enc_skeleton": "assets/sfx/enc_skeleton.ogg",
     "enc_gnoll": "assets/sfx/enc_gnoll.ogg",
     "enc_goblin": "assets/sfx/enc_goblin.ogg",
+    "enc_kobold": "assets/sfx/enc_kobold.ogg",
+    "enc_orc": "assets/sfx/enc_orc.ogg",
     "enc_electric": "assets/sfx/enc_electric.ogg",
     "enc_dragon": "assets/sfx/enc_dragon.ogg",
     "enc_ghost": "assets/sfx/enc_ghost.ogg",

@@ -54,6 +54,7 @@
   },
   "blacksmith_stock": {
     "Weapons": [
+      "ShortSword",
       "ShortAxe",
       "BroadSword",
       "GreatSword",
@@ -92,6 +93,18 @@
     "Antidote"
   ],
   "items": {
+    "BareFists": {
+      "id": "BareFists",
+      "base": "Weapon",
+      "name": "Bare Fists",
+      "item_type": "Weapons",
+      "damage_bonus": 0,
+      "to_hit_bonus": -1,
+      "sell_price": 0,
+      "buy_price": 0,
+      "minimum_level": 1,
+      "a_an": ""
+    },
     "ShortSword": {
       "id": "ShortSword",
       "base": "Weapon",
@@ -372,6 +385,17 @@
       "buy_price": 500,
       "minimum_level": 10,
       "a_an": "a pair of"
+    },
+    "NoCloak": {
+      "id": "NoCloak",
+      "base": "Cloak",
+      "name": "No Cloak",
+      "item_type": "Cloaks",
+      "stealth": 0,
+      "sell_price": 0,
+      "buy_price": 0,
+      "minimum_level": 1,
+      "a_an": ""
     },
     "CanvasCloak": {
       "id": "CanvasCloak",

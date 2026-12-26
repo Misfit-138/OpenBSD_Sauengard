@@ -1,16 +1,17 @@
-"""Dungeon floor loading, seeded procedural generation, OSR room stocking, FOV, and 4-way A*.
+"""Dungeon floor loading, seeded procedural generation, OSR room stocking, FOV, and 8-way A*.
 
 Design highlights:
 - Handcrafted override: If `data/dungeons/level_XX.json` exists (such as
-  Level 1 Catacombs tutorial and Level 20 Long Hallway finale), it is loaded
-  verbatim. Drop in any new `level_XX.json` to handcraft additional floors.
-- Levels 2-19 use deterministic seeded procedural generation (`world_seed` +
-  `floor_num`) tailored to each biome, generating a 32x32 to 44x44 dungeon in
-  under 5ms and guaranteeing 100% connectivity from staircase to exit.
+  Level 20 Long Hallway finale), it is loaded verbatim. Drop in any new
+  `level_XX.json` to handcraft additional floors.
+- Levels 1-19 use deterministic seeded procedural generation (`world_seed` +
+  `floor_num`) tailored to each biome, generating a progressively larger
+  dungeon (46x46 on Depth 1 up to 82x82 on Depth 19) in milliseconds and
+  guaranteeing 100% connectivity from staircase to exit.
 - Classic OSR 1d6 room stocking populates chambers with visible monster lairs,
   interactives, traps/caches, or eerie empty rooms. Cleared rooms stay cleared.
-- Movement and A* pathfinding are strictly 4-way cardinal (N/S/E/W, NO diagonals),
-  matching Telengard and Eye of the Beholder.
+- Movement and A* pathfinding support clean 8-way navigation (N/S/E/W +
+  NE/NW/SE/SW) with strict corner-cutting prevention across solid wall corners.
 """
 
 from __future__ import annotations
@@ -24,13 +25,24 @@ from typing import Any
 from sauengard.core.data_loader import GameData
 from sauengard.core.dice import DiceRoller
 
-# Strictly 4-way cardinal directions: North, South, West, East (NO diagonals)
+# 4-way cardinal directions (used for corridor carving, connectivity, and room exit prose)
 CARDINAL_DIRS: tuple[tuple[str, int, int], ...] = (
     ("n", 0, -1),
     ("s", 0, 1),
     ("w", -1, 0),
     ("e", 1, 0),
 )
+
+# Diagonal compass directions (permitted when both adjacent cardinal flanking tiles are walkable)
+DIAGONAL_DIRS: tuple[tuple[str, int, int], ...] = (
+    ("ne", 1, -1),
+    ("nw", -1, -1),
+    ("se", 1, 1),
+    ("sw", -1, 1),
+)
+
+# Full 8-way compass directions (cardinal + diagonal)
+ALL_DIRS: tuple[tuple[str, int, int], ...] = CARDINAL_DIRS + DIAGONAL_DIRS
 
 
 @dataclass
@@ -653,8 +665,82 @@ def _carve_corridor(
 
 
 # ---------------------------------------------------------------------------
-# Strictly 4-Way Cardinal A* Pathfinding (NO Diagonals!)
+# 8-Way & 4-Way A* Pathfinding (With Strict No-Corner-Cutting on Diagonals!)
 # ---------------------------------------------------------------------------
+
+def can_step_diagonal(floor: DungeonFloor, x: int, y: int, dx: int, dy: int) -> bool:
+    """Return True if stepping from (x, y) by (dx, dy) is walkable without corner-cutting.
+
+    Cardinal moves simply require `(x + dx, y + dy)` to be walkable.
+    Diagonal moves (`dx != 0` and `dy != 0`) additionally require BOTH flanking
+    cardinal tiles `(x + dx, y)` and `(x, y + dy)` to be walkable so neither the
+    hero nor monsters can squeeze diagonally through solid stone wall corners.
+    """
+    nx, ny = x + dx, y + dy
+    if not floor.is_walkable(nx, ny):
+        return False
+    if dx != 0 and dy != 0:
+        return floor.is_walkable(x + dx, y) and floor.is_walkable(x, y + dy)
+    return True
+
+
+def find_path_8way(
+    floor: DungeonFloor,
+    start: tuple[int, int],
+    goal: tuple[int, int],
+    *,
+    explored_only: set[tuple[int, int]] | None = None,
+) -> list[tuple[int, int]]:
+    """Compute shortest 8-way (N/S/E/W + NE/NW/SE/SW) A* path from start to goal.
+
+    Uses exact integer octile costs (10 orthogonal, 14 diagonal) and enforces
+    `can_step_diagonal` so paths glide cleanly across open rooms without ever
+    clipping through solid wall corners.
+    """
+    if start == goal or not floor.is_walkable(goal[0], goal[1]):
+        return []
+    if explored_only is not None and goal not in explored_only:
+        return []
+
+    open_heap: list[tuple[int, int, tuple[int, int]]] = []
+    heapq.heappush(open_heap, (0, 0, start))
+    came_from: dict[tuple[int, int], tuple[int, int]] = {}
+    g_score: dict[tuple[int, int], int] = {start: 0}
+
+    while open_heap:
+        _, g, current = heapq.heappop(open_heap)
+        if current == goal:
+            path: list[tuple[int, int]] = []
+            node = goal
+            while node != start:
+                path.append(node)
+                node = came_from[node]
+            path.reverse()
+            return path
+
+        if g > g_score.get(current, 10**9):
+            continue
+
+        cx, cy = current
+        for _, dx, dy in ALL_DIRS:
+            if not can_step_diagonal(floor, cx, cy, dx, dy):
+                continue
+            nx, ny = cx + dx, cy + dy
+            nxt = (nx, ny)
+            if explored_only is not None and nxt not in explored_only and nxt != goal:
+                continue
+            step_cost = 14 if (dx != 0 and dy != 0) else 10
+            tentative_g = g + step_cost
+            if tentative_g < g_score.get(nxt, 10**9):
+                came_from[nxt] = current
+                g_score[nxt] = tentative_g
+                adx = abs(goal[0] - nx)
+                ady = abs(goal[1] - ny)
+                h = 10 * max(adx, ady) + 4 * min(adx, ady)
+                heapq.heappush(open_heap, (tentative_g + h, tentative_g, nxt))
+
+    return []
+
 
 def find_path_4way(
     floor: DungeonFloor,

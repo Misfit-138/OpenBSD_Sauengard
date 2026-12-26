@@ -46,7 +46,9 @@ def test_all_20_floors_and_pits_are_connected_and_valid() -> None:
             assert verify_connectivity(pit, pit.landmarks["pit_landing"], pit.landmarks["elevator"])
 
 
-def test_strictly_4way_movement_and_astar_and_fov() -> None:
+def test_8way_movement_no_corner_cutting_and_astar_and_fov() -> None:
+    from sauengard.core.dungeon_gen import can_step_diagonal, find_path_8way
+
     data = load_game_data()
     engine = GameEngine(data=data, rng=DiceRoller(seed=99))
     engine.new_game("Telengard", world_seed=99, skip_intro=True)
@@ -56,20 +58,39 @@ def test_strictly_4way_movement_and_astar_and_fov() -> None:
     assert engine.mode == GameMode.EXPLORING
     assert engine.floor is not None
 
-    # Diagonals must be rejected cleanly
+    # Open diagonal move inside starting chamber succeeds cleanly
     x0, y0 = engine.player.x, engine.player.y
-    res = engine.move("ne")
-    assert (engine.player.x, engine.player.y) == (x0, y0)
-    assert any("4-way" in getattr(e, "text", "") for e in res.events)
+    assert can_step_diagonal(engine.floor, x0, y0, 1, -1)
+    engine.move("ne")
+    assert (engine.player.x, engine.player.y) == (x0 + 1, y0 - 1)
 
-    # 4-way A* path from Level 1 staircase to exit must only take Manhattan step=1 moves
-    path = find_path_4way(engine.floor, engine.floor.landmarks["staircase"], engine.floor.landmarks["exit"])
-    assert len(path) > 10
+    # Strict no-corner-cutting: if either adjacent cardinal tile is a wall, diagonal MUST be blocked
+    floor = engine.floor
+    cx, cy = engine.player.x, engine.player.y
+    if floor.in_bounds(cx + 1, cy) and floor.in_bounds(cx, cy + 1) and floor.in_bounds(cx + 1, cy + 1):
+        saved_e = floor.grid[cy][cx + 1]
+        saved_se = floor.grid[cy + 1][cx + 1]
+        floor.grid[cy][cx + 1] = "*"      # Wall to East
+        floor.grid[cy + 1][cx + 1] = "."  # Open floor at SE
+        res = engine.move("se")
+        assert (engine.player.x, engine.player.y) == (cx, cy), "Must never cut diagonally through a wall corner!"
+        assert any("blocked" in getattr(e, "text", "").lower() for e in res.events)
+        floor.grid[cy][cx + 1] = saved_e
+        floor.grid[cy + 1][cx + 1] = saved_se
+
+    # 8-way A* path from Level 1 staircase to exit only takes valid Chebyshev=1 non-corner-cutting steps
+    path8 = find_path_8way(engine.floor, engine.floor.landmarks["staircase"], engine.floor.landmarks["exit"])
+    assert len(path8) > 8
     prev = engine.floor.landmarks["staircase"]
-    for step in path:
-        assert abs(step[0] - prev[0]) + abs(step[1] - prev[1]) == 1
-        assert engine.floor.is_walkable(step[0], step[1])
+    for step in path8:
+        dx, dy = step[0] - prev[0], step[1] - prev[1]
+        assert max(abs(dx), abs(dy)) == 1
+        assert can_step_diagonal(engine.floor, prev[0], prev[1], dx, dy)
         prev = step
+
+    # Legacy 4-way A* still works cleanly
+    path4 = find_path_4way(engine.floor, engine.floor.landmarks["staircase"], engine.floor.landmarks["exit"])
+    assert len(path4) >= len(path8)
 
     # FOV includes player tile and respects walls
     fov = compute_fov(engine.floor, (x0, y0), radius=5)

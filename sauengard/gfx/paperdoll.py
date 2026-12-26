@@ -166,9 +166,11 @@ def _resolve_boots_layer(boots_id: str) -> tuple[str, tuple[int, int, int] | Non
 
 def _resolve_weapon_layer(
     weapon_id: str,
-) -> tuple[str, tuple[int, int, int] | None, tuple[int, int, int] | None]:
+) -> tuple[str | None, tuple[int, int, int] | None, tuple[int, int, int] | None]:
     """Map Sauengard's 11 weapons onto bold Flare 3D (layer, tint_rgb, arcane_glow_rgb)."""
-    wl = weapon_id.lower()
+    wl = (weapon_id or "").lower()
+    if not wl or "bare" in wl or "fist" in wl or "none" in wl:
+        return (None, None, None)
     if "quantum" in wl and "axe" in wl:
         return ("great_axe", (212, 196, 255), (155, 92, 255))
     if "quantum" in wl:
@@ -264,8 +266,10 @@ def _resolve_v2_armor(armor_id: str) -> str:
     return "armor_padded"
 
 
-def _resolve_v2_weapon(weapon_id: str) -> str:
+def _resolve_v2_weapon(weapon_id: str) -> str | None:
     wl = (weapon_id or "ShortSword").lower()
+    if "bare" in wl or "fist" in wl or wl in ("", "none"):
+        return None
     if "quantum" in wl and "axe" in wl:
         return "wpn_quantum_axe"
     if "quantum" in wl:
@@ -355,9 +359,11 @@ def render_player_paperdoll(
             if c_surf is not None:
                 canvas.blit(c_surf, (0, 0))
 
-        w_surf = _load_layer(base_root, v2_folder, _resolve_v2_weapon(weapon_id))
-        if w_surf is not None:
-            canvas.blit(w_surf, (0, 0))
+        wpn_key = _resolve_v2_weapon(weapon_id)
+        if wpn_key:
+            w_surf = _load_layer(base_root, v2_folder, wpn_key)
+            if w_surf is not None:
+                canvas.blit(w_surf, (0, 0))
 
         shd_key = _resolve_v2_shield(shield_id)
         if shd_key:

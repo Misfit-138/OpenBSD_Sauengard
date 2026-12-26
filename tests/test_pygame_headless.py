@@ -79,15 +79,19 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert portal_btns, "Scroll of Town Portal button [P] Portal must always appear in the exploration bar!"
         assert portal_btns[0].rect.right <= app.screen.get_width(), "Portal button must never clip off-screen!"
 
-        # 5. Strictly 4-way WASD movement (all 4 cardinal directions inside procedural Level 1 start chamber)
+        # 5. WASD movement (all 4 cardinal directions inside procedural Level 1 start chamber)
         start_pos = (engine.player.x, engine.player.y)
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_w, unicode="w"))
+        app.handle_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_w))
         assert (engine.player.x, engine.player.y) == (start_pos[0], start_pos[1] - 1)
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_s, unicode="s"))
+        app.handle_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_s))
         assert (engine.player.x, engine.player.y) == start_pos
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_a, unicode="a"))
+        app.handle_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_a))
         assert (engine.player.x, engine.player.y) == (start_pos[0] - 1, start_pos[1])
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d"))
+        app.handle_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_d))
         assert (engine.player.x, engine.player.y) == start_pos
         # Verify towering 11-ft Crimson Ghost sprite, Wave 1 monster sprites, Deaf One misty shadow, & Pry Gems
         cg_surf = app.assets.get_monster_sprite("crimson_ghost")

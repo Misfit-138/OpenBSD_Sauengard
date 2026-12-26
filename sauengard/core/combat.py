@@ -235,12 +235,14 @@ def check_pre_combat_reaction(
     if rng.d20() == 20:
         pronoun = _monster_pronoun(monster)
         logs = [LogEvent(f"The {monster.display_name} makes a quick move...", "warning")]
-        non_empty_pack = [cat for cat, items in player.pack.items() if items]
-        if non_empty_pack:
-            cat = rng.choice(non_empty_pack)
-            stolen = player.pack[cat].pop(rng.randint(0, len(player.pack[cat]) - 1))
-            logs.append(LogEvent(f"...{pronoun} steals your {stolen.name} from your pack and vanishes into the shadows!", "warning"))
-        else:
+
+        # Helper to snatch a loose pack or belt item (used on normal theft or aborted equipped snatch)
+        def _steal_loose() -> tuple[str | None, str | None]:
+            non_empty_pack = [cat for cat, items in player.pack.items() if items]
+            if non_empty_pack:
+                cat = rng.choice(non_empty_pack)
+                stolen = player.pack[cat].pop(rng.randint(0, len(player.pack[cat]) - 1))
+                return stolen.name, "pack"
             belt_fields = [
                 ("potions_of_healing", "Potion of Healing"),
                 ("potions_of_strength", "Potion of Strength"),
@@ -252,9 +254,89 @@ def check_pre_combat_reaction(
             if available:
                 k, lbl = rng.choice(available)
                 setattr(player, k, getattr(player, k) - 1)
-                logs.append(LogEvent(f"...{pronoun} steals a {lbl} from your belt and vanishes into the dark!", "warning"))
+                return lbl, "belt"
+            return None, None
+
+        # Rare Telengard bold snatch: on 1d20 >= equipped_theft_dc (default 16 -> 25% of ambushes),
+        # the thief dares to rip a wielded Weapon, Shield, or Cloak right off you (contested grip save!).
+        stealable_equipped: list[tuple[str, Item]] = []
+        if player.wielded_weapon.id != "BareFists" and player.wielded_weapon.name != "Bare Fists":
+            stealable_equipped.append(("weapon", player.wielded_weapon))
+        if player.shield.ac > 0 and player.shield.name != "No Shield":
+            stealable_equipped.append(("shield", player.shield))
+        if player.cloak.stealth > 0 or player.cloak.id == "ElvenCloak":
+            stealable_equipped.append(("cloak", player.cloak))
+
+        equipped_dc = int(data.rules.get("combat", {}).get("equipped_theft_dc", 16))
+        if stealable_equipped and rng.d20() >= equipped_dc:
+            slot_kind, target_item = rng.choice(stealable_equipped)
+            hero_roll = rng.d20()
+            thief_roll = rng.d20()
+            hero_grip = hero_roll + player.dexterity_modifier + (player.strength_modifier // 2)
+            thief_snatch = thief_roll + monster.dexterity_modifier + (1 if monster.dexterity >= 14 else 0)
+            thief_wins = (thief_roll == 20 and hero_roll != 20) or (
+                hero_roll != 20 and thief_roll != 1 and thief_snatch > hero_grip
+            )
+            if thief_wins:
+                if slot_kind == "weapon":
+                    player.wielded_weapon = Item.from_catalog(data, "BareFists")
+                    logs.append(
+                        LogEvent(
+                            f"...{pronoun} rips your {target_item.name} right from your hand and vanishes into the shadows — leaving you with bare fists!",
+                            "warning",
+                        )
+                    )
+                elif slot_kind == "shield":
+                    player.shield = Item.from_catalog(data, "NoShield")
+                    logs.append(
+                        LogEvent(
+                            f"...{pronoun} wrenches your {target_item.name} off your arm and vanishes into the shadows!",
+                            "warning",
+                        )
+                    )
+                else:
+                    player.cloak = Item.from_catalog(data, "NoCloak")
+                    logs.append(
+                        LogEvent(
+                            f"...{pronoun} tears your {target_item.name} from your shoulders and vanishes into the shadows!",
+                            "warning",
+                        )
+                    )
+                return True, logs
+
+            # Hero kept a firm grip! Thief aborts to loose pack/belt gear or flees empty-handed.
+            loose_name, loose_where = _steal_loose()
+            if loose_name and loose_where == "pack":
+                logs.append(
+                    LogEvent(
+                        f"...{pronoun} tries to rip your {target_item.name} free, fails, and instead steals your {loose_name} from your pack before vanishing!",
+                        "warning",
+                    )
+                )
+            elif loose_name and loose_where == "belt":
+                logs.append(
+                    LogEvent(
+                        f"...{pronoun} tries to rip your {target_item.name} free, fails, and instead steals a {loose_name} from your belt before vanishing!",
+                        "warning",
+                    )
+                )
             else:
-                logs.append(LogEvent(f"...finding nothing loose to steal, {pronoun} hisses and flees into the dark!", "info"))
+                logs.append(
+                    LogEvent(
+                        f"...{pronoun} tries to rip your {target_item.name} free, fails, and flees empty-handed into the dark!",
+                        "info",
+                    )
+                )
+            return True, logs
+
+        # Standard loose-gear theft (pack or belt)
+        loose_name, loose_where = _steal_loose()
+        if loose_name and loose_where == "pack":
+            logs.append(LogEvent(f"...{pronoun} steals your {loose_name} from your pack and vanishes into the shadows!", "warning"))
+        elif loose_name and loose_where == "belt":
+            logs.append(LogEvent(f"...{pronoun} steals a {loose_name} from your belt and vanishes into the dark!", "warning"))
+        else:
+            logs.append(LogEvent(f"...finding nothing loose to steal, {pronoun} hisses and flees into the dark!", "info"))
         return True, logs
 
     return False, []
@@ -354,20 +436,35 @@ def player_melee(
     total = roll + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus
     is_crit = (roll == 20) or ((total - monster.armor_class) >= 10)
     crit_mult = 2 if is_crit else 1
+    is_unarmed = (player.wielded_weapon.id == "BareFists" or player.wielded_weapon.name == "Bare Fists")
 
     if roll == 20 or total >= monster.armor_class:
-        dmg_roll = rng.roll(player.level * crit_mult, player.hit_dice)
-        dmg = math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus) * str_mult)
-        dmg = max(1, dmg)
-        crit_str = "CRITICAL HIT! " if is_crit else ""
-        events.append(AudioEvent("sfx", "sword_crit" if is_crit else "sword_hit", loop=False))
-        events.append(
-            LogEvent(
-                f"{crit_str}You strike the {monster.display_name} with your {player.wielded_weapon.name} "
-                f"({total} vs AC {monster.armor_class}) for {dmg} damage!",
-                "damage",
+        if is_unarmed:
+            # Classic D&D unarmed strike: 1d4 + STR modifier (2d4 on crit), scaled by strength buffs
+            dmg_roll = rng.roll(crit_mult, 4)
+            dmg = max(1, math.ceil((dmg_roll + player.strength_modifier) * str_mult))
+            crit_str = "CRITICAL HIT! " if is_crit else ""
+            events.append(AudioEvent("sfx", "fist_hit", loop=False))
+            events.append(
+                LogEvent(
+                    f"{crit_str}You land a bare-knuckle blow on the {monster.display_name} "
+                    f"({total} vs AC {monster.armor_class}) for {dmg} damage!",
+                    "damage",
+                )
             )
-        )
+        else:
+            dmg_roll = rng.roll(player.level * crit_mult, player.hit_dice)
+            dmg = math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus) * str_mult)
+            dmg = max(1, dmg)
+            crit_str = "CRITICAL HIT! " if is_crit else ""
+            events.append(AudioEvent("sfx", "sword_crit" if is_crit else "sword_hit", loop=False))
+            events.append(
+                LogEvent(
+                    f"{crit_str}You strike the {monster.display_name} with your {player.wielded_weapon.name} "
+                    f"({total} vs AC {monster.armor_class}) for {dmg} damage!",
+                    "damage",
+                )
+            )
         events.append(CombatFxEvent("crit" if is_crit else "damage", "monster", dmg, (255, 190, 90) if is_crit else (235, 90, 80), f"-{dmg}"))
         return dmg, events
 
@@ -376,9 +473,14 @@ def player_melee(
         roll2 = rng.d20()
         total2 = roll2 + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus
         if roll2 == 20 or total2 >= monster.armor_class:
-            dmg_roll = rng.roll(player.level, player.hit_dice)
-            dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus) * str_mult))
-            events.append(AudioEvent("sfx", "sword_hit", loop=False))
+            if is_unarmed:
+                dmg_roll = rng.roll(1, 4)
+                dmg = max(1, math.ceil((dmg_roll + player.strength_modifier) * str_mult))
+                events.append(AudioEvent("sfx", "fist_hit", loop=False))
+            else:
+                dmg_roll = rng.roll(player.level, player.hit_dice)
+                dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus) * str_mult))
+                events.append(AudioEvent("sfx", "sword_hit", loop=False))
             events.append(
                 LogEvent(
                     f"Your first swing misses, but your Extra Attack lands ({total2} vs AC {monster.armor_class}) for {dmg} damage!",
@@ -583,9 +685,13 @@ def pick_monster_encounter_sfx(monster: MonsterInstance) -> str:
         return "enc_spider"
     if any(k in key for k in ("ghoul", "zombie", "mummy", "corpse", "necrophag", "morbid", "apocryphage")):
         return "enc_ghoul"
-    if any(k in key for k in ("gnoll", "bugbear", "orc", "hobgoblin", "troglodyte", "minotaur")):
+    if "orc" in key:
+        return "enc_orc"
+    if "kobold" in key:
+        return "enc_kobold"
+    if any(k in key for k in ("gnoll", "bugbear", "hobgoblin", "troglodyte", "minotaur")):
         return "enc_gnoll"
-    if any(k in key for k in ("goblin", "kobold", "harpy")):
+    if any(k in key for k in ("goblin", "harpy")):
         return "enc_goblin"
     if any(k in key for k in ("giant", "ogre", "troll", "cyclops", "gargoyle")):
         return "enc_giant"
@@ -621,6 +727,7 @@ def pick_player_defense_feedback(
     is_leather_armor = (not is_metal_armor) and any(k in armor_id for k in ("leather", "studded"))
 
     weapon_name = player.wielded_weapon.name
+    is_unarmed = (player.wielded_weapon.id == "BareFists" or weapon_name == "Bare Fists")
 
     # 1. Blow hit AC, but armor absorbed 0-damage impact
     if absorbed:
@@ -630,15 +737,17 @@ def pick_player_defense_feedback(
             return ("armor_leather", f"The {monster_name} strikes, but your {armor_name} absorbs the blow!", "ABSORBED")
         return ("armor_padded", f"The {monster_name} strikes, but your {armor_name} cushions the blow!", "ABSORBED")
 
-    # 2. Monster rolled a natural 1 awkward lunge -> active block/parry with shield or weapon
+    # 2. Monster rolled a natural 1 awkward lunge -> active block/parry with shield, weapon, or nimble dodge
     if nat1:
         if is_wood_shield:
             return ("block_shield_wood", f"The {monster_name} lunges awkwardly (nat 1) and you turn it aside with your {shield_name}.", "BLOCKED")
         if has_shield:
             return ("block_shield_metal", f"The {monster_name} lunges awkwardly (nat 1) and you block cleanly with your {shield_name}.", "BLOCKED")
+        if is_unarmed:
+            return ("sword_miss", f"The {monster_name} lunges awkwardly (nat 1) and you slip cleanly aside.", "DODGED")
         return ("block_sword", f"The {monster_name} lunges awkwardly (nat 1) and you parry easily with your {weapon_name}.", "PARRIED")
 
-    # 3. On-target swing (10 <= total < AC) stopped by shield band, armor band, or weapon parry
+    # 3. On-target swing (10 <= total < AC) stopped by shield band, armor band, weapon parry, or dodge
     if has_shield and total >= (ac - player.shield.ac):
         if is_wood_shield:
             return ("block_shield_wood", f"You block the {monster_name}'s blow with your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
@@ -656,6 +765,9 @@ def pick_player_defense_feedback(
 
     if "padded" in armor_id and total >= (ac - 1):
         return ("armor_padded", f"Your {armor_name} cushions the {monster_name}'s glancing blow ({total} vs AC {ac})!", "ABSORBED")
+
+    if is_unarmed:
+        return ("sword_miss", f"You duck aside from the {monster_name}'s strike ({total} vs AC {ac})!", "DODGED")
 
     return ("block_sword", f"You parry the {monster_name}'s strike with your {weapon_name} ({total} vs AC {ac})!", "PARRIED")
 
@@ -1088,6 +1200,8 @@ def apply_found_item_auto(
     # Equipment auto-enhancement or substitution check
     if item.item_type == "Weapons":
         cur = player.wielded_weapon
+        if cur.id == "BareFists" or cur.name == "Bare Fists":
+            return True, []
         if item.name == cur.name:
             if cur.damage_bonus < player.level * 2:
                 cur.damage_bonus += 1
@@ -1149,7 +1263,7 @@ def equip_found_item(player: PlayerState, item: Item, accept: bool) -> list[LogE
     old_item: Item = getattr(player, slot_attr)
     setattr(player, slot_attr, item)
     logs = [LogEvent(f"Equipped {item.summary()}!", "loot")]
-    if old_item.name != "No Shield":
+    if old_item.name not in ("No Shield", "Bare Fists", "No Cloak"):
         player.pack[old_item.item_type].append(old_item)
         logs.append(LogEvent(f"Stowed your old {old_item.name} in your pack.", "info"))
     return logs

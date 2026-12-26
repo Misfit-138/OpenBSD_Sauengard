@@ -349,6 +349,112 @@ def draw_divider(surface: pygame.Surface, x: int, y: int, width: int, color: tup
     pygame.draw.polygon(surface, BRASS_RIVET, pts)
 
 
+def draw_ornate_medieval_frame(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    *,
+    bg: tuple[int, int, int] = (14, 12, 18),
+    alpha: int = 232,
+    border_gold: tuple[int, int, int] = BORDER_GOLD,
+) -> None:
+    """Draw an ornate grimdark medieval frame with gothic wrought-iron corner clasps, double brass filigree, and keystone crest."""
+    # 1. Soft dark drop-shadow behind plaque
+    shadow_rect = rect.inflate(10, 10).move(3, 4)
+    sh = pygame.Surface(shadow_rect.size, pygame.SRCALPHA)
+    pygame.draw.rect(sh, (0, 0, 0, 135), sh.get_rect(), border_radius=8)
+    surface.blit(sh, shadow_rect.topleft)
+
+    # 2. Recessed dark stone interior with subtle top lantern glow gradient
+    card = pygame.Surface(rect.size, pygame.SRCALPHA)
+    pygame.draw.rect(card, (*bg, alpha), card.get_rect(), border_radius=5)
+    glow_h = min(56, rect.height // 5)
+    for row in range(glow_h):
+        a = int(28 * (1.0 - row / max(1, glow_h)))
+        pygame.draw.line(card, (165, 130, 72, a), (6, 4 + row), (rect.width - 7, 4 + row))
+    surface.blit(card, rect.topleft)
+
+    # 3. Layered wrought-iron + antique-gold architectural borders
+    dark_iron = (26, 22, 30)
+    tarnished = (98, 82, 54)
+    bright_gold = (212, 178, 108)
+    pygame.draw.rect(surface, dark_iron, rect.inflate(4, 4), 2, border_radius=6)
+    pygame.draw.rect(surface, border_gold, rect, 2, border_radius=5)
+    inner_a = rect.inflate(-8, -8)
+    pygame.draw.rect(surface, tarnished, inner_a, 1, border_radius=3)
+    inner_b = rect.inflate(-14, -14)
+    pygame.draw.rect(surface, (46, 39, 52), inner_b, 1, border_radius=2)
+
+    # 4. Ornate medieval L-shaped gothic corner brackets with spiked finials and rivets
+    arm = min(34, rect.width // 10, rect.height // 10)
+    corners = (
+        (rect.left, rect.top, 1, 1),
+        (rect.right - 1, rect.top, -1, 1),
+        (rect.left, rect.bottom - 1, 1, -1),
+        (rect.right - 1, rect.bottom - 1, -1, -1),
+    )
+    for cx, cy, sx, sy in corners:
+        # Outer dark iron backing plate
+        pts_outer = [
+            (cx - sx * 2, cy - sy * 2),
+            (cx + sx * arm, cy - sy * 2),
+            (cx + sx * (arm - 6), cy + sy * 6),
+            (cx + sx * 6, cy + sy * 6),
+            (cx + sx * 6, cy + sy * (arm - 6)),
+            (cx - sx * 2, cy + sy * arm),
+        ]
+        pygame.draw.polygon(surface, (28, 23, 32), pts_outer)
+        pygame.draw.polygon(surface, border_gold, pts_outer, 2)
+        # Inner gold filigree L-accent & pointed spear tip
+        pygame.draw.line(surface, bright_gold, (cx + sx * 3, cy + sy * 3), (cx + sx * (arm - 5), cy + sy * 3), 1)
+        pygame.draw.line(surface, bright_gold, (cx + sx * 3, cy + sy * 3), (cx + sx * 3, cy + sy * (arm - 5)), 1)
+        # Corner filigree fleur diamond
+        fx, fy = cx + sx * 10, cy + sy * 10
+        fleur = [(fx, fy - 4), (fx + 4, fy), (fx, fy + 4), (fx - 4, fy)]
+        pygame.draw.polygon(surface, (22, 18, 26), fleur)
+        pygame.draw.polygon(surface, bright_gold, fleur, 1)
+        # Brass boss rivet at the exact corner knuckle
+        rx, ry = cx + sx * 4, cy + sy * 4
+        pygame.draw.circle(surface, BORDER_SHADOW, (rx + 1, ry + 1), 3)
+        pygame.draw.circle(surface, bright_gold, (rx, ry), 2)
+
+    # 5. Top & bottom centered gothic keystone crest medallions
+    mx = rect.centerx
+    for ky, kdir in ((rect.top, 1), (rect.bottom - 1, -1)):
+        crest = [
+            (mx - 28, ky),
+            (mx - 12, ky - kdir * 7),
+            (mx, ky - kdir * 11),
+            (mx + 12, ky - kdir * 7),
+            (mx + 28, ky),
+            (mx + 12, ky + kdir * 6),
+            (mx, ky + kdir * 9),
+            (mx - 12, ky + kdir * 6),
+        ]
+        pygame.draw.polygon(surface, (24, 19, 28), crest)
+        pygame.draw.polygon(surface, border_gold, crest, 2)
+        inner_gem = [
+            (mx, ky - kdir * 5),
+            (mx + 6, ky),
+            (mx, ky + kdir * 4),
+            (mx - 6, ky),
+        ]
+        pygame.draw.polygon(surface, (118, 24, 34) if kdir > 0 else (72, 60, 42), inner_gem)
+        pygame.draw.polygon(surface, bright_gold, inner_gem, 1)
+
+    # 6. Side mid-span wrought-iron lance studs
+    my = rect.centery
+    for sx_pos, sdir in ((rect.left, 1), (rect.right - 1, -1)):
+        stud = [
+            (sx_pos - sdir * 5, my),
+            (sx_pos + sdir * 2, my - 9),
+            (sx_pos + sdir * 7, my),
+            (sx_pos + sdir * 2, my + 9),
+        ]
+        pygame.draw.polygon(surface, (26, 21, 30), stud)
+        pygame.draw.polygon(surface, border_gold, stud, 1)
+        pygame.draw.circle(surface, bright_gold, (sx_pos + sdir * 2, my), 2)
+
+
 def draw_resource_bar(
     surface: pygame.Surface,
     rect: pygame.Rect,

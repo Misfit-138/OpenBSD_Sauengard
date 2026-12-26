@@ -30,11 +30,13 @@ from sauengard.core.combat import (
 from sauengard.core.data_loader import GameData, load_game_data
 from sauengard.core.dice import DiceRoller
 from sauengard.core.dungeon_gen import (
+    ALL_DIRS,
     DungeonFloor,
     build_floor,
+    can_step_diagonal,
     compute_fov,
     describe_location,
-    find_path_4way,
+    find_path_8way,
 )
 from sauengard.core.encounter_text import EncounterDescriptionGenerator
 from sauengard.core.events import (
@@ -51,8 +53,8 @@ from sauengard.core.models import Item, MonsterInstance, PACK_CATEGORIES, Player
 from sauengard.core.save_load import load_game, save_game
 from sauengard.core.spells import cast_player_spell
 
-# Strictly 4-way cardinal compass directions (NO diagonals, NO WASD key collision)
-# Keyboard/UI layers translate WASD -> north/south/west/east before calling engine.move().
+# Full 8-way compass directions (cardinal N/S/E/W + diagonal NE/NW/SE/SW).
+# Keyboard/UI layers translate WASD/Arrows/Numpad/Gamepad -> compass names before calling engine.move().
 DIR_DELTAS: dict[str, tuple[int, int]] = {
     "n": (0, -1),
     "north": (0, -1),
@@ -62,6 +64,14 @@ DIR_DELTAS: dict[str, tuple[int, int]] = {
     "west": (-1, 0),
     "e": (1, 0),
     "east": (1, 0),
+    "ne": (1, -1),
+    "northeast": (1, -1),
+    "nw": (-1, -1),
+    "northwest": (-1, -1),
+    "se": (1, 1),
+    "southeast": (1, 1),
+    "sw": (-1, 1),
+    "southwest": (-1, 1),
 }
 
 FOUNTAIN_COLORS = (
@@ -274,7 +284,7 @@ class GameEngine:
         music = meta.get("music")
         return [AudioEvent("music", music, loop=True)] if music else []
 
-    def _load_current_floor(self) -> DungeonFloor:
+    def _load_current_floor(self, *, update_fov: bool = True) -> DungeonFloor:
         assert self.player is not None
         p = self.player
         floor_key = f"pit_{p.dungeon_level}" if p.in_a_pit else f"level_{p.dungeon_level}"
@@ -290,7 +300,8 @@ class GameEngine:
         self._stalk_rolled.clear()
         self._announced_shadows.clear()
         self._announced_monsters.clear()
-        self._update_fov()
+        if update_fov:
+            self._update_fov()
         return self.floor
 
     def _update_fov(self) -> None:
@@ -520,11 +531,20 @@ class GameEngine:
             return set(self.visible_tiles)
         return {tuple(pt) for pt in self.player.explored_tiles.get(self.floor.floor_key, [])}
 
+    def can_step_direction(self, direction: str) -> bool:
+        """Return True if the player can currently step 1 tile in `direction` without hitting a wall/corner."""
+        if self.player is None or self.floor is None or self.mode != GameMode.EXPLORING:
+            return False
+        delta = DIR_DELTAS.get(direction.strip().lower())
+        if delta is None:
+            return False
+        return can_step_diagonal(self.floor, self.player.x, self.player.y, delta[0], delta[1])
+
     def compute_path_to(self, goal: tuple[int, int]) -> list[tuple[int, int]]:
-        """Compute strictly 4-way cardinal A* path for left-click movement."""
+        """Compute clean 8-way A* path (with no corner-cutting) for left-click movement."""
         if self.player is None or self.floor is None or self.mode != GameMode.EXPLORING:
             return []
-        return find_path_4way(
+        return find_path_8way(
             self.floor,
             (self.player.x, self.player.y),
             goal,
@@ -566,10 +586,11 @@ class GameEngine:
         self.encounter_text.reset_history()
         self.log_history.clear()
 
-        # Prepare Level 1 staircase start coordinates
-        f1 = self._load_current_floor()
+        # Prepare Level 1 staircase start coordinates (do not cast FOV until seated on staircase!)
+        f1 = self._load_current_floor(update_fov=False)
         sx, sy = f1.landmarks["staircase"]
         self.player.x, self.player.y = sx, sy
+        self._update_fov()
         self.player.in_town = True
         self.mode = GameMode.TOWN
 
@@ -1318,7 +1339,7 @@ class GameEngine:
                     # Properly pop new_item even when swapping off "No Shield"
                     p.pack[cat].pop(idx)
                     setattr(p, slot_attr, new_item)
-                    if old_item.name != "No Shield":
+                    if old_item.name not in ("No Shield", "Bare Fists", "No Cloak"):
                         p.pack[cat].append(old_item)
                     self._show_equipment_manager(on_close=on_close)
                     return [LogEvent(f"Equipped {new_item.summary()}. AC is now {p.armor_class}.", "info")]
@@ -1331,33 +1352,35 @@ class GameEngine:
         self._set_prompt(prompt, _handle)
 
     # -----------------------------------------------------------------------
-    # Dungeon Exploration (Strictly 4-Way N/S/E/W + OSR Encounters + Landmarks)
+    # Dungeon Exploration (8-Way N/S/E/W + NE/NW/SE/SW + OSR Encounters + Landmarks)
     # -----------------------------------------------------------------------
 
     def move(self, direction: str) -> StepResult:
-        """Move 1 tile in a cardinal direction (n/s/e/w or w/a/s/d) — NO diagonals."""
+        """Move 1 tile in any 8-way compass direction (N/S/E/W or NE/NW/SE/SW)."""
         if self.mode != GameMode.EXPLORING or self.player is None or self.floor is None:
             return self._finish([])
 
         key = direction.strip().lower()
         if key not in DIR_DELTAS:
-            return self._finish([LogEvent("Only 4-way cardinal movement (N, S, E, W) is permitted.", "warning")])
+            return self._finish([LogEvent("Invalid movement direction (use N, S, E, W, NE, NW, SE, or SW).", "warning")])
 
         dx, dy = DIR_DELTAS[key]
         return self.step_to_tile(self.player.x + dx, self.player.y + dy)
 
     def step_to_tile(self, nx: int, ny: int) -> StepResult:
-        """Attempt to step onto an adjacent cardinal tile (nx, ny)."""
+        """Attempt to step onto an adjacent cardinal or diagonal tile (nx, ny) with no corner-cutting."""
         if self.mode != GameMode.EXPLORING or self.player is None or self.floor is None:
             return self._finish([])
 
         p = self.player
         floor = self.floor
-        if abs(nx - p.x) + abs(ny - p.y) != 1:
-            return self._finish([LogEvent("Cannot skip tiles or move diagonally.", "warning")])
+        dx = nx - p.x
+        dy = ny - p.y
+        if max(abs(dx), abs(dy)) != 1:
+            return self._finish([LogEvent("Cannot skip tiles.", "warning")])
 
         events: list[LogEvent | AudioEvent | CombatFxEvent] = []
-        if not floor.is_walkable(nx, ny):
+        if not can_step_diagonal(floor, p.x, p.y, dx, dy):
             _, bcfg = self.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
             events.append(LogEvent(f"Your way is blocked by {bcfg['barrier_name']}.", "info"))
             return self._finish(events)
@@ -1414,7 +1437,7 @@ class GameEngine:
         p.steps_since_wandering_check += 1
         self._update_fov()
 
-        # 1. Check OSR stocked room guardians (stepping cardinally adjacent inside their room)
+        # 1. Check OSR stocked room guardians (stepping adjacent with clear sightline inside their room)
         guardian_trigger = self._find_triggered_guardian(floor, nx, ny)
         if guardian_trigger is not None:
             gpos, ginfo = guardian_trigger
@@ -1445,9 +1468,9 @@ class GameEngine:
         if not triggered_combat_or_prompt and self.mode == GameMode.EXPLORING and self.current_cutscene is None:
             if self.pursuer is not None:
                 px_m, py_m = self.pursuer["pos"]
-                old_dist = abs(px_m - old_x) + abs(py_m - old_y)
-                new_dist = abs(px_m - nx) + abs(py_m - ny)
-                events.extend(self._tick_pursuit(moved_away=(new_dist >= old_dist)))
+                old_dist_sq = (px_m - old_x) ** 2 + (py_m - old_y) ** 2
+                new_dist_sq = (px_m - nx) ** 2 + (py_m - ny) ** 2
+                events.extend(self._tick_pursuit(moved_away=(new_dist_sq >= old_dist_sq)))
             else:
                 events.extend(self._check_distant_stalker(floor, (old_x, old_y), (nx, ny)))
 
@@ -1474,7 +1497,7 @@ class GameEngine:
         return self._finish(events)
 
     def wait_turn(self) -> StepResult:
-        """Hold position for 1 dungeon turn (pursuers close in, OSR wandering check, regen/DoT)."""
+        """Hold position for 1 dungeon turn (pursuers close in, OSR wandering check, regen/DoT, re-interact)."""
         if self.mode != GameMode.EXPLORING or self.player is None or self.floor is None:
             return self._finish([])
         p = self.player
@@ -1489,6 +1512,11 @@ class GameEngine:
             return self._finish(events)
         p.steps_since_wandering_check += 2  # Waiting draws wandering beasts faster
         events.extend(self._check_osr_wandering_monster(self.floor, noise=False))
+        # If nothing interrupted your pause, re-present any interactive landmark beneath your feet
+        # WITHOUT re-rolling initial entry hazards (pits, snapped elevators, teleporters)!
+        if self.mode == GameMode.EXPLORING and self.current_prompt is None and self.current_cutscene is None:
+            lm_evs, _ = self._handle_landmarks(self.floor, p.x, p.y, reinteract=True)
+            events.extend(lm_evs)
         return self._finish(events)
 
     # -----------------------------------------------------------------------
@@ -1538,13 +1566,19 @@ class GameEngine:
         old_pos: tuple[int, int],
         new_pos: tuple[int, int],
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-        """Fair OSR monster awareness roll when player backs away from a regular distant guardian."""
+        """Fair OSR monster awareness roll when player backs away from a regular distant guardian.
+
+        Rare on the upper levels (Depth 1-2), scaling up with dungeon depth so deeper
+        denizens grow increasingly predatory as you descend.
+        """
         assert self.player is not None
         if self.pursuer is not None:
             return []
         p = self.player
         pcfg = self.data.rules.get("osr_pursuit", {})
-        base_dc = int(pcfg.get("shadow_stalk_base_dc", 14))
+        base_dc = int(pcfg.get("shadow_stalk_base_dc", 15))
+        depth_div = max(1, int(pcfg.get("shadow_stalk_depth_bonus_divisor", 3)))
+        depth_bonus = max(0, floor.level - 1) // depth_div
         fkey = floor.floor_key
 
         for (gx, gy), ginfo in list(floor.guardians.items()):
@@ -1553,8 +1587,8 @@ class GameEngine:
                 continue
             if (gx, gy) not in self.visible_tiles:
                 continue
-            old_dist = abs(gx - old_pos[0]) + abs(gy - old_pos[1])
-            new_dist = abs(gx - new_pos[0]) + abs(gy - new_pos[1])
+            old_dist = max(abs(gx - old_pos[0]), abs(gy - old_pos[1]))
+            new_dist = max(abs(gx - new_pos[0]), abs(gy - new_pos[1]))
             if not (2 <= old_dist <= 4 and new_dist > old_dist):
                 continue
             key = (fkey, gx, gy)
@@ -1569,7 +1603,7 @@ class GameEngine:
                 continue
             roll = self.rng.d20()
             dc = base_dc + p.dexterity_modifier + p.stealth
-            if roll == 20 or (roll != 1 and (roll + m.wisdom_modifier) >= dc):
+            if roll == 20 or (roll != 1 and (roll + m.wisdom_modifier + depth_bonus) >= dc):
                 removed = floor.guardians.pop((gx, gy), None)
                 rid = int(removed["room_id"]) if removed else None
                 bchest = bool(removed.get("bonus_chest", False)) if removed else False
@@ -1578,7 +1612,7 @@ class GameEngine:
         return []
 
     def _tick_pursuit(self, *, moved_away: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-        """Advance active pursuer 1 step or resolve a fair OSR Shake-Off check."""
+        """Advance active pursuer 1 step along 8-way path or resolve a fair OSR Shake-Off check."""
         assert self.player is not None and self.floor is not None
         if self.pursuer is None:
             return []
@@ -1593,25 +1627,28 @@ class GameEngine:
             self.pursuer["steps_fled"] += 1
 
         # Once the player has put enough steps between them (1 for dregs, 2 for hunters, 3 for wise foes),
-        # roll the OSR Shake-Off check!
+        # roll the OSR Shake-Off check (scaling slightly tougher in the deep dungeon)!
         if moved_away and self.pursuer["steps_fled"] >= self.pursuer["required_steps"]:
+            pcfg = self.data.rules.get("osr_pursuit", {})
+            shake_div = max(1, int(pcfg.get("shake_depth_bonus_divisor", 4)))
+            depth_dc = max(0, floor.level - 1) // shake_div
             r = self.rng.d20()
-            dc = self.pursuer["shake_dc"] + max(0, m.wisdom_modifier)
+            dc = self.pursuer["shake_dc"] + max(0, m.wisdom_modifier) + depth_dc
             if r == 20 or (r != 1 and (r + p.dexterity_modifier + p.stealth) >= dc):
                 self.pursuer = None
                 return [LogEvent("You slip around a dark bend and lose the stalking footsteps behind you!", "info")]
 
-        # Pursuer advances 1 tile along shortest 4-way corridor toward the player
+        # Pursuer advances 1 tile along shortest 8-way path toward the player (no corner-cutting)
         cur_pos = self.pursuer["pos"]
-        path = find_path_4way(floor, cur_pos, (p.x, p.y))
+        path = find_path_8way(floor, cur_pos, (p.x, p.y))
         if path:
             self.pursuer["pos"] = path[0]
 
         nx_m, ny_m = self.pursuer["pos"]
-        dist = abs(nx_m - p.x) + abs(ny_m - p.y)
-        if dist == 0 or (not moved_away and dist <= 1):
+        cheb_dist = max(abs(nx_m - p.x), abs(ny_m - p.y))
+        if cheb_dist == 0 or (not moved_away and cheb_dist <= 1):
             return self._start_pursuer_ambush()
-        if dist <= 2:
+        if cheb_dist <= 2:
             return [LogEvent("Heavy footsteps echo close behind you in the gloom...", "warning")]
         return []
 
@@ -1645,10 +1682,10 @@ class GameEngine:
     def _find_triggered_guardian(self, floor: DungeonFloor, px: int, py: int) -> tuple[tuple[int, int], dict[str, Any]] | None:
         if (px, py) in floor.guardians:
             return (px, py), floor.guardians[(px, py)]
-        # Also trigger if player steps cardinally adjacent to a visible guardian token
-        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+        # Trigger if player steps adjacent (cardinally or diagonally with clear open corner) to a guardian token
+        for _, dx, dy in ALL_DIRS:
             pos = (px + dx, py + dy)
-            if pos in floor.guardians:
+            if pos in floor.guardians and can_step_diagonal(floor, px, py, dx, dy):
                 return pos, floor.guardians[pos]
         return None
 
@@ -1689,6 +1726,8 @@ class GameEngine:
         floor: DungeonFloor,
         x: int,
         y: int,
+        *,
+        reinteract: bool = False,
     ) -> tuple[list[LogEvent | AudioEvent | CombatFxEvent], bool]:
         assert self.player is not None
         p = self.player
@@ -1741,7 +1780,7 @@ class GameEngine:
                 self._prompt_fountain()
                 triggered = True
 
-            elif key == "teleporter":
+            elif key == "teleporter" and not reinteract:
                 landing = floor.landmarks.get("teleporter_landing", floor.landmarks["staircase"])
                 p.x, p.y = landing
                 self._update_fov()
@@ -1750,11 +1789,11 @@ class GameEngine:
                 triggered = True
 
             elif key == "pit" and not floor.is_pit:
-                events.extend(self._trigger_pit(floor))
+                events.extend(self._trigger_pit(floor, safe_edge=reinteract))
                 triggered = True
 
             elif key == "elevator" and floor.is_pit:
-                events.extend(self._trigger_elevator(floor))
+                events.extend(self._trigger_elevator(floor, safe_entry=reinteract))
                 triggered = True
 
             elif key == "town_staircase" and not floor.is_pit:
@@ -1884,7 +1923,7 @@ class GameEngine:
                                 ] + self._start_encounter("exit")
                             return [AudioEvent("music", "dungeon", loop=True)] + self._prompt_descend_exit(1)
 
-                        events.extend(self._trigger_deaf_one_1(after=_after_deaf_one_at_exit))
+                        events.extend(self._trigger_deaf_one_1(after=_after_deaf_one_at_exit, at_exit=True))
                         triggered = True
                     elif not self.is_exit_cleared(floor.level):
                         events.append(LogEvent("A dreadful guardian bars the descending passage!", "warning"))
@@ -1904,6 +1943,7 @@ class GameEngine:
         self,
         *,
         after: Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]] | None = None,
+        at_exit: bool = False,
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Trigger the mandatory Level 1 Deaf One encounter & cutscene (on his tile or as exit failsafe)."""
         assert self.player is not None
@@ -1919,6 +1959,9 @@ class GameEngine:
             weapon_name=p.wielded_weapon.name,
             player_name=p.name,
         )
+        if at_exit:
+            lead = body[0].lower() + body[1:] if body else ""
+            body = f"As you begin to descend, {lead}"
         if p.hit_points < p.maximum_hit_points:
             events.append(LogEvent("The remnants of the low-lying fog pulse with Wyrdness...", "quantum"))
             events.extend(self._apply_heal_event())
@@ -1959,7 +2002,8 @@ class GameEngine:
                 return [LogEvent(f"You linger on Depth {level}. The unsealed exit stays marked on your map.", "info")]
             p.dungeon_level = next_lvl
             p.in_a_pit = False
-            new_floor = self._load_current_floor()
+            # Load floor with update_fov=False so old Depth-1 coordinates NEVER paint a disconnected blob on Depth 2!
+            new_floor = self._load_current_floor(update_fov=False)
             p.x, p.y = new_floor.landmarks["staircase"]
             self._update_fov()
             return [
@@ -2125,7 +2169,62 @@ class GameEngine:
                     summaries.append(f"{it.name} — woven into your cloak (+1 Stealth)")
                 else:
                     summaries.append(f"{it.summary()} — stowed in pack")
-        return logs, summaries, equip_items
+        return self._coalesce_loot_logs(logs), summaries, equip_items
+
+    @staticmethod
+    def _coalesce_loot_logs(logs: list[LogEvent]) -> list[LogEvent]:
+        """Collapse identical Chronicle loot lines like 'Found a Potion of Healing!' × 2 -> 'Found 2 Potions of Healing!'."""
+        singular_to_plural = {
+            "Found a Potion of Healing!": "Potions of Healing",
+            "Found a Potion of Strength!": "Potions of Strength",
+            "Found a Vial of Antidote!": "Vials of Antidote",
+            "Found a Clarifying Elixir!": "Clarifying Elixirs",
+            "Found an Clarifying Elixir!": "Clarifying Elixirs",
+            "Found a Scroll of Town Portal!": "Scrolls of Town Portal",
+        }
+        counts = Counter((lg.text, lg.category) for lg in logs)
+        seen: set[tuple[str, str]] = set()
+        out: list[LogEvent] = []
+        for lg in logs:
+            key = (lg.text, lg.category)
+            if lg.text in singular_to_plural:
+                if key in seen:
+                    continue
+                seen.add(key)
+                n = counts[key]
+                if n > 1:
+                    out.append(LogEvent(f"Found {n} {singular_to_plural[lg.text]}!", lg.category))
+                else:
+                    out.append(lg)
+            else:
+                out.append(lg)
+        return out
+
+    @staticmethod
+    def _coalesce_loot_bullets(bullets: list[str]) -> list[str]:
+        """Group duplicate loot lines cleanly ('2 Potions of Healing', '2 Scrolls of Town Portal', '2 × Buckler...')."""
+        plural_map = {
+            "Potion of Healing": "Potions of Healing",
+            "Potion of Strength": "Potions of Strength",
+            "Vial of Antidote": "Vials of Antidote",
+            "Clarifying Elixir": "Clarifying Elixirs",
+            "Scroll of Town Portal": "Scrolls of Town Portal",
+        }
+        counts = Counter(bullets)
+        seen: set[str] = set()
+        out: list[str] = []
+        for b in bullets:
+            if b in seen:
+                continue
+            seen.add(b)
+            n = counts[b]
+            if n == 1:
+                out.append(b)
+            elif b in plural_map:
+                out.append(f"{n} {plural_map[b]}")
+            else:
+                out.append(f"{n} × {b}")
+        return out
 
     def _open_treasure_chest(
         self,
@@ -2164,7 +2263,7 @@ class GameEngine:
             events.extend(item_logs)
             modal_lines.append("")
             modal_lines.append("Inside the chest you uncover:")
-            for sl in item_summaries:
+            for sl in self._coalesce_loot_bullets(item_summaries):
                 modal_lines.append(f"  - {sl}")
             # Queue the Chest Opened modal BEFORE any equip-comparison prompts so spoils show first!
             self._queue_outcome_prompt(f"{label} Opened!", modal_lines, kind="chest_outcome")
@@ -2173,7 +2272,7 @@ class GameEngine:
         return events
 
     def _prompt_regular_chest(self, tag: str, level: int, *, is_pit: bool = False) -> None:
-        """OSR regular treasure chest prompt: inspect & disarm, open immediately, or walk away."""
+        """OSR regular treasure chest prompt: Open (automatic dice check to spot/avoid traps) or Ignore."""
         assert self.player is not None
         p = self.player
         lcfg = self.data.rules["loot"]
@@ -2197,8 +2296,7 @@ class GameEngine:
                 f"{gut}"
             ),
             options=[
-                PromptOption("e", "Examine and disarm before opening"),
-                PromptOption("o", "Open the chest immediately"),
+                PromptOption("o", "Open the chest"),
                 PromptOption("i", "Ignore"),
             ],
             allow_cancel=True,
@@ -2240,39 +2338,31 @@ class GameEngine:
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             self._clear_prompt(GameMode.EXPLORING)
-            if choice not in ("e", "o"):
+            if choice not in ("o", "e"):
                 return [LogEvent("You quietly walk away from the chest.", "info")]
 
             p.discovered_interactives.append(tag)
-            if choice == "e":
-                if not is_trapped:
-                    safe_note = "Your careful inspection reveals no hidden triggers along the clasp."
-                    return [LogEvent(safe_note, "info")] + self._open_treasure_chest(quantum=False, header_note=safe_note)
-                roll = self.rng.d20() + max(p.dexterity_modifier, p.intelligence_modifier)
-                if roll >= disarm_dc:
-                    trap_names = {
-                        "poison_needle": "poisoned needle trap",
-                        "powder": "black-powder flash charge",
-                        "dart": "spring-loaded iron dart",
-                        "blade": "concealed scythe blade",
-                    }
-                    disarm_note = f"Your steady hands spot and disarm a {trap_names[trap_kind]} before lifting the lid!"
-                    return [LogEvent(disarm_note, "loot")] + self._open_treasure_chest(quantum=False, header_note=disarm_note)
-                # Failed disarm springs the trap!
-                trap_evs, trap_note = _spring_trap()
-                if p.hit_points <= 0:
-                    trap_evs.extend(self._begin_death_saves())
-                    return trap_evs
-                return trap_evs + self._open_treasure_chest(quantum=False, header_note=trap_note)
+            if not is_trapped:
+                return self._open_treasure_chest(quantum=False)
 
-            # choice == "o": reckless immediate open
-            if is_trapped:
-                trap_evs, trap_note = _spring_trap()
-                if p.hit_points <= 0:
-                    trap_evs.extend(self._begin_death_saves())
-                    return trap_evs
-                return trap_evs + self._open_treasure_chest(quantum=False, header_note=trap_note)
-            return self._open_treasure_chest(quantum=False)
+            # Automatic OSR dice check to notice & disarm/avoid the hidden trap as you open the lid!
+            roll = self.rng.d20() + max(p.dexterity_modifier, p.intelligence_modifier)
+            if roll >= disarm_dc:
+                trap_names = {
+                    "poison_needle": "poisoned needle trap",
+                    "powder": "black-powder flash charge",
+                    "dart": "spring-loaded iron dart",
+                    "blade": "concealed scythe blade",
+                }
+                avoid_note = f"Your sharp eyes spot and disarm a {trap_names[trap_kind]} before lifting the lid!"
+                return [LogEvent(avoid_note, "loot")] + self._open_treasure_chest(quantum=False, header_note=avoid_note)
+
+            # Failed check -> trap springs!
+            trap_evs, trap_note = _spring_trap()
+            if p.hit_points <= 0:
+                trap_evs.extend(self._begin_death_saves())
+                return trap_evs
+            return trap_evs + self._open_treasure_chest(quantum=False, header_note=trap_note)
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
@@ -2453,7 +2543,7 @@ class GameEngine:
                 if item_summaries:
                     modal_lines.append("")
                     modal_lines.append("Hidden beneath the dais you uncover:")
-                    for sl in item_summaries:
+                    for sl in self._coalesce_loot_bullets(item_summaries):
                         modal_lines.append(f"  - {sl}")
                 self._queue_outcome_prompt("Ancient Runes Deciphered!", modal_lines, kind="outcome")
                 if aug > 0:
@@ -2558,15 +2648,15 @@ class GameEngine:
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
-    def _trigger_pit(self, floor: DungeonFloor) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    def _trigger_pit(self, floor: DungeonFloor, *, safe_edge: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
-        check = self.rng.d20() + p.dexterity_modifier + p.intelligence_modifier
+        check = 20 if safe_edge else (self.rng.d20() + p.dexterity_modifier + p.intelligence_modifier)
         if check > 9:
             prompt = PendingPrompt(
                 kind="pit",
                 title="Yawning Pit",
-                body="You spot a crumbling chasm dropping into a putrid cavern below. You can rappel down with your rope.",
+                body="You stand beside a crumbling chasm dropping into a putrid cavern below. You can rappel down safely with your rope.",
                 options=[
                     PromptOption("d", "Descend safely into the Pit"),
                     PromptOption("s", "Stay on the main floor"),
@@ -2589,7 +2679,7 @@ class GameEngine:
         assert self.player is not None
         p = self.player
         p.in_a_pit = True
-        pit_floor = self._load_current_floor()
+        pit_floor = self._load_current_floor(update_fov=False)
         p.x, p.y = pit_floor.landmarks["pit_landing"]
         self._update_fov()
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("music", "pit", loop=True)]
@@ -2602,10 +2692,10 @@ class GameEngine:
             events.append(LogEvent("You rappel down into the slime-slicked pit. Your map is useless here.", "lore"))
         return events
 
-    def _trigger_elevator(self, floor: DungeonFloor) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    def _trigger_elevator(self, floor: DungeonFloor, *, safe_entry: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
-        if self.rng.d20() + p.intelligence_modifier >= 9:
+        if safe_entry or (self.rng.d20() + p.intelligence_modifier >= 9):
             prompt = PendingPrompt(
                 kind="elevator",
                 title="Rusted Iron Cage Elevator",
@@ -2656,7 +2746,7 @@ class GameEngine:
         assert self.player is not None
         p = self.player
         p.in_a_pit = False
-        main_floor = self._load_current_floor()
+        main_floor = self._load_current_floor(update_fov=False)
         p.x, p.y = main_floor.landmarks.get("elevator_landing", main_floor.landmarks["staircase"])
         self._update_fov()
         msg = (
@@ -3319,12 +3409,14 @@ class GameEngine:
             self.last_combat_summary.clear()
             self.mode = GameMode.EXPLORING
 
-            # Telengard-style pursuit roll for non-boss monsters (bosses NEVER pursue!)
+            # Telengard-style pursuit roll for non-boss monsters (primary tracking trigger — bosses NEVER pursue!)
             if not m.is_boss and self.floor is not None:
                 pcfg = self.data.rules.get("osr_pursuit", {})
-                base_dc = int(pcfg.get("evade_chase_base_dc", 10))
+                base_dc = int(pcfg.get("evade_chase_base_dc", 7))
+                depth_div = max(1, int(pcfg.get("evade_depth_bonus_divisor", 2)))
+                depth_bonus = max(0, self.floor.level - 1) // depth_div
                 chase_roll = self.rng.d20()
-                chase_bonus = max(m.wisdom_modifier, m.intelligence_modifier)
+                chase_bonus = max(m.wisdom_modifier, m.intelligence_modifier) + depth_bonus
                 chase_dc = base_dc + p.dexterity_modifier + p.stealth
                 if chase_roll == 20 or (chase_roll != 1 and (chase_roll + chase_bonus) >= chase_dc):
                     rid = self.active_pursuer_room_id
@@ -3526,13 +3618,17 @@ class GameEngine:
                 if was_boss:
                     if self.rng.d20() >= int(lcfg["boss_chest_dc"]):
                         opened_loot_chest = True
-                        after_events.extend(self._open_treasure_chest(quantum=False))
+                        chest_note = "Among the fallen foe's spoils you spot a battered treasure chest!"
+                        after_events.append(LogEvent(chest_note, "loot"))
+                        after_events.extend(self._open_treasure_chest(quantum=False, header_note=chest_note))
                     drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["boss_loot_dc"]))
                     after_events.extend(self._process_loot_items(drops, announce_auto=True))
                 else:
                     if self.rng.d20() >= int(lcfg["regular_chest_dc"]):
                         opened_loot_chest = True
-                        after_events.extend(self._open_treasure_chest(quantum=False))
+                        chest_note = "Among the fallen foe's spoils you spot a battered treasure chest!"
+                        after_events.append(LogEvent(chest_note, "loot"))
+                        after_events.extend(self._open_treasure_chest(quantum=False, header_note=chest_note))
                     else:
                         drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["regular_loot_dc"]))
                         after_events.extend(self._process_loot_items(drops, announce_auto=True))
@@ -3545,10 +3641,20 @@ class GameEngine:
                     after_events.append(LogEvent(hoard_msg, "loot"))
                     after_events.extend(self._open_treasure_chest(quantum=False, header_note=hoard_msg))
 
-            # If a guardian/ambush interrupted stepping onto a landmark (NPC, chest, altar, or cleared exit), trigger it now!
+            # If a guardian/ambush interrupted stepping onto a landmark, trigger it safely AFTER spoils/equip prompts
             if self.floor is not None:
-                lm_events, _ = self._handle_landmarks(self.floor, p.x, p.y)
-                after_events.extend(lm_events)
+                if self._post_prompt_queue or self.current_prompt is not None:
+                    fl_now = self.floor
+                    px_now, py_now = p.x, p.y
+                    def _deferred_landmark() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                        if self.floor is fl_now and (p.x, p.y) == (px_now, py_now):
+                            lm_evs, _ = self._handle_landmarks(fl_now, px_now, py_now, reinteract=True)
+                            return lm_evs
+                        return []
+                    self._post_prompt_queue.append(_deferred_landmark)
+                else:
+                    lm_events, _ = self._handle_landmarks(self.floor, p.x, p.y, reinteract=True)
+                    after_events.extend(lm_events)
             return after_events
 
         self._set_prompt(victory_prompt, _after_victory, return_mode=GameMode.EXPLORING)
@@ -3585,10 +3691,11 @@ class GameEngine:
             else:
                 auto_bullets.append(s)
         if announce_auto and auto_bullets:
+            grouped = self._coalesce_loot_bullets(auto_bullets)
             self._queue_outcome_prompt(
                 "Spoils Recovered!",
                 ["Among the fallen foe's belongings you recover:", ""]
-                + [f"  - {b}" for b in auto_bullets],
+                + [f"  - {b}" for b in grouped],
                 kind="chest_outcome",
             )
         for eq_it in equip_items:
@@ -3606,6 +3713,25 @@ class GameEngine:
             "Cloaks": p.cloak,
         }
         cur = current_map[item.item_type]
+
+        # Audit fix: if an earlier queued prompt in the same battle/chest equipped an identical
+        # Cloak or Weapon (e.g., Elven Cloak #1 from foe + Elven Cloak #2 from hoarded chest),
+        # re-run auto-enhancement so Cloak #2 weaves +1 Stealth (or salvages +1 Weapon bonus)
+        # instead of showing a stale redundant equip prompt!
+        if item.name == cur.name and item.item_type in ("Cloaks", "Weapons"):
+            needs_prompt, auto_logs = apply_found_item_auto(p, item)
+            if not needs_prompt:
+                body_lines = [lg.text for lg in auto_logs] or [f"{item.summary()} stowed in your pack."]
+                prompt = PendingPrompt(
+                    kind="chest_outcome",
+                    title="Gear Enhanced!" if any("+" in ln for ln in body_lines) else "Spoils Stowed",
+                    body="\n".join(body_lines),
+                    options=[PromptOption("enter", "Continue")],
+                    allow_cancel=True,
+                )
+                self._set_prompt(prompt, lambda _c: (self._clear_prompt() or []))
+                return auto_logs
+
         prompt = PendingPrompt(
             kind="equip_sub",
             title="Treasure Found!",

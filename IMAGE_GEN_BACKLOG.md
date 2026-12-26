@@ -12,8 +12,8 @@
 
 ## Queued Art Tasks (In Priority Order)
 
-1. **Ornate Medieval Welcome Screen Inner Frame**
-   - Generate a rich, carved gothic stone / tarnished wrought-iron / weathered antique-gold medieval architectural frame (transparent center) to surround the inner Welcome / Title screen panel (`assets/ui/welcome_frame.png` + wire into `modals.py:draw_title_screen`).
+1. **Ornate Medieval Welcome Screen & Town of Fieldenberg Inner Frames**
+   - Generate rich, carved gothic stone / tarnished wrought-iron / weathered antique-gold medieval architectural frames (transparent center) to surround both the inner Welcome / Title screen panel (`assets/ui/welcome_frame.png`) and the Town of Fieldenberg hub plaque (`assets/ui/town_frame.png`) — enhancing the procedural wrought-iron filigree frames currently drawn in `modals.py`.
 
 2. **Male Hero `v2` — 3/4 Side-Facing Combat Stance**
    - Rework `male_v2` so he stands in a natural **3/4 side-facing combat stance** (instead of facing straight at the camera) so `flip_x` looks completely natural moving and fighting left/right.

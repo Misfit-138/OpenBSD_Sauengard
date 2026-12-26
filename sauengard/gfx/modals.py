@@ -38,6 +38,7 @@ from sauengard.gfx.ui_theme import (
     UIButton,
     draw_button,
     draw_divider,
+    draw_ornate_medieval_frame,
     draw_rich_line,
     draw_stone_panel,
     draw_text_shadow,
@@ -143,13 +144,13 @@ class ModalRenderer:
 
         box_h = 602
         box = pygame.Rect((w - 660) // 2, max(44, (h - box_h) // 2), 660, box_h)
-        draw_stone_panel(surface, box, bg=(18, 15, 22), border=BORDER_GOLD, ornate=True)
+        draw_ornate_medieval_frame(surface, box, bg=(18, 15, 22), alpha=238, border_gold=BORDER_GOLD)
 
         title = self.fonts.title.render("S A U E N G A R D", True, TEXT_GOLD)
-        draw_text_shadow(surface, self.fonts.title, "S A U E N G A R D", TEXT_GOLD, (box.centerx - title.get_width() // 2, box.y + 20))
-        sub = self.fonts.body.render("Grimdark 2.5D Spiritual Successor to Telengard", True, TEXT_MUTED)
-        surface.blit(sub, (box.centerx - sub.get_width() // 2, box.y + 62))
-        draw_divider(surface, box.x + 40, box.y + 88, box.width - 80)
+        draw_text_shadow(surface, self.fonts.title, "S A U E N G A R D", TEXT_GOLD, (box.centerx - title.get_width() // 2, box.y + 22))
+        sub = self.fonts.body_bold.render("Welcome to Sauengard", True, TEXT_SOFT)
+        surface.blit(sub, (box.centerx - sub.get_width() // 2, box.y + 64))
+        draw_divider(surface, box.x + 40, box.y + 90, box.width - 80, BORDER_GOLD)
 
         y = box.y + 102
         surface.blit(self.fonts.body_bold.render("Hero Name:", True, TEXT_BONE), (box.x + 36, y))
@@ -288,35 +289,33 @@ class ModalRenderer:
             surface.blit(veil, viewport.topleft)
         surface.set_clip(prev_clip)
 
-        # Recessed semi-transparent gothic stone plaque centered in the clearing between the gnarled oaks
-        pad_x = max(72, min(124, viewport.width // 8))
-        pad_y = max(36, min(64, viewport.height // 11))
+        # Ornate gothic medieval stone & wrought-iron plaque centered over the medieval town scene
+        pad_x = max(68, min(116, viewport.width // 8))
+        panel_w = max(420, viewport.width - pad_x * 2)
+        panel_h = min(max(430, viewport.height - 84), 482)
         panel = pygame.Rect(
-            viewport.x + pad_x,
-            viewport.y + pad_y,
-            max(400, viewport.width - pad_x * 2),
-            max(420, viewport.height - pad_y * 2),
+            viewport.centerx - panel_w // 2,
+            viewport.centery - panel_h // 2,
+            panel_w,
+            panel_h,
         )
-        card_bg = pygame.Surface(panel.size, pygame.SRCALPHA)
-        card_bg.fill((14, 12, 18, 224))
-        surface.blit(card_bg, panel.topleft)
-        pygame.draw.rect(surface, BORDER_GOLD, panel, 2, border_radius=4)
-        inner = panel.inflate(-6, -6)
-        pygame.draw.rect(surface, (44, 38, 50), inner, 1, border_radius=2)
-        for rx, ry in (
-            (panel.x + 8, panel.y + 8),
-            (panel.right - 9, panel.y + 8),
-            (panel.x + 8, panel.bottom - 9),
-            (panel.right - 9, panel.bottom - 9),
-        ):
-            pygame.draw.circle(surface, BORDER_SHADOW, (rx + 1, ry + 1), 3)
-            pygame.draw.circle(surface, BRASS_RIVET, (rx, ry), 2)
+        draw_ornate_medieval_frame(surface, panel, bg=(14, 12, 18), alpha=228, border_gold=BORDER_GOLD)
 
+        # Header banner band with flanking heraldic filigree diamonds
         t_w = self.fonts.title.size("Town of Fieldenberg")[0]
-        draw_text_shadow(surface, self.fonts.title, "Town of Fieldenberg", TEXT_GOLD, (panel.centerx - t_w // 2, panel.y + 20))
+        title_x = panel.centerx - t_w // 2
+        title_y = panel.y + 22
+        draw_text_shadow(surface, self.fonts.title, "Town of Fieldenberg", TEXT_GOLD, (title_x, title_y))
+        orn_y = title_y + self.fonts.title.get_height() // 2
+        for side_x in (title_x - 18, title_x + t_w + 18):
+            if panel.x + 28 < side_x < panel.right - 28:
+                dia = [(side_x, orn_y - 5), (side_x + 5, orn_y), (side_x, orn_y + 5), (side_x - 5, orn_y)]
+                pygame.draw.polygon(surface, (118, 24, 34), dia)
+                pygame.draw.polygon(surface, BORDER_GOLD, dia, 1)
         sub = self.fonts.body.render("Shadowed hamlet beneath the Black Mountain.", True, TEXT_SOFT)
-        surface.blit(sub, (panel.centerx - sub.get_width() // 2, panel.y + 64))
-        draw_divider(surface, panel.x + 32, panel.y + 92, panel.width - 64, BORDER_GOLD)
+        surface.blit(sub, (panel.centerx - sub.get_width() // 2, panel.y + 66))
+        draw_divider(surface, panel.x + 36, panel.y + 94, panel.width - 72, BORDER_GOLD)
+        pygame.draw.line(surface, (62, 52, 38), (panel.x + 56, panel.y + 98), (panel.right - 56, panel.y + 98), 1)
 
         p = engine.player
         if p and p.town_portal_exists:
@@ -331,13 +330,13 @@ class ModalRenderer:
             ("town:i", "Manage Equipment & Pack", "I", BORDER_IRON),
             ("town:s", "Save Character", "S", (110, 185, 220)),
         ]
-        y = panel.y + 112
-        bw = min(460, panel.width - 56)
+        y = panel.y + 114
+        bw = min(468, panel.width - 64)
         bx = panel.centerx - bw // 2
-        btn_h = 44 if panel.height >= 480 else 38
-        step_y = btn_h + (10 if panel.height >= 480 else 7)
+        btn_h = 44 if panel.height >= 485 else 38
+        step_y = btn_h + (10 if panel.height >= 485 else 7)
         for aid, lbl, hk, acc in choices:
-            if y + btn_h > panel.bottom - 12:
+            if y + btn_h > panel.bottom - 20:
                 break
             btn = UIButton(pygame.Rect(bx, y, bw, btn_h), aid, lbl, hotkey=hk, accent=acc)
             self.buttons.append(btn)

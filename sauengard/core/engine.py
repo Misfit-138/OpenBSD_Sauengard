@@ -131,8 +131,9 @@ class GameEngine:
 
         # OSR distant-shadow Perception cache: (floor_key, x, y) -> True if identified, False if still shadowed
         self._perception_rolls: dict[tuple[str, int, int], bool] = {}
-        # Misty-shadow Chronicle sighting cache: (floor_key, x, y) already announced on this floor visit
+        # Misty-shadow & identified-monster Chronicle sighting caches: (floor_key, x, y) announced on this floor visit
         self._announced_shadows: set[tuple[str, int, int]] = set()
+        self._announced_monsters: set[tuple[str, int, int]] = set()
         self._recent_shadow_phrases: deque[int] = deque(maxlen=3)
 
         # Telengard-style active non-boss pursuer (bosses NEVER pursue!)
@@ -288,6 +289,7 @@ class GameEngine:
         self.pursuer = None
         self._stalk_rolled.clear()
         self._announced_shadows.clear()
+        self._announced_monsters.clear()
         self._update_fov()
         return self.floor
 
@@ -460,6 +462,58 @@ class GameEngine:
 
         return logs
 
+    def _collect_identified_monster_sightings(self) -> list[LogEvent]:
+        """Emit 'To the {direction} you see a {monster_name}.' when a monster is clearly spotted from afar."""
+        if self.player is None or self.floor is None:
+            return []
+        p = self.player
+        floor = self.floor
+        fkey = floor.floor_key
+        visible = self.visible_tiles
+        active_gpos = self.active_guardian_pos if self.mode in (GameMode.COMBAT, GameMode.PROMPT) else None
+
+        spotted: list[tuple[int, int, str, str]] = []
+        for (gx, gy), ginfo in floor.guardians.items():
+            if (gx, gy) not in visible or (gx, gy) == active_gpos:
+                continue
+            if not self.is_tile_identified(gx, gy):
+                continue
+            if (fkey, gx, gy) in self._announced_monsters:
+                continue
+            mid = str(ginfo.get("monster_id") or "")
+            mdata = self.data.monsters.get(mid, {})
+            m_name = str(mdata.get("name") or mid or "monster")
+            a_an = str(mdata.get("a_an") or ("an" if m_name[:1].lower() in "aeiou" else "a"))
+            spotted.append((gx, gy, a_an, m_name))
+
+        if self.pursuer is not None and self.mode != GameMode.COMBAT:
+            px_m, py_m = self.pursuer["pos"]
+            if (px_m, py_m) in visible and self.is_tile_identified(px_m, py_m) and (fkey, px_m, py_m) not in self._announced_monsters:
+                pm = self.pursuer["monster"]
+                m_name = pm.display_name
+                a_an = getattr(pm, "a_an", "") or ("an" if m_name[:1].lower() in "aeiou" else "a")
+                spotted.append((px_m, py_m, a_an, m_name))
+
+        if not spotted:
+            return []
+
+        spotted.sort(key=lambda item: abs(item[0] - p.x) + abs(item[1] - p.y))
+        logs: list[LogEvent] = []
+        for tx, ty, a_an, m_name in spotted:
+            self._announced_monsters.add((fkey, tx, ty))
+            direction = self._compass_direction(tx - p.x, ty - p.y)
+            logs.append(LogEvent(f"To the {direction} you see {a_an} {m_name}.", "lore"))
+        return logs
+
+    def _guardian_approach_log(self, ginfo: dict[str, Any], *, was_seen_clearly: bool) -> LogEvent:
+        """Use shadow-ambush prose only when the guardian emerged unseen; otherwise narrate closing in."""
+        if not was_seen_clearly:
+            return LogEvent("A lurking guardian steps out from the shadows of the chamber!", "warning")
+        mid = str(ginfo.get("monster_id") or "")
+        mdata = self.data.monsters.get(mid, {})
+        m_name = str(mdata.get("name") or mid or "monster")
+        return LogEvent(f"The {m_name} closes in to block your path!", "warning")
+
     def explored_set(self) -> set[tuple[int, int]]:
         """Return explored (memory) tiles for the current floor."""
         if self.player is None or self.floor is None or self.floor.is_pit:
@@ -506,6 +560,7 @@ class GameEngine:
         self._post_prompt_queue.clear()
         self._perception_rolls.clear()
         self._announced_shadows.clear()
+        self._announced_monsters.clear()
         self._recent_shadow_phrases.clear()
         self._pending_augment_points = 0
         self.encounter_text.reset_history()
@@ -537,6 +592,7 @@ class GameEngine:
         self._post_prompt_queue.clear()
         self._perception_rolls.clear()
         self._announced_shadows.clear()
+        self._announced_monsters.clear()
         self._recent_shadow_phrases.clear()
         self._pending_augment_points = 0
         self.encounter_text.reset_history()
@@ -1307,6 +1363,8 @@ class GameEngine:
             return self._finish(events)
 
         old_x, old_y = p.x, p.y
+        prev_visible = set(self.visible_tiles)
+        prev_identified = dict(self._perception_rolls)
 
         # 0a. Walking directly into an active pursuer's tile: hold position facing it (never swap places!)
         if self.pursuer is not None and self.pursuer["pos"] == (nx, ny):
@@ -1316,7 +1374,8 @@ class GameEngine:
         # 0b. Walking directly onto a stocked guardian's tile: engage from (old_x, old_y) so tokens never overlap/swap!
         if (nx, ny) in floor.guardians:
             ginfo = floor.guardians[(nx, ny)]
-            events.append(LogEvent("A lurking guardian steps out from the shadows of the chamber!", "warning"))
+            was_seen = (nx, ny) in prev_visible and prev_identified.get((floor.floor_key, nx, ny), False)
+            events.append(self._guardian_approach_log(ginfo, was_seen_clearly=was_seen))
             events.extend(
                 self._start_encounter(
                     ginfo.get("kind", "regular"),
@@ -1359,7 +1418,8 @@ class GameEngine:
         guardian_trigger = self._find_triggered_guardian(floor, nx, ny)
         if guardian_trigger is not None:
             gpos, ginfo = guardian_trigger
-            events.append(LogEvent("A lurking guardian steps out from the shadows of the chamber!", "warning"))
+            was_seen = gpos in prev_visible and prev_identified.get((floor.floor_key, gpos[0], gpos[1]), False)
+            events.append(self._guardian_approach_log(ginfo, was_seen_clearly=was_seen))
             events.extend(
                 self._start_encounter(
                     ginfo.get("kind", "regular"),
@@ -1400,13 +1460,14 @@ class GameEngine:
         ):
             events.extend(self._check_osr_wandering_monster(floor, noise=False))
 
-        # 6. Chronicle atmospheric sighting prose when newly visible misty shadows appear in the gloom
+        # 6. Chronicle atmospheric sightings: clearly identified monsters + unidentified misty shadows
         if (
             not triggered_combat_or_prompt
             and self.mode == GameMode.EXPLORING
             and self.current_cutscene is None
             and self.current_prompt is None
         ):
+            events.extend(self._collect_identified_monster_sightings())
             events.extend(self._collect_misty_shadow_sightings())
 
         self.current_location_note = describe_location(self.data, floor, p.x, p.y)

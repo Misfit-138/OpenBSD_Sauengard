@@ -19,7 +19,7 @@ import pygame
 
 from sauengard.core.data_loader import load_game_data
 from sauengard.core.engine import GameEngine
-from sauengard.core.events import AudioEvent, CombatFxEvent, GameMode, StepResult
+from sauengard.core.events import AudioEvent, CombatFxEvent, GameMode, LogEvent, StepResult
 from sauengard.gfx.assets import AssetManager
 from sauengard.gfx.audio import AudioManager
 from sauengard.gfx.hud import GameHUD
@@ -252,8 +252,9 @@ class SauengardApp:
             self.modals.cutscene_id_active = ""
             self.modals.cutscene_scroll = 0
             self.modals.cutscene_reached_bottom = False
-        # Crawl new Chronicle lines smoothly upward into view
-        self.hud.notify_log_activity()
+        # Crawl new Chronicle lines smoothly upward into view ONLY when new log entries actually arrive!
+        if any(isinstance(ev, LogEvent) for ev in res.events):
+            self.hud.notify_log_activity()
 
     def update(self, dt: float) -> None:
         """Advance smooth interpolation, eerie Chronicle crawl, hold-to-move, queued A* walking, staggered SFX, and VFX."""

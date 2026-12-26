@@ -206,3 +206,90 @@ def test_hold_to_move_keyboard_wall_guard_and_gamepad_stick(tmp_path: Path) -> N
         assert engine.player.x == start_x + 1
     finally:
         pygame.quit()
+
+
+def test_identified_monster_sighting_and_conditional_shadow_ambush_prose() -> None:
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=73))
+    engine.new_game("Watcher", world_seed=73, skip_intro=True)
+    engine.enter_dungeon()
+    engine.dismiss_cutscene()
+    assert engine.player is not None and engine.floor is not None
+    floor = engine.floor
+
+    # Find a 5-tile open east corridor inside the dungeon
+    found = False
+    for y in range(2, floor.height - 2):
+        for x in range(2, floor.width - 5):
+            if all(floor.is_walkable(x + dx, y) for dx in range(5)):
+                # Case A: Monster clearly identified from afar -> "To the east you see an Orc."
+                engine.player.x, engine.player.y = x, y
+                floor.guardians.clear()
+                floor.landmarks.clear()
+                gpos = (x + 4, y)
+                floor.guardians[gpos] = {"room_id": 101, "kind": "regular", "monster_id": "Orc"}
+                engine._perception_rolls[(floor.floor_key, gpos[0], gpos[1])] = True
+                engine._announced_monsters.clear()
+                engine.player.steps_since_wandering_check = -50
+
+                res_spot = engine.move("east")
+                log_texts = [e.text for e in res_spot.events if isinstance(e, LogEvent)]
+                assert "To the east you see an Orc." in log_texts
+
+                # Walk up until adjacent/directly engaging the ALREADY-SEEN Orc -> must NOT say "steps out from the shadows"!
+                engine.move("east")
+                engine._update_fov()
+                res_engage = engine.move("east")
+                # Step directly onto gpos if not already adjacent-triggered (room_id 101 may differ from corridor)
+                if engine.active_monster is None:
+                    res_engage = engine.move("east")
+                eng_texts = [e.text for e in res_engage.events if isinstance(e, LogEvent)]
+                assert any("Orc closes in to block your path" in t for t in eng_texts), f"Unexpected logs: {eng_texts}"
+                assert not any("steps out from the shadows" in t for t in eng_texts)
+
+                # Case B: Unseen/misty guardian ambush -> MUST say "steps out from the shadows"!
+                engine._clear_prompt(GameMode.EXPLORING)
+                engine.active_monster = None
+                engine.player.x, engine.player.y = x + 2, y
+                floor.guardians.clear()
+                gpos2 = (x + 3, y)
+                floor.guardians[gpos2] = {"room_id": 102, "kind": "regular", "monster_id": "Goblin"}
+                # Mark as unseen misty shadow prior to this step
+                engine._perception_rolls[(floor.floor_key, gpos2[0], gpos2[1])] = False
+                res_ambush = engine.move("east")
+                amb_texts = [e.text for e in res_ambush.events if isinstance(e, LogEvent)]
+                assert any("steps out from the shadows" in t for t in amb_texts), f"Expected shadow ambush prose, got: {amb_texts}"
+                found = True
+                break
+        if found:
+            break
+    assert found
+
+
+def test_chronicle_does_not_auto_scroll_on_silent_steps(tmp_path: Path) -> None:
+    from sauengard.core.events import StepResult
+
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=91), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+    try:
+        engine.new_game("Reader", world_seed=91, skip_intro=True)
+        engine.enter_dungeon()
+        engine.dismiss_cutscene()
+        # Populate enough log lines so scrolling up is valid
+        for i in range(30):
+            engine.log_history.append(LogEvent(f"Old chronicle entry #{i}", "info"))
+        app.render_frame()
+        app.hud.scroll_log(5)
+        saved_target = app.hud.log_target_px
+        assert saved_target > 0.0
+
+        # Consuming a silent step (zero LogEvents) must NOT yank the Chronicle back down!
+        app._consume_result(StepResult(mode=GameMode.EXPLORING, events=[]))
+        assert app.hud.log_target_px == saved_target
+
+        # Consuming a step WITH a new LogEvent DOES target the bottom smoothly!
+        app._consume_result(StepResult(mode=GameMode.EXPLORING, events=[LogEvent("To the north you see a Goblin.", "lore")]))
+        assert app.hud.log_target_px == 0.0
+    finally:
+        pygame.quit()

@@ -249,6 +249,66 @@ def _resolve_head_layer(
     return ("head_short", None)
 
 
+def _resolve_v2_armor(armor_id: str) -> str:
+    al = (armor_id or "PaddedArmor").lower()
+    if "fullplate" in al:
+        return "armor_full_plate"
+    if "halfplate" in al:
+        return "armor_half_plate"
+    if "scale" in al:
+        return "armor_scale"
+    if "studded" in al:
+        return "armor_studded"
+    if "leather" in al:
+        return "armor_leather"
+    return "armor_padded"
+
+
+def _resolve_v2_weapon(weapon_id: str) -> str:
+    wl = (weapon_id or "ShortSword").lower()
+    if "quantum" in wl and "axe" in wl:
+        return "wpn_quantum_axe"
+    if "quantum" in wl:
+        return "wpn_quantum_sword"
+    if "weird" in wl or "wyrd" in wl:
+        return "wpn_wyrd_sword"
+    if "elvish" in wl and "axe" in wl:
+        return "wpn_elvish_axe"
+    if "elvish" in wl:
+        return "wpn_elvish_sword"
+    if "greataxe" in wl:
+        return "wpn_great_axe"
+    if "battleaxe" in wl:
+        return "wpn_battle_axe"
+    if "axe" in wl:
+        return "wpn_short_axe"
+    if "greatsword" in wl:
+        return "wpn_greatsword"
+    if "broadsword" in wl:
+        return "wpn_broadsword"
+    return "wpn_shortsword"
+
+
+def _resolve_v2_shield(shield_id: str) -> str | None:
+    sl = (shield_id or "NoShield").lower()
+    if sl in ("", "noshield", "none"):
+        return None
+    if "quantum" in sl or "tower" in sl:
+        return "shd_quantum_tower"
+    if "kite" in sl:
+        return "shd_kite"
+    return "shd_buckler"
+
+
+def _resolve_v2_boots(boots_id: str) -> str | None:
+    bl = (boots_id or "LeatherBoots").lower()
+    if "ancestral" in bl:
+        return "boots_ancestral"
+    if "elven" in bl:
+        return "boots_elven"
+    return None
+
+
 def render_player_paperdoll(
     appearance: Mapping[str, str],
     *,
@@ -262,21 +322,52 @@ def render_player_paperdoll(
     flip_x: bool = False,
     root: Path | None = None,
 ) -> pygame.Surface:
-    """Composite a pre-rendered 3D Diablo-1 hero sprite matching appearance + equipped gear."""
+    """Composite a pre-rendered 3D grimdark hero sprite matching portrait + every equipped gear slot."""
     base_root = root or _DEFAULT_ROOT
     portrait_id = appearance.get("portrait", "")
     build = appearance.get("build", "warrior")
     if portrait_id in HERO_PORTRAITS:
         build = HERO_PORTRAITS[portrait_id][1]
     gender = "female" if build == "valkyrie" else "male"
+    is_elven_cloak = "elven" in (cloak_id or "").lower()
+
+    # Primary v2 modular grimdark miniature pipeline (128x128 matching Wave 1 monsters & portraits!)
+    v2_folder = f"{gender}_v2"
+    v2_armor = _load_layer(base_root, v2_folder, _resolve_v2_armor(armor_id))
+    if v2_armor is not None:
+        canvas = pygame.Surface(v2_armor.get_size(), pygame.SRCALPHA)
+        canvas.blit(v2_armor, (0, 0))
+
+        boots_key = _resolve_v2_boots(boots_id)
+        if boots_key:
+            b_surf = _load_layer(base_root, v2_folder, boots_key)
+            if b_surf is not None:
+                canvas.blit(b_surf, (0, 0))
+
+        if is_elven_cloak:
+            c_surf = _load_layer(base_root, v2_folder, "cloak_elven")
+            if c_surf is not None:
+                canvas.blit(c_surf, (0, 0))
+
+        w_surf = _load_layer(base_root, v2_folder, _resolve_v2_weapon(weapon_id))
+        if w_surf is not None:
+            canvas.blit(w_surf, (0, 0))
+
+        shd_key = _resolve_v2_shield(shield_id)
+        if shd_key:
+            s_surf = _load_layer(base_root, v2_folder, shd_key)
+            if s_surf is not None:
+                canvas.blit(s_surf, (0, 0))
+
+        scaled = pygame.transform.smoothscale(canvas, (size, size))
+        return pygame.transform.flip(scaled, True, False) if flip_x else scaled
+
+    # Fallback legacy Flare compositor (kept for backwards compatibility)
     hair_style = appearance.get("hair_style", "long" if gender == "female" else "short")
     hair_color = appearance.get("hair_color", "raven")
     cloak_color = appearance.get("cloak_color", "crimson")
-    is_elven_cloak = "elven" in (cloak_id or "").lower()
 
     canvas = pygame.Surface((160, 160), pygame.SRCALPHA)
-
-    # Soft grounded contact shadow beneath the hero's boots
     pygame.draw.ellipse(canvas, (0, 0, 0, 130), (50, 138, 60, 18))
     pygame.draw.ellipse(canvas, (0, 0, 0, 90), (58, 141, 44, 12))
 
@@ -288,7 +379,6 @@ def render_player_paperdoll(
     )
     shd_name, shd_tint, shd_glow = _resolve_shield_layer(shield_id)
 
-    # Composite order: body/armor first, then weapon cleanly in front of arm/thigh so axes & broadswords pop!
     ordered_slots: list[tuple[str | None, tuple[int, int, int] | None, tuple[int, int, int] | None]] = [
         (feet_name, feet_tint, None),
         (legs_name, armor_tint, None),
@@ -311,8 +401,6 @@ def render_player_paperdoll(
             layer_surf = _tint_surface(layer_surf, tint_rgb)
         canvas.blit(layer_surf, (0, 0))
 
-    # Balanced framing (150x150 out of 160x160) so Hero stands eye-to-eye with Skeletons/Cultists
-    # while large foes (Gnolls, Half-Ogres, Minotaurs, Gargoyles, Dragons) visibly tower larger!
     framed = pygame.Surface((150, 150), pygame.SRCALPHA)
     framed.blit(canvas, (0, 0), pygame.Rect(5, 10, 150, 150))
     scaled = pygame.transform.smoothscale(framed, (size, size))

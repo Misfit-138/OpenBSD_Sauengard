@@ -718,7 +718,7 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     for ginfo in f2.guardians.values():
         assert ginfo.get("monster_id") in data.monsters
 
-    # 11. Verify horizontal mirror flip visibly mirrors the 3D hero sprite & all 3 Valkyrie hair colors differ
+    # 11. Verify horizontal mirror flip visibly mirrors the 3D hero sprite & Male vs Female tokens differ
     p.armor = Item.from_catalog(data, "PaddedArmor")
     p.wielded_weapon = Item.from_catalog(data, "ShortSword")
     p.shield = Item.from_catalog(data, "NoShield")
@@ -726,13 +726,11 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     tok_left = pygame.image.tobytes(assets.get_player_sprite(p, flip_x=True), "RGBA")
     assert tok_right != tok_left, "Mirror-flipped hero sprite must differ when walking West vs East!"
 
+    p.appearance = {"portrait": "warrior_grim", "build": "warrior", "hair_style": "short", "hair_color": "raven", "cloak_color": "crimson"}
+    tok_male = pygame.image.tobytes(assets.get_player_sprite(p, size=128), "RGBA")
     p.appearance = {"portrait": "valkyrie_raven", "build": "valkyrie", "hair_style": "long", "hair_color": "raven", "cloak_color": "crimson"}
-    v_raven = pygame.image.tobytes(assets.get_player_sprite(p, size=128), "RGBA")
-    p.appearance = {"portrait": "valkyrie_auburn", "build": "valkyrie", "hair_style": "long", "hair_color": "blood", "cloak_color": "crimson"}
-    v_auburn = pygame.image.tobytes(assets.get_player_sprite(p, size=128), "RGBA")
-    p.appearance = {"portrait": "valkyrie_blonde", "build": "valkyrie", "hair_style": "long", "hair_color": "blonde", "cloak_color": "crimson"}
-    v_blonde = pygame.image.tobytes(assets.get_player_sprite(p, size=128), "RGBA")
-    assert len({v_raven, v_auburn, v_blonde}) == 3, "All 3 female Valkyrie hair colors must visibly differ!"
+    tok_female = pygame.image.tobytes(assets.get_player_sprite(p, size=128), "RGBA")
+    assert tok_male != tok_female, "Male and Female grimdark 3D hero tokens must visibly differ!"
 
     # 11b. Verify ShortSword, BroadSword, GreatSword, ShortAxe, BattleAxe, GreatAxe all visibly differ!
     wpn_renders = set()

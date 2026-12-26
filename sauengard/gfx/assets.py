@@ -522,6 +522,7 @@ class AssetManager:
     MONSTER_HEIGHT_SCALE: dict[str, float] = {
         "crimson_ghost": 1.85,
         "half_ogre": 1.26,
+        "minotaur": 1.24,
         "bugbear": 1.12,
     }
 

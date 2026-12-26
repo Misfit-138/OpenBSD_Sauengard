@@ -1,0 +1,801 @@
+{
+  "_notes": "Extensible repeat-encounter description library for Sauengard. First encounters ALWAYS preserve the full original prose in data/monsters.json. Subsequent encounters combine a brief monster-specific core intro with 1-2 archetype-matched flavor phrases drawn from distinct slots (entrance, condition, demeanor) with a rolling history buffer so lines do not repeat back-to-back.",
+  "history_size": 14,
+  "always_full_intro_ids": [
+    "WickedQueenJannbrielle"
+  ],
+  "monster_profiles": {
+    "Goblin": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another hideously ugly Goblin scuttles into the torchlight, weapon raised.",
+        "Once more, a snarling Goblin blocks the corridor, flat face twisted in spite.",
+        "A runt Goblin lunges out from the shadows with a harsh, cackling hiss."
+      ]
+    },
+    "Kobold": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another scaly Kobold darts into the torchlight, dagger already drawn.",
+        "A ragged Kobold skitters across the flagstones, tail rigid and blade glinting.",
+        "Once more, a hunched Kobold bars your passage, greedy green eyes fixed on your pack."
+      ]
+    },
+    "WingedKobold": {
+      "tags": ["humanoid", "armed", "winged"],
+      "intros": [
+        "Another Winged Kobold swoops low out of the rafters, fangs bared.",
+        "Once more, a horned Winged Kobold flutters down into your torchlight.",
+        "A spiteful Winged Kobold drops from the gloom above, talons and blade ready."
+      ]
+    },
+    "Gnoll": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another sawed-off Gnoll lunges from the shadows, jaw snapping.",
+        "Once more, a feral Gnoll blocks the passage with a low, guttural snarl.",
+        "A hunched Gnoll prowls into view, eyes gleaming with dungeon-bred savagery."
+      ]
+    },
+    "Cultist": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another foul-robed Cultist steps into the torchlight, muttering dark litanies.",
+        "Once more, a symbol-stained Cultist bars your way with fanatical resolve.",
+        "A hooded Cultist emerges from the gloom, clutching a wicked ritual blade."
+      ]
+    },
+    "CultFanatic": {
+      "tags": ["humanoid", "armed", "quantum"],
+      "intros": [
+        "Another black-and-gold robed Cult Fanatic steps forward, chanting fiercely.",
+        "Once more, a wild-eyed Cult Fanatic confronts you, Wyrdness curling at his fingertips.",
+        "A grandly robed Cult Fanatic rises from the shadows, zealotry burning in his gaze."
+      ]
+    },
+    "DarkElfUnderling": {
+      "tags": ["humanoid", "armed", "quantum"],
+      "intros": [
+        "Another Dark Elf Underling glides into view, blade poised with lethal grace.",
+        "Once more, a sinister Dark Elf skirmisher blocks the corridor, eyes cold and sharp.",
+        "A wiry Dark Elf Underling emerges silently from the stone shadows."
+      ]
+    },
+    "Orc": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another savage Orc stomps into the torchlight, tusks bared and weapon hefted.",
+        "Once more, a stooping Orc snarls across the flagstones, eager for bloodshed.",
+        "A brutish Orc charges forward from the shadows with a guttural grunt."
+      ]
+    },
+    "Troglodyte": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another horrid Troglodyte lumbers into view, long tail whipping behind it.",
+        "Once more, a squat reptilian Troglodyte blocks the tunnel, eyes bright with malicious glee.",
+        "A stinking Troglodyte rises from the damp gloom, jagged weapon clutched tight."
+      ]
+    },
+    "Ghoul": {
+      "tags": ["undead_corporeal"],
+      "intros": [
+        "Once more, a crouched Ghoul snaps its head toward you from the dark.",
+        "Another pallid Ghoul lurches out of the crypt shadows, clawed hands twitching.",
+        "A foul Ghoul abandons the gloom ahead, jaws parting in a starved snarl."
+      ]
+    },
+    "Skeleton": {
+      "tags": ["undead_corporeal", "armed"],
+      "intros": [
+        "Yellowed bones knit together in the gloom—another Skeleton warrior bars your path.",
+        "Another Skeleton clatters upright from the flagstones, rusted steel raised.",
+        "Once more, a hollow-eyed Skeleton strides out of the crypt dust to meet your blade."
+      ]
+    },
+    "Zombie": {
+      "tags": ["undead_corporeal"],
+      "intros": [
+        "Another languishing Zombie lurches into the torchlight with an uneven, jerking gait.",
+        "Once more, a rotting Zombie drags itself upright across the cold stone.",
+        "A befouled Zombie stumbles from the shadows, dead eyes locked upon the living."
+      ]
+    },
+    "Shadow": {
+      "tags": ["undead_spectral", "quantum"],
+      "intros": [
+        "Another living Shadow detaches itself from the damp wall, cold and shapeless.",
+        "Once more, an unnatural Shadow drifts into the corridor, swallowing the torchlight.",
+        "A wavering Shadow surges toward you—with form, yet utterly without substance."
+      ]
+    },
+    "Bugbear": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another hulking Bugbear strides into the passage with a deep, slow snarl.",
+        "Once more, a matted-furred Bugbear hefts its brutal weapons in your path.",
+        "A fierce Bugbear steps out from the shadows, born for battle and mayhem."
+      ]
+    },
+    "BugbearCaptain": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another battle-proven Bugbear Captain squares off ahead, snarl rumbling low.",
+        "Once more, a scarred Bugbear Captain bars your way with disciplined ferocity.",
+        "A towering Bugbear Captain advances from the gloom, weapons stained with old gore."
+      ]
+    },
+    "HobgoblinCaptain": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another armored Hobgoblin Captain steps into the corridor, steel drawn with precision.",
+        "Once more, a fierce Hobgoblin Captain blocks your advance, eyes cold and calculating.",
+        "A disciplined Hobgoblin Captain halts ahead, heavy armor dull in the torchlight."
+      ]
+    },
+    "HobgoblinWarlord": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another seasoned Hobgoblin Warlord confronts you, forged by countless slaughters.",
+        "Once more, a calculating Hobgoblin Warlord claims the passage with iron poise.",
+        "A grim Hobgoblin Warlord steps into the light, measuring every flaw in your guard."
+      ]
+    },
+    "HalfOgre": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another brutal Half-Ogre lumbers forward, shaking the flagstones beneath its tread.",
+        "Once more, a towering Half-Ogre fills the passage with primal rage.",
+        "A scarred Half-Ogre hefts its massive iron-banded weapon and bellows into the dark."
+      ]
+    },
+    "Ogre": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another dim-witted Ogre stomps into view, solid muscle and foul temper.",
+        "Once more, a giant Ogre blocks the corridor, swinging a heavy brute club.",
+        "A hulking Ogre grunts in slow fury as it catches sight of you."
+      ]
+    },
+    "ZombieOgre": {
+      "tags": ["undead_corporeal", "armed"],
+      "intros": [
+        "Another hulking Zombie Ogre drags its rotted mass across the dungeon floor.",
+        "Once more, an undead Zombie Ogre lurches forward—an abomination devoid of life.",
+        "A colossal Zombie Ogre shambles out of the gloom, dead muscles knotted with awful strength."
+      ]
+    },
+    "Specter": {
+      "tags": ["undead_spectral", "quantum"],
+      "intros": [
+        "Once more, a ghastly Specter materializes from out of nothingness.",
+        "Another vile Specter coalesces ahead, cold hatred radiating from its hollow form.",
+        "A drifting Specter emerges from the void, hungering for your life-energy."
+      ]
+    },
+    "Doppelganger": {
+      "tags": ["monstrous_hybrid", "shifting"],
+      "intros": [
+        "Another Doppelganger flickers in the torchlight—its true shape visible for a heartbeat.",
+        "Once more, a shifting Doppelganger emerges from the gloom, skin rippling unnaturally.",
+        "A deceitful Doppelganger steps forward, its form blurring between stolen faces."
+      ]
+    },
+    "BerserkDoppelganger": {
+      "tags": ["monstrous_hybrid", "shifting"],
+      "intros": [
+        "Another Berserk Doppelganger erupts ahead, its dark silhouette churning like boiling smoke.",
+        "Once more, a frenzied Berserk Doppelganger lashes out of the shadows, limbs twisting wildly.",
+        "A maddened Berserk Doppelganger lunges forward, form snapping violently between shapes."
+      ]
+    },
+    "Gargoyle": {
+      "tags": ["monstrous_hybrid", "winged", "stone"],
+      "intros": [
+        "Another fiendish Gargoyle cracks free of its perch, stone limbs grinding alive.",
+        "Once more, a grotesque winged Gargoyle unfurls from the shadows with a stony rasp.",
+        "A horned Gargoyle drops heavily onto the flagstones, carved jaws splitting open."
+      ]
+    },
+    "Harpy": {
+      "tags": ["monstrous_hybrid", "winged"],
+      "intros": [
+        "Another shrieking Harpy sweeps down through the corridor, talons splayed.",
+        "Once more, a foul winged Harpy circles into the torchlight with a mocking cackle.",
+        "A grotesque Harpy descends from the upper shadows, feathers reeking of carrion."
+      ]
+    },
+    "GreenDragonWyrmling": {
+      "tags": ["draconic", "winged"],
+      "intros": [
+        "Another Green Dragon Wyrmling coils forward, caustic fumes hissing between its fangs.",
+        "Once more, a cunning Green Dragon Wyrmling spreads its emerald-scaled wings ahead.",
+        "A venomous Green Dragon Wyrmling stalks into the light, eyes narrowed in wicked malice."
+      ]
+    },
+    "WhiteDragonWyrmling": {
+      "tags": ["draconic", "winged"],
+      "intros": [
+        "Another White Dragon Wyrmling stalks across the stone, frost misting from its jaws.",
+        "Once more, a pale White Dragon Wyrmling lowers its horned head to hunt.",
+        "A cold-eyed White Dragon Wyrmling emerges from the dark, claws scraping ice-slick stone."
+      ]
+    },
+    "DarkDwarf": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another grim Dark Dwarf steps into the corridor, gray skin pale in the torchlight.",
+        "Once more, a bitter Tenebris Dark Dwarf raises black iron to bar your path.",
+        "A brooding Dark Dwarf emerges from the deep shadows, isolation turned to quiet rage."
+      ]
+    },
+    "DarkDwarfVeteran": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another battle-tested Dark Dwarf Veteran plants his boots across the passage.",
+        "Once more, a fearless Dark Dwarf Veteran advances in scarred black armor.",
+        "A hardened Tenebris Veteran steps out of the gloom, exquisite dark steel drawn."
+      ]
+    },
+    "DarkDwarfWarlord": {
+      "tags": ["humanoid", "armed"],
+      "intros": [
+        "Another pragmatic Dark Dwarf Warlord claims the chamber, black blade leveled.",
+        "Once more, a lethal Tenebris Warlord steps forward to test your mettle.",
+        "A cold-eyed Dark Dwarf Warlord blocks the stone corridor with commanding menace."
+      ]
+    },
+    "Minotaur": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another massive Minotaur snorts in the dark, cracked horns lowering for the charge.",
+        "Once more, a towering bull-headed Minotaur fills the corridor, great axe poised.",
+        "A furious Minotaur stomps heavily across the flagstones, amber eyes blazing."
+      ]
+    },
+    "Mummy": {
+      "tags": ["undead_corporeal"],
+      "intros": [
+        "Another linen-wrapped Mummy lurches slowly into the torchlight, dry and relentless.",
+        "Once more, a cursed Mummy emerges from the crypt gloom, trailing ancient funerary dust.",
+        "A stiff, bandaged Mummy advances without a sound, dead fists clenched."
+      ]
+    },
+    "Cyclops": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another towering Cyclops lumbers into view, its single vast eye fixing upon you.",
+        "Once more, a one-eyed Cyclops shakes the dungeon floor as it raises its brutal club.",
+        "A fearsome Cyclops stoops beneath the stone arch, glaring down in dim fury."
+      ]
+    },
+    "HillGiant": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another monstrous Hill Giant stomps forward, shoulders nearly grazing the vault.",
+        "Once more, a hulking Hill Giant bellows into the gloom, hefting a massive bludgeon.",
+        "A crude Hill Giant blocks the chamber ahead, dull eyes lighting with violent glee."
+      ]
+    },
+    "Troll": {
+      "tags": ["giant_brute"],
+      "intros": [
+        "Another towering Troll lopes out of the dark, long clawed arms swinging low.",
+        "Once more, a voracious reptilian Troll blocks the passage with a wet, rasping snarl.",
+        "A rubbery-skinned Troll hunches into the torchlight, teeth bared in endless hunger."
+      ]
+    },
+    "MorbidTroll": {
+      "tags": ["undead_corporeal", "quantum"],
+      "intros": [
+        "Another undead Morbid Troll shambles forward, twisted by cold Quantum Wyrdness.",
+        "Once more, a gaunt Morbid Troll rises from the dark, claws black with necrotic rot.",
+        "A dead-eyed Morbid Troll lurches across the stone, far deadlier than in life."
+      ]
+    },
+    "WrathfulAvenger": {
+      "tags": ["undead_corporeal", "armed", "quantum"],
+      "intros": [
+        "Another Wrathful Avenger stalks out of the gloom, quantum-infused bones humming with hate.",
+        "Once more, an undead Wrathful Avenger raises its cursed blade against the living.",
+        "A relentless Wrathful Avenger strides into view, bound by ancient, bitter vengeance."
+      ]
+    },
+    "BoltThrower": {
+      "tags": ["humanoid", "armed", "quantum"],
+      "intros": [
+        "Another Bolt Thrower squares its broad shoulders ahead in the corridor.",
+        "Once more, an electric-wreathed Bolt Thrower steps into the light, ready to strike.",
+        "A formidable Bolt Thrower plants its stance across the passage, arcs dancing at its arms."
+      ]
+    },
+    "BoltThrowerCaptain": {
+      "tags": ["humanoid", "armed", "quantum"],
+      "intros": [
+        "Another disciplined Bolt Thrower Captain steps forward, lightning humming over dark plate.",
+        "Once more, a seasoned Bolt Thrower Captain bars your path with calm lethality.",
+        "A commanding Bolt Thrower Captain squares off ahead, blue sparks snapping along his gauntlets."
+      ]
+    },
+    "BoltThrowerChampion": {
+      "tags": ["humanoid", "armed", "quantum"],
+      "intros": [
+        "Another hardened Bolt Thrower Champion strides into view, crackling with lethal current.",
+        "Once more, an elite Bolt Thrower Champion claims the chamber with unshakable poise.",
+        "A standard-bearer Bolt Thrower Champion steps out of the dark, thunder humming in his wake."
+      ]
+    },
+    "DarkElfManipulator": {
+      "tags": ["quantum_caster", "quantum"],
+      "intros": [
+        "Another Dark Elf Manipulator blurs into focus as the air bristles with Quantum Wyrdness.",
+        "Once more, a sinister Dark Elf Manipulator glides forward, palms glowing with dark energy.",
+        "A fuzzy silhouette snaps sharp—another Dark Elf Manipulator stands poised to cast."
+      ]
+    },
+    "MorbidDefender": {
+      "tags": ["undead_corporeal", "armed"],
+      "intros": [
+        "Another Morbid Defender marches out of the dark, still bound to an ancient, dead oath.",
+        "Once more, an undead Morbid Defender raises rusted shield and steel to bar the way.",
+        "A silent Morbid Defender steps across the threshold, relentless in eternal duty."
+      ]
+    },
+    "MorbidKnight": {
+      "tags": ["undead_corporeal", "armed", "quantum"],
+      "intros": [
+        "Another Morbid Knight strides forward in pitted plate, bound by Quantum probabilities.",
+        "Once more, an undead Morbid Knight levels its grave-cold blade at your chest.",
+        "A grim Morbid Knight emerges from the gloom, armored footsteps ringing on stone."
+      ]
+    },
+    "MorbidAssassin": {
+      "tags": ["undead_corporeal", "armed", "quantum"],
+      "intros": [
+        "Another undead Morbid Assassin materializes out of the dark, poisoned blades poised.",
+        "Once more, a dead-eyed Morbid Assassin glides forward with eerie, soundless precision.",
+        "A cold Morbid Assassin slips into the torchlight—amoral in life, merciless in undeath."
+      ]
+    },
+    "MorbidBehemoth": {
+      "tags": ["undead_corporeal", "quantum"],
+      "intros": [
+        "Another immense Morbid Behemoth shakes the stone, towering in hateful undeath.",
+        "Once more, a colossal Morbid Behemoth lurches from the shadows, heavy with Wyrdness.",
+        "A hulking Morbid Behemoth fills the dark chamber ahead, radiating ancient malice."
+      ]
+    },
+    "MorbidVastator": {
+      "tags": ["undead_corporeal", "armed", "quantum"],
+      "intros": [
+        "Another Morbid Vastator steps out of time, undead warlord steel gripped tight.",
+        "Once more, a fearsome Morbid Vastator confronts you with cold, ancient mastery.",
+        "A towering Morbid Vastator emerges from the haze, armor scarred by forgotten wars."
+      ]
+    },
+    "Reptoranicus": {
+      "tags": ["draconic", "quantum"],
+      "intros": [
+        "Another hideous Reptoranicus stalks into the light, Quantum Wyrdness rippling over its scales.",
+        "Once more, a tyrannical Reptoranicus bares its jagged maw across the stone.",
+        "A towering Reptoranicus looms from the shadows, tail lashing in cold fury."
+      ]
+    },
+    "Wyvern": {
+      "tags": ["draconic", "winged"],
+      "intros": [
+        "Another leathery-winged Wyvern drops into the chamber, venomous tail poised to strike.",
+        "Once more, a snarling Wyvern unfurls its wide wings across the dungeon vault.",
+        "A fierce Wyvern lunges out of the gloom, stinger dripping dark poison."
+      ]
+    },
+    "Assassin": {
+      "tags": ["humanoid", "armed", "quantum"],
+      "intros": [
+        "Another white-masked Assassin glides out of the lightless dark, grinning wide.",
+        "Once more, a black-clad Assassin slips forward with fluid, deadly silence.",
+        "A hired Assassin flickers at the edge of vision, poisoned blade catching the torchlight."
+      ]
+    },
+    "FrostGiant": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another towering Frost Giant stomps forward, bitter winter chill radiating off its skin.",
+        "Once more, a mythic Frost Giant fills the stone chamber, heavy blade rimed with ice.",
+        "A massive Frost Giant glares down through frosty mist, raising a brutal war-weapon."
+      ]
+    },
+    "FrostGiantChampion": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another scarred Frost Giant Champion strides forward, frost cracking beneath heavy boots.",
+        "Once more, a veteran Frost Giant Champion claims the chamber with icy resolve.",
+        "A towering Frost Giant Champion hefts his great blade, born of countless winter wars."
+      ]
+    },
+    "FireGiant": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another prodigious Fire Giant marches into view, heat shimmering off blackened steel.",
+        "Once more, a towering Fire Giant blocks the passage, embers glowing in his beard.",
+        "A massive Fire Giant lifts a scorched iron greatsword, radiating furnace heat."
+      ]
+    },
+    "FireGiantCaptain": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another battle-hardened Fire Giant Captain steps forward, steel glowing faintly dull red.",
+        "Once more, a disciplined Fire Giant Captain plants his boots across the vault.",
+        "A commanding Fire Giant Captain advances through the heat-haze, blade ready."
+      ]
+    },
+    "Necrophagist": {
+      "tags": ["undead_corporeal"],
+      "intros": [
+        "Another foul Necrophagist shambles forward, the rotting coffin creaking upon its back.",
+        "Once more, a putrefying Necrophagist hunches into the torchlight, jaws dripping filth.",
+        "A wretched Necrophagist emerges from the crypt stench, dead eyes fixed on fresh meat."
+      ]
+    },
+    "Widow": {
+      "tags": ["monstrous_hybrid", "venomous"],
+      "intros": [
+        "Once more, a Widow scuttles out of the darkness with unnerving, light-footed speed.",
+        "Another spider-bodied Widow glides into the torchlight, glistening fangs dripping poison.",
+        "A cruel Widow blocks the corridor, her twisted beauty masked by wild malice."
+      ]
+    },
+    "Wraith": {
+      "tags": ["undead_spectral", "quantum"],
+      "intros": [
+        "Another Wraith coalesces from the black mist, drifting silently toward you.",
+        "Once more, a shrouded Wraith rises from the dark, eyes burning with cold malice.",
+        "A hollow Wraith glides clear of the flagstones, chilling the marrow in your bones."
+      ]
+    },
+    "YoungBlackDragon": {
+      "tags": ["draconic", "winged"],
+      "intros": [
+        "Another Young Black Dragon uncoils from the shadows, acid hissing along its jaws.",
+        "Once more, an armored Young Black Dragon spreads its tattered ebony wings ahead.",
+        "A vicious Young Black Dragon stalks into view, eyes gleaming with pure cruelty."
+      ]
+    },
+    "YoungGreenDragon": {
+      "tags": ["draconic", "winged"],
+      "intros": [
+        "Another Young Green Dragon slithers into the vault, noxious vapor curling from its maw.",
+        "Once more, a monstrous Young Green Dragon bares poisoned fangs in the torchlight.",
+        "A cruel Young Green Dragon unfurls its dark-emerald wings, ready to rend."
+      ]
+    },
+    "YoungBlueDragon": {
+      "tags": ["draconic", "winged", "quantum"],
+      "intros": [
+        "Another Young Blue Dragon stalks forward, arcs of Quantum lightning snapping along its horns.",
+        "Once more, an electrified Young Blue Dragon fills the chamber with ozone and dread.",
+        "A proud Young Blue Dragon spreads its cobalt wings, sparks spitting from its jaws."
+      ]
+    },
+    "YoungRedDragon": {
+      "tags": ["draconic", "winged"],
+      "intros": [
+        "Another Young Red Dragon unfolds its scarred wings across the chamber.",
+        "Once more, a deadly Young Red Dragon stalks into view, furnace glow rising in its throat.",
+        "A proud Young Red Dragon lowers its horned skull, scales hot in the gloom."
+      ]
+    },
+    "AdultBlackDragon": {
+      "tags": ["draconic", "winged"],
+      "intros": [
+        "Another colossal Adult Black Dragon looms from the abyssal gloom, dripping dark acid.",
+        "Once more, an immense Adult Black Dragon blocks the vault, radiating pure, ancient evil.",
+        "A towering Adult Black Dragon spreads vast obsidian wings, jaws parting to kill."
+      ]
+    },
+    "AdultGreenDragon": {
+      "tags": ["draconic", "winged"],
+      "intros": [
+        "Another massive Adult Green Dragon coils across the flagstones, choking vapor rolling ahead.",
+        "Once more, a towering Adult Green Dragon fixes you with eyes of venomous hatred.",
+        "A dreadful Adult Green Dragon spreads its scarred emerald wings in the gloom."
+      ]
+    },
+    "AdultBlueDragon": {
+      "tags": ["draconic", "winged", "quantum"],
+      "intros": [
+        "Another immense Adult Blue Dragon surges forward, lightning roaring across its scales.",
+        "Once more, an electrified Adult Blue Dragon fills the vault with blinding Quantum arcs.",
+        "A titanic Adult Blue Dragon lowers its crackling crest, thunder vibrating in the stone."
+      ]
+    },
+    "AdultRedDragon": {
+      "tags": ["draconic", "winged"],
+      "intros": [
+        "Another titanic Adult Red Dragon fills the chamber, crimson scales glowing like live coals.",
+        "Once more, a mighty Adult Red Dragon unfurls vast wings, breath scorching the air.",
+        "A regal, deadly Adult Red Dragon looms above you, jaws aglow with liquid fire."
+      ]
+    },
+    "AncientDragon": {
+      "tags": ["draconic", "winged", "quantum"],
+      "intros": [
+        "Another Ancient Dragon stirs from the primordial dark, shaking the very mountain roots.",
+        "Once more, a world-old Ancient Dragon towers over the vault, eyes burning like dying stars.",
+        "A colossal Ancient Dragon unfolds wings scarred by forgotten ages, radiating ruin."
+      ]
+    },
+    "ChaosMonster": {
+      "tags": ["monstrous_hybrid", "shifting", "quantum"],
+      "intros": [
+        "Another Chaos Monster churns into view, a shifting mass of dark, impossible patterns.",
+        "Once more, a writhing Chaos Monster bends the torchlight around its unstable form.",
+        "A maddening Chaos Monster surges forward, reality fracturing at its ragged edges."
+      ]
+    },
+    "Gojira": {
+      "tags": ["draconic"],
+      "intros": [
+        "Another looming Gojira stomps into the cavern, dorsal plates jagged against the dark.",
+        "Once more, a hideous amphibious Gojira towers ahead with a deafening, primal roar.",
+        "A titanic Gojira shakes the dungeon floor, heavy tail sweeping across the stone."
+      ]
+    },
+    "Leviathan": {
+      "tags": ["draconic", "quantum"],
+      "intros": [
+        "Another serpentine Leviathan coils out of the abyss, scales slick and gleaming.",
+        "Once more, a destructive Leviathan rears up across the chamber, jaws yawning wide.",
+        "A towering Leviathan slithers forward, bringing the cold pressure of the deep dark."
+      ]
+    },
+    "Apocryphage": {
+      "tags": ["quantum_caster", "quantum"],
+      "intros": [
+        "Another forbidden-arts Apocryphage glides forward, necrotic Wyrdness curling from his sleeves.",
+        "Once more, a warped Apocryphage emerges from the gloom, eyes hollow with dark study.",
+        "A gaunt Apocryphage raises tainted hands, whispering broken Quantum incantations."
+      ]
+    },
+    "CorpseGrinder": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another massive Corpsegrinder storms into the passage, barbaric muscle corded like iron.",
+        "Once more, an other-dimensional Corpsegrinder hefts its gore-slick weapon with a roar.",
+        "A towering Corpsegrinder blocks the dark hall, built solely for bone-breaking slaughter."
+      ]
+    },
+    "BerserkCorpseGrinder": {
+      "tags": ["giant_brute", "armed"],
+      "intros": [
+        "Another Berserk Corpsegrinder charges forward in a frothing, unstoppable blood-frenzy.",
+        "Once more, a roaring Berserk Corpsegrinder crashes down the corridor, weapons whirling.",
+        "A crazed Berserk Corpsegrinder lunges out of the shadows, eyes wide with berserk fury."
+      ]
+    },
+    "TorinManipulator": {
+      "tags": ["quantum_caster", "quantum"],
+      "intros": [
+        "Another Torin Manipulator steps from the gloom, fingers tracing luminous Wyrd sigils.",
+        "Once more, a schooled Torin Manipulator confronts you, air humming with taut energy.",
+        "A robed Torin Manipulator plants his stance ahead, eyes bright with arcane focus."
+      ]
+    },
+    "AbsconditusManipulator": {
+      "tags": ["quantum_caster", "quantum"],
+      "intros": [
+        "Another Absconditus Manipulator emerges from bent shadows, Wyrdness crackling around his robe.",
+        "Once more, a secretive Absconditus Manipulator bars the corridor, hands raised to cast.",
+        "A dark-clad Absconditus Manipulator steps into focus, reality rippling at his heels."
+      ]
+    },
+    "AltiorManipulator": {
+      "tags": ["quantum_caster", "quantum"],
+      "intros": [
+        "Another Altior Manipulator glides forward with arrogant calm, Wyrd arcs orbiting his palms.",
+        "Once more, a high-order Altior Manipulator confronts you, cold power radiating outward.",
+        "A commanding Altior Manipulator blocks the vault, eyes glowing with disciplined mastery."
+      ]
+    },
+    "Mentor": {
+      "tags": ["quantum_caster", "quantum"],
+      "intros": [
+        "Another feared Mentor steps into the light, ancient Wyrdness bending the air around him.",
+        "Once more, a grim Quantum Mentor fixes you with an unblinking, lethal stare.",
+        "A dark-robed Mentor raises a single hand, arcane force pressing heavy on the chamber."
+      ]
+    },
+    "QuantumMaster": {
+      "tags": ["quantum_caster", "quantum"],
+      "intros": [
+        "Another Quantum Master manifests ahead, half-transcended beyond mortal flesh.",
+        "Once more, a terrifying Quantum Master bends space itself as he turns to face you.",
+        "A luminous, dread Quantum Master glides forward, reality trembling beneath his gaze."
+      ]
+    },
+    "DiamondKingInitiate": {
+      "tags": ["undead_corporeal", "armed", "quantum"],
+      "intros": [
+        "Another undead Diamond King Initiate steps forth, cold pride outlasting the grave.",
+        "Once more, a rotted Diamond King Initiate draws his blade in silent aristocratic disdain.",
+        "A grim Diamond King Initiate blocks the stone hall, ancient malice gleaming in dead eyes."
+      ]
+    },
+    "DiamondKingPatrician": {
+      "tags": ["undead_corporeal", "armed", "quantum"],
+      "intros": [
+        "Another vested Diamond King Patrician advances, undead regalia heavy with Wyrdness.",
+        "Once more, an imperious Diamond King Patrician raises cold steel against your intrusion.",
+        "A high-born Diamond King Patrician glides forward, contemptuous even in undeath."
+      ]
+    },
+    "QueenWasp": {
+      "tags": ["monstrous_hybrid", "armed", "winged"],
+      "intros": [
+        "Another Queen Wasp scampers swiftly out of the gloom, Dark-Elven blade raised high.",
+        "Once more, a chitin-bodied Queen Wasp lunges forward with a vile, crooked grin.",
+        "A buzzing Queen Wasp darts into the torchlight, stinger arched and steel glinting."
+      ]
+    },
+    "SheStalker": {
+      "tags": ["monstrous_hybrid", "winged", "quantum"],
+      "intros": [
+        "Another winged She-Stalker strides into view, high black boots clicking on the flagstones.",
+        "Once more, a fanged She-Stalker flashes a fell smile beneath the dark vault.",
+        "A statuesque She-Stalker unfolds her leathery wings, unnatural Wyrdness clinging to her silhouette."
+      ]
+    },
+    "SkeletonKing": {
+      "tags": ["undead_corporeal", "armed"],
+      "intros": [
+        "Once more, a crowned Skeleton King rises from the dust in tarnished royal mail.",
+        "Another Skeleton King stalks forward, hollow eye sockets burning with ancient command."
+      ]
+    },
+    "SkeletalProphet": {
+      "tags": ["undead_corporeal", "quantum"],
+      "intros": [
+        "Once more, a Skeletal Prophet rises in tattered raiment, bony hands crackling with Wyrdness.",
+        "Another Skeletal Prophet clatters upright, whispering prophecies of doom from fleshless jaws."
+      ]
+    },
+    "ZombieProphet": {
+      "tags": ["undead_corporeal", "quantum"],
+      "intros": [
+        "Once more, a Zombie Prophet drags himself from the stone in befouled ceremonial garb.",
+        "Another rotting Zombie Prophet lurches forward, muttering cursed words of ruin."
+      ]
+    },
+    "MorbidKing": {
+      "tags": ["undead_corporeal", "armed", "quantum"],
+      "intros": [
+        "Once more, a Morbid King rises from the nothingness, ancient malice radiating from his crown.",
+        "Another Morbid King towers ahead, dark Wyrdness clinging to his grave-worn plate."
+      ]
+    },
+    "SpecterKing": {
+      "tags": ["undead_spectral", "quantum"],
+      "intros": [
+        "Once more, a Specter King materializes from the void, dread majesty freezing the air.",
+        "Another crowned Specter King drifts forward, hungering to snuff out your mortal spark."
+      ]
+    },
+    "CrimsonGhost": {
+      "tags": ["undead_corporeal", "quantum"],
+      "intros": [
+        "Once more, The Crimson Ghost looms eleven feet tall, lantern burning in his skeletal grasp.",
+        "The Crimson Ghost steps out from the crimson haze, death's-head grinning beneath his cowl."
+      ]
+    },
+    "WickedQueenJannbrielle": {
+      "tags": ["undead_corporeal", "quantum"],
+      "intros": [
+        "'I am your doom. Your life-energy beckons to be taken!', says the undead queen, with a hiss!"
+      ]
+    }
+  },
+  "slots": {
+    "entrance": [
+      { "id": "ent_u01", "tags": ["universal"], "text": "Your torchlight sputters as it steps out from the gloom." },
+      { "id": "ent_u02", "tags": ["universal"], "text": "A sudden hush falls over the corridor as it claims the ground ahead." },
+      { "id": "ent_u03", "tags": ["universal"], "text": "It emerges cleanly from the blind angle of a damp stone pillar." },
+      { "id": "ent_u04", "tags": ["universal"], "text": "Shadows stretch long across the flagstones as it closes the distance." },
+      { "id": "ent_u05", "tags": ["universal"], "text": "A faint scrape against wet rock is your only warning before it is upon you." },
+      { "id": "ent_u06", "tags": ["universal"], "text": "It halts just inside the rim of your lantern glow, blocking the passage." },
+      { "id": "ent_h01", "tags": ["humanoid"], "text": "It slips out from a recessed alcove with practiced, predatory ease." },
+      { "id": "ent_h02", "tags": ["humanoid"], "text": "Low boots scuff grit across the stone as it plants its footing." },
+      { "id": "ent_h03", "tags": ["humanoid"], "text": "It circles a half-step sideways, angling to cut off your retreat." },
+      { "id": "ent_h04", "tags": ["humanoid"], "text": "Ducking beneath a cracked archway, it surges forward into striking reach." },
+      { "id": "ent_g01", "tags": ["giant_brute"], "text": "Loose pebbles jump on the flagstones beneath its thunderous stride." },
+      { "id": "ent_g02", "tags": ["giant_brute"], "text": "Its massive shoulders nearly scrape both walls as it lumbers forward." },
+      { "id": "ent_g03", "tags": ["giant_brute"], "text": "Dust sifts down from the ceiling beams with every heavy, deliberate step." },
+      { "id": "ent_g04", "tags": ["giant_brute"], "text": "It plants a colossal stance squarely in the center of the passage." },
+      { "id": "ent_uc01", "tags": ["undead_corporeal"], "text": "It strides forward with a dry, uneven clatter across the cold flagstones." },
+      { "id": "ent_uc02", "tags": ["undead_corporeal"], "text": "Rising stiffly from a shadowed niche, it advances without a single breath." },
+      { "id": "ent_uc03", "tags": ["undead_corporeal"], "text": "Dead limbs jerk into motion as it crosses the threshold of the crypt." },
+      { "id": "ent_uc04", "tags": ["undead_corporeal"], "text": "It drags itself cleanly into the torchlight, heedless of pain or stone." },
+      { "id": "ent_us01", "tags": ["undead_spectral"], "text": "The corridor air turns bitter cold as its form condenses from the black haze." },
+      { "id": "ent_us02", "tags": ["undead_spectral"], "text": "Drifting inches clear of the stone, it glides forward in dead silence." },
+      { "id": "ent_us03", "tags": ["undead_spectral"], "text": "Frost blooms faintly along the damp mortar as it slips through the dark." },
+      { "id": "ent_us04", "tags": ["undead_spectral"], "text": "The flame of your torch bends sideways as its incorporeal shape draws near." },
+      { "id": "ent_d01", "tags": ["draconic"], "text": "Its immense claws scrape sparks across the stone as it coils to strike." },
+      { "id": "ent_d02", "tags": ["draconic"], "text": "A heavy tail sweeps dust across the floor as it claims the chamber." },
+      { "id": "ent_d03", "tags": ["draconic"], "text": "Scaled flanks ripple in the dim firelight as it lowers its horned skull." },
+      { "id": "ent_q01", "tags": ["quantum_caster"], "text": "Air shimmers like heat-haze as it steps smoothly into focus ahead." },
+      { "id": "ent_q02", "tags": ["quantum_caster"], "text": "A faint metallic chime hangs in the corridor as it halts to face you." },
+      { "id": "ent_q03", "tags": ["quantum_caster"], "text": "Its silhouette snaps sharp out of warped reflections along the stone wall." },
+      { "id": "ent_m01", "tags": ["monstrous_hybrid"], "text": "It darts out of the dark with unnerving, unnatural agility." },
+      { "id": "ent_m02", "tags": ["monstrous_hybrid"], "text": "It circles cleanly along the shadowed edge of the room, sizing up your flank." },
+      { "id": "ent_w01", "tags": ["winged"], "text": "Leathery wings snap shut with a sharp crack as it lands before you." },
+      { "id": "ent_w02", "tags": ["winged"], "text": "A gust of stale crypt air washes past your face as it drops from above." }
+    ],
+    "condition": [
+      { "id": "cond_u01", "tags": ["universal"], "text": "Old battle scars criss-cross its silhouette in the wavering light." },
+      { "id": "cond_u02", "tags": ["universal"], "text": "The damp chill of the Black Mountain clings heavily to its frame." },
+      { "id": "cond_u03", "tags": ["universal"], "text": "Dark soot and dungeon grime streak across its weathered form." },
+      { "id": "cond_a01", "tags": ["armed"], "text": "Dried gore and fresh notches mar the edge of its weapon." },
+      { "id": "cond_a02", "tags": ["armed"], "text": "Battle-scarred iron glints dully in its grip, stained from older kills." },
+      { "id": "cond_a03", "tags": ["armed"], "text": "A jagged nick along its blade catches a thin thread of torchlight." },
+      { "id": "cond_a04", "tags": ["armed"], "text": "Its grip shifts with rough familiarity along a blood-darkened haft." },
+      { "id": "cond_h01", "tags": ["humanoid"], "text": "Tattered straps and dented scraps of looted gear hang from its belt." },
+      { "id": "cond_h02", "tags": ["humanoid"], "text": "Its ragged breath steams faintly in the cold subterranean draft." },
+      { "id": "cond_h03", "tags": ["humanoid"], "text": "Sweat and cavern filth mat its brow beneath a savage scowl." },
+      { "id": "cond_h04", "tags": ["humanoid"], "text": "One shoulder bears the healed furrow of an adventurer's sword-cut." },
+      { "id": "cond_g01", "tags": ["giant_brute"], "text": "Thick corded muscles knot beneath hide scarred by countless brawls." },
+      { "id": "cond_g02", "tags": ["giant_brute"], "text": "The acrid reek of wet iron, mud, and raw meat rolls off its bulk." },
+      { "id": "cond_g03", "tags": ["giant_brute"], "text": "Heavy breathing rumbles deep in its barrel chest like grinding stone." },
+      { "id": "cond_g04", "tags": ["giant_brute"], "text": "Crude leather bindings and battered chains rattle against its massive flanks." },
+      { "id": "cond_uc01", "tags": ["undead_corporeal"], "text": "Damp grave-mold clings to its frame, shedding dust with every rigid step." },
+      { "id": "cond_uc02", "tags": ["undead_corporeal"], "text": "Foul rot and burial earth cake its cracked joints and tattered garments." },
+      { "id": "cond_uc03", "tags": ["undead_corporeal"], "text": "Rusted remnants of funeral armor hang loosely from its withered frame." },
+      { "id": "cond_uc04", "tags": ["undead_corporeal"], "text": "A dry, sickly charnel stench drifts ahead of it through the corridor." },
+      { "id": "cond_us01", "tags": ["undead_spectral"], "text": "Ragged wisps of black vapor peel endlessly off its trailing hem." },
+      { "id": "cond_us02", "tags": ["undead_spectral"], "text": "Pale spectral pinpoints burn where mortal eyes once sat." },
+      { "id": "cond_us03", "tags": ["undead_spectral"], "text": "Its outline wavers like smoke over a drowned lantern." },
+      { "id": "cond_d01", "tags": ["draconic"], "text": "Thick, interlocking scales glint like oiled iron along its neck and chest." },
+      { "id": "cond_d02", "tags": ["draconic"], "text": "A thin ribbon of acrid fume curls lazily from its flared nostrils." },
+      { "id": "cond_d03", "tags": ["draconic"], "text": "Old spear-scars pale against the dark armor of its hide." },
+      { "id": "cond_q01", "tags": ["quantum"], "text": "Crackling arcs of Quantum Wyrdness snap restlessly across the air around it." },
+      { "id": "cond_q02", "tags": ["quantum"], "text": "Fine hairs rise along your arms from the unnatural static in its wake." },
+      { "id": "cond_q03", "tags": ["quantum"], "text": "A faint coppery ozone tang sharpens the air as Wyrd energy gathers." },
+      { "id": "cond_m01", "tags": ["venomous"], "text": "Glistening venom beads darkly along its cruel fangs." },
+      { "id": "cond_m02", "tags": ["monstrous_hybrid"], "text": "Its unnatural anatomy moves with a grace that turns the stomach." },
+      { "id": "cond_m03", "tags": ["monstrous_hybrid"], "text": "Cruel intelligence flickers behind its inhuman eyes." },
+      { "id": "cond_st01", "tags": ["stone"], "text": "Fine cracks spiderweb its carved grey hide, flaking powdered stone." },
+      { "id": "cond_sh01", "tags": ["shifting"], "text": "Its features ripple momentarily like oil upon black water." }
+    ],
+    "demeanor": [
+      { "id": "dem_u01", "tags": ["universal"], "text": "There is no hesitation in its posture—only cold malice." },
+      { "id": "dem_u02", "tags": ["universal"], "text": "It locks onto you immediately, clearly spoiling for blood." },
+      { "id": "dem_u03", "tags": ["universal"], "text": "A tense heartbeat passes before it lunges into combat readiness." },
+      { "id": "dem_u04", "tags": ["universal"], "text": "It yields not an inch of the stone passage." },
+      { "id": "dem_u05", "tags": ["universal"], "text": "Its gaze sweeps over your gear with unmistakable hostile intent." },
+      { "id": "dem_h01", "tags": ["humanoid"], "text": "Its eyes gleam with cruel, calculating glee as it measures your stance." },
+      { "id": "dem_h02", "tags": ["humanoid"], "text": "A low, mocking snarl curls its lip as it shifts weight to attack." },
+      { "id": "dem_h03", "tags": ["humanoid"], "text": "It wastes no breath on threats, settling swiftly into a killing guard." },
+      { "id": "dem_h04", "tags": ["humanoid"], "text": "Driven by sheer dungeon-bred savagery, it prepares to rush your guard." },
+      { "id": "dem_g01", "tags": ["giant_brute"], "text": "It lets out a low, rattling bellow that echoes down the dark shaft." },
+      { "id": "dem_g02", "tags": ["giant_brute"], "text": "Brutal confidence shows in every lumbering motion—it means to crush you." },
+      { "id": "dem_g03", "tags": ["giant_brute"], "text": "It rolls its massive shoulders, eager to test its strength against your steel." },
+      { "id": "dem_uc01", "tags": ["undead_corporeal"], "text": "Devoid of breath or mercy, it turns its empty gaze upon the living." },
+      { "id": "dem_uc02", "tags": ["undead_corporeal"], "text": "Driven by an ancient revulsion for warm blood, it presses relentlessly forward." },
+      { "id": "dem_uc03", "tags": ["undead_corporeal"], "text": "No fear touches its hollow features—only tireless, unfeeling hunger." },
+      { "id": "dem_uc04", "tags": ["undead_corporeal"], "text": "A dry, rattling rasp escapes its jaws as it closes in for the kill." },
+      { "id": "dem_us01", "tags": ["undead_spectral"], "text": "A silent wave of dread washes outward as it hungers for your life-energy." },
+      { "id": "dem_us02", "tags": ["undead_spectral"], "text": "All identity erased, it exists only to extinguish the warmth in your veins." },
+      { "id": "dem_us03", "tags": ["undead_spectral"], "text": "Its cold, hollow stare pierces straight through steel and leather alike." },
+      { "id": "dem_d01", "tags": ["draconic"], "text": "Ancient arrogance burns in its slit-pupiled eyes as it regards you as prey." },
+      { "id": "dem_d02", "tags": ["draconic"], "text": "A deep sub-vocal rumble vibrates in your chest before it strikes." },
+      { "id": "dem_d03", "tags": ["draconic"], "text": "It coils back smoothly, proud, lethal, and utterly merciless." },
+      { "id": "dem_q01", "tags": ["quantum_caster"], "text": "Calm, arrogant, and lethal, it prepares to unmake you with the Wyrd Arts." },
+      { "id": "dem_q02", "tags": ["quantum_caster"], "text": "A cold half-smile crosses its face as arcane probability bends to its will." },
+      { "id": "dem_q03", "tags": ["quantum_caster"], "text": "Its fingers knit an intricate pattern in the air, poised to unleash ruin." },
+      { "id": "dem_m01", "tags": ["monstrous_hybrid"], "text": "A wicked, predatory smile parts its lips as it anticipates the kill." },
+      { "id": "dem_m02", "tags": ["monstrous_hybrid"], "text": "Crouching slightly, it watches for the smallest opening in your defense." },
+      { "id": "dem_a01", "tags": ["armed"], "text": "It tests the balance of its weapon with a sharp flick of the wrist." },
+      { "id": "dem_a02", "tags": ["armed"], "text": "Steel tilts forward into an aggressive guard—this fight begins now." },
+      { "id": "dem_st01", "tags": ["stone"], "text": "Carved features lock into a fiendish grimace as it lunges." },
+      { "id": "dem_sh01", "tags": ["shifting"], "text": "Its shifting eyes study your posture as if preparing to wear it." }
+    ]
+  }
+}

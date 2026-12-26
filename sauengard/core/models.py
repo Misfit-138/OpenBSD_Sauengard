@@ -575,6 +575,7 @@ class PlayerState:
 
     # Story & discovery tracking
     discovered_interactives: list[str] = field(default_factory=list)
+    encountered_monsters: list[str] = field(default_factory=list)  # canonical monster IDs already met this run
     cleared_rooms: dict[str, list[int]] = field(default_factory=dict)  # floor_key -> list of room IDs
     explored_tiles: dict[str, list[list[int]]] = field(default_factory=dict)  # floor_key -> [[x, y], ...]
     boss_hint_1: bool = False
@@ -903,6 +904,7 @@ class PlayerState:
             "first_descent_done": self.first_descent_done,
             "steps_since_wandering_check": self.steps_since_wandering_check,
             "discovered_interactives": list(self.discovered_interactives),
+            "encountered_monsters": list(self.encountered_monsters),
             "cleared_rooms": {k: list(v) for k, v in self.cleared_rooms.items()},
             "explored_tiles": {k: [list(pt) for pt in v] for k, v in self.explored_tiles.items()},
             "boss_hint_1": self.boss_hint_1,
@@ -925,6 +927,7 @@ class PlayerState:
         """Reconstruct a PlayerState from a JSON save dict."""
         d = dict(raw)
         d.pop("save_version", None)
+        d.setdefault("encountered_monsters", [])
         for slot in (
             "wielded_weapon", "armor", "shield", "boots",
             "cloak", "ring_of_reg", "ring_of_prot",

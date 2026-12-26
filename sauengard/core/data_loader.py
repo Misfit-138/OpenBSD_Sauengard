@@ -41,6 +41,7 @@ class GameData:
     spells_data: dict[str, Any]
     biomes_data: dict[str, Any]
     lore_data: dict[str, Any]
+    encounter_phrases: dict[str, Any]
 
     @property
     def monsters(self) -> dict[str, dict[str, Any]]:
@@ -127,6 +128,7 @@ def load_game_data(root: Path | None = None, *, force_reload: bool = False) -> G
         spells_data=_read_json("spells.json"),
         biomes_data=_read_json("biomes.json"),
         lore_data=_read_json("lore_events.json"),
+        encounter_phrases=_read_json("encounter_phrases.json"),
     )
     if root is None:
         _CACHED_DATA = loaded

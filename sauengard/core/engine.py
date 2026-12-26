@@ -36,6 +36,7 @@ from sauengard.core.dungeon_gen import (
     describe_location,
     find_path_4way,
 )
+from sauengard.core.encounter_text import EncounterDescriptionGenerator
 from sauengard.core.events import (
     AudioEvent,
     CombatFxEvent,
@@ -96,6 +97,9 @@ class GameEngine:
         self.data: GameData = data or load_game_data()
         self.rng: DiceRoller = rng or DiceRoller()
         self.save_dir: Path | None = save_dir
+        self.encounter_text: EncounterDescriptionGenerator = EncounterDescriptionGenerator(
+            self.data.encounter_phrases
+        )
 
         self.mode: GameMode = GameMode.TITLE
         self.player: PlayerState | None = None
@@ -386,6 +390,7 @@ class GameEngine:
         self._post_prompt_queue.clear()
         self._perception_rolls.clear()
         self._pending_augment_points = 0
+        self.encounter_text.reset_history()
         self.log_history.clear()
 
         # Prepare Level 1 staircase start coordinates
@@ -414,6 +419,7 @@ class GameEngine:
         self._post_prompt_queue.clear()
         self._perception_rolls.clear()
         self._pending_augment_points = 0
+        self.encounter_text.reset_history()
         self.log_history.clear()
         self._load_current_floor()
 
@@ -1410,11 +1416,14 @@ class GameEngine:
         self.last_combat_summary.clear()
 
         ambush_line = f"The pursuing {m.display_name} catches up to you out of the darkness!"
+        intro_desc, _is_first = self.encounter_text.build_description(m, p, self.rng)
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
             LogEvent(f"ENCOUNTER: {m.display_name} (Challenge Lv {m.level}, AC {m.armor_class})!", "encounter"),
             LogEvent(ambush_line, "warning"),
         ]
-        self._present_encounter_intro(m, stealth_bonus=0, opening_note=ambush_line)
+        if intro_desc:
+            events.append(LogEvent(intro_desc, "lore"))
+        self._present_encounter_intro(m, stealth_bonus=0, opening_note=ambush_line, intro_text=intro_desc)
         return events
 
     def _find_triggered_guardian(self, floor: DungeonFloor, px: int, py: int) -> tuple[tuple[int, int], dict[str, Any]] | None:
@@ -2680,6 +2689,7 @@ class GameEngine:
         *,
         stealth_bonus: int = 0,
         opening_note: str = "",
+        intro_text: str | None = None,
     ) -> None:
         """Show Option A's crimson Main-Screen Encounter Card before initiative rolls."""
         assert self.player is not None
@@ -2708,7 +2718,7 @@ class GameEngine:
         body_parts: list[str] = []
         if opening_note:
             body_parts.append(opening_note)
-        intro_txt = (monster.introduction or "").strip()
+        intro_txt = (intro_text if intro_text is not None else (monster.introduction or "")).strip()
         if intro_txt:
             if body_parts:
                 body_parts.append("")
@@ -2744,6 +2754,52 @@ class GameEngine:
 
         self._set_prompt(prompt, _engage, return_mode=GameMode.COMBAT)
 
+    def _present_theft_sequence(
+        self,
+        monster: MonsterInstance,
+        intro_desc: str,
+        lunge_log: LogEvent,
+        vanish_logs: list[LogEvent],
+    ) -> None:
+        """Stage a 2-beat non-obscuring theft interaction:
+        Beat 1: Thieving monster's 3D sprite stands face-to-face with the hero on the map while lunging.
+        Beat 2: Monster vanishes from the tile cleanly; player reads what was stolen and presses Continue.
+        """
+        beat1_body = f"{intro_desc}\n\n{lunge_log.text}" if intro_desc else lunge_log.text
+        prompt_spot = PendingPrompt(
+            kind="theft_spotted",
+            title=f"THIEF AMBUSH: {monster.display_name}",
+            body=beat1_body,
+            options=[PromptOption("enter", "Continue")],
+            allow_cancel=False,
+            context={"dock": "bottom"},
+        )
+
+        def _on_spot_continue(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            # Beat 2: the thieving monster disappears from the map tile right before the player's eyes!
+            self.active_monster = None
+            self.last_combat_tile = None
+            vanish_body = "\n".join(lg.text for lg in vanish_logs) or f"The {monster.display_name} vanishes into the shadows!"
+            prompt_vanish = PendingPrompt(
+                kind="theft_vanished",
+                title=f"{monster.display_name} Vanishes!",
+                body=vanish_body,
+                options=[PromptOption("enter", "Continue")],
+                allow_cancel=False,
+                context={"dock": "bottom"},
+            )
+
+            def _on_vanish_continue(_c2: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                self._clear_prompt(GameMode.EXPLORING)
+                return []
+
+            self._set_prompt(prompt_vanish, _on_vanish_continue, return_mode=GameMode.EXPLORING)
+            evs: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("sfx", "evade", loop=False)]
+            evs.extend(vanish_logs)
+            return evs
+
+        self._set_prompt(prompt_spot, _on_spot_continue, return_mode=GameMode.EXPLORING)
+
     def _start_encounter(
         self,
         kind: str,
@@ -2771,31 +2827,59 @@ class GameEngine:
             else:
                 events.append(AudioEvent("music", "boss", loop=True))
 
+        # First-encounter preserves full original prose; repeat encounters generate concise + flavor text!
+        intro_desc, _is_first = self.encounter_text.build_description(monster, p, self.rng)
         events.append(LogEvent(f"ENCOUNTER: {monster.display_name} (Challenge Lv {monster.level}, AC {monster.armor_class})!", "encounter"))
-        if monster.introduction:
-            events.append(LogEvent(monster.introduction, "lore"))
+        if intro_desc:
+            events.append(LogEvent(intro_desc, "lore"))
 
-        # Pre-combat OSR reaction checks (friendly gift or pickpocket escape)
-        peaceful, react_logs = check_pre_combat_reaction(self.data, p, monster, self.rng)
-        events.extend(react_logs)
-        if peaceful:
-            if guardian_pos is not None:
-                self._mark_guardian_cleared(guardian_pos)
-            # Also show peaceful encounter outcomes cleanly in the main viewport!
-            self._queue_outcome_prompt(
-                f"Unexpected Encounter: {monster.display_name}",
-                [lg.text for lg in react_logs if isinstance(lg, LogEvent)],
-                kind="outcome",
-            )
-            return events
-
-        # Lock exploration, anchor monster tile cleanly, and show the Main-Screen Encounter Card
+        # Anchor the monster's 3D sprite on an adjacent walkable tile BEFORE pre-combat reactions
+        # so the player ALWAYS sees the creature (including thieving or friendly monsters!) face-to-face.
         self.active_monster = monster
         self.active_guardian_pos = guardian_pos
         self.active_guardian_bonus_chest = bonus_chest
         self.last_combat_tile = self._pick_combat_tile(guardian_pos)
         self.last_combat_summary.clear()
-        self._present_encounter_intro(monster, stealth_bonus=stealth_bonus)
+
+        # Pre-combat OSR reaction checks (friendly gift or pickpocket escape)
+        peaceful, react_logs = check_pre_combat_reaction(self.data, p, monster, self.rng)
+        if peaceful:
+            if guardian_pos is not None:
+                self._mark_guardian_cleared(guardian_pos)
+            self.active_guardian_pos = None
+            self.active_guardian_bonus_chest = False
+
+            log_items = [lg for lg in react_logs if isinstance(lg, LogEvent)]
+            is_theft = any("lunges for your gear" in lg.text for lg in log_items)
+            if is_theft and log_items:
+                # Beat 1 logs the lunge right away; Beat 2 vanishes the sprite & logs what was stolen!
+                events.append(log_items[0])
+                self._present_theft_sequence(monster, intro_desc, log_items[0], log_items[1:])
+                return events
+
+            # Friendly peaceful reaction: show non-obscuring bottom banner while creature stands in view!
+            events.extend(react_logs)
+            friendly_body = "\n".join(lg.text for lg in log_items)
+            prompt_peace = PendingPrompt(
+                kind="peaceful_reaction",
+                title=f"Unexpected Encounter: {monster.display_name}",
+                body=friendly_body,
+                options=[PromptOption("enter", "Continue")],
+                allow_cancel=False,
+                context={"dock": "bottom"},
+            )
+
+            def _clear_peaceful(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                self.active_monster = None
+                self.last_combat_tile = None
+                self._clear_prompt(GameMode.EXPLORING)
+                return []
+
+            self._set_prompt(prompt_peace, _clear_peaceful, return_mode=GameMode.EXPLORING)
+            return events
+
+        # Standard hostile encounter: show the Main-Screen Encounter Card before initiative rolls
+        self._present_encounter_intro(monster, stealth_bonus=stealth_bonus, intro_text=intro_desc)
         return events
 
     def _pick_combat_tile(self, guardian_pos: tuple[int, int] | None) -> tuple[int, int]:
@@ -3105,7 +3189,7 @@ class GameEngine:
         prompt = PendingPrompt(
             kind="equip_sub",
             title="Treasure Found!",
-            body=f"You discovered {item.a_an} {item.summary()}!\nCurrently equipped: {cur.summary()}\nEquip it now?",
+            body=f"You have discovered {item.a_an} {item.summary()}!\nCurrently equipped: {cur.summary()}\nEquip it now?",
             options=[
                 PromptOption("e", f"Equip {item.name}"),
                 PromptOption("k", "Keep current loadout (stow in pack)"),

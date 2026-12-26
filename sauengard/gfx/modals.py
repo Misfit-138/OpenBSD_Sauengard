@@ -441,8 +441,9 @@ class ModalRenderer:
         self.buttons.clear()
 
         ctx = prompt.context or {}
+        is_bottom_dock = (ctx.get("dock") == "bottom")
         backdrop_id = ctx.get("backdrop")
-        if not backdrop_id:
+        if not backdrop_id and not is_bottom_dock:
             if prompt.kind.startswith("tavern"):
                 backdrop_id = "tavern"
             elif prompt.kind.startswith("blacksmith"):
@@ -458,19 +459,23 @@ class ModalRenderer:
             scrim = pygame.Surface(viewport.size, pygame.SRCALPHA)
             scrim.fill((8, 6, 11, 24))
             surface.blit(scrim, viewport.topleft)
-        else:
+        elif not is_bottom_dock:
             # Dim ONLY the dungeon viewport — Hero Sheet & Chronicle Log stay crystal clear!
+            # (Bottom-docked prompts intentionally skip dimming so Hero + Monster tokens stay 100% bright & uncovered!)
             dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
             dim.fill((0, 0, 0, 155))
             surface.blit(dim, viewport.topleft)
 
         is_death = (prompt.kind == "death_save")
         is_encounter = (prompt.kind == "encounter_intro")
-        is_crimson = is_death or is_encounter
-        box_w = min(740 if has_scene_bg else 680, viewport.width - 36)
+        is_theft = prompt.kind in ("theft_spotted", "theft_vanished")
+        is_crimson = is_death or is_encounter or is_theft
+        box_w = (viewport.width - 28) if is_bottom_dock else min(740 if has_scene_bg else 680, viewport.width - 36)
 
         n_opts = len(prompt.options)
-        if n_opts >= 9:
+        if is_bottom_dock:
+            btn_h, gap = 34, 5
+        elif n_opts >= 9:
             btn_h, gap = 28, 4
         elif n_opts >= 7:
             btn_h, gap = 31, 5
@@ -480,20 +485,23 @@ class ModalRenderer:
             btn_h, gap = 39, 7
 
         options_block = max(1, n_opts) * (btn_h + gap) - gap
-        max_box_h = viewport.height - 28
+        max_box_h = min(225, viewport.height // 3 + 22) if is_bottom_dock else (viewport.height - 28)
         # Compute how much vertical space remains for the portrait + prose above the option buttons
-        max_header_h = max(124, max_box_h - 100 - options_block)
+        max_header_h = max(64 if is_bottom_dock else 124, max_box_h - 100 - options_block)
 
-        if has_scene_bg:
+        if is_bottom_dock:
+            art = None
+        elif has_scene_bg:
             target_port_h = min(275 if n_opts <= 5 else 228, max_header_h)
             target_port_w = max(108, int(target_port_h * 0.75))
+            art = self.assets.get_artwork(prompt.portrait, target_port_w, target_port_h) if prompt.portrait else None
         else:
             target_port_h = min(215, max_header_h)
             target_port_w = max(108, int(target_port_h * 0.77))
+            art = self.assets.get_artwork(prompt.portrait, target_port_w, target_port_h) if prompt.portrait else None
 
-        art = self.assets.get_artwork(prompt.portrait, target_port_w, target_port_h) if prompt.portrait else None
         text_w = box_w - 48 - ((art.get_width() + 20) if art is not None else 0)
-        max_body = 12 if n_opts <= 3 else (9 if n_opts <= 6 else 6)
+        max_body = 5 if is_bottom_dock else (12 if n_opts <= 3 else (9 if n_opts <= 6 else 6))
         body_lines = wrap_text(prompt.body, self.fonts.body, text_w)[:max_body]
 
         enc_stats = str(ctx.get("stats_line", "")) if is_encounter else ""
@@ -502,21 +510,26 @@ class ModalRenderer:
 
         header_block = max(
             (art.get_height() + 8) if art is not None else 0,
-            len(body_lines) * 23 + enc_extra_h + (112 if is_death else 14),
+            len(body_lines) * (21 if is_bottom_dock else 23) + enc_extra_h + (112 if is_death else (8 if is_bottom_dock else 14)),
         )
-        box_h = min(max_box_h, max(240, 74 + header_block + options_block + 24))
+        min_box_h = 124 if is_bottom_dock else 240
+        box_h = min(max_box_h, max(min_box_h, (66 if is_bottom_dock else 74) + header_block + options_block + 18))
 
-        # Anchor slightly lower on interior scenes so the upper rafters, hearth, or forge glow visibly above!
-        box_y = viewport.centery - box_h // 2
-        if has_scene_bg and (viewport.height - box_h) > 64:
-            box_y = min(viewport.bottom - box_h - 16, box_y + min(34, (viewport.height - box_h) // 4))
+        if is_bottom_dock:
+            # Dock cleanly along the bottom edge of the viewport so the Hero & Monster tokens stay 100% unobstructed!
+            box_y = viewport.bottom - box_h - 10
+        else:
+            # Anchor slightly lower on interior scenes so the upper rafters, hearth, or forge glow visibly above!
+            box_y = viewport.centery - box_h // 2
+            if has_scene_bg and (viewport.height - box_h) > 64:
+                box_y = min(viewport.bottom - box_h - 16, box_y + min(34, (viewport.height - box_h) // 4))
         box = pygame.Rect(viewport.centerx - box_w // 2, box_y, box_w, box_h)
         border = BLOOD_BRIGHT if is_crimson else BORDER_GOLD
 
-        if has_scene_bg:
-            # Translucent grimdark parchment-slate card so the medieval room remains clearly visible around it
+        if has_scene_bg or is_bottom_dock:
+            # Translucent grimdark parchment-slate card
             glass = pygame.Surface(box.size, pygame.SRCALPHA)
-            glass.fill((13, 10, 16, 198))
+            glass.fill((22, 12, 16, 224) if is_theft else (13, 10, 16, 218 if is_bottom_dock else 198))
             surface.blit(glass, box.topleft)
             pygame.draw.rect(surface, border, box, 2, border_radius=4)
             pygame.draw.rect(surface, (44, 34, 24), box.inflate(-6, -6), 1, border_radius=3)

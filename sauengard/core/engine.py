@@ -832,7 +832,10 @@ class GameEngine:
                 p.protection_effect_uses = 0
                 p.protection_effect_value = 0
                 self._show_tavern_menu(status_note="You sleep deeply upstairs. HP, Quantum Units, and health fully restored!")
-                return [LogEvent("You sleep deeply at the Slumbering Bear. HP, Quantum Units, and health fully restored!", "heal")]
+                return [
+                    AudioEvent("sfx", "gold_coins", loop=False),
+                    LogEvent("You sleep deeply at the Slumbering Bear. HP, Quantum Units, and health fully restored!", "heal"),
+                ]
             if choice == "t":
                 return self._show_bar_conversation("jenna")
             if choice == "b":
@@ -1046,6 +1049,7 @@ class GameEngine:
                 say = self._merchant_quip("lucino", "liquidate", "Pleasure doing business with ya'.")
                 self._show_blacksmith_root(quip=say)
                 return [
+                    AudioEvent("sfx", "gold_coins", loop=False),
                     LogEvent(f"Liquidated {count} pack items for {earned} GP!", "loot"),
                     LogEvent(f"Lucino: \"{say}\"", "info"),
                 ]
@@ -1106,6 +1110,7 @@ class GameEngine:
                     say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
                     self._show_blacksmith_sell(quip=say)
                     return [
+                        AudioEvent("sfx", "gold_coins", loop=False),
                         LogEvent(f"Sold {sold.name} to Lucino for {sold.sell_price} GP.", "loot"),
                         LogEvent(f"Lucino: \"{say}\"", "info"),
                     ]
@@ -1166,6 +1171,7 @@ class GameEngine:
                     say = self._merchant_quip("lucino", "buy", "Pleasure doing business with ya'.")
                     self._show_blacksmith_buy(category, quip=say)
                     return [
+                        AudioEvent("sfx", "gold_coins", loop=False),
                         LogEvent(f"Purchased {it.name} for {it.buy_price} GP (placed in pack).", "loot"),
                         LogEvent(f"Lucino: \"{say}\"", "info"),
                     ]
@@ -1229,6 +1235,7 @@ class GameEngine:
                     say = self._merchant_quip("jahns", "buy", "Pleasure doing business with ya'!")
                     self._show_chemist_menu(quip=say)
                     return [
+                        AudioEvent("sfx", "gold_coins", loop=False),
                         LogEvent(f"Bought {it.name} for {it.buy_price} GP.", "loot"),
                         LogEvent(f"Jahns: \"{say}\"", "info"),
                     ]
@@ -1277,6 +1284,7 @@ class GameEngine:
                     say = self._merchant_quip("jahns", "sell", "Pleasure doing business with ya'!")
                     self._show_chemist_sell(quip=say)
                     return [
+                        AudioEvent("sfx", "gold_coins", loop=False),
                         LogEvent(f"Sold {it.name} for {it.sell_price} GP.", "loot"),
                         LogEvent(f"Jahns: \"{say}\"", "info"),
                     ]
@@ -2257,6 +2265,7 @@ class GameEngine:
         claim_line = f"You open the {label} and claim {gold} GP!"
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
             AudioEvent("sfx", "chest_open", loop=False),
+            AudioEvent("sfx", "gold_coins", loop=False),
             LogEvent(claim_line, "loot"),
         ]
 
@@ -2462,7 +2471,7 @@ class GameEngine:
                     p.gold += gp
                     msg = f"You deftly lift {gp} GP from the altar without waking its ward!"
                     self._queue_outcome_prompt("Altar Offerings Claimed", [msg], kind="outcome")
-                    return [LogEvent(msg, "loot")]
+                    return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
                 return [LogEvent("The altar shrieks—an Undead Prophet rises to punish your greed!", "warning")] + self._start_encounter("prophet")
             if choice == "d":
                 if self.rng.d20() + p.strength_modifier > 15:
@@ -2540,7 +2549,7 @@ class GameEngine:
                     p.gold += gp
                     msg = f"You pry loose precious gems worth {gp} GP!"
                     self._queue_outcome_prompt("Throne Gems Claimed", [msg], kind="outcome")
-                    return [LogEvent(msg, "loot")]
+                    return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
                 return [LogEvent("A spectral sovereign rises to defend its throne!", "warning")] + self._start_encounter("king")
             if choice == "r":
                 if self.rng.d20() + p.wisdom_modifier <= 15:

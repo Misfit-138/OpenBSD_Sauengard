@@ -569,7 +569,7 @@ class SauengardApp:
             self.modals.cutscene_reached_bottom = True
 
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
-        # 0. When the full-screen Fiend Folio is open, only its own buttons are clickable
+        # 0. When the full-screen Bestiary is open, only its own buttons are clickable
         if self.modals.bestiary_open:
             m_btn = self.modals.button_at(pos)
             if m_btn is not None:
@@ -765,7 +765,7 @@ class SauengardApp:
             self.toggle_fullscreen()
             return
 
-        # Illustrated Fiend Folio keyboard navigation (works cleanly from Title, Town, & ESC Menu!)
+        # Bestiary keyboard navigation (works cleanly from Title, Town, & ESC Menu!)
         if self.modals.bestiary_open:
             page_step = max(4, self.modals.bestiary_list_visible_rows - 1)
             if ev.key == pygame.K_ESCAPE:

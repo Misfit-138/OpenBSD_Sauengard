@@ -1,4 +1,4 @@
-"""Pure, zero-I/O Fiend Folio Bestiary builder for Sauengard.
+"""Pure, zero-I/O Bestiary builder for Sauengard.
 
 Dynamically inspects every monster in `data/monsters.json` (plus optional
 supplemental field notes from `data/bestiary_notes.json`), computes exact
@@ -7,7 +7,7 @@ tiers and encounter SFX cues, and orders the entire bestiary strictly from
 weakest to strongest.
 
 Adding a new monster to `data/monsters.json` automatically inserts it in the
-correct power-ranked position in the Fiend Folio without touching any code.
+correct power-ranked position in the Bestiary without touching any code.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ class StatRange:
 
 @dataclass(frozen=True)
 class BestiaryEntry:
-    """Complete read-only Fiend Folio record for a single monster species."""
+    """Complete read-only Bestiary record for a single monster species."""
 
     rank: int
     id: str
@@ -143,7 +143,7 @@ def _pursuit_tier_label(
     wis_range: StatRange,
     rules: dict[str, Any],
 ) -> str:
-    """Mirror GameEngine._pursuit_tier cleanly for Fiend Folio display."""
+    """Mirror GameEngine._pursuit_tier cleanly for Bestiary display."""
     if is_boss:
         return "Stationary Boss (Never Pursues)"
     pcfg = rules.get("osr_pursuit", {})
@@ -200,7 +200,7 @@ def _lookup_field_notes(
 
 
 def build_bestiary(data: GameData) -> list[BestiaryEntry]:
-    """Build the complete Fiend Folio catalog ordered strictly weakest -> strongest."""
+    """Build the complete Bestiary catalog ordered strictly weakest -> strongest."""
     raw_entries: list[tuple[tuple[float, float, float, float, str], dict[str, Any]]] = []
 
     for mid, spec in data.monsters.items():
@@ -308,7 +308,7 @@ def filter_bestiary(
     filter_id: str,
     slain_counts: Mapping[str, int] | None = None,
 ) -> list[BestiaryEntry]:
-    """Filter ranked Fiend Folio entries by tier, boss status, or slain count."""
+    """Filter ranked Bestiary entries by tier, boss status, or slain count."""
     if filter_id == "lv1_4":
         return [e for e in entries if 1 <= e.level <= 4]
     if filter_id == "lv5_9":

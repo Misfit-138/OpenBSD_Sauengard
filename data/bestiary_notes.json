@@ -1,5 +1,5 @@
 {
-  "_notes": "Grimdark Fiend Folio field notes for Sauengard's Bestiary. Every entry supplements (never replaces) the canon introduction in data/monsters.json. Add entries keyed by monster ID to expand lore for new monsters.",
+  "_notes": "Grimdark Bestiary field notes for Sauengard. Add entries keyed by monster ID to expand lore for new monsters.",
   "archetype_fallbacks": {
     "undead": {
       "habitat": "Crypts, Ossuaries, & Cursed Vaults",
@@ -446,7 +446,7 @@
     "AncientDragon": {
       "habitat": "Primordial Hoards Near the Abyss",
       "ecology": "A living cataclysm older than the foundations of Fieldenberg itself. Scarred by forgotten wars and swollen with centuries of Quantum exposure, it views mortals as fleeting sparks.",
-      "tactics": "245 HP and AC 23—among the toughest beasts ever recorded in the Fiend Folio. Bring endgame +3 gear, allies, and every buff you own."
+      "tactics": "245 HP and AC 23—among the toughest beasts ever recorded in the Bestiary. Bring endgame +3 gear, allies, and every buff you own."
     },
     "CrimsonGhost": {
       "habitat": "The Twentieth Depth — Threshold of Doom",

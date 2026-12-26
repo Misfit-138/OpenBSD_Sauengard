@@ -62,7 +62,7 @@ class ModalRenderer:
         self.hovered_spell_desc: str = ""
         self.system_menu_open: bool = False
 
-        # Illustrated Fiend Folio Bestiary state
+        # Illustrated Bestiary state
         self.bestiary_open: bool = False
         self.bestiary_filter: str = "all"
         self.bestiary_selected_id: str = ""
@@ -108,7 +108,7 @@ class ModalRenderer:
         return None
 
     def get_bestiary_entries(self, engine: GameEngine) -> list[BestiaryEntry]:
-        """Return cached weakest-to-strongest Fiend Folio entries for engine.data."""
+        """Return cached weakest-to-strongest Bestiary entries for engine.data."""
         src_id = id(engine.data)
         if self._bestiary_cache is None or self._bestiary_cache_source_id != src_id:
             self._bestiary_cache = build_bestiary(engine.data)
@@ -116,7 +116,7 @@ class ModalRenderer:
         return self._bestiary_cache
 
     def get_filtered_bestiary(self, engine: GameEngine) -> list[BestiaryEntry]:
-        """Return currently filtered Fiend Folio entries, falling back if Slain is unavailable."""
+        """Return currently filtered Bestiary entries, falling back if Slain is unavailable."""
         all_entries = self.get_bestiary_entries(engine)
         slain = engine.player.slain_counts if engine.player is not None else None
         if self.bestiary_filter == "slain" and engine.player is None:
@@ -136,7 +136,7 @@ class ModalRenderer:
         return filtered[0]
 
     def open_bestiary(self, engine: GameEngine) -> None:
-        """Open the illustrated Fiend Folio, defaulting selection to the first entry."""
+        """Open the illustrated Bestiary, defaulting selection to the first entry."""
         self.bestiary_open = True
         if self.bestiary_filter == "slain" and engine.player is None:
             self.bestiary_filter = "all"
@@ -147,7 +147,7 @@ class ModalRenderer:
             self.bestiary_lore_scroll = 0
 
     def set_bestiary_filter(self, filter_id: str, engine: GameEngine) -> None:
-        """Switch the active Fiend Folio filter tab and reset scroll cleanly."""
+        """Switch the active Bestiary filter tab and reset scroll cleanly."""
         self.bestiary_filter = filter_id
         self.bestiary_list_scroll = 0
         self.bestiary_lore_scroll = 0
@@ -156,7 +156,7 @@ class ModalRenderer:
             self.bestiary_selected_id = filtered[0].id
 
     def select_bestiary_monster(self, monster_id: str) -> None:
-        """Select a monster in the Fiend Folio and reset the lore pane scroll."""
+        """Select a monster in the Bestiary and reset the lore pane scroll."""
         if monster_id != self.bestiary_selected_id:
             self.bestiary_selected_id = monster_id
             self.bestiary_lore_scroll = 0
@@ -224,7 +224,7 @@ class ModalRenderer:
             shade.fill((8, 6, 10, 170))
             surface.blit(shade, (0, 0))
 
-        # Top-right Title controls: [FIEND FOLIO] [M MUTE] [F11 FULL/WIN] [QUIT]
+        # Top-right Title controls: [BESTIARY] [M MUTE] [F11 FULL/WIN] [QUIT]
         quit_btn = UIButton(pygame.Rect(w - 104, 14, 90, 32), "quit_app", "QUIT", accent=BLOOD_BRIGHT)
         fs_btn = UIButton(
             pygame.Rect(w - 216, 14, 104, 32),
@@ -240,13 +240,13 @@ class ModalRenderer:
             hotkey="M",
             accent=BLOOD_BRIGHT if muted else BORDER_IRON,
         )
-        folio_btn = UIButton(
-            pygame.Rect(w - 494, 14, 148, 32),
+        bestiary_btn = UIButton(
+            pygame.Rect(w - 472, 14, 126, 32),
             "open_bestiary",
-            "FIEND FOLIO",
+            "BESTIARY",
             accent=BORDER_GOLD,
         )
-        for btn in (folio_btn, mute_btn, fs_btn, quit_btn):
+        for btn in (bestiary_btn, mute_btn, fs_btn, quit_btn):
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
 
@@ -436,7 +436,7 @@ class ModalRenderer:
             ("town:b", "Lucino's Blacksmith", "B", BORDER_IRON),
             ("town:c", "Jahns — Quantum Chemist", "C", QUANTUM_BRIGHT),
             ("town:i", "Manage Equipment & Pack", "I", BORDER_IRON),
-            ("open_bestiary", "Fiend Folio (Bestiary)", "F", (196, 146, 76)),
+            ("open_bestiary", "Bestiary", "F", (196, 146, 76)),
             ("town:s", "Save Character", "S", (110, 185, 220)),
         ]
         y = panel.y + 108
@@ -1015,7 +1015,7 @@ class ModalRenderer:
         fs_lbl = "Switch to Windowed Mode" if fullscreen else "Switch to Fullscreen"
         specs = [
             ("close_system_menu", "Resume Expedition", "Esc", True, BORDER_GOLD),
-            ("open_bestiary", "Fiend Folio (Bestiary)", "B", True, (196, 146, 76)),
+            ("open_bestiary", "Bestiary", "B", True, (196, 146, 76)),
             ("toggle_fullscreen", fs_lbl, "F11", True, BORDER_IRON),
             (
                 "menu_save_title",
@@ -1053,7 +1053,7 @@ class ModalRenderer:
             y += btn_h + gap
 
     # -----------------------------------------------------------------------
-    # 7. The Fiend Folio — Illustrated Bestiary of Sauengard
+    # 7. The Bestiary of Sauengard
     # -----------------------------------------------------------------------
 
     @staticmethod
@@ -1091,7 +1091,7 @@ class ModalRenderer:
         engine: GameEngine,
         mouse_pos: tuple[int, int],
     ) -> None:
-        """Render the full-screen illustrated Two-Page Fiend Folio Bestiary."""
+        """Render the full-screen illustrated Two-Page Bestiary of Sauengard."""
         self.buttons.clear()
         w, h = surface.get_size()
 
@@ -1117,7 +1117,7 @@ class ModalRenderer:
         inner_r = folio.right - 56
         hdr_y = folio.y + 42
 
-        title_str = "THE FIEND FOLIO"
+        title_str = "THE BESTIARY"
         draw_text_shadow(surface, self.fonts.title, title_str, TEXT_GOLD, (inner_l, hdr_y))
         tw = self.fonts.title.size(title_str)[0]
         # Crimson heraldic diamond beside title
@@ -1128,7 +1128,7 @@ class ModalRenderer:
             pygame.draw.polygon(surface, (148, 28, 38), dia)
             pygame.draw.polygon(surface, BORDER_GOLD, dia, 1)
 
-        sub_parts = [f"Bestiary of Sauengard  ({len(all_entries)} Denizens, Weakest to Strongest)"]
+        sub_parts = [f"Denizens of Sauengard  ({len(all_entries)} Creatures, Weakest to Strongest)"]
         if engine.player is not None:
             sub_parts.append(f"Slain: {total_slain} ({species_slain}/{len(all_entries)} Species)")
         sub_txt = "   |   ".join(sub_parts)
@@ -1311,7 +1311,7 @@ class ModalRenderer:
         hint_surf = self.fonts.micro.render("Up/Down or Wheel: Browse  |  C: Cry  |  Esc: Close", True, TEXT_MUTED)
         surface.blit(hint_surf, (left_page.x + 10, left_page.bottom - 18))
 
-        # ---- RIGHT PAGE: Specimen Plate, Full Stat Ranges, & Enriched Lore ----
+        # ---- RIGHT PAGE: Specimen Plate, Full Stat Ranges, & Field Notes ----
         if selected is None:
             self.bestiary_lore_rect = pygame.Rect(0, 0, 0, 0)
             self.bestiary_lore_max_scroll = 0
@@ -1470,7 +1470,7 @@ class ModalRenderer:
             cur_y += 21
 
         cur_y += 3
-        # ---- Scrollable Lore & Fiend Folio Field Notes Pane ----
+        # ---- Scrollable Bestiary Field Notes Pane (Habitat, Ecology, Tactics) ----
         lore_box = pygame.Rect(rx, cur_y, rw, max(92, right_page.bottom - 12 - cur_y))
         self.bestiary_lore_rect = lore_box
         pygame.draw.rect(surface, PANEL_INNER, lore_box, border_radius=5)
@@ -1492,8 +1492,7 @@ class ModalRenderer:
             lore_lines.append((f"HABITAT:  {selected.habitat}", TEXT_GOLD, True))
         if len(selected.armor_name) > 13:
             lore_lines.append((f"DEFENSE:  {selected.armor_name.title()}", TEXT_SOFT, False))
-        _add_section("CHRONICLE DESCRIPTION", selected.canon_lore, (226, 178, 112), TEXT_BONE)
-        _add_section("FIEND FOLIO ECOLOGY", selected.ecology, QUANTUM_BRIGHT, TEXT_SOFT)
+        _add_section("ECOLOGY & LORE", selected.ecology, QUANTUM_BRIGHT, TEXT_BONE)
         _add_section("COMBAT & TACTICS", selected.tactics, BLOOD_BRIGHT, TEXT_SOFT)
 
         line_h = self.fonts.small.get_height() + 4

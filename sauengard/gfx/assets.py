@@ -538,8 +538,12 @@ class AssetManager:
     # Towering monsters scaled taller than the 6-foot hero (e.g. Crimson Ghost ~11 ft tall = 1.85x tile height!)
     MONSTER_HEIGHT_SCALE: dict[str, float] = {
         "crimson_ghost": 1.85,
+        "queen_jannbrielle": 1.42,
+        "specter_king": 1.30,
+        "morbid_king": 1.28,
         "half_ogre": 1.26,
         "minotaur": 1.24,
+        "harpy": 1.14,
         "bugbear": 1.12,
         "gnoll": 0.84,
     }
@@ -618,11 +622,15 @@ def pick_monster_sprite_key(
             return "wyvern_green"
         return "wyvern_black"
 
-    # Undead Skeletons & Skeletal Royalty
-    if "skeletonking" in s or "skeleton king" in s or "morbidking" in s or "morbid king" in s:
+    # Undead Kings & Prophets (each with its own bespoke grimdark 3D sprite!)
+    if "morbidking" in s or "morbid king" in s:
+        return "morbid_king"
+    if "skeletonking" in s or "skeleton king" in s:
         return "skeleton_king"
     if "skeletalprophet" in s or "skeletal prophet" in s:
         return "skeleton_mage"
+    if "zombieprophet" in s or "zombie prophet" in s:
+        return "zombie_prophet"
     if "skeleton" in s or "skeletal" in s:
         return "skeleton"
 
@@ -630,11 +638,19 @@ def pick_monster_sprite_key(
     if "crimsonghost" in s or "crimson ghost" in s:
         return "crimson_ghost"
 
-    # Spectral Undead & Living Shadows (Shadow has its own dark shadow token, separate from Cultist!)
+    # Spectral Undead & Living Shadows (distinct Specter, Specter King, Wraith, & Shadow!)
     if "shadow" in s:
         return "shadow"
-    if any(k in s for k in ("wraith", "specter", "ghost")):
+    if "specterking" in s or "specter king" in s:
+        return "specter_king"
+    if "specter" in s:
+        return "specter"
+    if any(k in s for k in ("wraith", "ghost")):
         return "wraith"
+
+    # Shapeshifters (Doppelganger & Berserk Doppelganger)
+    if "doppelganger" in s:
+        return "doppelganger"
 
     # Rotting Undead (Zombies, Ghouls, Mummies, Corpsegrinders)
     if "zombie" in s:
@@ -654,8 +670,10 @@ def pick_monster_sprite_key(
     if "minotaur" in s:
         return "minotaur"
 
-    # Stone Gargoyles & Winged Harpies
-    if any(k in s for k in ("gargoyle", "harpy")):
+    # Winged Harpies vs Stone Gargoyles
+    if "harpy" in s:
+        return "harpy"
+    if "gargoyle" in s:
         return "gargoyle"
 
     # Gnolls & Orcs

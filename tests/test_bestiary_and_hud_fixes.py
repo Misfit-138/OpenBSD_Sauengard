@@ -1,5 +1,5 @@
 """Tests for Deaf One non-exit prose, HUD Studded Leather & PROT +N fixes,
-per-monster slain_counts persistence, and the illustrated Fiend Folio Bestiary.
+per-monster slain_counts persistence, and the illustrated Bestiary.
 """
 
 from __future__ import annotations
@@ -144,7 +144,7 @@ def test_slain_counts_increments_on_victory_and_persists_in_save(tmp_path: Path)
 
 
 # ---------------------------------------------------------------------------
-# 4. Fiend Folio Bestiary Core (Weakest -> Strongest, Field Notes, Filters)
+# 4. Bestiary Core (Weakest -> Strongest, Field Notes, Filters)
 # ---------------------------------------------------------------------------
 
 
@@ -163,15 +163,15 @@ def test_bestiary_catalog_ordering_notes_and_filters() -> None:
     levels = [e.level for e in entries]
     assert levels == sorted(levels)
 
-    # Every monster has valid stat ranges, canon lore, field notes, and encounter SFX
+    # Every monster has valid stat ranges, field notes, and encounter SFX (and zero "Fiend Folio" wording)
     for e in entries:
         assert e.hp_range.low >= 1 and e.hp_range.low <= e.hp_range.high
         assert e.ac_range.low <= e.ac_range.high
         assert e.str_range.low <= e.str_range.high
-        assert e.canon_lore, f"Missing canon_lore for {e.id}"
         assert e.habitat, f"Missing habitat for {e.id}"
         assert e.ecology, f"Missing ecology for {e.id}"
         assert e.tactics, f"Missing tactics for {e.id}"
+        assert "fiend folio" not in (e.habitat + e.ecology + e.tactics).lower()
         assert e.encounter_sfx.startswith("enc_")
         assert "\u2026" not in e.canon_lore
 
@@ -189,24 +189,46 @@ def test_bestiary_catalog_ordering_notes_and_filters() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 5. Headless Fiend Folio UI Across Title Screen, Town Hub, & ESC Menu
+# 5. Headless Bestiary UI Across Title Screen, Town Hub, & ESC Menu
 # ---------------------------------------------------------------------------
 
 
-def test_fiend_folio_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sauengard.gfx.assets import pick_monster_sprite_key
+
+    # Ensure zero "Fiend Folio" references and zero "CHRONICLE DESCRIPTION" in Bestiary UI
+    root = Path(__file__).resolve().parents[1]
+    modals_src = (root / "sauengard" / "gfx" / "modals.py").read_text(encoding="utf-8")
+    assert "fiend folio" not in modals_src.lower()
+    assert "CHRONICLE DESCRIPTION" not in modals_src
+
+    # Verify Wave 3A + Queen Jannbrielle dedicated sprite routing & files exist
+    expected_sprites = {
+        "MorbidKing": "morbid_king",
+        "ZombieProphet": "zombie_prophet",
+        "Doppelganger": "doppelganger",
+        "BerserkDoppelganger": "doppelganger",
+        "Specter": "specter",
+        "SpecterKing": "specter_king",
+        "Harpy": "harpy",
+        "WickedQueenJannbrielle": "queen_jannbrielle",
+    }
+    for mid, skey in expected_sprites.items():
+        assert pick_monster_sprite_key(mid) == skey
+
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     app = SauengardApp(width=1280, height=760)
     try:
-        # 1) Title Screen: FIEND FOLIO button exists & opens cleanly; typing in Folio doesn't pollute name_input
+        # 1) Title Screen: BESTIARY button exists & opens cleanly; typing in Bestiary doesn't pollute name_input
         app.render_frame()
-        assert any(b.action_id == "open_bestiary" for b in app.modals.buttons)
+        assert any(b.action_id == "open_bestiary" and b.label == "BESTIARY" for b in app.modals.buttons)
         app._dispatch_button("open_bestiary")
         assert app.modals.bestiary_open is True
         app.render_frame()
         assert app.modals.selected_bestiary_entry(app.engine).id == "Gnoll"
 
-        # Keyboard navigation inside Fiend Folio (Down -> WingedKobold, End -> WickedQueenJannbrielle, C -> Cry)
+        # Keyboard navigation inside Bestiary (Down -> WingedKobold, End -> WickedQueenJannbrielle, C -> Cry)
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, unicode="", mod=0))
         assert app.modals.selected_bestiary_entry(app.engine).id == "WingedKobold"
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_END, unicode="", mod=0))
@@ -216,13 +238,13 @@ def test_fiend_folio_accessible_from_title_town_and_esc_menu(monkeypatch: pytest
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))
         assert app.modals.bestiary_open is False
 
-        # 2) Town of Fieldenberg Hub: [F] hotkey & button open Fiend Folio
+        # 2) Town of Fieldenberg Hub: [F] hotkey & button open Bestiary
         app.modals.name_input = "Kaelen"
         app._dispatch_button("start_default")
         app.engine.dismiss_cutscene()
         assert app.engine.mode == GameMode.TOWN
         app.render_frame()
-        assert any(b.action_id == "open_bestiary" for b in app.modals.buttons)
+        assert any(b.action_id == "open_bestiary" and b.label == "Bestiary" for b in app.modals.buttons)
 
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_f, unicode="f", mod=0))
         assert app.modals.bestiary_open is True
@@ -230,22 +252,26 @@ def test_fiend_folio_accessible_from_title_town_and_esc_menu(monkeypatch: pytest
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))
         assert app.modals.bestiary_open is False
 
-        # 3) ESC Expedition Menu in Dungeon: [B] hotkey & button open Fiend Folio
+        # 3) ESC Expedition Menu in Dungeon: [B] hotkey & button open Bestiary
         app._dispatch_button("town:d")
         if app.engine.mode == GameMode.CUTSCENE:
             app.engine.dismiss_cutscene()
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))
         assert app.modals.system_menu_open is True
         app.render_frame()
-        assert any(b.action_id == "open_bestiary" for b in app.modals.buttons)
+        assert any(b.action_id == "open_bestiary" and b.label == "Bestiary" for b in app.modals.buttons)
 
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_b, unicode="b", mod=0))
         assert app.modals.bestiary_open is True
         app.render_frame()
-        # Closing Fiend Folio returns cleanly to the Expedition Menu underneath
+        # Closing Bestiary returns cleanly to the Expedition Menu underneath
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))
         assert app.modals.bestiary_open is False
         assert app.modals.system_menu_open is True
+
+        # Verify gold_coins SFX is registered and exists on disk
+        assert "gold_coins" in app.data.rules["audio_tracks"]
+        assert (root / app.data.rules["audio_tracks"]["gold_coins"]).exists()
     finally:
         pygame.quit()
 

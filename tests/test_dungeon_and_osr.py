@@ -711,7 +711,8 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     assert pick_monster_sprite_key("WingedKobold") == "winged_kobold"
     assert pick_monster_sprite_key("Ghoul") == "ghoul"
     assert pick_monster_sprite_key("Gargoyle") == "gargoyle"
-    assert pick_monster_sprite_key("HalfOgre") == "giant_ogre"
+    assert pick_monster_sprite_key("HalfOgre") == "half_ogre"
+    assert pick_monster_sprite_key("Ogre") == "giant_ogre"
 
     # 10. Verify stocked guardians store exact monster_id so map sprite matches combat 100%
     for ginfo in f2.guardians.values():

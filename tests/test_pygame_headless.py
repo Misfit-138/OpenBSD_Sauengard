@@ -89,9 +89,20 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert (engine.player.x, engine.player.y) == (start_pos[0] - 1, start_pos[1])
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d"))
         assert (engine.player.x, engine.player.y) == start_pos
-        # Verify towering 11-ft Crimson Ghost sprite, Deaf One misty shadow (no bullseye), & Pry Gems
+        # Verify towering 11-ft Crimson Ghost sprite, Wave 1 monster sprites, Deaf One misty shadow, & Pry Gems
         cg_surf = app.assets.get_monster_sprite("crimson_ghost")
         assert cg_surf.get_height() >= int(app.assets.tile_size * 1.8), "Crimson Ghost must tower ~11 ft tall!"
+        from sauengard.gfx.assets import pick_monster_sprite_key
+        assert pick_monster_sprite_key("Kobold", "Kobold") == "kobold"
+        assert pick_monster_sprite_key("WingedKobold", "Winged Kobold") == "winged_kobold"
+        assert pick_monster_sprite_key("DarkElfUnderling", "Dark Elf Underling") == "dark_elf_underling"
+        assert pick_monster_sprite_key("Troglodyte", "Troglodyte") == "troglodyte"
+        assert pick_monster_sprite_key("Bugbear", "Bugbear") == "bugbear"
+        assert pick_monster_sprite_key("HalfOgre", "Half-Ogre") == "half_ogre"
+        for m_id in ("Kobold", "DarkElfUnderling", "Troglodyte", "Bugbear", "HalfOgre"):
+            assert app.assets.get_monster_sprite(m_id) is not None
+        assert app.assets.get_monster_sprite("HalfOgre").get_height() > app.assets.get_monster_sprite("Bugbear").get_height()
+        assert app.assets.get_monster_sprite("Bugbear").get_height() > app.assets.get_monster_sprite("Kobold").get_height()
         assert app.assets.get_prop("encounter_deaf_one_1") is app.assets.get_prop("shadow_unknown")
         engine._prompt_throne(1)
         assert engine.current_prompt is not None

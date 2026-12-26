@@ -521,6 +521,8 @@ class AssetManager:
     # Towering monsters scaled taller than the 6-foot hero (e.g. Crimson Ghost ~11 ft tall = 1.85x tile height!)
     MONSTER_HEIGHT_SCALE: dict[str, float] = {
         "crimson_ghost": 1.85,
+        "half_ogre": 1.26,
+        "bugbear": 1.12,
     }
 
     def get_monster_sprite(
@@ -643,23 +645,33 @@ def pick_monster_sprite_key(
     if "orc" in s:
         return "orc_warrior"
 
-    # Winged Kobolds (distinct reddish winged kobold!)
+    # Winged Kobolds (distinct reddish winged kobold!) vs olive-scaled Kobolds & Troglodytes
     if "wingedkobold" in s or "winged kobold" in s:
         return "winged_kobold"
+    if "kobold" in s:
+        return "kobold"
+    if "troglodyte" in s:
+        return "troglodyte"
 
-    # Hobgoblins & Bugbears (Elite Goblinoids) vs Goblins / Kobolds / Troglodytes
-    if any(k in s for k in ("hobgoblin", "bugbear")):
+    # Bugbears (bespoke furred bruiser), Hobgoblins (Elite Goblinoids), & Goblins
+    if "bugbear" in s:
+        return "bugbear"
+    if "hobgoblin" in s:
         return "goblin_elite"
-    if any(k in s for k in ("goblin", "kobold", "troglodyte")):
+    if "goblin" in s:
         return "goblin"
 
-    # Cult Fanatics (glowing aura cultist) vs Cultists, Manipulators, Quantum Casters & Dark Elves
+    # Dark Elf Underlings (sleek obsidian-leather skirmisher) vs Cult Fanatics & Cultists/Manipulators
+    if "underling" in s and ("darkelf" in s or "dark elf" in s):
+        return "dark_elf_underling"
     if "fanatic" in s:
         return "cult_fanatic"
     if any(k in s for k in ("cult", "manipulator", "quantum", "mentor", "darkelf", "dark elf", "diamondking", "diamond king")):
         return "cultist"
 
-    # Giants, Ogres, Trolls, Cyclopes & Behemoths
+    # Half-Ogres (towering barbarian-giant) vs Ogres, Giants, Trolls, Cyclopes & Behemoths
+    if "halfogre" in s or "half-ogre" in s or "half ogre" in s:
+        return "half_ogre"
     if any(k in s for k in ("giant", "ogre", "troll", "cyclops", "behemoth", "chaosmonster", "chaos monster")):
         return "giant_ogre"
 

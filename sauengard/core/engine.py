@@ -3522,19 +3522,26 @@ class GameEngine:
                 self._queue_augmentation(aug_points)
             if grant_loot:
                 lcfg = self.data.rules["loot"]
+                opened_loot_chest = False
                 if was_boss:
                     if self.rng.d20() >= int(lcfg["boss_chest_dc"]):
+                        opened_loot_chest = True
                         after_events.extend(self._open_treasure_chest(quantum=False))
                     drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["boss_loot_dc"]))
                     after_events.extend(self._process_loot_items(drops, announce_auto=True))
                 else:
                     if self.rng.d20() >= int(lcfg["regular_chest_dc"]):
+                        opened_loot_chest = True
                         after_events.extend(self._open_treasure_chest(quantum=False))
                     else:
                         drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["regular_loot_dc"]))
                         after_events.extend(self._process_loot_items(drops, announce_auto=True))
                 if bonus_chest:
-                    hoard_msg = "The slain guardian was hoarding a chest!"
+                    hoard_msg = (
+                        "In the slain guardian's remains is another chest!"
+                        if opened_loot_chest
+                        else "The slain guardian was hoarding a chest!"
+                    )
                     after_events.append(LogEvent(hoard_msg, "loot"))
                     after_events.extend(self._open_treasure_chest(quantum=False, header_note=hoard_msg))
 

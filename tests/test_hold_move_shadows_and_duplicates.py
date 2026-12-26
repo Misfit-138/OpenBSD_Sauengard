@@ -377,7 +377,8 @@ def test_material_defense_sfx_for_player_gear_and_all_87_monsters() -> None:
         if mid in spot_checks:
             assert sfx == spot_checks[mid], f"Expected {mid} -> {spot_checks[mid]}, got {sfx}"
 
-    # 4. Guard against regression of 'in this chamber' suffix on slain guardian chest message
+    # 4. Guard against regression of 'in this chamber' suffix and check double-chest wording
     eng_src = Path("sauengard/core/engine.py").read_text(encoding="utf-8")
     assert "hoarding a chest in this chamber" not in eng_src
     assert "The slain guardian was hoarding a chest!" in eng_src
+    assert "In the slain guardian's remains is another chest!" in eng_src

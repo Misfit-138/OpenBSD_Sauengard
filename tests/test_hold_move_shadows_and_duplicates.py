@@ -163,20 +163,31 @@ def test_hold_to_move_keyboard_wall_guard_and_gamepad_stick(tmp_path: Path) -> N
         assert start_x is not None and start_y is not None
 
         engine.player.x, engine.player.y = start_x, start_y
+        app.renderer.snap_to_player(engine)
         engine.player.steps_since_wandering_check = -50  # Disable wandering check during pure movement test
 
-        # 1. Hold D key -> immediate 1st step, then deliberate continuous repeat until hitting wall
+        # 1. Hold D key -> immediate 1st step, then pure constant-velocity glide (zero ease-out lilt!)
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d"))
         assert engine.player.x == start_x + 1
-        # Advance 0.18s (< 0.30s initial delay) -> tap precision, must NOT double-step yet!
-        app.update(0.18)
+        # Mid-glide check: 0.10s at 3.6 tiles/sec advances visual_x by exact 0.36 tiles (linear, not exponential!)
+        app.update(0.10)
+        assert abs(app.renderer.visual_x - (start_x + 0.36)) < 1e-3
         assert engine.player.x == start_x + 1
-        # Advance past initial delay -> takes 2nd step
-        app.update(0.14)
+        # Classic Diablo locked camera: cam_x stays locked dead-center on visual_x!
+        assert abs(app.renderer.cam_x - (app.renderer.visual_x * app.renderer.ts + app.renderer.ts * 0.5)) < 1e-3
+
+        # Next 0.10s advances visual_x by the EXACT same 0.36 tiles (constant velocity — zero lilt!)
+        app.update(0.10)
+        assert abs(app.renderer.visual_x - (start_x + 0.72)) < 1e-3
+
+        # Next 0.10s crosses tile boundary cleanly with leftover carry-over -> seamlessly begins tile 2!
+        app.update(0.10)
         assert engine.player.x == start_x + 2
-        # Hold further through 3rd and 4th step, then into the wall multiple times
-        for _ in range(6):
-            app.update(0.26)
+        assert abs(app.renderer.visual_x - (start_x + 1.08)) < 1e-3
+
+        # Continue holding until reaching wall at start_x + 4, plus extra wall ticks
+        for _ in range(12):
+            app.update(0.15)
         assert engine.player.x == start_x + 4
         # Wall bump must be logged AT MOST once while holding into the wall (zero Chronicle spam!)
         blocked_count = sum(1 for lg in engine.log_history if "way is blocked" in lg.text.lower())
@@ -186,7 +197,7 @@ def test_hold_to_move_keyboard_wall_guard_and_gamepad_stick(tmp_path: Path) -> N
         app.handle_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_d))
         assert app._held_move_keys == []
 
-        # 3. Simulated Steam Deck / gamepad left analog stick held West moves continuously too!
+        # 3. Simulated Steam Deck / gamepad left analog stick held West glides continuously too!
         class FakeGamepad:
             def get_numhats(self) -> int:
                 return 1
@@ -198,11 +209,11 @@ def test_hold_to_move_keyboard_wall_guard_and_gamepad_stick(tmp_path: Path) -> N
                 return -0.9 if idx == 0 else 0.1  # Hard West on left stick
 
         app._joysticks = {0: FakeGamepad()}  # type: ignore[assignment]
-        app.update(0.016)  # First frame of stick push -> immediate 1st step west!
+        app.update(0.016)  # First frame of stick push -> starts gliding west onto start_x + 3!
         assert engine.player.x == start_x + 3
-        app.update(0.32)   # Past 0.30s initial delay -> 2nd step west!
+        app.update(0.30)   # Completes tile 1 & seamlessly begins tile 2 west!
         assert engine.player.x == start_x + 2
-        app.update(0.26)   # Past 0.25s repeat interval -> 3rd step west!
+        app.update(0.30)   # Completes tile 2 & seamlessly begins tile 3 west!
         assert engine.player.x == start_x + 1
     finally:
         pygame.quit()

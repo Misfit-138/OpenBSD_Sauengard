@@ -156,13 +156,13 @@ def test_elven_cloak_wording_and_two_beat_non_obscuring_theft(tmp_path: Path) ->
         assert engine.current_prompt is not None
         assert engine.current_prompt.kind == "theft_spotted"
         assert (engine.current_prompt.context or {}).get("dock") == "bottom"
-        assert "lunges for your gear" in engine.current_prompt.body
+        assert "The Kobold makes a quick move..." in engine.current_prompt.body
         app.render_frame()
         # Bottom-docked strip must sit in the lower portion of the viewport (never covering hero/monster at center!)
         assert app.modals.buttons, "Continue button must render on theft Beat 1"
         assert app.modals.buttons[0].rect.top > app.viewport.centery
 
-        # 3. Continue -> Beat 2: thieving monster disappears from tile & theft message displays + mirrors in Chronicle!
+        # 3. Continue -> Beat 2: Beat 1 verse disappears, monster vanishes, & Telengard steal line shows + mirrors in Chronicle!
         app._dispatch_button("prompt:enter")
         assert engine.mode == GameMode.PROMPT
         assert engine.active_monster is None, "Thieving monster must vanish from the dungeon tile on Beat 2!"
@@ -170,9 +170,10 @@ def test_elven_cloak_wording_and_two_beat_non_obscuring_theft(tmp_path: Path) ->
         assert engine.current_prompt is not None
         assert engine.current_prompt.kind == "theft_vanished"
         assert (engine.current_prompt.context or {}).get("dock") == "bottom"
-        assert "Short Axe" in engine.current_prompt.body
+        assert "makes a quick move" not in engine.current_prompt.body
+        assert "...he steals your Short Axe from your pack" in engine.current_prompt.body
         assert len(engine.player.pack["Weapons"]) == 0
-        assert any("Short Axe" in ev.text for ev in engine.log_history), "Theft details must be mirrored in Chronicle!"
+        assert any("...he steals your Short Axe from your pack" in ev.text for ev in engine.log_history), "Theft details must be mirrored in Chronicle!"
         app.render_frame()
         assert app.modals.buttons[0].rect.top > app.viewport.centery
 

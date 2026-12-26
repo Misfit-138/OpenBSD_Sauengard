@@ -73,9 +73,7 @@ class SauengardApp:
             pygame.K_RIGHT: "east",
         }
         self._held_move_keys: list[int] = []  # Stack so most recently pressed held direction wins
-        self._move_repeat_initial: float = 0.30  # Crisp tap precision before continuous repeat kicks in
-        self._move_repeat_interval: float = 0.25  # Balanced, smooth dungeon-crawling pace (4.0 tiles/sec)
-        self._move_repeat_timer: float = 0.0
+        self._buffered_tap_dir: str | None = None
         self._blocked_hold_dir: str | None = None
         self._pad_last_dir: str | None = None
         self._stick_deadzone: float = 0.55
@@ -101,7 +99,7 @@ class SauengardApp:
     def _clear_held_movement(self) -> None:
         """Immediately cancel any held directional repeat (safe when entering combat/prompts/menus)."""
         self._held_move_keys.clear()
-        self._move_repeat_timer = 0.0
+        self._buffered_tap_dir = None
         self._blocked_hold_dir = None
         self._pad_last_dir = None
 
@@ -257,8 +255,8 @@ class SauengardApp:
             self.hud.notify_log_activity()
 
     def update(self, dt: float) -> None:
-        """Advance smooth interpolation, eerie Chronicle crawl, hold-to-move, queued A* walking, staggered SFX, and VFX."""
-        self.renderer.update(self.engine, dt)
+        """Advance constant-velocity glide, eerie Chronicle scroll, held/gamepad/A* movement, staggered SFX, and VFX."""
+        leftover_dt = self.renderer.update(self.engine, dt)
         self.hud.update(dt)
 
         # Fire staggered turn-based combat SFX cleanly in sequence
@@ -278,40 +276,47 @@ class SauengardApp:
                 fx["age"] += dt
             self.floating_fx = [fx for fx in self.floating_fx if fx["age"] < fx["ttl"]]
 
-        # Step through held directional input (WASD/Arrows or Steam Deck/gamepad stick & D-pad) or A* path
-        if self.step_cooldown > 0.0:
-            self.step_cooldown = max(0.0, self.step_cooldown - dt)
-
+        # Seamless tile-arrival-driven movement (WASD/Arrows, Steam Deck/gamepad stick & D-pad, and A* path)
         can_explore = (
             self.engine.mode == GameMode.EXPLORING
             and not self.modals.grimoire_open
             and not self.modals.system_menu_open
         )
-        if can_explore:
+        if not can_explore:
+            self._pad_last_dir = None
+            return
+
+        # Step onto the next tile the exact frame the hero lands on tile center (0 ms gap, zero lilt!)
+        if not self.renderer.is_gliding(self.engine):
             held_dir, from_pad = self._active_held_direction()
             if held_dir is not None:
-                if from_pad and held_dir != self._pad_last_dir:
-                    # Immediate crisp first step on new D-pad / analog stick push, then repeat after initial delay
+                is_new_pad = from_pad and (held_dir != self._pad_last_dir)
+                if from_pad:
                     self._pad_last_dir = held_dir
+                if is_new_pad:
                     self._blocked_hold_dir = None
-                    self._step_held_direction(held_dir, is_repeat=False)
-                    self._move_repeat_timer = self._move_repeat_initial
-                else:
-                    self._move_repeat_timer -= dt
-                    if self._move_repeat_timer <= 0.0:
-                        self._step_held_direction(held_dir, is_repeat=True)
-                        self._move_repeat_timer = self._move_repeat_interval
+                self._step_held_direction(held_dir, is_repeat=(not is_new_pad))
+                if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
+                    self.renderer.update(self.engine, leftover_dt)
                 return
+
             self._pad_last_dir = None
             self._blocked_hold_dir = None
 
-            if self.path_queue and self.step_cooldown <= 0.0:
+            if self._buffered_tap_dir is not None:
+                tap_dir = self._buffered_tap_dir
+                self._buffered_tap_dir = None
+                self._step_held_direction(tap_dir, is_repeat=False)
+                if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
+                    self.renderer.update(self.engine, leftover_dt)
+                return
+
+            if self.path_queue:
                 nx, ny = self.path_queue.pop(0)
                 res = self.engine.step_to_tile(nx, ny)
                 self._consume_result(res)
-                self.step_cooldown = 0.20
-        else:
-            self._pad_last_dir = None
+                if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
+                    self.renderer.update(self.engine, leftover_dt)
 
     def render_frame(self) -> None:
         """Render one complete frame for the current engine mode."""
@@ -789,9 +794,10 @@ class SauengardApp:
                 direction = self._key_to_dir[ev.key]
                 self._held_move_keys = [k for k in self._held_move_keys if k != ev.key]
                 self._held_move_keys.append(ev.key)
+                self._buffered_tap_dir = None
                 self._blocked_hold_dir = None
+                self.path_queue.clear()
                 self._step_held_direction(direction, is_repeat=False)
-                self._move_repeat_timer = self._move_repeat_initial
             elif ev.key == pygame.K_SPACE:
                 self.path_queue.clear()
                 self._consume_result(self.engine.wait_turn())

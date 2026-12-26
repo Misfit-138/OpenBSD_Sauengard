@@ -231,14 +231,15 @@ def check_pre_combat_reaction(
                 logs.append(LogEvent("It tends your wounds, restoring you to full Hit Points!", "heal"))
         return True, logs
 
-    # 2. Quick-move pickpocket & escape
+    # 2. Quick-move pickpocket & escape (homage to classic Telengard!)
     if rng.d20() == 20:
-        logs = [LogEvent(f"With blinding speed, the {monster.display_name} lunges for your gear!", "warning")]
+        pronoun = _monster_pronoun(monster)
+        logs = [LogEvent(f"The {monster.display_name} makes a quick move...", "warning")]
         non_empty_pack = [cat for cat, items in player.pack.items() if items]
         if non_empty_pack:
             cat = rng.choice(non_empty_pack)
             stolen = player.pack[cat].pop(rng.randint(0, len(player.pack[cat]) - 1))
-            logs.append(LogEvent(f"It snatches your {stolen.name} and vanishes into the shadows!", "warning"))
+            logs.append(LogEvent(f"...{pronoun} steals your {stolen.name} from your pack and vanishes into the shadows!", "warning"))
         else:
             belt_fields = [
                 ("potions_of_healing", "Potion of Healing"),
@@ -251,12 +252,64 @@ def check_pre_combat_reaction(
             if available:
                 k, lbl = rng.choice(available)
                 setattr(player, k, getattr(player, k) - 1)
-                logs.append(LogEvent(f"It swipes a {lbl} from your belt and flees into the dark!", "warning"))
+                logs.append(LogEvent(f"...{pronoun} steals a {lbl} from your belt and vanishes into the dark!", "warning"))
             else:
-                logs.append(LogEvent("Finding nothing loose to steal, it hisses and flees!", "info"))
+                logs.append(LogEvent(f"...finding nothing loose to steal, {pronoun} hisses and flees into the dark!", "info"))
         return True, logs
 
     return False, []
+
+
+def _monster_pronoun(monster: MonsterInstance) -> str:
+    """Return natural third-person pronoun ('she', 'he', or 'it') for classic narrative prose."""
+    key = f"{monster.id} {monster.name} {monster.display_name}".lower()
+    if any(k in key for k in ("harpy", "she-stalker", "shestalker", "widow", "queen wasp", "wicked queen", "jannbrielle")):
+        return "she"
+    if any(
+        k in key
+        for k in (
+            "cultist",
+            "cult fanatic",
+            "assassin",
+            "manipulator",
+            "mentor",
+            "quantum master",
+            "dark dwarf",
+            "darkdwarf",
+            "hobgoblin",
+            "goblin",
+            "kobold",
+            "orc",
+            "gnoll",
+            "bugbear",
+            "dark elf",
+            "darkelf",
+            "diamond king",
+            "skeleton",
+            "skeletal",
+            "zombie",
+            "mummy",
+            "ghoul",
+            "bolt thrower",
+            "boltthrower",
+            "corpsegrinder",
+            "giant",
+            "ogre",
+            "cyclops",
+            "minotaur",
+            "necrophagist",
+            "king",
+            "prophet",
+            "knight",
+            "defender",
+            "vastator",
+            "avenger",
+            "crimson ghost",
+            "crimsonghost",
+        )
+    ):
+        return "he"
+    return "it"
 
 
 # ---------------------------------------------------------------------------

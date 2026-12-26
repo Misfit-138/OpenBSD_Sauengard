@@ -3239,7 +3239,7 @@ class GameEngine:
             self.active_guardian_bonus_chest = False
 
             log_items = [lg for lg in react_logs if isinstance(lg, LogEvent)]
-            is_theft = any("lunges for your gear" in lg.text for lg in log_items)
+            is_theft = any("makes a quick move..." in lg.text for lg in log_items)
             if is_theft and log_items:
                 # Beat 1 logs the lunge right away; Beat 2 vanishes the sprite & logs what was stolen!
                 events.append(log_items[0])

@@ -33,6 +33,7 @@ class DungeonRenderer:
         # Visual player position in floating-point tile coordinates (smoothly lerped)
         self.visual_x: float = 0.0
         self.visual_y: float = 0.0
+        self.glide_speed: float = 3.6  # Constant-velocity tile glide (tiles/sec, zero ease-out lilt!)
         self.cam_x: float = 0.0
         self.cam_y: float = 0.0
         self._initialized: bool = False
@@ -87,14 +88,28 @@ class DungeonRenderer:
         self.cam_x = self.visual_x * self.ts + self.ts * 0.5
         self.cam_y = self.visual_y * self.ts + self.ts * 0.5
         self._initialized = True
+        self.glide_speed: float = 3.6  # Constant-velocity tile glide (tiles/sec, zero ease-out lilt!)
         if engine.floor is not None:
             self._last_floor_key = engine.floor.floor_key
 
-    def update(self, engine: GameEngine, dt: float) -> None:
-        """Smoothly interpolate player sprite and camera toward logical tile position."""
+    def is_gliding(self, engine: GameEngine) -> bool:
+        """Return True while the hero sprite is actively gliding toward the current logical tile."""
+        if engine.player is None:
+            return False
+        return (
+            abs(engine.player.x - self.visual_x) > 1e-4
+            or abs(engine.player.y - self.visual_y) > 1e-4
+        )
+
+    def update(self, engine: GameEngine, dt: float) -> float:
+        """Advance player sprite at a dead-steady constant glide speed and lock camera classic-Diablo style.
+
+        Returns leftover `dt` (in seconds) when arriving at the target tile mid-frame so seamless
+        held/A* movement can immediately continue onto the next tile with zero hitch.
+        """
         self._time += dt
         if engine.player is None or engine.floor is None:
-            return
+            return 0.0
 
         # Mirror hero left when walking West, right when walking East (preserve facing on North/South)
         if self._prev_player_x is not None:
@@ -105,21 +120,28 @@ class DungeonRenderer:
         self._prev_player_x = engine.player.x
 
         # Snap instantaneously on floor transitions or teleports (> 2 tiles jump)
-        dist = abs(engine.player.x - self.visual_x) + abs(engine.player.y - self.visual_y)
+        dx = engine.player.x - self.visual_x
+        dy = engine.player.y - self.visual_y
+        dist = math.hypot(dx, dy)
         if not self._initialized or engine.floor.floor_key != self._last_floor_key or dist > 2.2:
             self.snap_to_player(engine)
-            return
+            return 0.0
 
-        # Smooth tile-to-tile glide matched to 4 tiles/sec exploration cadence
-        move_alpha = min(1.0, dt * 14.0)
-        self.visual_x += (engine.player.x - self.visual_x) * move_alpha
-        self.visual_y += (engine.player.y - self.visual_y) * move_alpha
+        leftover_dt = 0.0
+        step = self.glide_speed * dt
+        if dist <= step:
+            if step > 1e-6 and dist > 0.0:
+                leftover_dt = dt * max(0.0, 1.0 - (dist / step))
+            self.visual_x = float(engine.player.x)
+            self.visual_y = float(engine.player.y)
+        elif dist > 1e-6:
+            self.visual_x += (dx / dist) * step
+            self.visual_y += (dy / dist) * step
 
-        target_cam_x = self.visual_x * self.ts + self.ts * 0.5
-        target_cam_y = self.visual_y * self.ts + self.ts * 0.5
-        cam_alpha = min(1.0, dt * 8.5)
-        self.cam_x += (target_cam_x - self.cam_x) * cam_alpha
-        self.cam_y += (target_cam_y - self.cam_y) * cam_alpha
+        # Classic Diablo locked camera: hero stays dead-center while dungeon glides smoothly underneath!
+        self.cam_x = self.visual_x * self.ts + self.ts * 0.5
+        self.cam_y = self.visual_y * self.ts + self.ts * 0.5
+        return leftover_dt
 
     def screen_to_tile(self, viewport: pygame.Rect, screen_pos: tuple[int, int]) -> tuple[int, int] | None:
         """Convert a mouse pixel position inside `viewport` into a dungeon tile (tx, ty)."""

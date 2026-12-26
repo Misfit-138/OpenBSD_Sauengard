@@ -73,8 +73,8 @@ class SauengardApp:
             pygame.K_RIGHT: "east",
         }
         self._held_move_keys: list[int] = []  # Stack so most recently pressed held direction wins
-        self._move_repeat_initial: float = 0.22  # Tap precision before continuous repeat kicks in
-        self._move_repeat_interval: float = 0.13  # Matches smooth A* step cadence
+        self._move_repeat_initial: float = 0.28  # Crisp tap precision before continuous repeat kicks in
+        self._move_repeat_interval: float = 0.21  # Deliberate, atmospheric dungeon-crawling pace (~4.7 tiles/sec)
         self._move_repeat_timer: float = 0.0
         self._blocked_hold_dir: str | None = None
         self._pad_last_dir: str | None = None

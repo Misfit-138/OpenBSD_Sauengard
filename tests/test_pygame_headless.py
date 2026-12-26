@@ -76,18 +76,24 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert app.viewport.x > 0, "Hero Sheet & Chronicle sidebar should sit on the left side"
         assert app.hud.log_rect.right <= app.viewport.x, "Chronicle log should remain cleanly inside the left sidebar"
 
-        # 5. Strictly 4-way WASD movement (verify all 4 directions including West at (9, 10) -> (8, 10)!)
+        # 5. Strictly 4-way WASD movement (all 4 cardinal directions inside procedural Level 1 start chamber)
         start_pos = (engine.player.x, engine.player.y)
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_w, unicode="w"))
         assert (engine.player.x, engine.player.y) == (start_pos[0], start_pos[1] - 1)
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_s, unicode="s"))
         assert (engine.player.x, engine.player.y) == start_pos
-        # Test exact reported tile (9, 10) going West with A / Left Arrow
-        engine.player.x, engine.player.y = 9, 10
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_a, unicode="a"))
-        assert (engine.player.x, engine.player.y) == (8, 10)
+        assert (engine.player.x, engine.player.y) == (start_pos[0] - 1, start_pos[1])
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d"))
-        assert (engine.player.x, engine.player.y) == (9, 10)
+        assert (engine.player.x, engine.player.y) == start_pos
+        # Verify towering 11-ft Crimson Ghost sprite, Deaf One misty shadow (no bullseye), & Pry Gems
+        cg_surf = app.assets.get_monster_sprite("crimson_ghost")
+        assert cg_surf.get_height() >= int(app.assets.tile_size * 1.8), "Crimson Ghost must tower ~11 ft tall!"
+        assert app.assets.get_prop("encounter_deaf_one_1") is app.assets.get_prop("shadow_unknown")
+        engine._prompt_throne(1)
+        assert engine.current_prompt is not None
+        assert any(o.label == "Pry Gems" for o in engine.current_prompt.options)
+        engine._clear_prompt(GameMode.EXPLORING)
         app.update(0.05)
         app.render_frame()
 

@@ -373,10 +373,8 @@ class AssetManager:
                 pygame.draw.ellipse(surf, (2, 1, 4, alpha), (cx + ox - rx, cy + oy - ry, rx * 2, ry * 2))
 
         elif prop_id in ("encounter_deaf_one_1", "encounter_deaf_one_2", "encounter_sikira", "encounter_the_party"):
-            # Distinct eerie pale-silver mist lantern sigil for friendly/mysterious NPCs (never looks like a monster!)
-            pygame.draw.circle(surf, (140, 195, 225, 65), (cx, cy), ts // 3)
-            pygame.draw.circle(surf, (195, 230, 248), (cx, cy), ts // 5, 2)
-            pygame.draw.circle(surf, (235, 248, 255), (cx, cy), 4)
+            # Use the exact same eerie misty shadow as every other unidentified presence in the dungeon (no bullseye!)
+            return self.get_prop("shadow_unknown")
 
         else:
             # Generic arcane rune marker
@@ -518,6 +516,11 @@ class AssetManager:
         self._image_cache[cache_key] = scaled
         return scaled
 
+    # Towering monsters scaled taller than the 6-foot hero (e.g. Crimson Ghost ~11 ft tall = 1.85x tile height!)
+    MONSTER_HEIGHT_SCALE: dict[str, float] = {
+        "crimson_ghost": 1.85,
+    }
+
     def get_monster_sprite(
         self,
         monster_or_key: Any,
@@ -550,7 +553,14 @@ class AssetManager:
         rel = self.manifest.get("monsters", {}).get(mkey) or self.manifest.get("entities", {}).get(mkey)
         png = self._try_load_png(rel)
         if png is not None:
-            surf = pygame.transform.smoothscale(png, (target, target))
+            h_scale = self.MONSTER_HEIGHT_SCALE.get(mkey, 1.0)
+            pw, ph = png.get_size()
+            if h_scale != 1.0 or (ph > 0 and pw != ph):
+                out_h = max(1, int(round(target * h_scale)))
+                out_w = max(1, int(round(out_h * (pw / max(1, ph)))))
+                surf = pygame.transform.smoothscale(png, (out_w, out_h))
+            else:
+                surf = pygame.transform.smoothscale(png, (target, target))
             if flip_x:
                 surf = pygame.transform.flip(surf, True, False)
             self._surface_cache[cache_key] = surf

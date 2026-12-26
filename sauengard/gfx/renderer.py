@@ -274,7 +274,8 @@ class DungeonRenderer:
                         boss_key = "wyvern_black"
                     else:
                         boss_key = "skeleton_king"
-                    surface.blit(self.assets.get_monster_sprite(boss_key), (sx, sy))
+                    btok = self.assets.get_monster_sprite(boss_key)
+                    surface.blit(btok, (sx + (ts - btok.get_width()) // 2, sy + ts - btok.get_height()))
                 else:
                     shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                     surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
@@ -312,7 +313,8 @@ class DungeonRenderer:
                 bob = int(round(math.sin(self._time * 3.5 + gx) * 2))
                 g_mid = ginfo.get("monster_id") or "orc_warrior"
                 g_flip = (p.x < gx)
-                surface.blit(self.assets.get_monster_sprite(g_mid, flip_x=g_flip), (sx, sy + bob))
+                gtok = self.assets.get_monster_sprite(g_mid, flip_x=g_flip)
+                surface.blit(gtok, (sx + (ts - gtok.get_width()) // 2, sy + ts - gtok.get_height() + bob))
             else:
                 shimmer = int(round(math.sin(self._time * 2.4 + gx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
@@ -325,7 +327,8 @@ class DungeonRenderer:
                 bob = int(round(math.sin(self._time * 5.0) * 2))
                 if engine.is_tile_identified(px_m, py_m):
                     p_flip = (p.x < px_m)
-                    surface.blit(self.assets.get_monster_sprite(engine.pursuer["monster"], flip_x=p_flip), (sx, sy + bob))
+                    ptok = self.assets.get_monster_sprite(engine.pursuer["monster"], flip_x=p_flip)
+                    surface.blit(ptok, (sx + (ts - ptok.get_width()) // 2, sy + ts - ptok.get_height() + bob))
                 else:
                     surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + bob))
 
@@ -376,7 +379,7 @@ class DungeonRenderer:
             pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
             mon_flip = (p.x < m_tile[0])
             m_tok = self.assets.get_monster_sprite(m, flip_x=mon_flip)
-            surface.blit(m_tok, (mx, my + pulse))
+            surface.blit(m_tok, (mx + (ts - m_tok.get_width()) // 2, my + ts - m_tok.get_height() + pulse))
 
         # 6. Floating Combat VFX (anchored to each event's snapshotted world tile — works even on killing blows!)
         if floating_fx:

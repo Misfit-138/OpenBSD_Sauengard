@@ -1925,7 +1925,7 @@ class GameEngine:
         rune_stat = (p.wisdom + p.intelligence) // 2
         gut_runes = self._stat_gut_feeling(rune_stat, aspect="mind")
         body_parts = [
-            "A towering throne encrusted with dull jewels and carved with forgotten runes dominates the chamber.",
+            "A towering throne encrusted with ancient gems and carved with forgotten runes dominates the chamber.",
             "",
             gut_runes,
         ]
@@ -1936,7 +1936,7 @@ class GameEngine:
             title="Ancient Stone Throne",
             body="\n".join(body_parts),
             options=[
-                PromptOption("p", "Pry loose the dull jewels", enabled=can_pry),
+                PromptOption("p", "Pry Gems", enabled=can_pry),
                 PromptOption("r", "Read the carved runes"),
                 PromptOption("s", "Sit upon the ancient throne"),
                 PromptOption("i", "Ignore"),
@@ -1952,7 +1952,7 @@ class GameEngine:
                     gp = self.rng.randint(7, 15) * p.dungeon_level * p.acumen
                     p.gold += gp
                     msg = f"You pry loose precious gems worth {gp} GP!"
-                    self._queue_outcome_prompt("Throne Jewels Claimed", [msg], kind="outcome")
+                    self._queue_outcome_prompt("Throne Gems Claimed", [msg], kind="outcome")
                     return [LogEvent(msg, "loot")]
                 return [LogEvent("A spectral sovereign rises to defend its throne!", "warning")] + self._start_encounter("king")
             if choice == "r":

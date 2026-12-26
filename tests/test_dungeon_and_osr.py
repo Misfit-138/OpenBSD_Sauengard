@@ -12,6 +12,8 @@ from sauengard.core.events import GameMode
 def test_all_20_floors_and_pits_are_connected_and_valid() -> None:
     data = load_game_data()
     seed = 424242
+    prev_w = 0
+    prev_pit_w = 0
 
     for lvl in range(1, 21):
         floor = build_floor(data, lvl, seed, in_pit=False)
@@ -19,26 +21,28 @@ def test_all_20_floors_and_pits_are_connected_and_valid() -> None:
         sx, sy = floor.landmarks["staircase"]
         assert floor.is_walkable(sx, sy), f"Level {lvl} staircase blocked"
 
-        if lvl == 1:
-            assert floor.handcrafted is True
-            assert (floor.width, floor.height) == (20, 20)
-            assert floor.landmarks["staircase"] == (6, 18)
-            assert floor.landmarks["exit"] == (10, 0)
-        elif lvl == 20:
+        if lvl == 20:
             assert floor.handcrafted is True
             assert "wicked_queen" in floor.landmarks
             assert verify_connectivity(floor, floor.landmarks["staircase"], floor.landmarks["wicked_queen"])
         else:
             assert floor.handcrafted is False
-            assert floor.width >= 32 and floor.height >= 32
+            assert floor.width >= 46 and floor.height >= 46
+            assert floor.width > prev_w, f"Level {lvl} ({floor.width}) must be larger than Level {lvl - 1} ({prev_w})!"
+            prev_w = floor.width
             assert "exit" in floor.landmarks
             assert verify_connectivity(floor, floor.landmarks["staircase"], floor.landmarks["exit"]), (
                 f"Level {lvl} staircase cannot reach exit!"
             )
+            if lvl == 1:
+                assert "encounter_deaf_one_1" in floor.landmarks
+                assert verify_connectivity(floor, floor.landmarks["staircase"], floor.landmarks["encounter_deaf_one_1"])
 
-            # Separate Pit sub-area on Levels 2-19 must also connect pit_landing -> elevator
+            # Separate procedural Pit sub-area on Levels 1-19 grows deeper per level & connects pit_landing -> elevator
             pit = build_floor(data, lvl, seed, in_pit=True)
             assert pit.is_pit is True
+            assert pit.width > prev_pit_w, f"Level {lvl} Pit ({pit.width}) must grow deeper than Level {lvl - 1} Pit ({prev_pit_w})!"
+            prev_pit_w = pit.width
             assert verify_connectivity(pit, pit.landmarks["pit_landing"], pit.landmarks["elevator"])
 
 
@@ -104,14 +108,22 @@ def test_deaf_one_triggers_with_full_dialogue_at_7_14() -> None:
     engine.enter_dungeon()
     engine.dismiss_cutscene()
     assert engine.floor is not None
+    assert "encounter_deaf_one_1" in engine.floor.landmarks
+    dx_pos, dy_pos = engine.floor.landmarks["encounter_deaf_one_1"]
 
-    # No guardian should sit right next to Deaf One at (7, 14)
+    # No guardian should sit right next to Deaf One on procedural Level 1
     for gx, gy in engine.floor.guardians:
-        assert abs(gx - 7) + abs(gy - 14) > 1
+        assert abs(gx - dx_pos) + abs(gy - dy_pos) > 1
 
-    # Stepping onto (7, 14) from (7, 15) immediately opens Deaf One cutscene with full verbatim dialogue
-    engine.player.x, engine.player.y = 7, 15
-    res = engine.move("north")
+    # Step onto Deaf One from an adjacent walkable tile and verify full verbatim dialogue
+    adj_move = None
+    for dname, ddx, ddy in (("south", 0, -1), ("north", 0, 1), ("east", -1, 0), ("west", 1, 0)):
+        if engine.floor.is_walkable(dx_pos + ddx, dy_pos + ddy):
+            engine.player.x, engine.player.y = dx_pos + ddx, dy_pos + ddy
+            adj_move = dname
+            break
+    assert adj_move is not None
+    res = engine.move(adj_move)
     assert res.mode == GameMode.CUTSCENE
     assert res.cutscene is not None
     assert "Though hearing, I hear in vain" in res.cutscene.body
@@ -578,7 +590,7 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     assert verify_connectivity(f2, f2.landmarks["staircase"], f2.landmarks["exit"])
 
     pit2 = build_floor(data, level=2, world_seed=138, in_pit=True)
-    assert (pit2.width, pit2.height) == (32, 32)
+    assert (pit2.width, pit2.height) == (33, 33)
     assert len(pit2.rooms) >= 8
     assert verify_connectivity(pit2, pit2.landmarks["pit_landing"], pit2.landmarks["elevator"])
 
@@ -653,14 +665,18 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     for mkey, rel in assets.manifest["monsters"].items():
         assert (data.root / rel).is_file(), f"Missing 3D monster sprite {rel} for key {mkey}"
         ms = assets.get_monster_sprite(mkey)
-        assert ms.get_size() == (assets.tile_size, assets.tile_size)
+        expected_h = int(round(assets.tile_size * assets.MONSTER_HEIGHT_SCALE.get(mkey, 1.0)))
+        assert ms.get_height() == expected_h
+        if mkey not in assets.MONSTER_HEIGHT_SCALE:
+            assert ms.get_width() == assets.tile_size
 
     for mid in data.monsters:
         m = MonsterInstance.spawn(data, mid, rng_m)
         mkey = pick_monster_sprite_key(m.id, m.name, is_boss=m.is_boss, boss_kind=m.boss_kind)
         assert mkey in assets.manifest["monsters"], f"Monster {mid} mapped to unknown sprite key {mkey}"
         ms = assets.get_monster_sprite(m)
-        assert ms.get_size() == (assets.tile_size, assets.tile_size)
+        expected_h = int(round(assets.tile_size * assets.MONSTER_HEIGHT_SCALE.get(mkey, 1.0)))
+        assert ms.get_height() == expected_h
 
     # 9. Verify specific monster sprite fixes (WhiteDragonWyrmling, Shadow vs Cultist, WingedKobold, Ghoul, Gargoyle, HalfOgre)
     from sauengard.gfx.paperdoll import MALE_PRESETS

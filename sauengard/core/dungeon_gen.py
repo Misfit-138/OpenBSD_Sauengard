@@ -109,6 +109,21 @@ class DungeonFloor:
 # Public Floor Builder (Handcrafted Override + Seeded Procedural Generator)
 # ---------------------------------------------------------------------------
 
+def procedural_grid_size(level: int, *, in_pit: bool = False) -> tuple[int, int]:
+    """Return progressively larger (width, height) as the player descends deeper.
+
+    Main floors (Levels 1..19): 46x46 on Level 1, growing by +2x+2 every single level
+    deeper up to 82x82 on Level 19 (Level 2 = 48x48, Level 10 = 64x64, Level 19 = 82x82).
+    Putrid Pits (Levels 1..19): 32x32 below Level 1, growing by +1x+1 per depth up to 50x50.
+    """
+    lvl = max(1, min(19, int(level)))
+    if in_pit:
+        side = 32 + (lvl - 1)
+        return (side, side)
+    side = 46 + (lvl - 1) * 2
+    return (side, side)
+
+
 def build_floor(
     data: GameData,
     level: int,
@@ -117,24 +132,21 @@ def build_floor(
     in_pit: bool = False,
     cleared_room_ids: set[int] | None = None,
 ) -> DungeonFloor:
-    """Build (or deterministically reconstruct) a dungeon level or its pit sub-area."""
+    """Build (or deterministically reconstruct) a dungeon level or its pit sub-area.
+
+    Levels 1-19 (and their Pit sub-areas) are 100% procedurally generated from
+    `world_seed` + `level`, growing progressively larger with each deeper floor.
+    Level 20 (`The Long Hallway`) remains handcrafted for Queen Jannbrielle's finale.
+    """
     cleared = cleared_room_ids or set()
 
-    # Check if a handcrafted JSON file exists for this main floor
-    if not in_pit:
+    # Keep the curated Level 20 finale handcrafted (and allow custom handcrafted floors >= 20)
+    if not in_pit and level >= 20:
         hc = data.handcrafted_dungeon(level)
         if hc is not None:
             return _load_handcrafted_floor(data, hc, world_seed, cleared)
 
-    # For Level 1's classic embedded pit, the pit lives inside level_01.json itself
-    if in_pit and level == 1:
-        hc = data.handcrafted_dungeon(1)
-        if hc is not None and hc.get("pit_in_main_grid"):
-            floor = _load_handcrafted_floor(data, hc, world_seed, cleared)
-            floor.is_pit = True
-            return floor
-
-    # Seeded procedural generation (deterministic per world_seed + floor + pit)
+    # Seeded procedural generation for Levels 1-19 and all Pits (deterministic per world_seed + floor + pit)
     salt = 900_000 if in_pit else 100_000
     rng = DiceRoller(seed=(world_seed * 7919 + level * 104729 + salt))
 
@@ -221,13 +233,13 @@ def _generate_procedural_floor(
     rng: DiceRoller,
     cleared: set[int],
 ) -> DungeonFloor:
-    """Generate a claustrophobic, connected 32x32..44x44 floor tailored to its biome."""
+    """Generate a claustrophobic, connected floor growing larger with each depth (32x32 -> 68x68)."""
     biome_id, biome_cfg = data.biome_for_floor(level, in_pit=False)
-    width, height = int(biome_cfg["grid_size"][0]), int(biome_cfg["grid_size"][1])
+    width, height = procedural_grid_size(level, in_pit=False)
     grid = [["*" for _ in range(width)] for _ in range(height)]
 
-    # 1. Carve non-overlapping chambers sized to keep corridors claustrophobic across large maps
-    target_rooms = min(46, max(22, (width * height) // 95))
+    # 1. Carve non-overlapping chambers sized to keep corridors claustrophobic across progressively larger maps
+    target_rooms = min(72, max(16, (width * height) // 90))
     rooms: list[Room] = []
     attempts = target_rooms * 18
     for _ in range(attempts):
@@ -333,6 +345,15 @@ def _generate_procedural_floor(
                 landmarks["deaf_one_portal_gate"] = (nx, ny)
                 break
 
+    if level == 1 and free_rooms:
+        # Place Deaf One's first encounter in an early-to-mid chamber so explorers reliably meet him on Level 1
+        target_x = (stair_pos[0] * 2 + exit_pos[0]) // 3
+        target_y = (stair_pos[1] * 2 + exit_pos[1]) // 3
+        deaf_room = min(free_rooms, key=lambda r: abs(r.center[0] - target_x) + abs(r.center[1] - target_y))
+        free_rooms.remove(deaf_room)
+        deaf_room.stock_type = "special"
+        landmarks["encounter_deaf_one_1"] = _claim_tile(deaf_room, ".")
+
     if level == int(milestones["sikira_floor"]) and free_rooms:
         # Place Si'Kira on a room near the midpoint between start and exit so players find her
         mid_x = (stair_pos[0] + exit_pos[0]) // 2
@@ -430,16 +451,29 @@ def _generate_procedural_floor(
             "bonus_chest": rng.chance(bonus_chest_prob),
         }
 
-    intro = (
-        f"You descend into Level {level} — {biome_cfg['name']}.\n"
-        f"The heavy iron door slams and bars shut above you. {biome_cfg['corridor_phrase']}\n"
-        f"Your torchlight barely pierces the suffocating gloom."
-    )
+    if level == 1:
+        intro = (
+            "Pressing onward, you soon come to a domed, circular chamber, with a large, spiral staircase at the center.\n"
+            "You descend the steep, crumbling steps, finding yourself in a dense, dark atmosphere more oppressive\n"
+            "than any you have ever known. Taking a moment to adjust to the thick gloom, you hear a disturbance\n"
+            "from above, as the great doors are slammed and barred shut! As the echoes throughout the emptiness linger,\n"
+            "you hear the muffled scraping of a mighty chain being quickly wrestled into place, and finally,\n"
+            "locked and released with a thud. Blackness and the stench of filth surround you.\n\n"
+            "BEWARE . . .\n\n"
+        )
+        floor_name = biome_cfg["name"]
+    else:
+        intro = (
+            f"You descend into Level {level} — {biome_cfg['name']}.\n"
+            f"The heavy iron door slams and bars shut above you. {biome_cfg['corridor_phrase']}\n"
+            f"Your torchlight barely pierces the suffocating gloom."
+        )
+        floor_name = f"{biome_cfg['name']} (Depth {level})"
 
     return DungeonFloor(
         level=level,
         biome_id=biome_id,
-        name=f"{biome_cfg['name']} (Depth {level})",
+        name=floor_name,
         casual_name=biome_cfg["casual_name"],
         intro=intro,
         width=width,
@@ -460,13 +494,13 @@ def _generate_pit_floor(
     rng: DiceRoller,
     cleared: set[int],
 ) -> DungeonFloor:
-    """Generate a sprawling, eerie 32x32 putrid pit cavern with winding tunnels, guardians, chest, and elevator."""
+    """Generate a sprawling, eerie putrid pit cavern that grows deeper & wider per dungeon level."""
     _, pit_cfg = data.biome_for_floor(level, in_pit=True)
-    w, h = int(pit_cfg["grid_size"][0]), int(pit_cfg["grid_size"][1])
+    w, h = procedural_grid_size(level, in_pit=True)
     grid = [["*" for _ in range(w)] for _ in range(h)]
 
-    # Carve 10-14 organic rough-edged earthy cavities across the 32x32 cavern
-    target_rooms = max(10, (w * h) // 82)
+    # Carve organic rough-edged earthy cavities scaled cleanly with pit area
+    target_rooms = min(24, max(8, (w * h) // 82))
     rooms: list[Room] = []
     for _ in range(target_rooms * 16):
         if len(rooms) >= target_rooms:

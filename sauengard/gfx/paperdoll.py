@@ -647,6 +647,30 @@ def _animate_v2_cloak(
     return out
 
 
+def _rotate_around_pivot(
+    surf: pygame.Surface,
+    angle_deg: float,
+    pivot: tuple[float, float],
+    dest_pivot: tuple[float, float],
+) -> tuple[pygame.Surface, tuple[int, int]]:
+    """Rotate `surf` cleanly around `pivot` so the weapon hilt stays locked inside the hero's fist."""
+    import math
+
+    w, h = surf.get_size()
+    cx, cy = w * 0.5, h * 0.5
+    vx = pivot[0] - cx
+    vy = pivot[1] - cy
+    # pygame.transform.rotozoom rotates counter-clockwise for positive angles
+    rad = math.radians(-angle_deg)
+    rx = vx * math.cos(rad) - vy * math.sin(rad)
+    ry = vx * math.sin(rad) + vy * math.cos(rad)
+    rot = pygame.transform.rotozoom(surf, angle_deg, 1.0)
+    rw, rh = rot.get_size()
+    pos_x = int(round(dest_pivot[0] - (rw * 0.5 + rx)))
+    pos_y = int(round(dest_pivot[1] - (rh * 0.5 + ry)))
+    return rot, (pos_x, pos_y)
+
+
 def render_player_paperdoll(
     appearance: Mapping[str, str],
     *,
@@ -660,9 +684,10 @@ def render_player_paperdoll(
     flip_x: bool = False,
     direction: str | None = None,
     walk_frame: int = 0,
+    combat_pose: str = "",
     root: Path | None = None,
 ) -> pygame.Surface:
-    """Composite a pre-rendered 3D grimdark hero sprite matching portrait, gear, 8-way facing & walk cycle."""
+    """Composite a pre-rendered 3D grimdark hero sprite matching portrait, gear, 8-way facing, walk & combat poses."""
     import math
 
     base_root = root or _DEFAULT_ROOT
@@ -677,7 +702,7 @@ def render_player_paperdoll(
     eff_dir = (direction or ("sw" if flip_x else "se")).lower()
     base_dir, mirror_x = _DIR_CANONICAL.get(eff_dir, ("se", bool(flip_x)))
     wf = int(walk_frame)
-    if wf > 0:
+    if wf > 0 and not combat_pose:
         wf = ((wf - 1) % WALK_CYCLE_FRAMES) + 1
     else:
         wf = 0
@@ -713,6 +738,10 @@ def render_player_paperdoll(
         torso_dy = 0
         wpn_anim_dx = wpn_anim_dy = 0
         shd_anim_dx = shd_anim_dy = 0
+        wpn_angle = 0.0
+        shd_scale = 1.0
+        hit_tint = False
+        cast_aura = False
         body_to_draw = v2_armor
         boots_baked = False
         if wf > 0:
@@ -735,6 +764,59 @@ def render_player_paperdoll(
                 wpn_anim_dy = int(round(torso_dy + stride * 1.6))
                 shd_anim_dx = int(round(torso_dx + stride * 2.0))
                 shd_anim_dy = int(round(torso_dy - stride * 1.4))
+        elif combat_pose:
+            # Directional sign: flipped weapons point right (E/NE/N), unflipped point left (S/SE)
+            fwd = 1 if w_flip else -1
+            if combat_pose == "slash_windup":
+                torso_dx = -2 * fwd
+                torso_dy = -1
+                wpn_angle = 32.0 * fwd
+                wpn_anim_dx = -4 * fwd
+                wpn_anim_dy = -5
+                shd_anim_dx = -2 * fwd
+            elif combat_pose == "slash_strike":
+                torso_dx = 3 * fwd
+                torso_dy = 1
+                wpn_angle = -54.0 * fwd
+                wpn_anim_dx = 9 * fwd
+                wpn_anim_dy = 5
+                shd_anim_dx = -2 * fwd
+            elif combat_pose == "chop_windup":
+                torso_dx = -2 * fwd
+                torso_dy = -2
+                wpn_angle = 58.0 * fwd
+                wpn_anim_dx = -3 * fwd
+                wpn_anim_dy = -11
+                shd_anim_dx = -2 * fwd
+            elif combat_pose == "chop_strike":
+                torso_dx = 3 * fwd
+                torso_dy = 2
+                wpn_angle = -66.0 * fwd
+                wpn_anim_dx = 9 * fwd
+                wpn_anim_dy = 8
+                shd_anim_dx = -2 * fwd
+            elif combat_pose == "jab_strike":
+                torso_dx = 4 * fwd
+                torso_dy = 1
+                wpn_anim_dx = 8 * fwd
+            elif combat_pose == "cast_channel":
+                torso_dy = -2
+                wpn_angle = 18.0 * fwd
+                wpn_anim_dy = -4
+                shd_anim_dy = -3
+                cast_aura = True
+            elif combat_pose == "shield_block":
+                torso_dx = -1 * fwd
+                torso_dy = 1
+                shd_anim_dx = 4 * (-1 if s_flip else 1)
+                shd_anim_dy = -5
+                shd_scale = 1.12
+                wpn_angle = 14.0 * fwd
+            elif combat_pose == "hit_recoil":
+                torso_dx = -3 * fwd
+                torso_dy = -1
+                wpn_angle = 12.0 * fwd
+                hit_tint = True
 
         c_back: pygame.Surface | None = None
         if is_elven_cloak:
@@ -750,37 +832,69 @@ def render_player_paperdoll(
         if w_surf is not None and w_flip:
             w_surf = pygame.transform.flip(w_surf, True, False)
 
+        # Compute final weapon blit surface & position (pivot-rotated cleanly around the hand grip during strikes!)
+        w_pos = (w_dx + wpn_anim_dx, w_dy + wpn_anim_dy)
+        if w_surf is not None and abs(wpn_angle) > 0.5:
+            gx_raw, gy_raw = (49.0, 75.0) if gender == "female" else (51.0, 72.0)
+            grip_x = (128.0 - gx_raw) if w_flip else gx_raw
+            grip_y = gy_raw
+            w_surf, w_pos = _rotate_around_pivot(
+                w_surf,
+                wpn_angle,
+                (grip_x, grip_y),
+                (grip_x + w_dx + wpn_anim_dx, grip_y + w_dy + wpn_anim_dy),
+            )
+
         shd_key = _resolve_v2_shield(shield_id)
         s_surf = _load_layer(base_root, v2_folder, shd_key) if shd_key else None
         if s_surf is not None and s_flip:
             s_surf = pygame.transform.flip(s_surf, True, False)
+        s_pos = (s_dx + shd_anim_dx, s_dy + shd_anim_dy)
+        if s_surf is not None and shd_scale != 1.0:
+            sw, sh = s_surf.get_size()
+            nsw, nsh = int(round(sw * shd_scale)), int(round(sh * shd_scale))
+            s_surf = pygame.transform.smoothscale(s_surf, (nsw, nsh))
+            s_pos = (s_pos[0] - (nsw - sw) // 2, s_pos[1] - (nsh - sh) // 2)
+
+        body_draw_pos = (torso_dx, torso_dy) if (combat_pose and wf == 0) else (0, 0)
+        if hit_tint:
+            body_to_draw = _tint_surface(body_to_draw, (255, 175, 175))
 
         # 1. Behind-body layers (cloak drape when facing front/side, far-side shield/weapon)
         if c_back is not None and not cloak_over_body:
-            canvas.blit(c_back, (c_back_dx, c_back_dy))
+            cb_ox, cb_oy = body_draw_pos if (combat_pose and wf == 0) else (0, 0)
+            canvas.blit(c_back, (c_back_dx + cb_ox, c_back_dy + cb_oy))
         if s_surf is not None and s_behind:
-            canvas.blit(s_surf, (s_dx + shd_anim_dx, s_dy + shd_anim_dy))
+            canvas.blit(s_surf, s_pos)
         if w_surf is not None and w_behind:
-            canvas.blit(w_surf, (w_dx + wpn_anim_dx, w_dy + wpn_anim_dy))
+            canvas.blit(w_surf, w_pos)
 
         # 2. Hero armored body (exact 8-direction turnaround sprite, articulated when walking!)
-        canvas.blit(body_to_draw, (0, 0))
+        canvas.blit(body_to_draw, body_draw_pos)
 
         # 3. Boots overlay (aligned for SE; already baked into animated legs during SE walk)
         if boots_surf is not None and not boots_baked:
-            canvas.blit(boots_surf, (b_dx, b_dy))
+            canvas.blit(boots_surf, (b_dx + body_draw_pos[0], b_dy + body_draw_pos[1]))
 
         # 4. Elven cloak over shoulders/back (3D hooded mantle & pleats pinned cleanly to shoulders!)
         if c_back is not None and cloak_over_body:
-            canvas.blit(c_back, (c_back_dx, c_back_dy))
+            cb_ox, cb_oy = body_draw_pos if (combat_pose and wf == 0) else (0, 0)
+            canvas.blit(c_back, (c_back_dx + cb_ox, c_back_dy + cb_oy))
         if c_front is not None:
             canvas.blit(c_front, (c_front_dx + torso_dx, c_front_dy + torso_dy))
 
         # 5. Foreground weapon & shield
         if w_surf is not None and not w_behind:
-            canvas.blit(w_surf, (w_dx + wpn_anim_dx, w_dy + wpn_anim_dy))
+            canvas.blit(w_surf, w_pos)
         if s_surf is not None and not s_behind:
-            canvas.blit(s_surf, (s_dx + shd_anim_dx, s_dy + shd_anim_dy))
+            canvas.blit(s_surf, s_pos)
+
+        # Subtle arcane casting glow halo around shoulders when channeling a Quantum Spell
+        if cast_aura:
+            aura = pygame.Surface((64, 64), pygame.SRCALPHA)
+            pygame.draw.circle(aura, (165, 120, 255, 58), (32, 32), 28)
+            pygame.draw.circle(aura, (220, 200, 255, 92), (32, 32), 18, 2)
+            canvas.blit(aura, (32 + torso_dx, 28 + torso_dy))
 
         scaled = pygame.transform.smoothscale(canvas, (size, size))
         return pygame.transform.flip(scaled, True, False) if mirror_x else scaled

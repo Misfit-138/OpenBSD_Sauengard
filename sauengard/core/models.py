@@ -606,6 +606,10 @@ class PlayerState:
         }
     )
 
+    # Playtest Sandbox flags (activated only for special playtest character names; invisible for normal heroes)
+    is_playtest: bool = False
+    invulnerable: bool = False
+
     # Derived properties (always in sync — prevents stale DEX->AC bugs!)
     @property
     def strength_modifier(self) -> int:
@@ -922,6 +926,8 @@ class PlayerState:
             "vozzbozz_ally": self.vozzbozz_ally,
             "allies": {aid: ally.to_dict() for aid, ally in self.allies.items()},
             "appearance": dict(self.appearance),
+            "is_playtest": self.is_playtest,
+            "invulnerable": self.invulnerable,
         }
 
     @classmethod
@@ -930,6 +936,8 @@ class PlayerState:
         d = dict(raw)
         d.pop("save_version", None)
         d.setdefault("encountered_monsters", [])
+        d.setdefault("is_playtest", False)
+        d.setdefault("invulnerable", False)
         raw_slain = d.get("slain_counts")
         d["slain_counts"] = (
             {str(k): int(v) for k, v in raw_slain.items()}

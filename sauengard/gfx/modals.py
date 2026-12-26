@@ -61,6 +61,7 @@ class ModalRenderer:
         self.grimoire_tier: int = 1
         self.hovered_spell_desc: str = ""
         self.system_menu_open: bool = False
+        self.sandbox_open: bool = False
 
         # Illustrated Bestiary state
         self.bestiary_open: bool = False
@@ -1057,12 +1058,14 @@ class ModalRenderer:
                 BLOOD_BRIGHT,
             ),
         ]
+        if engine.player is not None and engine.player.is_playtest:
+            specs.insert(1, ("open_sandbox", "Playtest Sandbox", "F9", True, QUANTUM_BRIGHT))
 
         y = box.y + 190
         btn_w = box.width - 48
         avail = max(210, box.bottom - 14 - y)
         gap = 7
-        btn_h = min(40, max(30, (avail - gap * (len(specs) - 1)) // len(specs)))
+        btn_h = min(40, max(28, (avail - gap * (len(specs) - 1)) // len(specs)))
         for aid, lbl, hk, en, acc in specs:
             btn = UIButton(
                 pygame.Rect(box.x + 24, y, btn_w, btn_h),
@@ -1075,6 +1078,130 @@ class ModalRenderer:
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
             y += btn_h + gap
+
+    def draw_playtest_sandbox(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        engine: GameEngine,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        """Render the ornate Playtest Sandbox modal (F9 — only available for playtest heroes)."""
+        self.buttons.clear()
+        p = engine.player
+        if p is None or not p.is_playtest:
+            return
+
+        dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 185))
+        surface.blit(dim, viewport.topleft)
+
+        box_w = min(680, viewport.width - 36)
+        box_h = min(560, viewport.height - 36)
+        box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
+        draw_ornate_medieval_frame(surface, box, bg=PANEL_DARK, alpha=248, border_gold=QUANTUM_BRIGHT, rim=22)
+
+        hdr = "PLAYTEST  SANDBOX"
+        hw = self.fonts.heading.size(hdr)[0]
+        draw_text_shadow(surface, self.fonts.heading, hdr, TEXT_GOLD, (box.centerx - hw // 2, box.y + 18))
+
+        inv_txt = "ON" if p.invulnerable else "OFF"
+        loc_txt = "Town" if p.in_town else f"Depth {p.dungeon_level}"
+        status = f"{p.name}  |  {loc_txt}  |  HP {p.hit_points}/{p.maximum_hit_points}  |  QP {p.quantum_units}/{p.maximum_quantum_units}  |  Invulnerable: {inv_txt}"
+        s_surf = self.fonts.small.render(status, True, (165, 225, 190) if p.invulnerable else TEXT_SOFT)
+        surface.blit(s_surf, (box.centerx - s_surf.get_width() // 2, box.y + 48))
+        draw_divider(surface, box.x + 22, box.y + 70, box.width - 44, BORDER_GOLD)
+
+        # Row 1: Core Hero Toggles & Utility Actions
+        y = box.y + 82
+        pad_x = box.x + 22
+        inner_w = box.width - 44
+        quick_specs = [
+            ("playtest:toggle_invulnerable", f"Invulnerable: {inv_txt}", "G", (95, 215, 135) if p.invulnerable else BLOOD_BRIGHT),
+            ("playtest:full_restore", "Full Heal & QP", "H", (110, 210, 165)),
+            ("playtest:stock_all_gear", "Restock Arsenal", "E", BORDER_GOLD),
+            ("playtest:recruit_allies", "Recruit All Allies", "A", QUANTUM_BRIGHT),
+        ]
+        qw = (inner_w - 18) // 2
+        for idx, (aid, lbl, hk, acc) in enumerate(quick_specs):
+            r, c = divmod(idx, 2)
+            btn = UIButton(pygame.Rect(pad_x + c * (qw + 18), y + r * 38, qw, 32), aid, lbl, hotkey=hk, accent=acc)
+            self.buttons.append(btn)
+            draw_button(surface, btn, self.fonts, mouse_pos)
+        y += 84
+
+        # Row 2: Instant Depth Warper (Town + Depths 1..20!)
+        lbl_w = self.fonts.small.render("WARP TO DEPTH (1-20) OR TOWN:", True, TEXT_GOLD)
+        surface.blit(lbl_w, (pad_x, y))
+        y += 22
+        warps = [
+            ("playtest:warp_town", "Town"),
+            ("playtest:warp_depth:1", "D1"),
+            ("playtest:warp_depth:2", "D2"),
+            ("playtest:warp_depth:4", "D4"),
+            ("playtest:warp_depth:6", "D6"),
+            ("playtest:warp_depth:8", "D8"),
+            ("playtest:warp_depth:10", "D10"),
+            ("playtest:warp_depth:12", "D12"),
+            ("playtest:warp_depth:15", "D15"),
+            ("playtest:warp_depth:18", "D18"),
+            ("playtest:warp_depth:20", "D20"),
+            (f"playtest:warp_depth:{max(1, p.dungeon_level - 1)}", "-1"),
+            (f"playtest:warp_depth:{min(20, p.dungeon_level + 1)}", "+1"),
+        ]
+        cols = 7
+        gap = 6
+        cell_w = (inner_w - gap * (cols - 1)) // cols
+        for idx, (aid, lbl) in enumerate(warps):
+            r, c = divmod(idx, cols)
+            btn = UIButton(
+                pygame.Rect(pad_x + c * (cell_w + gap), y + r * 34, cell_w, 28),
+                aid,
+                lbl,
+                accent=BORDER_GOLD if lbl in ("Town", "D20") else BORDER_IRON,
+            )
+            self.buttons.append(btn)
+            draw_button(surface, btn, self.fonts, mouse_pos)
+        y += 76
+
+        # Row 3: Quick-Spawn Showcase Foes (Test Weapons, Spells, Floating/Hovering/Grounded Foes & Bosses!)
+        lbl_m = self.fonts.small.render("SPAWN FOE FOR COMBAT & SPELL TESTING:", True, TEXT_GOLD)
+        surface.blit(lbl_m, (pad_x, y))
+        y += 22
+        spawns = [
+            ("Gnoll", "Gnoll"),
+            ("Orc", "Orc"),
+            ("Wraith", "Wraith (Float)"),
+            ("Harpy", "Harpy (Hover)"),
+            ("Wyvern", "Wyvern (Hover)"),
+            ("FireGiant", "Fire Giant"),
+            ("AncientDragon", "Ancient Dragon"),
+            ("CrimsonGhost", "Crimson Ghost"),
+            ("WickedQueenJannbrielle", "Wicked Queen"),
+        ]
+        scols = 3
+        sw = (inner_w - 12) // scols
+        for idx, (mid, lbl) in enumerate(spawns):
+            r, c = divmod(idx, scols)
+            btn = UIButton(
+                pygame.Rect(pad_x + c * (sw + 6), y + r * 34, sw, 28),
+                f"playtest:spawn_monster:{mid}",
+                lbl,
+                accent=BLOOD_BRIGHT if mid in ("AncientDragon", "CrimsonGhost", "WickedQueenJannbrielle") else BORDER_IRON,
+            )
+            self.buttons.append(btn)
+            draw_button(surface, btn, self.fonts, mouse_pos)
+
+        # Close footer button
+        close_btn = UIButton(
+            pygame.Rect(box.centerx - 110, box.bottom - 44, 220, 32),
+            "close_sandbox",
+            "Close Sandbox",
+            hotkey="F9",
+            accent=BORDER_GOLD,
+        )
+        self.buttons.append(close_btn)
+        draw_button(surface, close_btn, self.fonts, mouse_pos)
 
     # -----------------------------------------------------------------------
     # 7. The Bestiary of Sauengard

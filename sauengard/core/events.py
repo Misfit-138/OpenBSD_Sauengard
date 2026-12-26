@@ -61,6 +61,8 @@ class CombatFxEvent:
     amount: int = 0
     color: tuple[int, int, int] = (220, 220, 220)
     label: str = ""
+    source: str = ""  # "player", "monster", "ally:<id>", "trap"
+    effect_id: str = ""  # weapon_id, spell_id, or defense kind ("shield_block", "armor_absorb")
 
 
 @dataclass

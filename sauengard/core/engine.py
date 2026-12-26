@@ -180,6 +180,8 @@ class GameEngine:
 
     def _finish(self, events: list[LogEvent | AudioEvent | CombatFxEvent]) -> StepResult:
         """Record log events, advance any queued cutscene/prompt, and return StepResult."""
+        if self.player is not None and self.player.invulnerable and self.player.hit_points <= 0:
+            self.player.hit_points = 1
         for ev in events:
             if isinstance(ev, LogEvent):
                 self.log_history.append(ev)
@@ -585,6 +587,9 @@ class GameEngine:
         chosen_stats = stats or dict(self.data.rules["starting_stats"]["defaults"])
         seed = world_seed if world_seed is not None else self.rng.randint(1000, 9_999_999)
         self.player = PlayerState.create_new(self.data, cleaned, chosen_stats, seed, appearance=appearance)
+        is_playtest = cleaned.lower() in {"playtest", "misfit", "godmode", "sandbox"}
+        if is_playtest:
+            self._apply_playtest_loadout(self.player)
         self.active_monster = None
         self.current_prompt = None
         self.current_cutscene = None
@@ -609,7 +614,15 @@ class GameEngine:
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
             LogEvent(f"{self.player.name} of Tinbar arrives at the town of Fieldenberg.", "lore"),
         ]
-        if skip_intro:
+        if is_playtest:
+            events.append(
+                LogEvent(
+                    "PLAYTEST SANDBOX ACTIVE — Invulnerable ON, all 29 Quantum Spells unlocked, and full arsenal stowed in pack! Press [F9] anytime to warp depths, spawn foes, or toggle godmode.",
+                    "system",
+                )
+            )
+            events.append(AudioEvent("music", "town", loop=True))
+        elif skip_intro:
             events.append(AudioEvent("music", "town", loop=True))
         else:
             self._queue_cutscene("introduction", after=lambda: [AudioEvent("music", "town", loop=True)])
@@ -3882,6 +3895,9 @@ class GameEngine:
         return "dungeon"
 
     def _begin_death_saves(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        if self.player is not None and self.player.invulnerable:
+            self.player.hit_points = 1
+            return [LogEvent("Playtest Invulnerability catches you at 1 HP!", "system")]
         self._ds_successes = 0
         self._ds_failures = 0
         self._ds_last_roll = "Awaiting first Death Saving Throw..."
@@ -3935,3 +3951,187 @@ class GameEngine:
     def _enter_game_over(self) -> list[LogEvent]:
         self.mode = GameMode.GAME_OVER
         return []
+
+    # -----------------------------------------------------------------------
+    # Playtest Sandbox Mode (activated only for magic playtest hero names)
+    # -----------------------------------------------------------------------
+
+    def _apply_playtest_loadout(self, p: PlayerState) -> None:
+        """Equip a Playtest Sandbox hero with all 29 spells, full arsenal, and godmode safety."""
+        p.is_playtest = True
+        p.invulnerable = True
+        p.level = 10
+        p.quantum_level = 6
+        p.acumen = 4
+        p.extra_attack = True
+        p.strength = 20
+        p.dexterity = 20
+        p.constitution = 20
+        p.intelligence = 20
+        p.wisdom = 20
+        p.charisma = 20
+        p.maximum_hit_points = 360
+        p.hit_points = 360
+        p.maximum_quantum_units = 260
+        p.quantum_units = 260
+        p.gold = 5000
+        p.town_portals = 10
+        p.potions_of_healing = 10
+        p.elixirs = 10
+        p.antidotes = 10
+        p.potions_of_strength = 10
+        p.wielded_weapon = Item.from_catalog(self.data, "ShortSword")
+        p.armor = Item.from_catalog(self.data, "ScaleMail")
+        p.shield = Item.from_catalog(self.data, "KiteShield")
+        p.boots = Item.from_catalog(self.data, "ElvenBoots")
+        p.cloak = Item.from_catalog(self.data, "ElvenCloak")
+        self._stock_playtest_arsenal(p)
+
+    def _stock_playtest_arsenal(self, p: PlayerState) -> None:
+        """Place one of every weapon, armor tier, shield, boot, and cloak in the Playtest hero's pack."""
+        showcase_items = [
+            ("Weapons", "ShortSword"),
+            ("Weapons", "BroadSword"),
+            ("Weapons", "GreatSword"),
+            ("Weapons", "ShortAxe"),
+            ("Weapons", "BattleAxe"),
+            ("Weapons", "GreatAxe"),
+            ("Weapons", "ElvishGreatSword"),
+            ("Weapons", "ElvishGreatAxe"),
+            ("Weapons", "WeirdSword"),
+            ("Weapons", "QuantumSword"),
+            ("Weapons", "QuantumAxe"),
+            ("Weapons", "BareFists"),
+            ("Armor", "PaddedArmor"),
+            ("Armor", "LeatherArmor"),
+            ("Armor", "StuddedLeatherArmor"),
+            ("Armor", "ScaleMail"),
+            ("Armor", "HalfPlate"),
+            ("Armor", "FullPlate"),
+            ("Shields", "Buckler"),
+            ("Shields", "KiteShield"),
+            ("Shields", "QuantumTowerShield"),
+            ("Boots", "LeatherBoots"),
+            ("Boots", "ElvenBoots"),
+            ("Boots", "AncestralFootsteps"),
+            ("Cloaks", "CanvasCloak"),
+            ("Cloaks", "ElvenCloak"),
+        ]
+        for cat, item_id in showcase_items:
+            if item_id not in self.data.items:
+                continue
+            bucket = p.pack.setdefault(cat, [])
+            existing_ids = {it.id for it in bucket}
+            if item_id not in existing_ids:
+                bucket.append(Item.from_catalog(self.data, item_id))
+
+    def playtest_action(self, action: str, arg: str = "") -> StepResult:
+        """Execute a Playtest Sandbox command (warp depth, spawn monster, heal, toggle invulnerable, recruit allies)."""
+        if self.player is None or not self.player.is_playtest:
+            return self._finish([])
+        p = self.player
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+
+        if action == "toggle_invulnerable":
+            p.invulnerable = not p.invulnerable
+            state_txt = "ON (cannot die — HP floors at 1)" if p.invulnerable else "OFF (mortality & Death Saves active)"
+            events.append(LogEvent(f"Playtest Invulnerability: {state_txt}.", "system"))
+            return self._finish(events)
+
+        if action == "full_restore":
+            p.hit_points = p.maximum_hit_points
+            p.quantum_units = p.maximum_quantum_units
+            p.poisoned = False
+            p.poisoned_turns = 0
+            p.necrotic = False
+            p.necrotic_turns = 0
+            events.append(AudioEvent("sfx", "spell_heal", loop=False))
+            events.append(CombatFxEvent("heal", "player", p.maximum_hit_points, (110, 245, 165), "FULL RESTORE", source="player", effect_id="quantum_medicine"))
+            events.append(LogEvent(f"Playtest Restore: {p.hit_points} HP & {p.quantum_units} QP restored.", "system"))
+            return self._finish(events)
+
+        if action == "recruit_allies":
+            p.torbron_ally = True
+            p.magnus_ally = True
+            p.vozzbozz_ally = True
+            p.sikira_ally = True
+            for ally in p.allies.values():
+                ally.recruited = True
+                ally.alive = True
+                ally.retreating = False
+                ally.hit_points = ally.maximum_hit_points
+            events.append(AudioEvent("sfx", "level_up", loop=False))
+            events.append(LogEvent("Playtest Sandbox: Tor'Bron, Magnus, Vozzbozz, and Si'kira join your party!", "system"))
+            return self._finish(events)
+
+        if action == "stock_all_gear":
+            self._stock_playtest_arsenal(p)
+            p.town_portals = max(p.town_portals, 10)
+            p.potions_of_healing = max(p.potions_of_healing, 10)
+            p.elixirs = max(p.elixirs, 10)
+            p.gold = max(p.gold, 5000)
+            events.append(AudioEvent("sfx", "equip_gear", loop=False))
+            events.append(LogEvent("Playtest Arsenal restocked in your pack! Press [I] to equip any weapon, armor, or shield.", "system"))
+            return self._finish(events)
+
+        if action == "warp_town":
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.pursuer = None
+            self.current_prompt = None
+            self._prompt_handler = None
+            p.in_town = True
+            p.in_a_pit = False
+            self.mode = GameMode.TOWN
+            events.append(AudioEvent("sfx", "portal_warp", loop=False))
+            events.append(AudioEvent("music", "town", loop=True))
+            events.append(LogEvent("Playtest Warp: Returned to the town of Fieldenberg.", "system"))
+            return self._finish(events)
+
+        if action == "warp_depth":
+            target_lvl = max(1, min(20, int(arg or "1")))
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.pursuer = None
+            self.current_prompt = None
+            self._prompt_handler = None
+            p.in_town = False
+            p.in_a_pit = False
+            p.first_descent_done = True
+            p.dungeon_level = target_lvl
+            fl = self._load_current_floor(update_fov=False)
+            sx, sy = fl.landmarks.get("staircase", (fl.width // 2, fl.height // 2))
+            p.x, p.y = sx, sy
+            self._update_fov()
+            self.mode = GameMode.EXPLORING
+            events.append(AudioEvent("sfx", "stairs_descend", loop=False))
+            events.append(AudioEvent("music", self._current_ambient_music_track(), loop=True))
+            events.append(LogEvent(f"Playtest Warp: Arrived at Dungeon Depth {target_lvl}.", "system"))
+            return self._finish(events)
+
+        if action == "spawn_monster":
+            mid = arg.strip()
+            if mid not in self.data.monsters:
+                events.append(LogEvent(f"Unknown playtest monster: {mid}", "warning"))
+                return self._finish(events)
+            # Ensure we are in dungeon exploration so the encounter renders right on the dungeon floor
+            if p.in_town or self.floor is None:
+                p.in_town = False
+                p.in_a_pit = False
+                p.first_descent_done = True
+                fl = self._load_current_floor(update_fov=False)
+                sx, sy = fl.landmarks.get("staircase", (fl.width // 2, fl.height // 2))
+                p.x, p.y = sx, sy
+                self._update_fov()
+            self.current_prompt = None
+            self._prompt_handler = None
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.mode = GameMode.EXPLORING
+            events.extend(self._start_encounter("regular", monster_id=mid))
+            return self._finish(events)
+
+        return self._finish(events)

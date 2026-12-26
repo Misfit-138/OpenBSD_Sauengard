@@ -790,4 +790,130 @@ def test_monster_idle_motion_profiles_and_planted_foot_breathing(
         pygame.quit()
 
 
+def test_player_combat_animations_all_weapons_and_all_29_quantum_spells(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sauengard.core.events import CombatFxEvent
+    from sauengard.gfx.combat_anim import CombatAnimManager, SPELL_VFX_SPECS, weapon_anim_spec
+    from sauengard.gfx.paperdoll import render_player_paperdoll
+
+    data = load_game_data()
+    # 1. Every single one of the 29 Quantum Spells has an explicit VFX spec
+    all_spell_ids = set(data.spells_by_id.keys())
+    assert len(all_spell_ids) == 29
+    assert all_spell_ids.issubset(set(SPELL_VFX_SPECS.keys()))
+
+    # 2. All 11 weapons + Bare Fists resolve clean animation specs & distinct combat poses
+    weapons = (
+        "BareFists", "ShortSword", "BroadSword", "GreatSword",
+        "ShortAxe", "BattleAxe", "GreatAxe",
+        "ElvishGreatSword", "ElvishGreatAxe", "WeirdSword", "QuantumSword", "QuantumAxe",
+    )
+    for wid in weapons:
+        spec = weapon_anim_spec(wid)
+        assert spec.style in ("slash", "heavy_slash", "chop", "jab")
+        assert 0.20 <= spec.duration <= 0.45
+
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    pygame.display.set_mode((240, 240))
+    try:
+        surf = pygame.Surface((240, 240), pygame.SRCALPHA)
+        t2s = lambda tx, ty: (int(tx * 64), int(ty * 64))
+
+        # Render all 29 Quantum Spell VFX without errors and verify brief combat input lock
+        for sid in sorted(all_spell_ids):
+            ca = CombatAnimManager()
+            ca.enqueue_from_events(
+                [CombatFxEvent("spell", "monster", 15, (180, 140, 255), "-15", source="player", effect_id=sid)],
+                player_tile=(1, 1),
+                monster_tile=(2, 1),
+            )
+            assert ca.is_blocking_input() is True
+            ca.update(0.22)
+            pose, _, _ = ca.player_pose_and_offset()
+            assert pose == "cast_channel"
+            ca.draw_world_vfx(surf, t2s, 64)
+            ca.update(0.80)
+            assert ca.is_blocking_input() is False
+
+        # Render distinct male & female combat poses (windup, strike, chop, block, cast, recoil)
+        for app_cfg in (
+            {"build": "warrior", "portrait": "warrior_grim"},
+            {"build": "valkyrie", "portrait": "valkyrie_raven"},
+        ):
+            blobs = {
+                pygame.image.tobytes(
+                    render_player_paperdoll(
+                        app_cfg,
+                        weapon_id="QuantumSword",
+                        shield_id="QuantumTowerShield",
+                        size=96,
+                        direction="e",
+                        combat_pose=cp,
+                    ),
+                    "RGBA",
+                )
+                for cp in ("", "slash_windup", "slash_strike", "chop_windup", "chop_strike", "shield_block", "cast_channel", "hit_recoil")
+            }
+            assert len(blobs) == 8
+    finally:
+        pygame.quit()
+
+
+def test_playtest_sandbox_mode_warping_invulnerability_and_ui(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=138), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+    try:
+        # Normal hero does NOT unlock Playtest Sandbox
+        engine.new_game("Valerius", world_seed=138, skip_intro=True)
+        assert engine.player is not None
+        assert engine.player.is_playtest is False
+        assert engine.player.invulnerable is False
+
+        # Magic playtest hero name ("Playtest" / "Misfit") unlocks full Sandbox loadout & invulnerability
+        engine.new_game("Misfit", world_seed=138)
+        p = engine.player
+        assert p is not None
+        assert p.is_playtest is True
+        assert p.invulnerable is True
+        assert p.quantum_level == 6
+        assert len(p.pack["Weapons"]) >= 11
+        assert len(p.pack["Armor"]) == 6
+        assert len(p.pack["Shields"]) == 3
+
+        # Invulnerability clamps fatal HP drops at 1 instead of triggering Death Saves
+        p.hit_points = -50
+        engine._finish(engine._begin_death_saves())
+        assert p.hit_points == 1
+        assert engine.current_prompt is None
+
+        # Warp to Depth 15, spawn Crimson Ghost, recruit allies, and render F9 Sandbox cleanly
+        engine.playtest_action("warp_depth", "15")
+        assert p.dungeon_level == 15 and not p.in_town
+        engine.playtest_action("recruit_allies")
+        assert len(p.active_allies()) == 4
+        engine.playtest_action("spawn_monster", "CrimsonGhost")
+        assert engine.active_monster is not None and engine.active_monster.id == "CrimsonGhost"
+
+        # Toggle invulnerability OFF works cleanly when wanting to test Death Saves
+        engine.playtest_action("toggle_invulnerable")
+        assert p.invulnerable is False
+
+        # Pressing F9 opens & renders Playtest Sandbox cleanly
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_F9, unicode=""))
+        assert app.modals.sandbox_open is True
+        app.render_frame()
+    finally:
+        pygame.quit()
+
+
+
 

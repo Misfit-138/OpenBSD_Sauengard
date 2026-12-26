@@ -1,0 +1,716 @@
+"""Turn-based Player Combat Animations & All 29 Quantum Spell VFX for Sauengard.
+
+Cleanly separates:
+- Weapon archetype animation specs (all 11 weapons + Bare Fists + enchantment blade trails).
+- All 29 Quantum Wyrdness spells mapped onto bespoke dark-fantasy visual effect families.
+- `CombatAnimManager`: turn-beat sequencer that drives hero combat poses, lunge/recoil offsets,
+  monster hit-impact recoil/flash, brief combat input lock, and world-space slash/spell VFX.
+
+Designed so Phase 2 (monster attack animations & ally combat beats) can append directly to the
+same beat queue without restructuring `DungeonRenderer` or `SauengardApp`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Any, Callable
+
+import pygame
+
+from sauengard.core.events import CombatFxEvent
+
+
+# ---------------------------------------------------------------------------
+# Weapon Archetype Specs (All 11 Weapons + Bare Fists)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class WeaponAnimSpec:
+    style: str  # "slash", "heavy_slash", "chop", "jab"
+    trail_rgb: tuple[int, int, int]
+    glow_rgb: tuple[int, int, int]
+    duration: float
+    arc_radius: float
+
+
+def weapon_anim_spec(weapon_id: str) -> WeaponAnimSpec:
+    """Resolve melee swing style, enchantment blade trail color, and timing for any weapon ID."""
+    wl = (weapon_id or "").lower()
+    if not wl or "bare" in wl or "fist" in wl:
+        return WeaponAnimSpec("jab", (245, 225, 190), (225, 180, 120), 0.28, 22.0)
+    if "quantum" in wl and "axe" in wl:
+        return WeaponAnimSpec("chop", (205, 155, 255), (145, 78, 255), 0.36, 40.0)
+    if "quantum" in wl:
+        return WeaponAnimSpec("heavy_slash", (175, 188, 255), (125, 95, 255), 0.36, 42.0)
+    if "weird" in wl or "wyrd" in wl:
+        return WeaponAnimSpec("heavy_slash", (222, 136, 255), (168, 52, 240), 0.36, 41.0)
+    if "elvish" in wl and "axe" in wl:
+        return WeaponAnimSpec("chop", (180, 252, 248), (88, 224, 218), 0.35, 39.0)
+    if "elvish" in wl:
+        return WeaponAnimSpec("heavy_slash", (182, 252, 250), (92, 228, 222), 0.35, 41.0)
+    if "greataxe" in wl or "battleaxe" in wl or "axe" in wl:
+        return WeaponAnimSpec("chop", (236, 224, 206), (208, 165, 115), 0.33, 37.0)
+    if "greatsword" in wl:
+        return WeaponAnimSpec("heavy_slash", (238, 242, 248), (195, 208, 226), 0.34, 40.0)
+    if "broadsword" in wl:
+        return WeaponAnimSpec("slash", (230, 236, 244), (185, 200, 220), 0.30, 35.0)
+    return WeaponAnimSpec("slash", (222, 230, 240), (175, 192, 214), 0.28, 32.0)
+
+
+# ---------------------------------------------------------------------------
+# All 29 Quantum Spell VFX Specs (Spell ID -> (family, primary_rgb, secondary_rgb, duration, self_target))
+# ---------------------------------------------------------------------------
+
+SPELL_VFX_SPECS: dict[str, tuple[str, tuple[int, int, int], tuple[int, int, int], float, bool]] = {
+    # Tier 1
+    "quantum_missile": ("bolt", (165, 130, 255), (120, 235, 255), 0.44, False),
+    "quantum_sleep": ("sleep", (160, 175, 245), (210, 220, 255), 0.48, False),
+    "quantum_medicine": ("heal_motes", (95, 235, 145), (225, 245, 165), 0.46, True),
+    "protection_from_evil": ("ward_ring", (245, 218, 135), (255, 245, 200), 0.50, True),
+    "turn_undead": ("holy_wave", (250, 226, 145), (255, 250, 215), 0.52, False),
+    # Tier 2
+    "quantum_web": ("web", (220, 228, 240), (165, 185, 215), 0.50, False),
+    "quantum_purify": ("purify", (125, 242, 245), (225, 255, 255), 0.46, True),
+    "quantum_strength": ("power_aura", (248, 125, 72), (255, 210, 110), 0.50, True),
+    "quantum_blaze": ("fire_lance", (255, 128, 46), (255, 222, 110), 0.46, False),
+    "quantum_charm": ("charm", (235, 115, 215), (255, 185, 245), 0.50, False),
+    # Tier 3
+    "quantum_lightning": ("lightning", (145, 225, 255), (245, 252, 255), 0.46, False),
+    "hold_monster": ("hold", (235, 185, 95), (180, 120, 255), 0.50, False),
+    "phantasm": ("phantasm", (195, 130, 255), (125, 225, 255), 0.50, False),
+    "immolation": ("fire_pillar", (255, 88, 36), (255, 205, 88), 0.54, False),
+    "vortex": ("vortex", (158, 72, 245), (215, 165, 255), 0.54, False),
+    "quantum_medicine_enhanced": ("heal_motes_big", (95, 250, 168), (245, 250, 175), 0.52, True),
+    # Tier 4
+    "firewall": ("fire_wall", (255, 102, 34), (255, 216, 102), 0.54, False),
+    "quantum_petrifaction": ("petrify", (165, 168, 178), (210, 215, 225), 0.54, False),
+    "fear": ("fear_wave", (215, 42, 62), (120, 20, 48), 0.50, False),
+    "finger_of_death": ("death_beam", (105, 232, 95), (42, 18, 56), 0.54, False),
+    "banish": ("banish", (190, 130, 255), (255, 245, 255), 0.56, False),
+    # Tier 5
+    "quantum_disentangle": ("disentangle", (175, 125, 255), (110, 245, 245), 0.56, False),
+    "ice_storm": ("ice_storm", (135, 225, 255), (235, 250, 255), 0.56, False),
+    "fire_storm": ("fire_storm", (255, 95, 32), (255, 225, 115), 0.58, False),
+    "gravity_well": ("gravity", (142, 68, 240), (205, 155, 255), 0.56, False),
+    # Tier 6
+    "quantum_spoken_word": ("spoken_word", (255, 228, 140), (195, 130, 255), 0.62, False),
+    "moon_crusher": ("moon_crusher", (215, 220, 248), (162, 118, 255), 0.64, False),
+    "skeletal_remains": ("bone_shards", (232, 224, 202), (115, 215, 110), 0.56, False),
+    "negative_energy_plague": ("plague", (120, 222, 98), (155, 68, 215), 0.58, False),
+}
+
+
+@dataclass
+class CombatAnimBeat:
+    """One sequenced animation beat (player melee swing, Quantum spell, shield block, or hit recoil)."""
+
+    kind: str  # "player_melee", "player_spell", "player_block", "player_hit"
+    effect_id: str
+    outcome: str  # "damage", "crit", "miss", "spell", "heal", "status"
+    src_tile: tuple[int, int]
+    dst_tile: tuple[int, int]
+    delay: float
+    duration: float
+    age: float = 0.0
+    color: tuple[int, int, int] = (235, 235, 245)
+
+    @property
+    def active(self) -> bool:
+        return self.age >= self.delay and self.age < (self.delay + self.duration)
+
+    @property
+    def done(self) -> bool:
+        return self.age >= (self.delay + self.duration)
+
+    @property
+    def progress(self) -> float:
+        if self.duration <= 1e-6:
+            return 1.0
+        return max(0.0, min(1.0, (self.age - self.delay) / self.duration))
+
+
+class CombatAnimManager:
+    """Tracks active combat animation beats, hero/monster dynamic offsets, and world-space VFX."""
+
+    def __init__(self) -> None:
+        self.beats: list[CombatAnimBeat] = []
+        self._lock_timer: float = 0.0
+
+    def clear(self) -> None:
+        self.beats.clear()
+        self._lock_timer = 0.0
+
+    def is_blocking_input(self) -> bool:
+        """Return True during the brief action animation beat so strikes & spells play cleanly."""
+        return self._lock_timer > 0.0
+
+    def update(self, dt: float) -> None:
+        if self._lock_timer > 0.0:
+            self._lock_timer = max(0.0, self._lock_timer - dt)
+        if not self.beats:
+            return
+        for b in self.beats:
+            b.age += dt
+        self.beats = [b for b in self.beats if not b.done]
+
+    def enqueue_from_events(
+        self,
+        events: list[Any],
+        *,
+        player_tile: tuple[int, int],
+        monster_tile: tuple[int, int],
+    ) -> float:
+        """Inspect `CombatFxEvent`s from a turn result and queue synced player melee, spell, block & recoil beats.
+
+        Returns the impact delay (seconds) for any player attack beat so floating numbers/SFX align cleanly.
+        """
+        player_beat_dur = 0.0
+        saw_player_action = False
+        saw_monster_action = False
+
+        for ev in events:
+            if not isinstance(ev, CombatFxEvent):
+                continue
+            src = ev.source or ""
+            eff = ev.effect_id or ""
+
+            if src == "player" and not saw_player_action:
+                if eff in SPELL_VFX_SPECS:
+                    _, col1, _, dur, self_tgt = SPELL_VFX_SPECS[eff]
+                    dst = player_tile if (self_tgt or ev.target == "player") else monster_tile
+                    self.beats.append(
+                        CombatAnimBeat(
+                            kind="player_spell",
+                            effect_id=eff,
+                            outcome=ev.kind,
+                            src_tile=player_tile,
+                            dst_tile=dst,
+                            delay=0.0,
+                            duration=dur,
+                            color=col1,
+                        )
+                    )
+                    player_beat_dur = dur
+                    saw_player_action = True
+                    self._lock_timer = max(self._lock_timer, min(0.48, dur * 0.85))
+                elif ev.target == "monster":
+                    spec = weapon_anim_spec(eff)
+                    self.beats.append(
+                        CombatAnimBeat(
+                            kind="player_melee",
+                            effect_id=eff or "ShortSword",
+                            outcome=ev.kind,
+                            src_tile=player_tile,
+                            dst_tile=monster_tile,
+                            delay=0.0,
+                            duration=spec.duration,
+                            color=spec.trail_rgb,
+                        )
+                    )
+                    player_beat_dur = spec.duration
+                    saw_player_action = True
+                    self._lock_timer = max(self._lock_timer, spec.duration * 0.90)
+
+            elif src == "monster" and ev.target == "player" and not saw_monster_action:
+                beat_delay = max(0.0, player_beat_dur + 0.06) if saw_player_action else 0.0
+                if eff in ("shield_block", "parry", "armor_absorb"):
+                    self.beats.append(
+                        CombatAnimBeat(
+                            kind="player_block",
+                            effect_id=eff,
+                            outcome=ev.kind,
+                            src_tile=monster_tile,
+                            dst_tile=player_tile,
+                            delay=beat_delay,
+                            duration=0.28,
+                            color=(215, 228, 250),
+                        )
+                    )
+                    saw_monster_action = True
+                elif ev.kind in ("damage", "crit"):
+                    self.beats.append(
+                        CombatAnimBeat(
+                            kind="player_hit",
+                            effect_id=eff or "melee_hit",
+                            outcome=ev.kind,
+                            src_tile=monster_tile,
+                            dst_tile=player_tile,
+                            delay=beat_delay,
+                            duration=0.26,
+                            color=ev.color,
+                        )
+                    )
+                    saw_monster_action = True
+
+        return player_beat_dur
+
+    def player_pose_and_offset(self) -> tuple[str, int, int]:
+        """Return active `(combat_pose, lunge_dx_px, lunge_dy_px)` for the player sprite."""
+        for b in self.beats:
+            if not b.active:
+                continue
+            p = b.progress
+            dx_tile = b.dst_tile[0] - b.src_tile[0]
+            dy_tile = b.dst_tile[1] - b.src_tile[1]
+            mag = math.hypot(dx_tile, dy_tile) or 1.0
+            ux, uy = dx_tile / mag, dy_tile / mag
+
+            if b.kind == "player_melee":
+                spec = weapon_anim_spec(b.effect_id)
+                if spec.style == "jab":
+                    if p < 0.25:
+                        k = -(p / 0.25) * 3.0
+                        return ("", int(round(ux * k)), int(round(uy * k)))
+                    if p < 0.70:
+                        k = math.sin(((p - 0.25) / 0.45) * math.pi) * 11.0
+                        return ("jab_strike", int(round(ux * k)), int(round(uy * k)))
+                    return ("", 0, 0)
+                is_chop = (spec.style == "chop")
+                if p < 0.30:
+                    k = -(p / 0.30) * 3.5
+                    return ("chop_windup" if is_chop else "slash_windup", int(round(ux * k)), int(round(uy * k)))
+                if p < 0.78:
+                    k = math.sin(((p - 0.30) / 0.48) * math.pi) * (12.0 if spec.style != "slash" else 10.0)
+                    return ("chop_strike" if is_chop else "slash_strike", int(round(ux * k)), int(round(uy * k)))
+                return ("", 0, 0)
+
+            if b.kind == "player_spell":
+                if p < 0.65:
+                    return ("cast_channel", 0, int(round(-math.sin((p / 0.65) * math.pi) * 3.0)))
+                return ("", 0, 0)
+
+            if b.kind == "player_block":
+                # Subtle defensive brace away from enemy while raising shield
+                k = math.sin(p * math.pi) * 3.5
+                return ("shield_block", int(round(ux * k)), int(round(uy * k)))
+
+            if b.kind == "player_hit":
+                # Brief recoil flinch away from impact
+                k = math.sin(p * math.pi) * 5.5
+                return ("hit_recoil", int(round(ux * k)), int(round(uy * k)))
+
+        return ("", 0, 0)
+
+    def monster_impact_offset(self) -> tuple[int, int, bool]:
+        """Return `(recoil_dx, recoil_dy, flash_impact)` when player strike/spell connects with the monster."""
+        for b in self.beats:
+            if not b.active:
+                continue
+            if b.outcome in ("miss", "heal"):
+                continue
+            if b.kind in ("player_melee", "player_spell") and b.dst_tile != b.src_tile:
+                p = b.progress
+                hit_start = 0.34 if b.kind == "player_melee" else 0.44
+                hit_end = hit_start + 0.34
+                if hit_start <= p <= hit_end:
+                    u = (p - hit_start) / (hit_end - hit_start)
+                    dx = b.dst_tile[0] - b.src_tile[0]
+                    dy = b.dst_tile[1] - b.src_tile[1]
+                    mag = math.hypot(dx, dy) or 1.0
+                    amp = 9.0 if b.outcome == "crit" else 6.0
+                    k = math.sin(u * math.pi) * amp
+                    return (int(round((dx / mag) * k)), int(round((dy / mag) * k)), u < 0.45)
+        return (0, 0, False)
+
+    def draw_world_vfx(
+        self,
+        surface: pygame.Surface,
+        tile_to_screen: Callable[[float, float], tuple[int, int]],
+        ts: int,
+    ) -> None:
+        """Render active weapon slash arcs, shield sparks, and all 29 Quantum Spell VFX in dungeon space."""
+        for b in self.beats:
+            if not b.active:
+                continue
+            sx0, sy0 = tile_to_screen(b.src_tile[0], b.src_tile[1])
+            dx0, dy0 = tile_to_screen(b.dst_tile[0], b.dst_tile[1])
+            p0 = (sx0 + ts // 2, sy0 + ts // 2 - 4)
+            p1 = (dx0 + ts // 2, dy0 + ts // 2 - 4)
+
+            if b.kind == "player_melee":
+                self._draw_melee_vfx(surface, b, p0, p1)
+            elif b.kind == "player_spell":
+                self._draw_spell_vfx(surface, b, p0, p1)
+            elif b.kind == "player_block":
+                self._draw_block_sparks(surface, b, p1)
+            elif b.kind == "player_hit":
+                self._draw_hit_flash(surface, b, p1)
+
+    # -----------------------------------------------------------------------
+    # Melee Slash Arcs, Axe Cleaves, Crit Bursts & Shield Block Sparks
+    # -----------------------------------------------------------------------
+
+    def _draw_melee_vfx(
+        self,
+        surface: pygame.Surface,
+        b: CombatAnimBeat,
+        p0: tuple[int, int],
+        p1: tuple[int, int],
+    ) -> None:
+        p = b.progress
+        if p < 0.24 or p > 0.88:
+            return
+        u = (p - 0.24) / 0.64  # 0..1 across active swing arc
+        spec = weapon_anim_spec(b.effect_id)
+        is_miss = (b.outcome == "miss")
+        is_crit = (b.outcome == "crit")
+
+        ang = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
+        mid_x = int(round(p0[0] * 0.35 + p1[0] * 0.65))
+        mid_y = int(round(p0[1] * 0.35 + p1[1] * 0.65))
+
+        ov = pygame.Surface((140, 140), pygame.SRCALPHA)
+        ocx, ocy = 70, 70
+        fade = math.sin(u * math.pi)
+        alpha = int(round((110 if is_miss else (245 if is_crit else 210)) * fade))
+        trail_col = (180, 188, 198) if is_miss else ((255, 224, 130) if is_crit else spec.trail_rgb)
+        glow_col = (140, 150, 165) if is_miss else ((255, 130, 72) if is_crit else spec.glow_rgb)
+
+        if spec.style == "jab":
+            # Crisp fist impact shock-lines + burst at target
+            r = int(round(10 + u * 16))
+            pygame.draw.circle(ov, (*trail_col, max(0, alpha // 2)), (ocx, ocy), r, 2)
+            for k in range(6):
+                a = ang + (k - 2.5) * 0.45
+                x_a = ocx + int(math.cos(a) * (6 + u * 8))
+                y_a = ocy + int(math.sin(a) * (6 + u * 8))
+                x_b = ocx + int(math.cos(a) * (14 + u * 18))
+                y_b = ocy + int(math.sin(a) * (14 + u * 18))
+                pygame.draw.line(ov, (*trail_col, alpha), (x_a, y_a), (x_b, y_b), 2)
+        else:
+            # Sweeping crescent slash / heavy cleave / overhead axe chop arc!
+            rad = spec.arc_radius * (1.16 if is_crit else 1.0)
+            sweep = 1.95 if spec.style != "slash" else 1.55
+            start_a = ang - sweep * 0.55
+            cur_a = start_a + sweep * min(1.0, u * 1.25)
+            tail_a = max(start_a, cur_a - sweep * 0.65)
+            steps = 12
+            pts_outer = []
+            pts_inner = []
+            for i in range(steps + 1):
+                t = i / steps
+                a = tail_a + (cur_a - tail_a) * t
+                # Axe chop arcs slightly higher/steeper; sword slashes sweep diagonally
+                rx = rad * (0.85 if spec.style == "chop" else 1.05)
+                ry = rad * (1.15 if spec.style == "chop" else 0.85)
+                thickness = (3.5 + 8.5 * t) * (1.25 if is_crit else 1.0)
+                pts_outer.append((ocx + math.cos(a) * rx, ocy + math.sin(a) * ry))
+                pts_inner.append((ocx + math.cos(a) * max(4.0, rx - thickness), ocy + math.sin(a) * max(4.0, ry - thickness)))
+            poly = pts_outer + list(reversed(pts_inner))
+            if len(poly) >= 3:
+                pygame.draw.polygon(ov, (*glow_col, max(0, int(alpha * 0.50))), poly)
+                pygame.draw.lines(ov, (*trail_col, alpha), False, pts_outer, 3 if is_crit else 2)
+
+            # Impact sparks at contact peak on hits / crits
+            if not is_miss and 0.20 <= u <= 0.78:
+                su = (u - 0.20) / 0.58
+                sp_alpha = int(round(240 * (1.0 - su)))
+                sp_count = 10 if is_crit else 6
+                for k in range(sp_count):
+                    sa = ang + (k / sp_count) * math.tau + 0.3
+                    d1 = 6 + su * 10
+                    d2 = 13 + su * (26 if is_crit else 18)
+                    pygame.draw.line(
+                        ov,
+                        (*trail_col, sp_alpha),
+                        (ocx + int(math.cos(sa) * d1), ocy + int(math.sin(sa) * d1)),
+                        (ocx + int(math.cos(sa) * d2), ocy + int(math.sin(sa) * d2)),
+                        2,
+                    )
+
+        surface.blit(ov, (mid_x - ocx, mid_y - ocy))
+
+    def _draw_block_sparks(self, surface: pygame.Surface, b: CombatAnimBeat, p_pos: tuple[int, int]) -> None:
+        u = b.progress
+        ov = pygame.Surface((110, 110), pygame.SRCALPHA)
+        cx, cy = 55, 55
+        fade = math.sin(u * math.pi)
+        col = (195, 222, 255) if b.effect_id == "shield_block" else (245, 222, 165)
+        r = int(round(14 + u * 16))
+        pygame.draw.circle(ov, (*col, int(190 * fade)), (cx, cy), r, 2)
+        for k in range(8):
+            a = k * (math.tau / 8.0) + u * 0.5
+            d1 = 10 + u * 6
+            d2 = 18 + u * 18
+            pygame.draw.line(
+                ov,
+                (255, 244, 210, int(235 * (1.0 - u))),
+                (cx + int(math.cos(a) * d1), cy + int(math.sin(a) * d1)),
+                (cx + int(math.cos(a) * d2), cy + int(math.sin(a) * d2)),
+                2,
+            )
+        surface.blit(ov, (p_pos[0] - cx, p_pos[1] - cy))
+
+    def _draw_hit_flash(self, surface: pygame.Surface, b: CombatAnimBeat, p_pos: tuple[int, int]) -> None:
+        u = b.progress
+        ov = pygame.Surface((96, 96), pygame.SRCALPHA)
+        cx, cy = 48, 48
+        alpha = int(round(135 * math.sin(u * math.pi)))
+        pygame.draw.circle(ov, (*b.color, alpha), (cx, cy), int(18 + u * 14), 3)
+        surface.blit(ov, (p_pos[0] - cx, p_pos[1] - cy))
+
+    # -----------------------------------------------------------------------
+    # All 29 Quantum Spell Visual Effects
+    # -----------------------------------------------------------------------
+
+    def _draw_spell_vfx(
+        self,
+        surface: pygame.Surface,
+        b: CombatAnimBeat,
+        p0: tuple[int, int],
+        p1: tuple[int, int],
+    ) -> None:
+        spec = SPELL_VFX_SPECS.get(b.effect_id, ("bolt", (165, 130, 255), (120, 235, 255), 0.45, False))
+        family, c1, c2, _, _ = spec
+        u = b.progress
+        fade = math.sin(u * math.pi)
+        ang = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
+
+        # Helper local surface centered on target tile (or hero tile for self-buffs)
+        ov = pygame.Surface((160, 160), pygame.SRCALPHA)
+        cx, cy = 80, 80
+
+        if family in ("bolt", "fire_lance"):
+            # Traveling glowing projectile from hero -> foe, exploding into impact sparks at u >= 0.58
+            if u < 0.62:
+                t = u / 0.62
+                bx = int(round(p0[0] + (p1[0] - p0[0]) * t))
+                by = int(round(p0[1] + (p1[1] - p0[1]) * t))
+                for step in range(4, -1, -1):
+                    tt = max(0.0, t - step * 0.06)
+                    tx = int(round(p0[0] + (p1[0] - p0[0]) * tt))
+                    ty = int(round(p0[1] + (p1[1] - p0[1]) * tt))
+                    rr = max(3, 10 - step * 2)
+                    pygame.draw.circle(surface, c1 if step > 0 else c2, (tx, ty), rr)
+                pygame.draw.circle(surface, (255, 255, 255), (bx, by), 4)
+            else:
+                eu = (u - 0.62) / 0.38
+                r = int(10 + eu * 36)
+                pygame.draw.circle(ov, (*c1, int(210 * (1.0 - eu))), (cx, cy), r, 4)
+                pygame.draw.circle(ov, (*c2, int(235 * (1.0 - eu))), (cx, cy), max(4, int(18 * (1.0 - eu))))
+                for k in range(8):
+                    a = k * (math.tau / 8.0) + eu * 0.7
+                    pygame.draw.line(
+                        ov,
+                        (*c2, int(220 * (1.0 - eu))),
+                        (cx + int(math.cos(a) * (8 + eu * 12)), cy + int(math.sin(a) * (8 + eu * 12))),
+                        (cx + int(math.cos(a) * (18 + eu * 32)), cy + int(math.sin(a) * (18 + eu * 32))),
+                        2,
+                    )
+                surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+        elif family == "lightning":
+            # Jagged multi-segment forked lightning leaping directly from hero to monster!
+            segs = 7
+            pts = [p0]
+            px_perp, py_perp = -math.sin(ang), math.cos(ang)
+            for i in range(1, segs):
+                t = i / segs
+                jitter = math.sin(i * 4.7 + u * 24.0) * 14.0
+                pts.append(
+                    (
+                        int(round(p0[0] + (p1[0] - p0[0]) * t + px_perp * jitter)),
+                        int(round(p0[1] + (p1[1] - p0[1]) * t + py_perp * jitter)),
+                    )
+                )
+            pts.append(p1)
+            pygame.draw.lines(surface, c1, False, pts, 5)
+            pygame.draw.lines(surface, c2, False, pts, 2)
+            # Target electric flash
+            pygame.draw.circle(ov, (*c1, int(190 * fade)), (cx, cy), int(16 + u * 24), 3)
+            pygame.draw.circle(ov, (*c2, int(220 * fade)), (cx, cy), int(12 * fade))
+            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+        elif family in ("death_beam", "disentangle"):
+            # Crisp focused beam(s) from hero to foe
+            beams = 3 if family == "disentangle" else 1
+            for bi in range(beams):
+                off = (bi - 1) * 10
+                px_perp, py_perp = -math.sin(ang) * off, math.cos(ang) * off
+                a0 = (int(p0[0] + px_perp), int(p0[1] + py_perp))
+                a1 = (int(p1[0] + px_perp * (1.0 - u)), int(p1[1] + py_perp * (1.0 - u)))
+                pygame.draw.line(surface, c1 if bi % 2 == 0 else c2, a0, a1, 5 if beams == 1 else 3)
+                pygame.draw.line(surface, (240, 255, 240), a0, a1, 1)
+            pygame.draw.circle(ov, (*c1, int(200 * fade)), (cx, cy), int(14 + u * 26), 3)
+            pygame.draw.circle(ov, (*c2, int(185 * fade)), (cx, cy), int(22 * fade))
+            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+        elif family in ("fire_pillar", "fire_wall", "fire_storm"):
+            if family == "fire_pillar":
+                h_col = int(20 + fade * 68)
+                w_col = int(24 + fade * 16)
+                pygame.draw.ellipse(ov, (*c1, int(175 * fade)), (cx - w_col // 2, cy - h_col + 24, w_col, h_col))
+                pygame.draw.ellipse(ov, (*c2, int(220 * fade)), (cx - w_col // 3, cy - int(h_col * 0.7) + 24, (w_col * 2) // 3, int(h_col * 0.7)))
+            elif family == "fire_wall":
+                for k in range(-3, 4):
+                    fx = cx + k * 14
+                    fh = int(20 + (26 + 10 * math.sin(u * 14.0 + k)) * fade)
+                    pygame.draw.ellipse(ov, (*c1, int(185 * fade)), (fx - 8, cy + 20 - fh, 16, fh))
+                    pygame.draw.ellipse(ov, (*c2, int(215 * fade)), (fx - 4, cy + 20 - int(fh * 0.65), 8, int(fh * 0.65)))
+            else:  # fire_storm raining fireballs
+                for k in range(5):
+                    ku = (u * 1.45 - k * 0.12)
+                    if 0.0 <= ku <= 1.0:
+                        fx = cx + (k - 2) * 18 - int((1.0 - ku) * 24)
+                        fy = cy - int((1.0 - ku) * 64) + 12
+                        pygame.draw.circle(ov, (*c1, int(220 * math.sin(ku * math.pi))), (fx, fy), 11)
+                        pygame.draw.circle(ov, (*c2, int(245 * math.sin(ku * math.pi))), (fx, fy), 5)
+                pygame.draw.circle(ov, (*c1, int(160 * fade)), (cx, cy + 6), int(18 + u * 34), 3)
+            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+        elif family == "ice_storm":
+            # Whirling crystalline frost shards & freezing ring
+            pygame.draw.circle(ov, (*c1, int(170 * fade)), (cx, cy), int(14 + u * 38), 3)
+            for k in range(8):
+                a = k * (math.tau / 8.0) + u * 4.5
+                dist = 10 + u * 32
+                sx = cx + int(math.cos(a) * dist)
+                sy = cy + int(math.sin(a) * dist)
+                tip = (sx + int(math.cos(a) * 11), sy + int(math.sin(a) * 11))
+                lpt = (sx + int(math.cos(a + 2.2) * 5), sy + int(math.sin(a + 2.2) * 5))
+                rpt = (sx + int(math.cos(a - 2.2) * 5), sy + int(math.sin(a - 2.2) * 5))
+                pygame.draw.polygon(ov, (*c2, int(230 * fade)), [tip, lpt, rpt])
+            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+        elif family in ("vortex", "gravity", "banish"):
+            # Swirling imploding dark-violet rings
+            rings = 3
+            for r_i in range(rings):
+                ru = (u + r_i * 0.22) % 1.0
+                rad = int(46 * (1.0 - ru)) + 5
+                pygame.draw.circle(ov, (*c1, int(215 * (1.0 - abs(ru - 0.5) * 1.6))), (cx, cy), rad, 3)
+                # Spiral arms
+                a = ru * math.tau * 1.5 + r_i * 2.1
+                px = cx + int(math.cos(a) * rad)
+                py = cy + int(math.sin(a) * rad)
+                pygame.draw.circle(ov, (*c2, int(235 * fade)), (px, py), 4)
+            pygame.draw.circle(ov, (18, 8, 30, int(190 * fade)), (cx, cy), int(12 * fade))
+            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+        elif family == "moon_crusher":
+            # Dramatic falling spectral moon slamming down from above + shockwave!
+            if u < 0.55:
+                tu = u / 0.55
+                my = cy - int((1.0 - tu * tu) * 72)
+                pygame.draw.circle(ov, (*c2, int(170 * tu)), (cx, my), 24)
+                pygame.draw.circle(ov, (*c1, 240), (cx, my), 18)
+                pygame.draw.circle(ov, (140, 145, 175, 180), (cx - 5, my - 4), 5)
+                pygame.draw.circle(ov, (130, 135, 165, 170), (cx + 6, my + 5), 4)
+            else:
+                eu = (u - 0.55) / 0.45
+                r = int(16 + eu * 56)
+                pygame.draw.circle(ov, (*c2, int(235 * (1.0 - eu))), (cx, cy), r, 5)
+                pygame.draw.circle(ov, (*c1, int(210 * (1.0 - eu))), (cx, cy), max(6, int(r * 0.68)), 3)
+                pygame.draw.circle(ov, (255, 255, 255, int(220 * (1.0 - eu))), (cx, cy), max(4, int(22 * (1.0 - eu))))
+            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+        elif family in ("plague", "bone_shards", "petrify"):
+            if family == "plague":
+                for k in range(7):
+                    a = k * (math.tau / 7.0) + u * 1.8
+                    dist = 8 + u * 24
+                    px = cx + int(math.cos(a) * dist)
+                    py = cy + int(math.sin(a) * dist) - int(u * 12)
+                    pygame.draw.circle(ov, (*(c1 if k % 2 == 0 else c2), int(165 * fade)), (px, py), int(12 + u * 8))
+            elif family == "bone_shards":
+                for k in range(9):
+                    a = k * (math.tau / 9.0) + 0.2
+                    d1 = 6 + u * 12
+                    d2 = 16 + u * 34
+                    pygame.draw.line(
+                        ov,
+                        (*c1, int(235 * fade)),
+                        (cx + int(math.cos(a) * d1), cy + int(math.sin(a) * d1)),
+                        (cx + int(math.cos(a) * d2), cy + int(math.sin(a) * d2)),
+                        3,
+                    )
+                pygame.draw.circle(ov, (*c2, int(145 * fade)), (cx, cy), int(12 + u * 24), 2)
+            else:  # petrify creeping stone shards
+                for k in range(6):
+                    a = k * (math.tau / 6.0)
+                    r = int(10 + u * 20)
+                    pts = [
+                        (cx + int(math.cos(a) * r), cy + int(math.sin(a) * r)),
+                        (cx + int(math.cos(a + 0.5) * (r + 12)), cy + int(math.sin(a + 0.5) * (r + 12))),
+                        (cx + int(math.cos(a + 1.0) * r), cy + int(math.sin(a + 1.0) * r)),
+                    ]
+                    pygame.draw.polygon(ov, (*c1, int(215 * fade)), pts)
+                    pygame.draw.polygon(ov, (*c2, int(230 * fade)), pts, 1)
+            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+        elif family in ("web", "hold", "sleep", "charm", "phantasm"):
+            if family == "web":
+                r = int(10 + u * 30)
+                for k in range(8):
+                    a = k * (math.tau / 8.0)
+                    pygame.draw.line(ov, (*c1, int(220 * fade)), (cx, cy), (cx + int(math.cos(a) * r), cy + int(math.sin(a) * r)), 2)
+                for rr in (int(r * 0.45), int(r * 0.85)):
+                    if rr > 3:
+                        pygame.draw.circle(ov, (*c2, int(200 * fade)), (cx, cy), rr, 1)
+            elif family == "hold":
+                r = int(34 - u * 10)
+                pygame.draw.circle(ov, (*c1, int(235 * fade)), (cx, cy), r, 3)
+                pygame.draw.circle(ov, (*c2, int(210 * fade)), (cx, cy), max(6, r - 8), 2)
+                for k in range(4):
+                    a = k * (math.pi / 2.0) + u * 1.4
+                    pygame.draw.line(
+                        ov, (*c1, int(230 * fade)),
+                        (cx + int(math.cos(a) * (r - 6)), cy + int(math.sin(a) * (r - 6))),
+                        (cx + int(math.cos(a) * (r + 8)), cy + int(math.sin(a) * (r + 8))),
+                        3,
+                    )
+            elif family == "sleep":
+                for k in range(7):
+                    px = cx + int(math.sin(u * 5.0 + k * 1.3) * 24)
+                    py = cy + 16 - int(((u + k * 0.14) % 1.0) * 52)
+                    pygame.draw.circle(ov, (*c1, int(215 * fade)), (px, py), 5)
+                    pygame.draw.circle(ov, (*c2, int(235 * fade)), (px, py), 2)
+            elif family == "charm":
+                for k in range(3):
+                    ru = (u + k * 0.25) % 1.0
+                    pygame.draw.circle(ov, (*(c1 if k % 2 == 0 else c2), int(215 * (1.0 - ru))), (cx, cy), int(8 + ru * 34), 2)
+            else:  # phantasm twin spectral slashes
+                for sgn in (-1, 1):
+                    px = cx + int(sgn * (26 - u * 52))
+                    py = cy + int(math.sin(u * math.pi) * sgn * 14)
+                    pygame.draw.ellipse(ov, (*c1, int(190 * fade)), (px - 14, py - 24, 28, 48))
+                    pygame.draw.ellipse(ov, (*c2, int(215 * fade)), (px - 6, py - 14, 12, 28))
+            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+        elif family in ("holy_wave", "fear_wave", "spoken_word"):
+            # Expanding shockwave ring from hero or across target
+            origin = p0 if family == "holy_wave" else p1
+            max_r = 74 if family == "spoken_word" else 56
+            r = int(12 + u * max_r)
+            pygame.draw.circle(ov, (*c1, int(235 * (1.0 - u))), (cx, cy), r, 4 if family == "spoken_word" else 3)
+            pygame.draw.circle(ov, (*c2, int(210 * (1.0 - u))), (cx, cy), max(4, int(r * 0.65)), 2)
+            if family == "spoken_word":
+                pygame.draw.rect(ov, (*c1, int(170 * fade)), (cx - 12, 0, 24, 160))
+                pygame.draw.rect(ov, (255, 255, 245, int(210 * fade)), (cx - 4, 0, 8, 160))
+            surface.blit(ov, (origin[0] - cx, origin[1] - cy))
+
+        else:
+            # Self-buff & healing families: heal_motes, heal_motes_big, purify, ward_ring, power_aura
+            cnt = 11 if family == "heal_motes_big" else 7
+            if family == "ward_ring":
+                r = int(26 + math.sin(u * math.pi) * 6)
+                pygame.draw.circle(ov, (*c1, int(225 * fade)), (cx, cy + 4), r, 3)
+                for k in range(6):
+                    a = k * (math.tau / 6.0) + u * 2.4
+                    pygame.draw.circle(ov, (*c2, int(240 * fade)), (cx + int(math.cos(a) * r), cy + 4 + int(math.sin(a) * r)), 3)
+            elif family == "purify":
+                ry = cy + 28 - int(u * 56)
+                pygame.draw.ellipse(ov, (*c1, int(225 * fade)), (cx - 28, ry - 8, 56, 16), 3)
+                pygame.draw.ellipse(ov, (*c2, int(240 * fade)), (cx - 22, ry - 5, 44, 10), 2)
+            else:
+                # Rising emerald healing motes or surging crimson-amber power flames
+                for k in range(cnt):
+                    a = k * (math.tau / cnt) + u * 2.2
+                    rad = 18 + (k % 3) * 6
+                    px = cx + int(math.cos(a) * rad)
+                    py = cy + 24 - int(((u + k * 0.13) % 1.0) * 58)
+                    pygame.draw.circle(ov, (*c1, int(220 * fade)), (px, py), 5 if family == "power_aura" else 4)
+                    pygame.draw.circle(ov, (*c2, int(245 * fade)), (px, py), 2)
+                pygame.draw.circle(ov, (*c1, int(145 * fade)), (cx, cy), int(18 + u * 18), 2)
+            surface.blit(ov, (p1[0] - cx, p1[1] - cy))

@@ -265,6 +265,7 @@ class DungeonRenderer:
         hover_tile: tuple[int, int] | None = None,
         show_automap: bool = False,
         floating_fx: list[dict[str, Any]] | None = None,
+        combat_anim: Any = None,
     ) -> None:
         """Render the complete 2.5D claustrophobic dungeon into `viewport`."""
         if engine.player is None or engine.floor is None:
@@ -493,8 +494,17 @@ class DungeonRenderer:
 
         walk_f = self.current_walk_frame(engine)
         bx, by = self.wall_bump_offset_px()
-        p_tok = self.assets.get_player_sprite(p, direction=self.facing_dir, walk_frame=walk_f)
-        surface.blit(p_tok, (psx + (ts - p_tok.get_width()) // 2 + bx, psy + ts - p_tok.get_height() + by))
+        c_pose = ""
+        lunge_x = lunge_y = 0
+        if combat_anim is not None:
+            c_pose, lunge_x, lunge_y = combat_anim.player_pose_and_offset()
+        p_tok = self.assets.get_player_sprite(
+            p, direction=self.facing_dir, walk_frame=walk_f, combat_pose=c_pose
+        )
+        surface.blit(
+            p_tok,
+            (psx + (ts - p_tok.get_width()) // 2 + bx + lunge_x, psy + ts - p_tok.get_height() + by + lunge_y),
+        )
 
         # Resolve the single exact tile for the active combat monster (never duplicated, never overlapping player!)
         monster_screen_pos: tuple[int, int] | None = None
@@ -505,9 +515,16 @@ class DungeonRenderer:
             # Subtle crimson engagement ring beneath the active enemy
             pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
             mon_flip = (p.x < m_tile[0])
+            m_rx = m_ry = 0
+            if combat_anim is not None:
+                m_rx, m_ry, _ = combat_anim.monster_impact_offset()
             self._draw_monster_token(
-                surface, mx, my, m, flip_x=mon_flip, phase_seed=0.4, in_combat=True
+                surface, mx, my, m, flip_x=mon_flip, phase_seed=0.4, in_combat=True, anim_dx=m_rx, anim_dy=m_ry
             )
+
+        # 5b. Active Player Weapon Slash Arcs, Shield Block Sparks, and All 29 Quantum Spell VFX
+        if combat_anim is not None:
+            combat_anim.draw_world_vfx(surface, lambda tx, ty: self.tile_to_screen(viewport, tx, ty), ts)
 
         # 6. Floating Combat VFX (anchored to each event's snapshotted world tile — works even on killing blows!)
         if floating_fx:

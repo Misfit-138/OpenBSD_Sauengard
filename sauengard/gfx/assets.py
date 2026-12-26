@@ -458,8 +458,9 @@ class AssetManager:
         flip_x: bool = False,
         direction: str | None = None,
         walk_frame: int = 0,
+        combat_pose: str = "",
     ) -> pygame.Surface:
-        """Return a cached pre-rendered 3D Diablo-1 player token matching appearance, gear, 8-way facing & walk cycle."""
+        """Return a cached pre-rendered 3D Diablo-1 player token matching appearance, gear, facing, walk & combat poses."""
         from sauengard.gfx.paperdoll import HERO_PORTRAITS, WALK_CYCLE_FRAMES, render_player_paperdoll
 
         app = getattr(player, "appearance", None) or {}
@@ -480,10 +481,11 @@ class AssetManager:
         bts_id = getattr(getattr(player, "boots", None), "id", "LeatherBoots")
         clk_id = getattr(getattr(player, "cloak", None), "id", "CanvasCloak")
         eff_dir = (direction or ("sw" if flip_x else "se")).lower()
-        wf = (((int(walk_frame) - 1) % WALK_CYCLE_FRAMES) + 1) if int(walk_frame) > 0 else 0
+        cpose = (combat_pose or "").strip()
+        wf = 0 if cpose else ((((int(walk_frame) - 1) % WALK_CYCLE_FRAMES) + 1) if int(walk_frame) > 0 else 0)
 
         key = (
-            f"player_3d:{target}:{eff_dir}:wf{wf}:{portrait_id}:{build}:"
+            f"player_3d:{target}:{eff_dir}:wf{wf}:cp{cpose}:{portrait_id}:{build}:"
             f"{app.get('hair_style','short')}:{app.get('hair_color','raven')}:"
             f"{app.get('cloak_color','crimson')}:{arm_id}:{wpn_id}:{shd_id}:{bts_id}:{clk_id}"
         )
@@ -502,6 +504,7 @@ class AssetManager:
             flip_x=flip_x,
             direction=eff_dir,
             walk_frame=wf,
+            combat_pose=cpose,
             root=self.root,
         )
         self._surface_cache[key] = surf

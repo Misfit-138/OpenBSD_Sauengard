@@ -426,17 +426,19 @@ def player_melee(
     else:
         str_mult = 1.0
 
+    wpn_id = player.wielded_weapon.id or "BareFists"
     roll = rng.d20()
     if roll == 1:
         events.append(AudioEvent("sfx", "sword_miss", loop=False))
         events.append(LogEvent("You swing wildly (natural 1) and miss!", "combat"))
-        events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS"))
+        events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS", source="player", effect_id=wpn_id))
         return 0, events
 
     total = roll + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus
     is_crit = (roll == 20) or ((total - monster.armor_class) >= 10)
     crit_mult = 2 if is_crit else 1
     is_unarmed = (player.wielded_weapon.id == "BareFists" or player.wielded_weapon.name == "Bare Fists")
+    eff_wpn = "BareFists" if is_unarmed else wpn_id
 
     if roll == 20 or total >= monster.armor_class:
         if is_unarmed:
@@ -465,7 +467,17 @@ def player_melee(
                     "damage",
                 )
             )
-        events.append(CombatFxEvent("crit" if is_crit else "damage", "monster", dmg, (255, 190, 90) if is_crit else (235, 90, 80), f"-{dmg}"))
+        events.append(
+            CombatFxEvent(
+                "crit" if is_crit else "damage",
+                "monster",
+                dmg,
+                (255, 190, 90) if is_crit else (235, 90, 80),
+                f"-{dmg}",
+                source="player",
+                effect_id=eff_wpn,
+            )
+        )
         return dmg, events
 
     # Level 5+ Extra Attack triggers on non-nat-1 miss
@@ -487,18 +499,18 @@ def player_melee(
                     "damage",
                 )
             )
-            events.append(CombatFxEvent("damage", "monster", dmg, (235, 110, 80), f"-{dmg}"))
+            events.append(CombatFxEvent("damage", "monster", dmg, (235, 110, 80), f"-{dmg}", source="player", effect_id=eff_wpn))
             return dmg, events
 
     if total >= 10:
         def_sfx, def_msg, def_lbl = pick_monster_defense_feedback(monster, total=total)
         events.append(AudioEvent("sfx", def_sfx, loop=False))
         events.append(LogEvent(def_msg, "combat"))
-        events.append(CombatFxEvent("miss", "monster", 0, (195, 208, 225), def_lbl))
+        events.append(CombatFxEvent("miss", "monster", 0, (195, 208, 225), def_lbl, source="player", effect_id=eff_wpn))
     else:
         events.append(AudioEvent("sfx", "sword_miss", loop=False))
         events.append(LogEvent(f"Your strike misses the {monster.display_name} ({total} vs AC {monster.armor_class}).", "combat"))
-        events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS"))
+        events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS", source="player", effect_id=eff_wpn))
     return 0, events
 
 
@@ -834,9 +846,10 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
     roll = rng.d20()
     if roll == 1:
         def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=1, nat1=True)
+        def_eff = "shield_block" if ("shield" in def_sfx) else ("parry" if "sword" in def_sfx else "armor_absorb")
         events.append(AudioEvent("sfx", def_sfx, loop=False))
         events.append(LogEvent(def_msg, "combat"))
-        events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl))
+        events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=def_eff))
         return events
 
     total = roll + monster.dexterity_modifier + monster.to_hit_bonus + monster.evil_bonus
@@ -855,22 +868,24 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
             if phrase:
                 events.append(LogEvent(phrase, "combat"))
             events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
-            events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}"))
+            events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}", source="monster", effect_id="melee_hit"))
         else:
             def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=total, absorbed=True)
+            def_eff = "shield_block" if ("shield" in def_sfx) else "armor_absorb"
             events.append(AudioEvent("sfx", def_sfx, loop=False))
             events.append(LogEvent(def_msg, "combat"))
-            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl))
+            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=def_eff))
     else:
         if total >= 10:
             def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=total)
+            def_eff = "shield_block" if ("shield" in def_sfx) else ("parry" if "sword" in def_sfx else "armor_absorb")
             events.append(AudioEvent("sfx", def_sfx, loop=False))
             events.append(LogEvent(def_msg, "combat"))
-            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl))
+            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=def_eff))
         else:
             events.append(AudioEvent("sfx", "sword_miss", loop=False))
             events.append(LogEvent(f"The {monster.display_name} misses you ({total} vs AC {player.armor_class}).", "combat"))
-            events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "MISS"))
+            events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "MISS", source="monster", effect_id="melee_miss"))
     return events
 
 
@@ -896,7 +911,7 @@ def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: 
                 events.append(LogEvent(phrase, "quantum"))
             crit_txt = "CRITICAL! " if crit == 2 else ""
             events.append(LogEvent(f"{crit_txt}Quantum Energy tears into you ({m_total} vs {p_total}) for {dmg} damage!", "damage"))
-            events.append(CombatFxEvent("damage", "player", dmg, (180, 70, 230), f"-{dmg}"))
+            events.append(CombatFxEvent("damage", "player", dmg, (180, 70, 230), f"-{dmg}", source="monster", effect_id="quantum_hit"))
         else:
             events.append(LogEvent(f"You dodge the {monster.display_name}'s Quantum assault!", "combat"))
     else:

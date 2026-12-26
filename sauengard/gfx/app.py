@@ -24,6 +24,7 @@ from sauengard.core.engine import DIR_DELTAS, GameEngine
 from sauengard.core.events import AudioEvent, CombatFxEvent, GameMode, LogEvent, StepResult
 from sauengard.gfx.assets import AssetManager
 from sauengard.gfx.audio import AudioManager
+from sauengard.gfx.combat_anim import CombatAnimManager
 from sauengard.gfx.hud import GameHUD
 from sauengard.gfx.modals import ModalRenderer
 from sauengard.gfx.renderer import DungeonRenderer
@@ -108,6 +109,7 @@ class SauengardApp:
         self._init_joysticks()
         self.viewport: pygame.Rect = pygame.Rect(420, 44, width - 420, height - 110)
         self.floating_fx: list[dict[str, Any]] = []
+        self.combat_anim = CombatAnimManager()
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
         self._wall_bump_sfx_cd: float = 0.0  # Smooth rate-limit so rapid wall taps never machine-gun thuds
 
@@ -267,18 +269,23 @@ class SauengardApp:
         self.engine.pursuer = None
         self.path_queue.clear()
         self.floating_fx.clear()
+        self.combat_anim.clear()
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
         self.modals.bestiary_open = False
+        self.modals.sandbox_open = False
         self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
 
     def _consume_result(self, res: StepResult) -> None:
-        """Process audio cues, floating combat VFX, and path cancellations from a StepResult."""
+        """Process audio cues, player weapon/spell animations, floating VFX, and path cancellations."""
         fx_index = 0
         sfx_index = 0
         p_tile = (self.engine.player.x, self.engine.player.y) if self.engine.player else (0, 0)
         m_tile = self.engine.last_combat_tile or p_tile
+        impact_beat = self.combat_anim.enqueue_from_events(res.events, player_tile=p_tile, monster_tile=m_tile)
+        first_fx_delay = min(0.16, impact_beat * 0.42) if impact_beat > 0.0 else 0.0
+
         for ev in res.events:
             if isinstance(ev, AudioEvent):
                 if ev.channel == "sfx" and ev.track_id == "wall_bump":
@@ -287,22 +294,25 @@ class SauengardApp:
                     self._wall_bump_sfx_cd = 0.34
                 if ev.channel == "sfx" and sfx_index > 0:
                     # Stagger subsequent combat SFX (e.g. enemy counterattack / victory stinger) cleanly
-                    self._delayed_audio.append([0.38 * sfx_index, ev])
+                    self._delayed_audio.append([max(0.38, impact_beat + 0.06) * sfx_index if sfx_index == 1 else 0.38 * sfx_index, ev])
                 else:
                     self.audio.handle_event(ev)
                 if ev.channel == "sfx":
                     sfx_index += 1
             elif isinstance(ev, CombatFxEvent):
+                if not ev.label and ev.amount == 0:
+                    continue  # Pure visual spell cue with no floating text
                 # Snapshot exact world tile NOW so even a killing blow (after active_monster clears)
                 # floats up from the slain monster's actual tile rather than the player!
                 tile = p_tile if ev.target == "player" else m_tile
+                delay = first_fx_delay if fx_index == 0 else (max(0.35, impact_beat + 0.08) + 0.30 * (fx_index - 1))
                 self.floating_fx.append(
                     {
                         "target": ev.target,
                         "tile": tile,
                         "label": ev.label or str(ev.amount),
                         "color": ev.color,
-                        "age": -0.35 * fx_index,
+                        "age": -delay,
                         "ttl": 1.15,
                     }
                 )
@@ -321,9 +331,10 @@ class SauengardApp:
             self.hud.notify_log_activity()
 
     def update(self, dt: float) -> None:
-        """Advance constant-velocity glide, eerie Chronicle scroll, held/gamepad/A* movement, staggered SFX, and VFX."""
+        """Advance constant-velocity glide, combat animations, Chronicle scroll, held/gamepad/A* movement, and VFX."""
         if self._wall_bump_sfx_cd > 0.0:
             self._wall_bump_sfx_cd = max(0.0, self._wall_bump_sfx_cd - dt)
+        self.combat_anim.update(dt)
         leftover_dt = self.renderer.update(self.engine, dt)
         self.hud.update(dt)
 
@@ -350,6 +361,7 @@ class SauengardApp:
             and not self.modals.grimoire_open
             and not self.modals.system_menu_open
             and not self.modals.bestiary_open
+            and not self.modals.sandbox_open
         )
         if not can_explore:
             self._pad_last_dir = None
@@ -440,12 +452,15 @@ class SauengardApp:
                 hover_tile=hover_tile,
                 show_automap=self.show_automap,
                 floating_fx=self.floating_fx,
+                combat_anim=self.combat_anim,
             )
             self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
 
         # Gameplay overlays anchor cleanly inside self.viewport so the Hero Sheet & Chronicle Log stay visible!
         if self.modals.bestiary_open:
             self.modals.draw_bestiary(self.screen, self.engine, mouse_pos)
+        elif self.modals.sandbox_open:
+            self.modals.draw_playtest_sandbox(self.screen, self.viewport, self.engine, mouse_pos)
         elif self.modals.system_menu_open:
             self.modals.draw_system_menu(
                 self.screen,
@@ -587,6 +602,12 @@ class SauengardApp:
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
         # 0. When the full-screen Bestiary is open, only its own buttons are clickable
         if self.modals.bestiary_open:
+            m_btn = self.modals.button_at(pos)
+            if m_btn is not None:
+                self._dispatch_button(m_btn.action_id)
+            return
+
+        if self.modals.sandbox_open:
             m_btn = self.modals.button_at(pos)
             if m_btn is not None:
                 self._dispatch_button(m_btn.action_id)
@@ -760,7 +781,27 @@ class SauengardApp:
             entry = self.modals.selected_bestiary_entry(self.engine)
             if entry is not None:
                 self.audio.play_sfx(entry.encounter_sfx)
+        elif action_id == "open_sandbox":
+            if self.engine.player is not None and self.engine.player.is_playtest:
+                self.path_queue.clear()
+                self._clear_held_movement()
+                self.modals.system_menu_open = False
+                self.modals.grimoire_open = False
+                self.modals.sandbox_open = True
+        elif action_id == "close_sandbox":
+            self.modals.sandbox_open = False
+        elif action_id.startswith("playtest:"):
+            parts = action_id.split(":", 2)
+            p_act = parts[1] if len(parts) > 1 else ""
+            p_arg = parts[2] if len(parts) > 2 else ""
+            res = self.engine.playtest_action(p_act, p_arg)
+            self._consume_result(res)
+            if p_act in ("warp_depth", "warp_town", "spawn_monster"):
+                self.modals.sandbox_open = False
+                self.renderer.snap_to_player(self.engine)
         elif action_id == "open_grimoire":
+            if self.engine.mode == GameMode.COMBAT and self.combat_anim.is_blocking_input():
+                return
             self._clear_held_movement()
             self.modals.grimoire_open = True
             self.modals.grimoire_tier = min(self.modals.grimoire_tier, self.engine.player.quantum_level if self.engine.player else 1)
@@ -769,18 +810,26 @@ class SauengardApp:
         elif action_id.startswith("grimoire_tier:"):
             self.modals.grimoire_tier = int(action_id.split(":")[1])
         elif action_id.startswith("cast_spell:"):
+            if self.engine.mode == GameMode.COMBAT and self.combat_anim.is_blocking_input():
+                return
             spell_id = action_id.split(":", 1)[1]
             self.modals.grimoire_open = False
             self._consume_result(self.engine.cast_spell(spell_id))
         elif action_id == "combat_attack":
+            if self.combat_anim.is_blocking_input():
+                return
             self._consume_result(self.engine.combat_attack())
         elif action_id == "combat_evade":
+            if self.combat_anim.is_blocking_input():
+                return
             self._consume_result(self.engine.combat_evade())
         elif action_id == "wait_turn":
             self._consume_result(self.engine.wait_turn())
         elif action_id == "open_equip":
             self._consume_result(self.engine.open_equipment_manager())
         elif action_id.startswith("use_"):
+            if self.engine.mode == GameMode.COMBAT and self.combat_anim.is_blocking_input():
+                return
             self._consume_result(self.engine.use_consumable(action_id.split("_")[1]))
 
     def _handle_key(self, ev: pygame.event.Event) -> None:
@@ -788,6 +837,28 @@ class SauengardApp:
         mods = getattr(ev, "mod", 0)
         if ev.key == pygame.K_F11 or (ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and (mods & pygame.KMOD_ALT)):
             self.toggle_fullscreen()
+            return
+
+        # Playtest Sandbox hotkey (F9 — ONLY active for playtest heroes!)
+        if ev.key == pygame.K_F9 and self.engine.player is not None and self.engine.player.is_playtest:
+            if self.modals.sandbox_open:
+                self.modals.sandbox_open = False
+            else:
+                self._dispatch_button("open_sandbox")
+            return
+
+        # Playtest Sandbox modal keyboard shortcuts
+        if self.modals.sandbox_open:
+            if ev.key in (pygame.K_ESCAPE, pygame.K_F9):
+                self.modals.sandbox_open = False
+            elif ev.unicode and ev.unicode.lower() == "g":
+                self._dispatch_button("playtest:toggle_invulnerable")
+            elif ev.unicode and ev.unicode.lower() == "h":
+                self._dispatch_button("playtest:full_restore")
+            elif ev.unicode and ev.unicode.lower() == "e":
+                self._dispatch_button("playtest:stock_all_gear")
+            elif ev.unicode and ev.unicode.lower() == "a":
+                self._dispatch_button("playtest:recruit_allies")
             return
 
         # Bestiary keyboard navigation (works cleanly from Title, Town, & ESC Menu!)

@@ -116,6 +116,19 @@ def cast_player_spell(
     if result.consumed_turn:
         sfx_id = SPELL_SFX.get(spell_id, "spell_missile")
         result.events.insert(0, AudioEvent("sfx", sfx_id, loop=False))
+        has_fx = False
+        for ev in result.events:
+            if isinstance(ev, CombatFxEvent):
+                if not ev.source:
+                    ev.source = "player"
+                if not ev.effect_id:
+                    ev.effect_id = spell_id
+                has_fx = True
+        if not has_fx:
+            tgt = "monster" if monster is not None else "player"
+            result.events.append(
+                CombatFxEvent("spell", tgt, 0, _vfx_color(meta), "", source="player", effect_id=spell_id)
+            )
     return result
 
 

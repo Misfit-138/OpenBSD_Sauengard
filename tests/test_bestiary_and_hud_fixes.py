@@ -253,6 +253,13 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
         "BerserkCorpseGrinder": "corpsegrinder",
         "Apocryphage": "apocryphage",
         "QueenWasp": "queen_wasp",
+        # Wave 3F (Final non-dragon uniques + Ancient Dragon)
+        "SheStalker": "she_stalker",
+        "DiamondKingInitiate": "diamond_king_initiate",
+        "DiamondKingPatrician": "diamond_king_patrician",
+        "Mentor": "mentor",
+        "QuantumMaster": "quantum_master",
+        "AncientDragon": "ancient_dragon",
     }
     for mid, skey in expected_sprites.items():
         assert pick_monster_sprite_key(mid) == skey

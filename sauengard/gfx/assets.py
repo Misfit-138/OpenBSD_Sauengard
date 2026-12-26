@@ -538,6 +538,7 @@ class AssetManager:
     # Towering monsters scaled taller than the 6-foot hero (e.g. Crimson Ghost ~11 ft tall = 1.85x tile height!)
     MONSTER_HEIGHT_SCALE: dict[str, float] = {
         "crimson_ghost": 1.85,
+        "ancient_dragon": 1.62,
         "morbid_behemoth": 1.50,
         "fire_giant": 1.48,
         "frost_giant": 1.46,
@@ -547,6 +548,7 @@ class AssetManager:
         "hill_giant": 1.40,
         "chaos_monster": 1.38,
         "cyclops": 1.38,
+        "quantum_master": 1.38,
         "corpsegrinder": 1.32,
         "wyvern": 1.32,
         "zombie_ogre": 1.32,
@@ -556,14 +558,18 @@ class AssetManager:
         "half_ogre": 1.26,
         "minotaur": 1.24,
         "queen_wasp": 1.24,
+        "she_stalker": 1.24,
         "widow": 1.24,
         "reptoranicus": 1.22,
+        "mentor": 1.18,
         "morbid_knight": 1.18,
         "necrophagist": 1.18,
         "apocryphage": 1.16,
+        "diamond_king_patrician": 1.16,
         "harpy": 1.14,
         "wrathful_avenger": 1.14,
         "bugbear": 1.12,
+        "diamond_king_initiate": 1.12,
         "hobgoblin_captain": 1.12,
         "dark_elf_manipulator": 1.10,
         "assassin": 1.04,
@@ -642,7 +648,9 @@ def pick_monster_sprite_key(
     if "leviathan" in s:
         return "leviathan"
 
-    # Bespoke Spiked Barbed-Tail Wyvern vs Chromatic Dragons
+    # Colossal Ancient Dragon vs Spiked Barbed-Tail Wyvern vs Chromatic Dragons
+    if "ancientdragon" in s or "ancient dragon" in s:
+        return "ancient_dragon"
     if "wyvern" in s:
         return "wyvern"
     if "dragon" in s:
@@ -702,12 +710,14 @@ def pick_monster_sprite_key(
     if "ghoul" in s:
         return "ghoul"
 
-    # Arachnids & Chitinous Chimerae (Widow, Queen Wasp, & She-Stalkers)
+    # Winged Seductress (She-Stalker), Drider (Widow), Queen Wasp, & Spiders
+    if any(k in s for k in ("shestalker", "she-stalker", "she stalker")):
+        return "she_stalker"
     if "widow" in s:
         return "widow"
     if "wasp" in s:
         return "queen_wasp"
-    if any(k in s for k in ("spider", "shestalker", "she-stalker")):
+    if "spider" in s:
         return "spider"
 
     # Electric / Arcane Construct Shooters
@@ -746,14 +756,22 @@ def pick_monster_sprite_key(
     if "goblin" in s:
         return "goblin"
 
-    # Dark Elf Underlings, Quantum Manipulators, Cult Fanatics, & Cultists
+    # High-Born Diamond Kings (Initiate & Patrician), Quantum Master, Mentor, Manipulators, & Cultists
+    if "diamondking" in s or "diamond king" in s:
+        if "patrician" in s:
+            return "diamond_king_patrician"
+        return "diamond_king_initiate"
+    if "quantummaster" in s or "quantum master" in s:
+        return "quantum_master"
+    if "mentor" in s:
+        return "mentor"
     if "underling" in s and ("darkelf" in s or "dark elf" in s):
         return "dark_elf_underling"
     if "manipulator" in s:
         return "dark_elf_manipulator"
     if "fanatic" in s:
         return "cult_fanatic"
-    if any(k in s for k in ("cult", "quantum", "mentor", "darkelf", "dark elf", "diamondking", "diamond king")):
+    if any(k in s for k in ("cult", "quantum", "darkelf", "dark elf")):
         return "cultist"
 
     # Towering Brutes & Eldritch Horrors: Morbid Behemoth, Giants, Chaos Monster, Cyclops, Trolls, Half-Ogres, Ogres

@@ -207,7 +207,7 @@
       "Jenna pours you another dark stout, foam cresting the rim. 'Lucino acts all granite and thunder, but he stayed up till dawn hammering rivets for the last kid who survived the Catacombs.'",
       "Jenna lowers her voice as a draft rattles the shutters. 'Strange folk pass through Fieldenberg lately. Hooded men buying salt and lamp oil by the crate, never touching a drop of ale.'",
       "Jenna leans over the counter with a sultry smirk. 'You wear iron better than most of the braggarts who sit on that stool. Just try not to bleed on my oak floorboards.'",
-      "Jenna glances toward the corner hearth and shakes her head. 'That gnome Vozzbozz tried to pay his tab with a levitating copper coin last week. It's still stuck to the rafters.'",
+      "Jenna glances toward the corner hearth and shakes her head. 'That strange wizard Vozzbozz left his raven perched in the rafters again—and tried to pay his tab with a levitating copper coin.'",
       "Jenna wipes a stray spill from the oak bar. 'Miners used to haul silver out of the upper shafts before the dark rolled in. Now all anyone hauls back is nightmares and dented shields.'",
       "Jenna rests her chin on her hand, studying you in the amber candlelight. 'Most warriors talk loud before they descend and whisper if they come back. You've got steadier eyes than most.'",
       "Jenna refills your mug with a practiced tilt of the pitcher. 'If you ever find a clean bottle of Tinbar red down in those crypts, save it for me—I'll knock a night off your room rate.'"
@@ -219,22 +219,22 @@
       "Jenna sets a fresh mug beside your elbow and darts toward the kitchen hatch. 'Stew's boiling over in the back and three merchants are shouting for ale. Sit tight, warrior!'"
     ],
     "torbron": [
-      "Tor'Bron thumps a heavy iron-banded mug onto the bar. 'Hah! Good stout and thick mail—only two things worth trusting under that mountain. Drink up!'",
-      "Tor'Bron strokes his braided beard, eyes narrowing toward the hearth. 'My kin carved those deep tunnels centuries back. If you reach the volcanic rock, watch your flanks—the dark remembers us.'",
-      "Tor'Bron grunts appreciatively over his ale. 'Axes bite deeper than swords when bone gets thick. Tell Lucino I said his steel's finally worth the coin.'",
-      "Tor'Bron taps the scarred rim of his helm. 'Never corner yourself in a narrow shaft without checking your back. Ghouls love a fighter who forgets to listen.'"
+      "Tor'Bron slams a heavy tankard onto the oak bar, his fiery eyes cutting through the tavern haze. 'Drink while you can, warrior. Down beneath that mountain, hesitation gets you butchered!'",
+      "Tor'Bron's jaw tightens as he grips the scarred hilt at his belt. 'This is no quest for the weak. Sharpen your steel, focus your rage, and strike like a pit viper.'",
+      "Tor'Bron lets out a harsh, booming laugh over his ale. 'Half the cowards in this room whisper about ghosts in the dark. Give me cold iron and a clear swing—that solves most problems!'",
+      "Tor'Bron leans his hulking shoulders across the counter, lowering his voice to a grim growl. 'Everything my clan held dear was taken in blood. Keep your edge—our reckoning waits below.'"
     ],
     "magnus": [
-      "Magnus nurses a dark wine in the shadow of the timber beam, eyes sharp and unblinking. 'Sound travels far in stone corridors. Step softly, and learn to read a shadow before it strikes.'",
-      "Magnus gives a quiet, grim nod across the bar. 'An Elven Cloak buys you a heartbeat of warning in the dark. Down there, a single heartbeat is the whole difference between life and bone.'",
-      "Magnus tilts his cup toward the hearth. 'Don't linger in the putrid pits longer than you must. Nothing good breeds in that slime.'",
-      "Magnus traces the fletching of an arrow resting across his knee. 'Trackers know when a corridor's been swept clean—and when something's circling back behind your heels.'"
+      "Magnus lifts a heavy iron-banded mug of dark ale with a solemn nod. 'Aye, keep yer guard up down in those tunnels. My kin carved deep stone—and the dark beneath remembers every step.'",
+      "Magnus strokes his dark beard, eyes steady and sombre in the hearthlight. 'Good steel and a thick shield are worth more than a hundred boasts at the bar. Lucino knows his craft—use it.'",
+      "Magnus glances dryly toward Tor'Bron's end of the room before clinking his mug against yours. 'Don't mind the barbarian's bellowing. When the walls close in, ye'll want his axe at yer side.'",
+      "Magnus speaks low over his stout, eyes sharp. 'Never corner yerself in a narrow shaft without checking yer back. What crawls out o' the Deep Realms gives no second chances.'"
     ],
     "vozzbozz": [
-      "Vozzbozz nearly tips his stool leaning toward you, eyes sparkling with mad curiosity. 'Have you felt the Wyrdness humming through the flagstones yet?! Don't try to tame it—ride the wobble!'",
-      "Vozzbozz giggles into his frothy mug. 'Jahns thinks Quantum energy belongs in tidy corked bottles! Nonsense! It wants to bend iron, crack skulls, and rearrange Tuesday!'",
-      "Vozzbozz taps the side of his nose conspiratorially. 'If you ever meet a gray-skinned fellow wrapped in fog who talks in riddles—listen to every word. He's older than the mountain.'",
-      "Vozzbozz peers inside his empty tankard as if expecting a portal. 'More Wisdom and Intelligence, my friend—that's how you bend a roomful of bones into splinters!'"
+      "Vozzbozz studies you with wide, unblinking brown eyes and a knowing half-smile as his raven Lazarus watches from the rafters. 'The Wyrdness hums beneath Fieldenberg. Learn to bend it—or be broken by it.'",
+      "Vozzbozz adjusts his deep purple robe and gold medallion, sipping his heavy ale slowly. 'Jahns prefers his Quantum energies neatly corked in glass. A quaint habit—though far too timid for what awaits below.'",
+      "Vozzbozz taps the scarred oak with one slender finger. 'Should you cross paths with a gray-skinned figure wrapped in mist, weigh every word he utters. He has watched empires turn to dust.'",
+      "Vozzbozz's half-smile deepens as a faint coppery spark dances between his knuckles. 'Steel alone will carry you far, my friend—but Wisdom and Quantum mastery decide who walks back out of the Long Hallway.'"
     ],
     "sikira_early": [
       "From a shadowed corner booth beside the bar, a pale, crimson-eyed Shadow Elf studies you over a goblet of dark wine. 'You smell of surface rain and iron, mortal. Survive to the Deep Realms, and perhaps our blades will cross.'",

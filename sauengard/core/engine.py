@@ -646,9 +646,9 @@ class GameEngine:
             context={"backdrop": "tavern"},
             options=[
                 PromptOption("1", "Talk to Jenna behind the bar"),
-                PromptOption("2", "Drink with Tor'Bron (Dwarven Warrior)"),
-                PromptOption("3", "Speak with Magnus (Elven Ranger)"),
-                PromptOption("4", "Chat with Vozzbozz (Gnome Wizard)"),
+                PromptOption("2", "Drink with Tor'Bron (Barbarian)"),
+                PromptOption("3", "Speak with Magnus (Dwarven Warrior)"),
+                PromptOption("4", "Chat with Vozzbozz (Human Wizard)"),
                 PromptOption("5", sikira_lbl),
                 PromptOption("b", "Back to Tavern Menu"),
             ],

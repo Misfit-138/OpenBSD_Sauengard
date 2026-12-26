@@ -687,10 +687,12 @@ def pick_monster_encounter_sfx(monster: MonsterInstance) -> str:
         return "enc_ghoul"
     if "orc" in key:
         return "enc_orc"
+    if "gnoll" in key:
+        return "enc_gnoll"
     if "kobold" in key:
         return "enc_kobold"
-    if any(k in key for k in ("gnoll", "bugbear", "hobgoblin", "troglodyte", "minotaur")):
-        return "enc_gnoll"
+    if any(k in key for k in ("hobgoblin", "bugbear", "troglodyte", "minotaur")):
+        return "enc_brute"
     if any(k in key for k in ("goblin", "harpy")):
         return "enc_goblin"
     if any(k in key for k in ("giant", "ogre", "troll", "cyclops", "gargoyle")):

@@ -264,14 +264,19 @@ def test_simplified_regular_chest_random_victory_chest_header_and_deaf_one_exit_
 
 
 def test_encounter_sfx_routing_assets_and_reworked_chests() -> None:
+    from sauengard.gfx.assets import AssetManager
+
     data = load_game_data()
     p = PlayerState.create_new(data, "Scout", stats=data.rules["starting_stats"]["defaults"], world_seed=1)
     expected = {
-        "Kobold": "enc_kobold",
+        "Gnoll": "enc_gnoll",              # Weakest foe -> highest-pitched snarl
+        "Kobold": "enc_kobold",            # High-pitched snarl
         "WingedKobold": "enc_kobold",
-        "Goblin": "enc_goblin",
-        "Orc": "enc_orc",
-        "Gnoll": "enc_gnoll",
+        "Goblin": "enc_goblin",            # Mid-pitched feral snarl
+        "Bugbear": "enc_brute",            # Deeper brute snarl
+        "HobgoblinCaptain": "enc_brute",
+        "Minotaur": "enc_brute",
+        "Orc": "enc_orc",                  # Brutal low Orc grunt
     }
     for mid, track in expected.items():
         m = spawn_monster_for_encounter(data, p, "regular", DiceRoller(seed=1), monster_id=mid)
@@ -279,6 +284,18 @@ def test_encounter_sfx_routing_assets_and_reworked_chests() -> None:
         rel = data.rules["audio_tracks"][track]
         path = data.root / rel
         assert path.is_file() and path.stat().st_size > 2000, f"Missing or tiny SFX: {path}"
+
+    for sfx_key in ("potion_drink", "chest_open"):
+        p_sfx = data.root / data.rules["audio_tracks"][sfx_key]
+        assert p_sfx.is_file() and p_sfx.stat().st_size > 4000, f"Missing or tiny SFX: {p_sfx}"
+
+    # Verify slender Gnoll renders noticeably smaller than Goblin
+    pygame.display.init()
+    try:
+        assets = AssetManager(data)
+        assert assets.get_monster_sprite("Gnoll").get_height() < assets.get_monster_sprite("Goblin").get_height()
+    finally:
+        pygame.display.quit()
 
     # Verify reworked 128x128 RGBA chest sprites exist and Quantum Chest has glossy black + purple highlights/glow
     reg = Image.open(data.root / "assets/props/chest.png").convert("RGBA")

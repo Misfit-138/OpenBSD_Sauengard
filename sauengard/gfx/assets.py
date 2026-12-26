@@ -524,6 +524,7 @@ class AssetManager:
         "half_ogre": 1.26,
         "minotaur": 1.24,
         "bugbear": 1.12,
+        "gnoll": 0.84,
     }
 
     def get_monster_sprite(

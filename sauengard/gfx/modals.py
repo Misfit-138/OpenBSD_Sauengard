@@ -440,49 +440,100 @@ class ModalRenderer:
         """Render interactive prompts cleanly inside `viewport` (never obscuring the Chronicle Log!)."""
         self.buttons.clear()
 
-        # Dim ONLY the dungeon viewport — right-hand Hero Sheet & Chronicle Log stay crystal clear!
-        dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
-        dim.fill((0, 0, 0, 155))
-        surface.blit(dim, viewport.topleft)
+        ctx = prompt.context or {}
+        backdrop_id = ctx.get("backdrop")
+        if not backdrop_id:
+            if prompt.kind.startswith("tavern"):
+                backdrop_id = "tavern"
+            elif prompt.kind.startswith("blacksmith"):
+                backdrop_id = "blacksmith"
+            elif prompt.kind.startswith("chemist"):
+                backdrop_id = "chemist"
+
+        scene_bg = self.assets.get_backdrop(str(backdrop_id), viewport.width, viewport.height) if backdrop_id else None
+        has_scene_bg = scene_bg is not None
+        if scene_bg is not None:
+            # Show the full-bleed medieval Tavern / Blacksmith / Chemist interior right in the main pane!
+            surface.blit(scene_bg, viewport.topleft)
+            scrim = pygame.Surface(viewport.size, pygame.SRCALPHA)
+            scrim.fill((8, 6, 11, 24))
+            surface.blit(scrim, viewport.topleft)
+        else:
+            # Dim ONLY the dungeon viewport — Hero Sheet & Chronicle Log stay crystal clear!
+            dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
+            dim.fill((0, 0, 0, 155))
+            surface.blit(dim, viewport.topleft)
 
         is_death = (prompt.kind == "death_save")
         is_encounter = (prompt.kind == "encounter_intro")
         is_crimson = is_death or is_encounter
-        box_w = min(680, viewport.width - 36)
+        box_w = min(740 if has_scene_bg else 680, viewport.width - 36)
 
-        # Dynamically calculate crisp modal height so short prompts aren't giant empty slabs
-        art = self.assets.get_artwork(prompt.portrait, 165, 215) if prompt.portrait else None
+        n_opts = len(prompt.options)
+        if n_opts >= 9:
+            btn_h, gap = 28, 4
+        elif n_opts >= 7:
+            btn_h, gap = 31, 5
+        elif n_opts >= 5:
+            btn_h, gap = 35, 6
+        else:
+            btn_h, gap = 39, 7
+
+        options_block = max(1, n_opts) * (btn_h + gap) - gap
+        max_box_h = viewport.height - 28
+        # Compute how much vertical space remains for the portrait + prose above the option buttons
+        max_header_h = max(124, max_box_h - 100 - options_block)
+
+        if has_scene_bg:
+            target_port_h = min(275 if n_opts <= 5 else 228, max_header_h)
+            target_port_w = max(108, int(target_port_h * 0.75))
+        else:
+            target_port_h = min(215, max_header_h)
+            target_port_w = max(108, int(target_port_h * 0.77))
+
+        art = self.assets.get_artwork(prompt.portrait, target_port_w, target_port_h) if prompt.portrait else None
         text_w = box_w - 48 - ((art.get_width() + 20) if art is not None else 0)
-        max_body = 12 if len(prompt.options) <= 2 else 10
+        max_body = 12 if n_opts <= 3 else (9 if n_opts <= 6 else 6)
         body_lines = wrap_text(prompt.body, self.fonts.body, text_w)[:max_body]
 
-        enc_stats = str((prompt.context or {}).get("stats_line", "")) if is_encounter else ""
-        enc_traits = str((prompt.context or {}).get("traits_line", "")) if is_encounter else ""
+        enc_stats = str(ctx.get("stats_line", "")) if is_encounter else ""
+        enc_traits = str(ctx.get("traits_line", "")) if is_encounter else ""
         enc_extra_h = (34 if enc_stats else 0) + (22 if enc_traits else 0)
 
-        btn_h = 36 if len(prompt.options) > 6 else 40
-        gap = 7
         header_block = max(
-            (art.get_height() + 10) if art is not None else 0,
-            len(body_lines) * 23 + enc_extra_h + (112 if is_death else 16),
+            (art.get_height() + 8) if art is not None else 0,
+            len(body_lines) * 23 + enc_extra_h + (112 if is_death else 14),
         )
-        options_block = len(prompt.options) * (btn_h + gap)
-        box_h = min(viewport.height - 28, max(240, 74 + header_block + options_block + 24))
+        box_h = min(max_box_h, max(240, 74 + header_block + options_block + 24))
 
-        box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
+        # Anchor slightly lower on interior scenes so the upper rafters, hearth, or forge glow visibly above!
+        box_y = viewport.centery - box_h // 2
+        if has_scene_bg and (viewport.height - box_h) > 64:
+            box_y = min(viewport.bottom - box_h - 16, box_y + min(34, (viewport.height - box_h) // 4))
+        box = pygame.Rect(viewport.centerx - box_w // 2, box_y, box_w, box_h)
         border = BLOOD_BRIGHT if is_crimson else BORDER_GOLD
-        panel_bg = (24, 13, 17) if is_encounter else PANEL_DARK
-        draw_stone_panel(surface, box, bg=panel_bg, border=border, ornate=True)
 
-        draw_text_shadow(surface, self.fonts.heading, prompt.title, BLOOD_BRIGHT if is_crimson else TEXT_GOLD, (box.x + 22, box.y + 16))
-        draw_divider(surface, box.x + 22, box.y + 48, box.width - 44, border)
+        if has_scene_bg:
+            # Translucent grimdark parchment-slate card so the medieval room remains clearly visible around it
+            glass = pygame.Surface(box.size, pygame.SRCALPHA)
+            glass.fill((13, 10, 16, 198))
+            surface.blit(glass, box.topleft)
+            pygame.draw.rect(surface, border, box, 2, border_radius=4)
+            pygame.draw.rect(surface, (44, 34, 24), box.inflate(-6, -6), 1, border_radius=3)
+        else:
+            panel_bg = (24, 13, 17) if is_encounter else PANEL_DARK
+            draw_stone_panel(surface, box, bg=panel_bg, border=border, ornate=True)
 
-        content_top = box.y + 60
+        draw_text_shadow(surface, self.fonts.heading, prompt.title, BLOOD_BRIGHT if is_crimson else TEXT_GOLD, (box.x + 22, box.y + 15))
+        draw_divider(surface, box.x + 22, box.y + 47, box.width - 44, border)
+
+        content_top = box.y + 58
         text_x = box.x + 22
         if art is not None:
             pr = pygame.Rect(box.x + 22, content_top, art.get_width(), art.get_height())
             surface.blit(art, pr.topleft)
             pygame.draw.rect(surface, border, pr, 2)
+            pygame.draw.rect(surface, (28, 22, 18), pr.inflate(-4, -4), 1)
             text_x = pr.right + 20
 
         by = content_top + 2
@@ -502,7 +553,6 @@ class ModalRenderer:
 
         # Dedicated Death Save Pips & Live Roll Readout right inside the modal!
         if is_death:
-            ctx = prompt.context or {}
             succ = int(ctx.get("successes", 0))
             fail = int(ctx.get("failures", 0))
             last_roll = str(ctx.get("last_roll", ""))
@@ -537,13 +587,13 @@ class ModalRenderer:
                 ry += 18
             by = roll_box.bottom + 10
 
-        opt_y = max(by + 12, (content_top + art.get_height() + 12) if art is not None else by + 12)
-        # Ensure ALL options (including the final Ignore button) always fit cleanly inside box bottom!
-        n_opts = max(1, len(prompt.options))
+        opt_y = max(by + 10, (content_top + art.get_height() + 10) if art is not None else by + 10)
+        # Ensure ALL options always fit cleanly inside box bottom without clipping!
+        n_btn = max(1, n_opts)
         avail_h = max(32, box.bottom - 14 - opt_y)
-        if n_opts * (btn_h + gap) - gap > avail_h:
-            btn_h = max(28, (avail_h - gap * (n_opts - 1)) // n_opts)
-        options_block_actual = n_opts * (btn_h + gap) - gap
+        if n_btn * (btn_h + gap) - gap > avail_h:
+            btn_h = max(25, (avail_h - gap * (n_btn - 1)) // n_btn)
+        options_block_actual = n_btn * (btn_h + gap) - gap
         max_opt_start = box.bottom - options_block_actual - 14
         opt_y = min(opt_y, max_opt_start)
         for opt in prompt.options:
@@ -574,13 +624,29 @@ class ModalRenderer:
         w, h = surface.get_size()
         surface.fill(BG_ABYSS)
 
+        # Render the medieval Slumbering Bear Tavern behind bar story cutscenes (Vozzbozz, Tor'Bron, Magnus)
+        is_tavern_cutscene = cutscene.cutscene_id in ("hint_event_1", "hint_event_2", "hint_event_3")
+        tavern_bg = self.assets.get_backdrop("tavern", w, h) if is_tavern_cutscene else None
+        if tavern_bg is not None:
+            surface.blit(tavern_bg, (0, 0))
+            scrim = pygame.Surface((w, h), pygame.SRCALPHA)
+            scrim.fill((8, 6, 11, 118))
+            surface.blit(scrim, (0, 0))
+
         if cutscene.cutscene_id != self.cutscene_id_active:
             self.cutscene_id_active = cutscene.cutscene_id
             self.cutscene_scroll = 0
             self.cutscene_reached_bottom = False
 
         box = pygame.Rect(48, 36, w - 96, h - 72)
-        draw_stone_panel(surface, box, bg=(16, 14, 20), border=BORDER_GOLD, ornate=True)
+        if tavern_bg is not None:
+            glass = pygame.Surface(box.size, pygame.SRCALPHA)
+            glass.fill((14, 11, 18, 214))
+            surface.blit(glass, box.topleft)
+            pygame.draw.rect(surface, BORDER_GOLD, box, 2, border_radius=4)
+            pygame.draw.rect(surface, (46, 36, 26), box.inflate(-6, -6), 1, border_radius=3)
+        else:
+            draw_stone_panel(surface, box, bg=(16, 14, 20), border=BORDER_GOLD, ornate=True)
 
         t_w = self.fonts.title.size(cutscene.title)[0]
         draw_text_shadow(surface, self.fonts.title, cutscene.title, TEXT_GOLD, (box.centerx - t_w // 2, box.y + 18))

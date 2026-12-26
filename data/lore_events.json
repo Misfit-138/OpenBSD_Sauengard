@@ -114,5 +114,116 @@
     "Always keep a Scroll of Town Portal on your belt; the dungeon doors bar shut behind every descent.",
     "At levels 4, 6, 8, 10, 12, 14, 16, and 18, your understanding deepens—augment your core attributes wisely.",
     "If you fall below 1 Hit Point, cling to life—three successful Death Saves pull you back from the brink."
-  ]
+  ],
+  "merchant_banter": {
+    "lucino": {
+      "greet": [
+        "Steel keeps you breathing down there. What'll it be?",
+        "Another soul headed beneath the Black Mountain. Let's see what you need.",
+        "Fire's hot and the iron's honest. Speak up.",
+        "You've got the look of someone who's seen the catacombs. Need real steel?",
+        "Step clear of the anvil. If it's on my rack, it'll hold an edge."
+      ],
+      "browse": [
+        "Take your time. Cheap steel gets good folk buried.",
+        "Heft the balance before you buy. Pretty blades snap on bone.",
+        "Every piece on that wall's been quenched in cold mountain water.",
+        "Don't skimp on iron when the dark starts clawing back.",
+        "Run your thumb along that edge—not a nick in it.",
+        "Hammered that stock myself before dawn. Built to last.",
+        "Heavy? Good. Means it'll stop a gnoll's cleaver.",
+        "Look all you like. Just don't drop it on my floor."
+      ],
+      "buy": [
+        "Pleasure doing business with ya'. Swing true down there.",
+        "Good choice. Keep the edge oiled and it won't fail ya'.",
+        "Coin's good. Steel's better. Come back in one piece.",
+        "That'll bite deep into anything crawling under Fieldenberg.",
+        "Pleasure doing business with ya'. Don't let the ghouls take it off your corpse.",
+        "Fine pick. You'll thank me when a skeleton swings at your ribs.",
+        "Solid iron for solid gold. Now go earn it.",
+        "Put it to work—my steel hates sitting idle."
+      ],
+      "sell": [
+        "Pleasure doing business with ya'. I can work this iron back into shape.",
+        "Fair trade. Coin's yours, steel's mine.",
+        "Battered, blood-stained, still worth good coin. Hand it over.",
+        "Not bad salvage from the dark. Here's your gold.",
+        "I'll re-temper that on the hearth tonight. Fair price.",
+        "Decent metal underneath the grime. Pleasure doing business with ya'."
+      ],
+      "liquidate": [
+        "Pleasure doing business with ya'. I'll melt this heap into somethin' honest.",
+        "Cleared out half the catacombs into your pack, did ya'? Here's your coin.",
+        "Pile of notched steel and torn leather—still good for the smelter. Fair gold.",
+        "Lighter pack means faster feet down there. Pleasure doing business with ya'.",
+        "You haul it up from the pit, I'll pay fair coin for the lot.",
+        "Good haul. Come back with more when your pack groans again."
+      ]
+    },
+    "jahns": {
+      "greet": [
+        "Ah! A live customer! Careful where you step—that puddle wasn't green five minutes ago.",
+        "Welcome, welcome! Try not to inhale near the blue alembic, eh?",
+        "Step right in! Everything's corked tight... mostly. What can I mix for you?",
+        "Well now, look who walked back out of the gloom! Need something to keep the blood inside?",
+        "Good to see a familiar face—with both eyebrows intact! Browse away."
+      ],
+      "browse_sell": [
+        "Bringing bottles back? Wonderful—do you know how hard it is to find uncracked glass around here?",
+        "Let's see what you've fished out of the crypts. Just don't hand me anything hissing.",
+        "Ah, surplus stock! Set it down gently—very gently, please.",
+        "Always happy to buy back good phials. Saves me half a day at the kiln.",
+        "Empty your belt on the counter—just keep the stoppers facing away from my beard."
+      ],
+      "buy": [
+        "Pleasure doing business with ya'—just don't shake it near an open flame, all right?",
+        "Fresh batch! Well... Tuesday's batch. Practically the same thing!",
+        "Pleasure doing business with ya'! Keep that cork tight—last fellow who didn't grew a third eyebrow.",
+        "A very sensible purchase. Tastes like boiled hemlock, works like a miracle!",
+        "Top shelf stuff, my friend. Hold your nose when you drink it.",
+        "Pleasure doing business with ya'. If it starts humming in your pocket, that just means it's ripe!",
+        "Smart buy. You'll be glad you packed that when something venomous takes a nibble.",
+        "There you go—bottled survival, corked and ready!"
+      ],
+      "sell": [
+        "Pleasure doing business with ya'! Uncracked glass is worth its weight in silver in this town.",
+        "Ah, gently used! I'll check the seal and pop it right back on the shelf.",
+        "Fair coin for fair brew! Pleasure doing business with ya'.",
+        "Hmm, still faintly glowing—good vintage! Here's your gold.",
+        "Always glad to reclaim a decent vial before it breaks in a dungeon.",
+        "Done and done! Pleasure doing business with ya', my friend."
+      ]
+    }
+  },
+  "bar_banter": {
+    "jenna": [
+      "Jenna slides a foaming tankard across the scarred oak and leans close. 'Still breathing, handsome? Better let me pour you something strong before you go back down.'",
+      "Jenna smiles warmly in the hearthlight, tucking a golden curl behind her ear. 'Half the fools who march beneath the Black Mountain never return for a second ale. Don't make me worry.'",
+      "Jenna rests her elbows on the bar, eyes glinting by candlelight. 'A warm bed upstairs is ten gold—cheaper than a coffin, and far better company than the ghouls.'"
+    ],
+    "torbron": [
+      "Tor'Bron thumps a heavy iron-banded mug onto the bar. 'Hah! Good stout and thick mail—only two things worth trusting under that mountain. Drink up!'",
+      "Tor'Bron strokes his braided beard, eyes narrowing toward the hearth. 'My kin carved those deep tunnels centuries back. If you reach the volcanic rock, watch your flanks—the dark remembers us.'",
+      "Tor'Bron grunts appreciatively over his ale. 'Axes bite deeper than swords when bone gets thick. Tell Lucino I said his steel's finally worth the coin.'"
+    ],
+    "magnus": [
+      "Magnus nurses a dark wine in the shadow of the timber beam, eyes sharp and unblinking. 'Sound travels far in stone corridors. Step softly, and learn to read a shadow before it strikes.'",
+      "Magnus gives a quiet, grim nod across the bar. 'An Elven Cloak buys you a heartbeat of warning in the dark. Down there, a single heartbeat is the whole difference between life and bone.'",
+      "Magnus tilts his cup toward the hearth. 'Don't linger in the putrid pits longer than you must. Nothing good breeds in that slime.'"
+    ],
+    "vozzbozz": [
+      "Vozzbozz nearly tips his stool leaning toward you, eyes sparkling with mad curiosity. 'Have you felt the Wyrdness humming through the flagstones yet?! Don't try to tame it—ride the wobble!'",
+      "Vozzbozz giggles into his frothy mug. 'Jahns thinks Quantum energy belongs in tidy corked bottles! Nonsense! It wants to bend iron, crack skulls, and rearrange Tuesday!'",
+      "Vozzbozz taps the side of his nose conspiratorially. 'If you ever meet a gray-skinned fellow wrapped in fog who talks in riddles—listen to every word. He's older than the mountain.'"
+    ],
+    "sikira_early": [
+      "From a shadowed corner booth beside the bar, a pale, crimson-eyed Shadow Elf studies you over a goblet of dark wine. 'You smell of surface rain and iron, mortal. Survive to the Deep Realms, and perhaps our blades will cross.'",
+      "The alluring, sharp-featured Elven warrior in the dim booth flashes the faintest hint of fangs as she raises her glass. 'Seek the crowned witch beneath the mountain? Many boast at this bar. Few live past the Dwarf Tunnels.'"
+    ],
+    "sikira_ally": [
+      "Si'Kira leans gracefully against the oak bar beside you, crimson eyes gleaming in the candlelight. 'A brief truce with ale and firelight, {player_name}. When you are ready, my blade still thirsts for Jannbrielle's blood.'",
+      "Si'Kira smiles dangerously over her dark goblet. 'Let the others boast—when the Long Hallway opens, we finish what the Wicked Queen began.'"
+    ]
+  }
 }

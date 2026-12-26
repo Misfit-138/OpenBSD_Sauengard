@@ -226,4 +226,149 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         pygame.quit()
 
 
+def test_town_interiors_npc_portraits_and_merchant_banter(tmp_path: Path) -> None:
+    """Verify medieval Tavern/Blacksmith/Chemist backdrops, NPC portraits, bar scenes, & merchant banter."""
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=77), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+
+    try:
+        # 1. Verify all 3 medieval interior backdrops & all 7 town/bar NPC portraits load cleanly
+        for bkey in ("tavern", "blacksmith", "chemist"):
+            bd = app.assets.get_backdrop(bkey, 800, 600)
+            assert bd is not None and bd.get_size() == (800, 600), f"Missing interior backdrop: {bkey}"
+        for pkey in (
+            "portrait.jenna",
+            "portrait.lucino",
+            "portrait.jahns",
+            "portrait.torbron",
+            "portrait.magnus",
+            "portrait.vozzbozz",
+            "portrait.sikira",
+        ):
+            assert app.assets.get_artwork(pkey, 220, 290) is not None, f"Missing NPC portrait: {pkey}"
+
+        # Start hero and enter Town of Fieldenberg
+        app.modals.name_input = "Alaric"
+        app._dispatch_button("start_default")
+        app.render_frame()
+        while not app.modals.cutscene_reached_bottom:
+            app._dispatch_button("cutscene_scroll_down")
+            app.render_frame()
+        app._dispatch_button("dismiss_cutscene")
+        assert engine.mode == GameMode.TOWN and engine.player is not None
+        engine.player.gold = 600
+
+        # 2. Tavern opens with Jenna's portrait & medieval tavern backdrop
+        app._consume_result(engine.open_tavern())
+        assert engine.current_prompt is not None
+        assert engine.current_prompt.portrait == "portrait.jenna"
+        assert (engine.current_prompt.context or {}).get("backdrop") == "tavern"
+        app.render_frame()
+        assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
+
+        # 3. Sit at the Bar and talk to Jenna, Tor'Bron, Magnus, Vozzbozz, and Si'Kira
+        app._dispatch_button("prompt:b")
+        assert engine.current_prompt.kind == "tavern_bar"
+        app.render_frame()
+        expected_patrons = [
+            ("1", "portrait.jenna"),
+            ("2", "portrait.torbron"),
+            ("3", "portrait.magnus"),
+            ("4", "portrait.vozzbozz"),
+            ("5", "portrait.sikira"),
+        ]
+        for key, portrait_id in expected_patrons:
+            app._dispatch_button(f"prompt:{key}")
+            assert engine.current_prompt is not None
+            assert engine.current_prompt.portrait == portrait_id
+            assert (engine.current_prompt.context or {}).get("backdrop") == "tavern"
+            app.render_frame()
+            assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
+            app._dispatch_button("prompt:p")
+        app._dispatch_button("prompt:b")  # back to tavern root
+        app._dispatch_button("prompt:e")  # exit tavern
+
+        # 4. Lucino's Blacksmith: portrait, forge backdrop, browse/buy/sell/liquidate small talk, zero overflow
+        app._consume_result(engine.open_blacksmith())
+        assert engine.current_prompt is not None
+        assert engine.current_prompt.portrait == "portrait.lucino"
+        assert (engine.current_prompt.context or {}).get("backdrop") == "blacksmith"
+        assert "Lucino:" in engine.current_prompt.body
+        app.render_frame()
+        assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
+
+        # Browse & buy a Short Axe from Weapons catalog (10 buttons total)
+        app._dispatch_button("prompt:1")
+        assert engine.current_prompt.kind == "blacksmith_buy"
+        app.render_frame()
+        assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
+        app._dispatch_button("prompt:1")  # buy Short Axe (5 GP)
+        assert "Lucino:" in engine.current_prompt.body
+        assert len(engine.player.pack["Weapons"]) == 1
+
+        # Sell individual item to Lucino
+        app._dispatch_button("prompt:b")
+        app._dispatch_button("prompt:s")
+        assert engine.current_prompt.kind == "blacksmith_sell"
+        app.render_frame()
+        assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
+        app._dispatch_button("prompt:1")  # sell Short Axe
+        assert len(engine.player.pack["Weapons"]) == 0
+        assert "Lucino:" in engine.current_prompt.body
+
+        # Buy again & liquidate entire pack
+        app._dispatch_button("prompt:b")
+        app._dispatch_button("prompt:1")
+        app._dispatch_button("prompt:1")
+        app._dispatch_button("prompt:b")
+        app._dispatch_button("prompt:l")
+        assert len(engine.player.pack["Weapons"]) == 0
+        assert "Lucino:" in engine.current_prompt.body
+        app._dispatch_button("prompt:e")
+
+        # 5. Jahns' Quantum Chemist: Jack Lemmon portrait, apothecary backdrop, buy & sell small talk
+        app._consume_result(engine.open_chemist())
+        assert engine.current_prompt is not None
+        assert engine.current_prompt.portrait == "portrait.jahns"
+        assert (engine.current_prompt.context or {}).get("backdrop") == "chemist"
+        assert "Jahns:" in engine.current_prompt.body
+        app.render_frame()
+        assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
+        prev_pots = engine.player.potions_of_healing
+        app._dispatch_button("prompt:1")  # buy healing potion
+        assert engine.player.potions_of_healing == prev_pots + 1
+        assert "Jahns:" in engine.current_prompt.body
+        app._dispatch_button("prompt:s")  # sell menu
+        assert engine.current_prompt.kind == "chemist_sell"
+        app.render_frame()
+        assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
+        app._dispatch_button("prompt:1")  # sell healing potion
+        assert engine.player.potions_of_healing == prev_pots
+        assert "Jahns:" in engine.current_prompt.body
+        app._dispatch_button("prompt:b")
+        app._dispatch_button("prompt:e")
+
+        # 6. Tavern story hint cutscenes render cleanly with Tavern backdrop & companion portraits
+        for flag_attr, expected_port in (
+            ("boss_hint_1", "portrait.vozzbozz"),
+            ("boss_hint_2", "portrait.torbron"),
+            ("boss_hint_3", "portrait.magnus"),
+        ):
+            setattr(engine.player, flag_attr, True)
+            app._consume_result(engine.open_tavern())
+            assert engine.mode == GameMode.CUTSCENE and engine.current_cutscene is not None
+            assert engine.current_cutscene.portrait == expected_port
+            app.render_frame()
+            while not app.modals.cutscene_reached_bottom:
+                app._dispatch_button("cutscene_scroll_down")
+                app.render_frame()
+            app._dispatch_button("dismiss_cutscene")
+            assert engine.current_prompt is not None and engine.current_prompt.kind == "tavern"
+            app._dispatch_button("prompt:e")
+    finally:
+        pygame.quit()
+
+
+
 

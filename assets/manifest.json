@@ -99,7 +99,10 @@
     "deep_realms": "assets/backdrops/deep_sanctum.png",
     "granite_sanctums": "assets/backdrops/deep_sanctum.png",
     "long_hallway": "assets/backdrops/deep_sanctum.png",
-    "pit": "assets/backdrops/pit.png"
+    "pit": "assets/backdrops/pit.png",
+    "tavern": "assets/backdrops/tavern.png",
+    "blacksmith": "assets/backdrops/blacksmith.png",
+    "chemist": "assets/backdrops/chemist.png"
   },
   "voice_dir": "assets/voice"
 }

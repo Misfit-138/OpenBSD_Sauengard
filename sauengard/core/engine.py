@@ -541,7 +541,16 @@ class GameEngine:
         events.extend(self._show_tavern_menu())
         return self._finish(events)
 
-    def _show_tavern_menu(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    def _merchant_quip(self, merchant: str, category: str, fallback: str = "") -> str:
+        """Pick a random small-talk line for Lucino or Jahns from data/lore_events.json."""
+        pool = (
+            self.data.lore_data.get("merchant_banter", {})
+            .get(merchant, {})
+            .get(category, [])
+        )
+        return str(self.rng.choice(pool)) if pool else fallback
+
+    def _show_tavern_menu(self, *, status_note: str | None = None) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
         cost = int(self.data.rules["town"]["tavern_room_cost"])
@@ -551,17 +560,20 @@ class GameEngine:
             or p.poisoned
             or p.necrotic
         )
+        lead = status_note or "Jenna wipes down the scarred oak bar as hearthlight flickers across weary patrons."
         prompt = PendingPrompt(
             kind="tavern",
-            title="The Slumbering Bear Inn",
+            title="The Slumbering Bear Inn — Bar",
             body=(
-                f"Jenna wipes down the scarred oak bar as hearthlight flickers across weary patrons.\n"
-                f"Gold: {p.gold} GP | HP: {p.hit_points}/{p.maximum_hit_points} | QU: {p.quantum_units}/{p.maximum_quantum_units}"
+                f"{lead}\n\n"
+                f"Gold: {p.gold} GP  |  HP: {p.hit_points}/{p.maximum_hit_points}  |  QU: {p.quantum_units}/{p.maximum_quantum_units}"
             ),
             portrait="portrait.jenna",
+            context={"backdrop": "tavern"},
             options=[
                 PromptOption("r", f"Rent a Room ({cost} GP)", enabled=(needs_rest and p.gold >= cost), detail="Full HP, QU & cure afflictions"),
                 PromptOption("t", "Talk to Jenna", enabled=True),
+                PromptOption("b", "Sit at the Bar (Tor'Bron, Magnus, Vozzbozz, Si'Kira)", enabled=True),
                 PromptOption("s", "Save Character (JSON)", enabled=True),
                 PromptOption("e", "Exit Tavern", enabled=True),
             ],
@@ -589,27 +601,121 @@ class GameEngine:
                 p.protection_effect = False
                 p.protection_effect_uses = 0
                 p.protection_effect_value = 0
-                self._show_tavern_menu()
+                self._show_tavern_menu(status_note="You sleep deeply upstairs. HP, Quantum Units, and health fully restored!")
                 return [LogEvent("You sleep deeply at the Slumbering Bear. HP, Quantum Units, and health fully restored!", "heal")]
             if choice == "t":
-                if p.dungeon_level == 1:
-                    if "level 1 treasure chest" in p.discovered_interactives:
-                        tip = "Jenna grins: 'So you found that hidden hoard down in the catacombs! Careful—deeper floors hold far worse.'"
-                    else:
-                        tip = "Jenna leans in quietly: 'Old miners whisper of a pit in the Catacombs that hides a forgotten treasure hoard... and an iron cage to climb back out.'"
-                else:
-                    tip = f"Jenna whispers: '{self.rng.choice(self.data.lore_data['tavern_tips'])}'"
-                self._show_tavern_menu()
-                return [LogEvent(tip, "lore")]
+                return self._show_bar_conversation("jenna")
+            if choice == "b":
+                self._show_bar_patrons()
+                return []
             if choice == "s":
                 path = save_game(p, save_dir=self.save_dir)
-                self._show_tavern_menu()
+                self._show_tavern_menu(status_note=f"Character saved cleanly to {path.name}.")
                 return [LogEvent(f"Character saved cleanly to {path.name}.", "system")]
             self._clear_prompt(GameMode.TOWN)
             return [AudioEvent("music", "town", loop=True)]
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return []
+
+    def _show_bar_patrons(self) -> None:
+        """Let the player sit at the Slumbering Bear bar with Jenna, Tor'Bron, Magnus, Vozzbozz, or Si'Kira."""
+        assert self.player is not None
+        p = self.player
+        sikira_lbl = "Talk to Si'Kira" if p.sikira_ally else "Approach the Shadow Elf in the Corner Booth (Si'Kira)"
+        prompt = PendingPrompt(
+            kind="tavern_bar",
+            title="The Slumbering Bear — At the Bar",
+            body="Firelight dances across oak stools and pewter tankards. Who do you share a drink with?",
+            portrait="portrait.jenna",
+            context={"backdrop": "tavern"},
+            options=[
+                PromptOption("1", "Talk to Jenna behind the bar"),
+                PromptOption("2", "Drink with Tor'Bron (Dwarven Warrior)"),
+                PromptOption("3", "Speak with Magnus (Elven Ranger)"),
+                PromptOption("4", "Chat with Vozzbozz (Gnome Wizard)"),
+                PromptOption("5", sikira_lbl),
+                PromptOption("b", "Back to Tavern Menu"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            npc_map = {"1": "jenna", "2": "torbron", "3": "magnus", "4": "vozzbozz", "5": "sikira"}
+            if choice in npc_map:
+                return self._show_bar_conversation(npc_map[choice])
+            self._show_tavern_menu()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+    def _show_bar_conversation(self, npc_id: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Show an interactive bar-scene conversation with the chosen patron's portrait on the main screen."""
+        assert self.player is not None
+        p = self.player
+        bar_banter = self.data.lore_data.get("bar_banter", {})
+
+        if npc_id == "jenna":
+            title = "At the Bar — Jenna"
+            portrait = "portrait.jenna"
+            opener = str(self.rng.choice(bar_banter.get("jenna", ["Jenna leans over the scarred oak bar with a warm smile."])))
+            if p.dungeon_level == 1:
+                if "level 1 treasure chest" in p.discovered_interactives:
+                    tip = "Jenna grins: 'So you found that hidden hoard down in the catacombs! Careful—deeper floors hold far worse.'"
+                else:
+                    tip = "Jenna leans in quietly: 'Old miners whisper of a pit in the Catacombs that hides a forgotten treasure hoard... and an iron cage to climb back out.'"
+            else:
+                tip = f"Jenna whispers: '{self.rng.choice(self.data.lore_data['tavern_tips'])}'"
+            body = f"{opener}\n\n{tip}"
+            log_line = tip
+        elif npc_id == "torbron":
+            title = "At the Bar — Tor'Bron"
+            portrait = "portrait.torbron"
+            body = str(self.rng.choice(bar_banter.get("torbron", ["Tor'Bron raises a heavy stout mug across the bar."])))
+            log_line = body
+        elif npc_id == "magnus":
+            title = "At the Bar — Magnus"
+            portrait = "portrait.magnus"
+            body = str(self.rng.choice(bar_banter.get("magnus", ["Magnus nods quietly from the shadows of the bar."])))
+            log_line = body
+        elif npc_id == "vozzbozz":
+            title = "At the Bar — Vozzbozz"
+            portrait = "portrait.vozzbozz"
+            body = str(self.rng.choice(bar_banter.get("vozzbozz", ["Vozzbozz grins wildly over a foaming mug."])))
+            log_line = body
+        else:
+            title = "At the Bar — Si'Kira"
+            portrait = "portrait.sikira"
+            pool_key = "sikira_ally" if p.sikira_ally else "sikira_early"
+            raw_line = str(self.rng.choice(bar_banter.get(pool_key, ["Si'Kira watches you quietly over a goblet of dark wine."])))
+            body = raw_line.format(player_name=p.name)
+            log_line = body
+
+        prompt = PendingPrompt(
+            kind="tavern_talk",
+            title=title,
+            body=body,
+            portrait=portrait,
+            context={"backdrop": "tavern"},
+            options=[
+                PromptOption("a", "Share another drink & keep talking"),
+                PromptOption("p", "Speak with someone else at the bar"),
+                PromptOption("b", "Back to Tavern Menu"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == "a":
+                return self._show_bar_conversation(npc_id)
+            if choice == "p":
+                self._show_bar_patrons()
+                return []
+            self._show_tavern_menu()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return [LogEvent(log_line, "lore")]
 
     def open_blacksmith(self) -> StepResult:
         """Open Lucino's Forge menu (Buy / Sell / Liquidate All / Manage)."""
@@ -618,20 +724,23 @@ class GameEngine:
         self._show_blacksmith_root()
         return self._finish(events)
 
-    def _show_blacksmith_root(self) -> None:
+    def _show_blacksmith_root(self, *, quip: str | None = None) -> None:
         assert self.player is not None
         p = self.player
         pack_total = sum(len(v) for v in p.pack.values())
+        line = quip or self._merchant_quip("lucino", "greet", "Steel keeps you breathing down there.")
         prompt = PendingPrompt(
             kind="blacksmith",
             title="Lucino's Blacksmith",
-            body=f"Sparks rain from Lucino's anvil. 'Steel keeps you breathing down there.'\nGold: {p.gold} GP | Pack items: {pack_total}",
+            body=f"Lucino: \"{line}\"\n\nGold: {p.gold} GP  |  Pack items: {pack_total}",
             portrait="portrait.lucino",
+            context={"backdrop": "blacksmith"},
             options=[
                 PromptOption("1", "Buy Weapons"),
                 PromptOption("2", "Buy Armor"),
                 PromptOption("3", "Buy Shields"),
                 PromptOption("4", "Buy Boots & Cloaks"),
+                PromptOption("s", f"Sell Individual Pack Items ({pack_total} items)", enabled=(pack_total > 0)),
                 PromptOption("l", f"Liquidate Entire Pack ({pack_total} items)", enabled=(pack_total > 0)),
                 PromptOption("m", "Manage / Equip Gear"),
                 PromptOption("e", "Exit Blacksmith"),
@@ -652,6 +761,9 @@ class GameEngine:
             if choice == "4":
                 self._show_blacksmith_buy("BootsCloaks")
                 return []
+            if choice == "s":
+                self._show_blacksmith_sell()
+                return []
             if choice == "l":
                 earned = 0
                 count = 0
@@ -661,8 +773,12 @@ class GameEngine:
                         count += 1
                     p.pack[cat].clear()
                 p.gold += earned
-                self._show_blacksmith_root()
-                return [LogEvent(f"Liquidated {count} pack items for {earned} GP!", "loot")]
+                say = self._merchant_quip("lucino", "liquidate", "Pleasure doing business with ya'.")
+                self._show_blacksmith_root(quip=say)
+                return [
+                    LogEvent(f"Liquidated {count} pack items for {earned} GP!", "loot"),
+                    LogEvent(f"Lucino: \"{say}\"", "info"),
+                ]
             if choice == "m":
                 self._show_equipment_manager(on_close=self._show_blacksmith_root)
                 return []
@@ -671,7 +787,51 @@ class GameEngine:
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
 
-    def _show_blacksmith_buy(self, category: str) -> None:
+    def _show_blacksmith_sell(self, *, quip: str | None = None) -> None:
+        """Sell individual pack items to Lucino with live blacksmith banter."""
+        assert self.player is not None
+        p = self.player
+        entries: list[tuple[str, int, Item]] = []
+        for cat in PACK_CATEGORIES:
+            for idx, it in enumerate(p.pack[cat]):
+                entries.append((cat, idx, it))
+
+        options: list[PromptOption] = []
+        for num, (_cat, _idx, it) in enumerate(entries[:8], start=1):
+            options.append(PromptOption(str(num), f"Sell {it.summary()} (+{it.sell_price} GP)"))
+        options.append(PromptOption("b", "Back to Forge"))
+
+        line = quip or self._merchant_quip("lucino", "browse", "Show me what you hauled up from the dark.")
+        body = f"Lucino: \"{line}\"\n\nYour Gold: {p.gold} GP" + ("" if entries else "\nYour pack has nothing left to sell.")
+        prompt = PendingPrompt(
+            kind="blacksmith_sell",
+            title="Sell Gear to Lucino",
+            body=body,
+            portrait="portrait.lucino",
+            context={"backdrop": "blacksmith"},
+            options=options,
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice.isdigit():
+                pick = int(choice) - 1
+                if 0 <= pick < len(entries[:8]):
+                    cat, idx, it = entries[pick]
+                    sold = p.pack[cat].pop(idx)
+                    p.gold += sold.sell_price
+                    say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
+                    self._show_blacksmith_sell(quip=say)
+                    return [
+                        LogEvent(f"Sold {sold.name} to Lucino for {sold.sell_price} GP.", "loot"),
+                        LogEvent(f"Lucino: \"{say}\"", "info"),
+                    ]
+            self._show_blacksmith_root()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+    def _show_blacksmith_buy(self, category: str, *, quip: str | None = None) -> None:
         assert self.player is not None
         p = self.player
         stock = self.data.items_data["blacksmith_stock"]
@@ -689,11 +849,14 @@ class GameEngine:
             options.append(PromptOption(str(idx), f"{it.summary()} — {note}", enabled=can_buy))
         options.append(PromptOption("b", "Back"))
 
+        line = quip or self._merchant_quip("lucino", "browse", "Take your time. Cheap steel gets good folk buried.")
+        cat_lbl = "Boots & Cloaks" if category == "BootsCloaks" else category
         prompt = PendingPrompt(
             kind="blacksmith_buy",
-            title=f"Lucino's Forge — {category}",
-            body=f"Your Gold: {p.gold} GP | Your Level: {p.level}",
+            title=f"Lucino's Forge — {cat_lbl}",
+            body=f"Lucino: \"{line}\"\n\nYour Gold: {p.gold} GP  |  Your Level: {p.level}",
             portrait="portrait.lucino",
+            context={"backdrop": "blacksmith"},
             options=options,
             allow_cancel=True,
         )
@@ -707,18 +870,22 @@ class GameEngine:
                 if 0 <= idx < len(catalog_items):
                     it = catalog_items[idx]
                     if p.has_duplicate_item(it.item_type, it.name):
-                        self._show_blacksmith_buy(category)
+                        self._show_blacksmith_buy(category, quip="You're already carrying one of those.")
                         return [LogEvent(f"You already own {it.name}.", "warning")]
                     if p.level < it.minimum_level:
-                        self._show_blacksmith_buy(category)
+                        self._show_blacksmith_buy(category, quip=f"Not ready for that yet—come back at Level {it.minimum_level}.")
                         return [LogEvent(f"{it.name} requires Level {it.minimum_level}.", "warning")]
                     if p.gold < it.buy_price:
-                        self._show_blacksmith_buy(category)
+                        self._show_blacksmith_buy(category, quip="Short on coin. Bring back more loot from the crypts.")
                         return [LogEvent(f"Not enough gold for {it.name} ({it.buy_price} GP).", "warning")]
                     p.gold -= it.buy_price
                     p.pack[it.item_type].append(it)
-                    self._show_blacksmith_buy(category)
-                    return [LogEvent(f"Purchased {it.name} for {it.buy_price} GP (placed in pack).", "loot")]
+                    say = self._merchant_quip("lucino", "buy", "Pleasure doing business with ya'.")
+                    self._show_blacksmith_buy(category, quip=say)
+                    return [
+                        LogEvent(f"Purchased {it.name} for {it.buy_price} GP (placed in pack).", "loot"),
+                        LogEvent(f"Lucino: \"{say}\"", "info"),
+                    ]
             self._show_blacksmith_buy(category)
             return []
 
@@ -731,7 +898,7 @@ class GameEngine:
         self._show_chemist_menu()
         return self._finish(events)
 
-    def _show_chemist_menu(self) -> None:
+    def _show_chemist_menu(self, *, quip: str | None = None) -> None:
         assert self.player is not None
         p = self.player
         aroma = self.rng.choice(CHEMIST_AROMAS)
@@ -756,11 +923,13 @@ class GameEngine:
         options.append(PromptOption("s", "Sell Excess Consumables (20-25 GP each)"))
         options.append(PromptOption("e", "Exit Chemist"))
 
+        line = quip or self._merchant_quip("jahns", "greet", "Welcome, welcome! Try not to inhale near the blue alembic.")
         prompt = PendingPrompt(
             kind="chemist",
             title="Jahns — Quantum Chemist",
-            body=f"The apothecary smells faintly of {aroma}.\nGold: {p.gold} GP",
+            body=f"Jahns: \"{line}\"\nThe shop smells faintly of {aroma}.   |   Gold: {p.gold} GP",
             portrait="portrait.jahns",
+            context={"backdrop": "chemist"},
             options=options,
             allow_cancel=True,
         )
@@ -770,12 +939,16 @@ class GameEngine:
                 if choice == key:
                     it = Item.from_catalog(self.data, iid)
                     if p.gold < it.buy_price:
-                        self._show_chemist_menu()
+                        self._show_chemist_menu(quip="Ooh, bit light in the purse there, friend!")
                         return [LogEvent("Not enough gold.", "warning")]
                     p.gold -= it.buy_price
                     setattr(p, attr, getattr(p, attr) + 1)
-                    self._show_chemist_menu()
-                    return [LogEvent(f"Bought {it.name} for {it.buy_price} GP.", "loot")]
+                    say = self._merchant_quip("jahns", "buy", "Pleasure doing business with ya'!")
+                    self._show_chemist_menu(quip=say)
+                    return [
+                        LogEvent(f"Bought {it.name} for {it.buy_price} GP.", "loot"),
+                        LogEvent(f"Jahns: \"{say}\"", "info"),
+                    ]
             if choice == "s":
                 self._show_chemist_sell()
                 return []
@@ -784,7 +957,7 @@ class GameEngine:
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
 
-    def _show_chemist_sell(self) -> None:
+    def _show_chemist_sell(self, *, quip: str | None = None) -> None:
         assert self.player is not None
         p = self.player
         sell_map = [
@@ -801,11 +974,13 @@ class GameEngine:
             options.append(PromptOption(key, f"Sell 1 {it.name} (+{it.sell_price} GP) [Have: {cnt}]", enabled=(cnt > 0)))
         options.append(PromptOption("b", "Back"))
 
+        line = quip or self._merchant_quip("jahns", "browse_sell", "Always glad to reclaim a good corked phial!")
         prompt = PendingPrompt(
             kind="chemist_sell",
             title="Sell to Jahns",
-            body=f"Gold: {p.gold} GP",
+            body=f"Jahns: \"{line}\"\n\nGold: {p.gold} GP",
             portrait="portrait.jahns",
+            context={"backdrop": "chemist"},
             options=options,
             allow_cancel=True,
         )
@@ -816,8 +991,12 @@ class GameEngine:
                     it = Item.from_catalog(self.data, iid)
                     setattr(p, attr, getattr(p, attr) - 1)
                     p.gold += it.sell_price
-                    self._show_chemist_sell()
-                    return [LogEvent(f"Sold {it.name} for {it.sell_price} GP.", "loot")]
+                    say = self._merchant_quip("jahns", "sell", "Pleasure doing business with ya'!")
+                    self._show_chemist_sell(quip=say)
+                    return [
+                        LogEvent(f"Sold {it.name} for {it.sell_price} GP.", "loot"),
+                        LogEvent(f"Jahns: \"{say}\"", "info"),
+                    ]
             self._show_chemist_menu()
             return []
 

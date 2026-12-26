@@ -1405,6 +1405,7 @@ class GameEngine:
         events: list[LogEvent | AudioEvent | CombatFxEvent] = []
         if not can_step_diagonal(floor, p.x, p.y, dx, dy):
             _, bcfg = self.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
+            events.append(AudioEvent("sfx", "wall_bump"))
             events.append(LogEvent(f"Your way is blocked by {bcfg['barrier_name']}.", "info"))
             return self._finish(events)
 

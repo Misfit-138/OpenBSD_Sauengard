@@ -45,6 +45,18 @@ class DungeonRenderer:
         self._prev_player_x: int | None = None
         self._prev_player_y: int | None = None
 
+        # Continuous 8-frame hero walking animation cadence (zero tile-boundary stutter!)
+        self._walk_phase: float = 0.0
+        self._walk_grace: float = 0.0
+        self.walk_cycles_per_sec: float = 1.65
+
+        # Smooth sprite-only elastic wall-bump cushion (never jerks the camera!)
+        self._bump_dx: float = 0.0
+        self._bump_dy: float = 0.0
+        self._bump_timer: float = 0.0
+        self._bump_duration: float = 0.22
+        self._bump_amplitude_px: float = 6.5
+
         # Pre-built dark vignette, ambient occlusion shadows, & torch glow cache
         self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._font_small: pygame.font.Font | None = None
@@ -116,6 +128,8 @@ class DungeonRenderer:
         self.cam_x = self.visual_x * self.ts + self.ts * 0.5
         self.cam_y = self.visual_y * self.ts + self.ts * 0.5
         self._initialized = True
+        self._walk_grace = 0.0
+        self._bump_timer = 0.0
         self.glide_speed: float = 3.6  # Constant-velocity tile glide (tiles/sec, zero ease-out lilt!)
         if engine.floor is not None:
             self._last_floor_key = engine.floor.floor_key
@@ -129,14 +143,59 @@ class DungeonRenderer:
             or abs(engine.player.y - self.visual_y) > 1e-4
         )
 
+    def current_walk_frame(self, engine: GameEngine | None = None) -> int:
+        """Return 0 when standing idle, or 1..WALK_CYCLE_FRAMES while actively walking."""
+        if engine is not None and engine.mode != GameMode.EXPLORING:
+            return 0
+        if self._walk_grace <= 0.0:
+            return 0
+        from sauengard.gfx.paperdoll import WALK_CYCLE_FRAMES
+
+        return 1 + (int(self._walk_phase * WALK_CYCLE_FRAMES) % WALK_CYCLE_FRAMES)
+
+    def trigger_wall_bump(self, dx: int, dy: int) -> None:
+        """Start a smooth, damped sprite-only nudge toward a wall so collision feels soft, never jarring."""
+        step_dir = self._delta_to_dir8(dx, dy)
+        if step_dir is not None:
+            self._set_facing(step_dir)
+        mag = math.hypot(dx, dy)
+        if mag <= 1e-6:
+            return
+        self._bump_dx = dx / mag
+        self._bump_dy = dy / mag
+        self._bump_timer = self._bump_duration
+        # Settle smoothly out of stride rather than marching in place against stone
+        self._walk_grace = 0.0
+
+    def wall_bump_offset_px(self) -> tuple[int, int]:
+        """Return current sprite-only elastic wall-bump pixel offset (camera stays rock-steady)."""
+        if self._bump_timer <= 0.0 or self._bump_duration <= 1e-6:
+            return (0, 0)
+        p = max(0.0, min(1.0, 1.0 - (self._bump_timer / self._bump_duration)))
+        if p < 0.35:
+            # Soft ease-out lean into the stone over first 35% (~75ms)
+            k = math.sin((p / 0.35) * (math.pi * 0.5))
+        else:
+            # Smooth cushioned rebound back to tile center over remaining 65% (~145ms)
+            u = (p - 0.35) / 0.65
+            k = math.cos(u * (math.pi * 0.5)) ** 1.4
+        return (
+            int(round(self._bump_dx * self._bump_amplitude_px * k)),
+            int(round(self._bump_dy * self._bump_amplitude_px * k)),
+        )
+
     def update(self, engine: GameEngine, dt: float) -> float:
-        """Advance player sprite at a dead-steady constant glide speed and lock camera classic-Diablo style.
+        """Advance constant-velocity glide, walk cycle, wall-bump cushion, and locked camera.
 
         Returns leftover `dt` (in seconds) when arriving at the target tile mid-frame so seamless
         held/A* movement can immediately continue onto the next tile with zero hitch.
         """
         self._time += dt
+        if self._bump_timer > 0.0:
+            self._bump_timer = max(0.0, self._bump_timer - dt)
+
         if engine.player is None or engine.floor is None:
+            self._walk_grace = 0.0
             return 0.0
 
         # Snap instantaneously on floor transitions or teleports (> 2 tiles jump)
@@ -155,19 +214,27 @@ class DungeonRenderer:
             )
             if step_dir is not None:
                 self._set_facing(step_dir)
+                # Starting a real step smoothly cancels any lingering wall-bump cushion
+                self._bump_timer = 0.0
         self._prev_player_x = engine.player.x
         self._prev_player_y = engine.player.y
 
         leftover_dt = 0.0
         step = self.glide_speed * dt
-        if dist <= step:
-            if step > 1e-6 and dist > 0.0:
-                leftover_dt = dt * max(0.0, 1.0 - (dist / step))
-            self.visual_x = float(engine.player.x)
-            self.visual_y = float(engine.player.y)
-        elif dist > 1e-6:
-            self.visual_x += (dx / dist) * step
-            self.visual_y += (dy / dist) * step
+        if dist > 1e-4:
+            # Advance continuous 8-frame walking stride smoothly across tile boundaries
+            self._walk_phase = (self._walk_phase + dt * self.walk_cycles_per_sec) % 1.0
+            self._walk_grace = 0.09
+            if dist <= step:
+                if step > 1e-6:
+                    leftover_dt = dt * max(0.0, 1.0 - (dist / step))
+                self.visual_x = float(engine.player.x)
+                self.visual_y = float(engine.player.y)
+            else:
+                self.visual_x += (dx / dist) * step
+                self.visual_y += (dy / dist) * step
+        else:
+            self._walk_grace = max(0.0, self._walk_grace - dt)
 
         # Classic Diablo locked camera: hero stays dead-center while dungeon glides smoothly underneath!
         self.cam_x = self.visual_x * self.ts + self.ts * 0.5
@@ -423,8 +490,10 @@ class DungeonRenderer:
                 small.set_alpha(110)
             surface.blit(small, (psx + ox + 5, psy + oy + 6))
 
-        p_tok = self.assets.get_player_sprite(p, direction=self.facing_dir)
-        surface.blit(p_tok, (psx + (ts - p_tok.get_width()) // 2, psy + ts - p_tok.get_height()))
+        walk_f = self.current_walk_frame(engine)
+        bx, by = self.wall_bump_offset_px()
+        p_tok = self.assets.get_player_sprite(p, direction=self.facing_dir, walk_frame=walk_f)
+        surface.blit(p_tok, (psx + (ts - p_tok.get_width()) // 2 + bx, psy + ts - p_tok.get_height() + by))
 
         # Resolve the single exact tile for the active combat monster (never duplicated, never overlapping player!)
         monster_screen_pos: tuple[int, int] | None = None

@@ -20,7 +20,7 @@ from typing import Any
 import pygame
 
 from sauengard.core.data_loader import load_game_data
-from sauengard.core.engine import GameEngine
+from sauengard.core.engine import DIR_DELTAS, GameEngine
 from sauengard.core.events import AudioEvent, CombatFxEvent, GameMode, LogEvent, StepResult
 from sauengard.gfx.assets import AssetManager
 from sauengard.gfx.audio import AudioManager
@@ -109,6 +109,7 @@ class SauengardApp:
         self.viewport: pygame.Rect = pygame.Rect(420, 44, width - 420, height - 110)
         self.floating_fx: list[dict[str, Any]] = []
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
+        self._wall_bump_sfx_cd: float = 0.0  # Smooth rate-limit so rapid wall taps never machine-gun thuds
 
     def _init_joysticks(self) -> None:
         """Safely initialize connected gamepads / Steam Deck controllers (no-op in headless setups)."""
@@ -209,6 +210,8 @@ class SauengardApp:
         after_pos = (self.engine.player.x, self.engine.player.y) if self.engine.player is not None else None
         if res.mode == GameMode.EXPLORING and before_pos == after_pos:
             self._blocked_hold_dir = step_dir
+            dx, dy = DIR_DELTAS.get(step_dir, (0, 0))
+            self.renderer.trigger_wall_bump(dx, dy)
         else:
             self._blocked_hold_dir = None
 
@@ -278,6 +281,10 @@ class SauengardApp:
         m_tile = self.engine.last_combat_tile or p_tile
         for ev in res.events:
             if isinstance(ev, AudioEvent):
+                if ev.channel == "sfx" and ev.track_id == "wall_bump":
+                    if self._wall_bump_sfx_cd > 0.0:
+                        continue
+                    self._wall_bump_sfx_cd = 0.34
                 if ev.channel == "sfx" and sfx_index > 0:
                     # Stagger subsequent combat SFX (e.g. enemy counterattack / victory stinger) cleanly
                     self._delayed_audio.append([0.38 * sfx_index, ev])
@@ -315,6 +322,8 @@ class SauengardApp:
 
     def update(self, dt: float) -> None:
         """Advance constant-velocity glide, eerie Chronicle scroll, held/gamepad/A* movement, staggered SFX, and VFX."""
+        if self._wall_bump_sfx_cd > 0.0:
+            self._wall_bump_sfx_cd = max(0.0, self._wall_bump_sfx_cd - dt)
         leftover_dt = self.renderer.update(self.engine, dt)
         self.hud.update(dt)
 
@@ -623,13 +632,21 @@ class SauengardApp:
                 self._dispatch_button(h_btn.action_id)
                 return
 
-        # 4. Left-click inside dungeon viewport -> 4-way cardinal A* Click-to-Move!
+        # 4. Left-click inside dungeon viewport -> 8-way A* Click-to-Move (or smooth bump if clicking adjacent wall!)
         if self.engine.mode == GameMode.EXPLORING and not self.modals.grimoire_open:
             tile = self.renderer.screen_to_tile(self.viewport, pos)
             if tile is not None:
                 path = self.engine.compute_path_to(tile)
                 if path:
                     self.path_queue = path
+                elif self.engine.player is not None and not self.renderer.is_gliding(self.engine):
+                    dx = tile[0] - self.engine.player.x
+                    dy = tile[1] - self.engine.player.y
+                    if max(abs(dx), abs(dy)) == 1:
+                        for d_name, (ddx, ddy) in DIR_DELTAS.items():
+                            if (ddx, ddy) == (dx, dy) and len(d_name) > 2:
+                                self._step_held_direction(d_name, is_repeat=False)
+                                break
 
     def _dispatch_button(self, action_id: str) -> None:
         if action_id == "toggle_mute":
@@ -922,7 +939,9 @@ class SauengardApp:
                 self._blocked_hold_dir = None
                 self.path_queue.clear()
                 if direction is not None:
-                    if direction in _DIAG_COMPONENTS and self.renderer.is_gliding(self.engine):
+                    if self.renderer.is_gliding(self.engine) and (
+                        direction in _DIAG_COMPONENTS or not self.engine.can_step_direction(direction)
+                    ):
                         self._buffered_tap_dir = direction
                     else:
                         self._buffered_tap_dir = None

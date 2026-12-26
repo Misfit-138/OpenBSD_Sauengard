@@ -521,3 +521,158 @@ def test_dungeon_renderer_tracks_8_way_movement_and_combat_facing(
         assert renderer.facing_left is True
     finally:
         pygame.quit()
+
+
+def test_male_and_female_walk_animation_frames_and_continuous_cadence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    pygame.display.set_mode((320, 280))
+    try:
+        from sauengard.gfx.assets import AssetManager
+        from sauengard.gfx.paperdoll import VALID_DIRECTIONS, WALK_CYCLE_FRAMES, render_player_paperdoll
+        from sauengard.gfx.renderer import DungeonRenderer
+
+        # 1. Both Male & Female generate distinct animated walk frames across all 8 directions
+        for app_cfg in (
+            {"build": "warrior", "portrait": "warrior_grim"},
+            {"build": "valkyrie", "portrait": "valkyrie_raven"},
+        ):
+            for d in VALID_DIRECTIONS:
+                frame_blobs = {
+                    pygame.image.tobytes(
+                        render_player_paperdoll(
+                            app_cfg,
+                            armor_id="PaddedArmor",
+                            weapon_id="ShortSword",
+                            shield_id="Buckler",
+                            cloak_id="ElvenCloak",
+                            size=96,
+                            direction=d,
+                            walk_frame=wf,
+                        ),
+                        "RGBA",
+                    )
+                    for wf in range(0, WALK_CYCLE_FRAMES + 1)
+                }
+                assert len(frame_blobs) >= 6, f"Walk animation too static for {app_cfg['build']} dir={d}"
+
+        # 2. DungeonRenderer continuously cycles walk frames during glide and returns to idle (0) on stop
+        eng = _make_engine(tmp_path)
+        eng.town_action("d")
+        while eng.mode == GameMode.CUTSCENE:
+            eng.dismiss_cutscene()
+        assets = AssetManager(eng.data)
+        renderer = DungeonRenderer(assets)
+        renderer.snap_to_player(eng)
+        assert renderer.current_walk_frame(eng) == 0
+
+        p = eng.player
+        assert p is not None
+        p.x += 1
+        seen_frames: set[int] = set()
+        for _ in range(5):
+            renderer.update(eng, 0.05)
+            wf = renderer.current_walk_frame(eng)
+            assert 1 <= wf <= WALK_CYCLE_FRAMES
+            seen_frames.add(wf)
+        assert len(seen_frames) >= 2
+
+        # After landing and letting the brief tile-transition grace expire, hero settles cleanly to idle (0)
+        for _ in range(10):
+            renderer.update(eng, 0.05)
+        assert renderer.current_walk_frame(eng) == 0
+    finally:
+        pygame.quit()
+
+
+def test_soft_wall_bump_sfx_cooldown_and_smooth_non_jarring_cushion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import math
+    import struct
+    import av
+    from sauengard.core.events import AudioEvent
+
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+
+    data = load_game_data()
+    rel = data.rules["audio_tracks"]["wall_bump"]
+    ogg_path = data.root / rel
+    assert ogg_path.is_file() and ogg_path.stat().st_size > 2000
+
+    # Verify wall_bump.ogg is a soft, non-jarring thud (gentle audible RMS, never harsh/loud!)
+    with av.open(str(ogg_path)) as container:
+        stream = container.streams.audio[0]
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=44100)
+        samples: list[float] = []
+        for frame in container.decode(stream):
+            for rf in resampler.resample(frame):
+                raw_b = bytes(rf.planes[0])
+                samples.extend(v / 32768.0 for v in struct.unpack(f"<{len(raw_b)//2}h", raw_b))
+    rms = math.sqrt(sum(x * x for x in samples) / max(1, len(samples)))
+    peak = max((abs(x) for x in samples), default=0.0)
+    assert 0.03 <= rms <= 0.16, f"Expected soft thud RMS, got {rms:.4f}"
+    assert peak <= 0.45, f"Expected soft thud peak <= 0.45, got {peak:.4f}"
+
+    engine = GameEngine(data=data, rng=DiceRoller(seed=138), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+    try:
+        engine.new_game("Valerius", world_seed=138, skip_intro=True)
+        engine.enter_dungeon()
+        engine.dismiss_cutscene()
+        assert engine.player is not None and engine.floor is not None
+        floor = engine.floor
+        floor.guardians.clear()
+        floor.landmarks.clear()
+
+        # Find a walkable tile with a solid wall immediately to its east
+        spot = None
+        for y in range(2, floor.height - 2):
+            for x in range(2, floor.width - 2):
+                if floor.is_walkable(x, y) and not floor.is_walkable(x + 1, y):
+                    spot = (x, y)
+                    break
+            if spot is not None:
+                break
+        assert spot is not None
+        engine.player.x, engine.player.y = spot
+        app.renderer.snap_to_player(engine)
+        cam_before = (app.renderer.cam_x, app.renderer.cam_y)
+
+        # Spy on played SFX tracks to verify soft thud fires once and is cleanly rate-limited
+        played_sfx: list[str] = []
+        orig_handle = app.audio.handle_event
+
+        def spy_handle(ev: AudioEvent) -> None:
+            if ev.channel == "sfx":
+                played_sfx.append(ev.track_id)
+            orig_handle(ev)
+
+        monkeypatch.setattr(app.audio, "handle_event", spy_handle)
+
+        # Bump into the east wall
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d"))
+        assert played_sfx.count("wall_bump") == 1
+        assert app.renderer.facing_dir == "e"
+
+        # Rapid second tap inside cooldown does NOT machine-gun the thud SFX
+        app.handle_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_d))
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d"))
+        assert played_sfx.count("wall_bump") == 1
+
+        # Smooth elastic sprite-only nudge peaks gently (~4..7px) while camera stays 100% steady!
+        app.update(0.06)
+        bx, by = app.renderer.wall_bump_offset_px()
+        assert bx > 0 and by == 0
+        assert (app.renderer.cam_x, app.renderer.cam_y) == cam_before
+
+        # Smoothly settles completely back to (0, 0) after ~0.25s
+        app.update(0.25)
+        assert app.renderer.wall_bump_offset_px() == (0, 0)
+    finally:
+        pygame.quit()
+

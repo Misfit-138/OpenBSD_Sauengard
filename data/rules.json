@@ -157,6 +157,7 @@
     "victory_stinger": "assets/sfx/victory_stinger.ogg",
     "level_up": "assets/sfx/level_up.ogg",
     "stairs_descend": "assets/sfx/stairs_descend.ogg",
+    "wall_bump": "assets/sfx/wall_bump.ogg",
     "scroll_read": "assets/sfx/scroll_read.ogg",
     "equip_gear": "assets/sfx/equip_gear.ogg",
     "chest_open": "assets/sfx/chest_open.ogg",

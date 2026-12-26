@@ -409,6 +409,199 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
 }
 
 
+WALK_CYCLE_FRAMES: int = 8
+_CLEFT_CACHE: dict[int, tuple[float, float, bool]] = {}
+
+
+def _find_leg_cleft_line(surf: pygame.Surface, base_dir: str, gender: str) -> tuple[float, float, bool]:
+    """Locate the linear inter-leg gap (x_at_hip_y82, x_at_boot_y116, has_real_cleft) on a 128x128 hero body."""
+    key = id(surf)
+    if key in _CLEFT_CACHE:
+        return _CLEFT_CACHE[key]
+    w, h = surf.get_size()
+    default = (61.0, 59.0)
+    if base_dir == "se":
+        default = (64.0, 49.0) if gender == "female" else (61.0, 45.0)
+    elif base_dir == "ne":
+        default = (62.0, 58.0)
+    elif base_dir == "e":
+        default = (63.0, 59.0)
+
+    pts: list[tuple[int, float]] = []
+    for y in range(86, min(h - 10, 118), 2):
+        # Expected search window centered around default cleft interpolation
+        t = (y - 82.0) / 34.0
+        est = default[0] + (default[1] - default[0]) * t
+        lo = max(36, int(est - 10))
+        hi = min(w - 36, int(est + 10))
+        # Verify solid leg pixels exist on BOTH sides of the candidate gap
+        xs = [x for x in range(max(24, lo - 12), min(w - 24, hi + 12)) if surf.get_at((x, y)).a > 90]
+        if len(xs) < 8:
+            continue
+        inner_lo = max(lo, xs[0] + 4)
+        inner_hi = min(hi, xs[-1] - 4)
+        if inner_lo >= inner_hi:
+            continue
+        best_x = None
+        best_a = 256
+        for x in range(inner_lo, inner_hi + 1):
+            a = surf.get_at((x, y)).a
+            if a < best_a:
+                best_a = a
+                best_x = x
+        if best_x is not None and best_a < 95:
+            pts.append((y, float(best_x)))
+
+    if len(pts) >= 4:
+        # Simple least-squares fit x = m*y + b
+        n = float(len(pts))
+        sy = sum(p[0] for p in pts)
+        sx = sum(p[1] for p in pts)
+        syy = sum(p[0] * p[0] for p in pts)
+        sxy = sum(p[0] * p[1] for p in pts)
+        denom = n * syy - sy * sy
+        if abs(denom) > 1e-4:
+            m = (n * sxy - sy * sx) / denom
+            b = (sx - m * sy) / n
+            res = (m * 82.0 + b, m * 116.0 + b, True)
+            _CLEFT_CACHE[key] = res
+            return res
+
+    res = (default[0], default[1], False)
+    _CLEFT_CACHE[key] = res
+    return res
+
+
+def _animate_v2_body(
+    body_surf: pygame.Surface,
+    boots_surf: pygame.Surface | None,
+    base_dir: str,
+    gender: str,
+    walk_frame: int,
+) -> tuple[pygame.Surface, int, int]:
+    """Synthesize a crisp articulated 3D walking pose from the exact 128x128 directional sprite.
+
+    Returns (animated_body_surface, torso_dx, torso_dy) so weapons, shields, and cloaks lock cleanly
+    onto the hero's stride cadence with zero pixel flicker or hip-seam gaps.
+    """
+    import math
+
+    w, h = body_surf.get_size()
+    out = pygame.Surface((w, h), pygame.SRCALPHA)
+
+    theta = 2.0 * math.pi * ((walk_frame - 1) % WALK_CYCLE_FRAMES) / float(WALK_CYCLE_FRAMES)
+    stride = math.sin(theta)
+    lift_a = max(0.0, stride)
+    lift_b = max(0.0, -stride)
+    bob_f = -abs(math.cos(theta)) * 2.8 + 0.4
+    torso_dy = int(round(bob_f))
+
+    y_hip = 82
+    y_upper_end = 86  # 4px waist/tunic overlap hides the hip pivot seamlessly!
+    y_foot_end = 122
+
+    # 1. Ground contact shadow stays anchored firmly to the dungeon stone floor (stretches subtly with stride)
+    sh_h = max(1, h - y_foot_end)
+    shadow_strip = body_surf.subsurface(pygame.Rect(0, y_foot_end, w, sh_h))
+    sh_scale = 1.0 + 0.08 * abs(stride)
+    sh_w = max(w, int(round(w * sh_scale)))
+    if sh_w != w:
+        sh_scaled = pygame.transform.smoothscale(shadow_strip, (sh_w, sh_h))
+        out.blit(sh_scaled, ((w - sh_w) // 2, y_foot_end))
+    else:
+        out.blit(shadow_strip, (0, y_foot_end))
+
+    x_top, x_bot, has_cleft = _find_leg_cleft_line(body_surf, base_dir, gender)
+
+    # 2. Articulated Leg Stride tailored to compass perspective (profile E vs 3/4 SE/NE vs front/back S/N)
+    if base_dir == "e" and not has_cleft:
+        # Single-column profile silhouette: true two-leg scissoring (depth-shaded far leg + bright near leg)!
+        torso_dx = 0
+        leg_src = body_surf.subsurface(pygame.Rect(0, y_hip, w, y_foot_end - y_hip))
+        far_leg = _tint_surface(leg_src, (182, 178, 190))
+
+        # Draw far leg first (behind), then near leg (in front) in 2px sheared strips from hip to boot
+        leg_span = float(y_foot_end - y_hip)
+        for dy_row in range(0, y_foot_end - y_hip, 2):
+            rh = min(2, (y_foot_end - y_hip) - dy_row)
+            t = dy_row / leg_span
+            src_r = pygame.Rect(0, dy_row, w, rh)
+            far_dx = int(round(-stride * 9.5 * t))
+            far_dy = int(round(-lift_a * 2.8 * (t ** 1.15)))
+            out.blit(far_leg, (far_dx, y_hip + dy_row + far_dy), src_r)
+
+        for dy_row in range(0, y_foot_end - y_hip, 2):
+            rh = min(2, (y_foot_end - y_hip) - dy_row)
+            t = dy_row / leg_span
+            src_r = pygame.Rect(0, dy_row, w, rh)
+            near_dx = int(round(stride * 9.5 * t))
+            near_dy = int(round(-lift_b * 2.8 * (t ** 1.15)))
+            out.blit(leg_src, (near_dx, y_hip + dy_row + near_dy), src_r)
+
+    elif base_dir in ("se", "ne", "e"):
+        # Already-parted legs (SE/NE or parted-stance profile E): alternating stride along detected inter-leg cleft!
+        torso_dx = 0 if base_dir == "e" else int(round(stride * 0.9))
+        leg_span = float(y_foot_end - y_hip)
+
+        # Combine body + optional SE boots overlay before slicing so Elven/Ancestral boots move with the feet!
+        leg_combined = body_surf.copy()
+        if boots_surf is not None:
+            leg_combined.blit(boots_surf, (0, 0))
+
+        # On SE the idle stance already has legs parted (~32px apart), so swing asymmetrically inward & outward
+        if base_dir == "se":
+            amp_a = 8.5 if stride > 0 else 4.2
+            amp_b = 4.2 if stride > 0 else 8.5
+        else:
+            amp_a = 6.5
+            amp_b = 6.5
+
+        for dy_row in range(0, y_foot_end - y_hip, 2):
+            rh = min(2, (y_foot_end - y_hip) - dy_row)
+            y = y_hip + dy_row
+            t = dy_row / leg_span
+            cx = int(round(x_top + (x_bot - x_top) * ((y - 82.0) / 34.0)))
+            cx = max(12, min(w - 12, cx))
+
+            # Viewer-left leg (leg A)
+            dx_a = int(round(stride * amp_a * t))
+            lift_ya = int(round(-lift_a * 3.4 * t + lift_b * 0.8 * t))
+            out.blit(leg_combined, (dx_a, y + lift_ya), pygame.Rect(0, y, cx, rh))
+
+            # Viewer-right leg (leg B)
+            dx_b = int(round(-stride * amp_b * t))
+            lift_yb = int(round(-lift_b * 3.4 * t + lift_a * 0.8 * t))
+            out.blit(leg_combined, (cx + dx_b, y + lift_yb), pygame.Rect(cx, y, w - cx, rh))
+
+    else:
+        # Front (S) and Back (N) views: crisp alternating knee-lift & foreshortened foot raise + subtle hip sway!
+        torso_dx = int(round(-stride * 1.5))
+        cx = max(20, min(w - 20, int(round((x_top + x_bot) * 0.5))))
+        leg_h = y_foot_end - y_hip
+
+        left_half = body_surf.subsurface(pygame.Rect(0, y_hip, cx, leg_h))
+        right_half = body_surf.subsurface(pygame.Rect(cx, y_hip, w - cx, leg_h))
+
+        # Left half lifts/bends knee on lift_a; plants firmly on lift_b
+        lh_scaled_h = max(8, int(round(leg_h * (1.0 - lift_a * 0.14))))
+        lh_surf = pygame.transform.smoothscale(left_half, (cx, lh_scaled_h))
+        lh_dy = int(round(-lift_a * 2.2 + lift_b * 1.0))
+        lh_dx = int(round(lift_a * 0.8))
+        out.blit(lh_surf, (lh_dx, y_hip + lh_dy))
+
+        # Right half lifts/bends knee on lift_b; plants firmly on lift_a
+        rh_scaled_h = max(8, int(round(leg_h * (1.0 - lift_b * 0.14))))
+        rh_surf = pygame.transform.smoothscale(right_half, (w - cx, rh_scaled_h))
+        rh_dy = int(round(-lift_b * 2.2 + lift_a * 1.0))
+        rh_dx = int(round(-lift_b * 0.8))
+        out.blit(rh_surf, (cx + rh_dx, y_hip + rh_dy))
+
+    # 3. Upper Body (head, shoulders, armored torso & waist overlap) rides smoothly over hip joint!
+    upper_rect = pygame.Rect(0, 0, w, y_upper_end)
+    out.blit(body_surf, (torso_dx, torso_dy), upper_rect)
+    return out, torso_dx, torso_dy
+
+
 def render_player_paperdoll(
     appearance: Mapping[str, str],
     *,
@@ -421,9 +614,12 @@ def render_player_paperdoll(
     size: int = 56,
     flip_x: bool = False,
     direction: str | None = None,
+    walk_frame: int = 0,
     root: Path | None = None,
 ) -> pygame.Surface:
-    """Composite a pre-rendered 3D grimdark hero sprite matching portrait, gear, & 8-way facing."""
+    """Composite a pre-rendered 3D grimdark hero sprite matching portrait, gear, 8-way facing & walk cycle."""
+    import math
+
     base_root = root or _DEFAULT_ROOT
     portrait_id = appearance.get("portrait", "")
     build = appearance.get("build", "warrior")
@@ -435,6 +631,11 @@ def render_player_paperdoll(
     # Resolve 8-way facing cleanly while preserving backwards compatibility with flip_x
     eff_dir = (direction or ("sw" if flip_x else "se")).lower()
     base_dir, mirror_x = _DIR_CANONICAL.get(eff_dir, ("se", bool(flip_x)))
+    wf = int(walk_frame)
+    if wf > 0:
+        wf = ((wf - 1) % WALK_CYCLE_FRAMES) + 1
+    else:
+        wf = 0
 
     # Primary v2 modular grimdark miniature pipeline (128x128 matching Wave 1-3 monsters & portraits!)
     v2_folder = f"{gender}_v2"
@@ -456,6 +657,47 @@ def render_player_paperdoll(
         s_dx, s_dy, s_flip, s_behind = layout["shd"]
         b_dx, b_dy, show_boots = layout["boots"]
 
+        boots_surf: pygame.Surface | None = None
+        if show_boots:
+            boots_key = _resolve_v2_boots(boots_id)
+            if boots_key:
+                boots_surf = _load_layer(base_root, v2_folder, boots_key)
+
+        # Compute articulated walk body & counter-swinging weapon/shield/cloak motion when walking
+        torso_dx = 0
+        torso_dy = 0
+        wpn_anim_dx = wpn_anim_dy = 0
+        shd_anim_dx = shd_anim_dy = 0
+        clk_anim_dx = clk_anim_dy = 0
+        body_to_draw = v2_armor
+        boots_baked = False
+        if wf > 0:
+            body_to_draw, torso_dx, torso_dy = _animate_v2_body(v2_armor, boots_surf, base_dir, gender, wf)
+            boots_baked = (base_dir in ("se", "ne"))
+            theta = 2.0 * math.pi * (wf - 1) / float(WALK_CYCLE_FRAMES)
+            stride = math.sin(theta)
+            if base_dir in ("s", "n"):
+                wpn_anim_dx = torso_dx
+                wpn_anim_dy = int(round(torso_dy - stride * 2.2))
+                shd_anim_dx = torso_dx
+                shd_anim_dy = int(round(torso_dy + stride * 1.8))
+                clk_anim_dx = int(round(stride * 2.2))
+                clk_anim_dy = int(round(torso_dy * 0.7))
+            elif base_dir == "e":
+                wpn_anim_dx = int(round(-stride * 3.4))
+                wpn_anim_dy = int(round(torso_dy + stride * 1.6))
+                shd_anim_dx = int(round(stride * 2.2))
+                shd_anim_dy = int(round(torso_dy - stride * 1.4))
+                clk_anim_dx = int(round(-abs(stride) * 2.2 - 1.0))
+                clk_anim_dy = int(round(torso_dy * 0.6))
+            else:
+                wpn_anim_dx = int(round(torso_dx - stride * 2.8))
+                wpn_anim_dy = int(round(torso_dy + stride * 1.6))
+                shd_anim_dx = int(round(torso_dx + stride * 2.0))
+                shd_anim_dy = int(round(torso_dy - stride * 1.4))
+                clk_anim_dx = int(round(stride * 2.0))
+                clk_anim_dy = int(round(torso_dy * 0.7))
+
         c_back = _load_layer(base_root, v2_folder, "cloak_elven_back") if is_elven_cloak else None
         c_front = _load_layer(base_root, v2_folder, "cloak_elven") if (is_elven_cloak and show_cloak_front) else None
 
@@ -471,34 +713,30 @@ def render_player_paperdoll(
 
         # 1. Behind-body layers (cloak drape when facing front/side, far-side shield/weapon)
         if c_back is not None and not cloak_over_body:
-            canvas.blit(c_back, (c_back_dx, c_back_dy))
+            canvas.blit(c_back, (c_back_dx + clk_anim_dx, c_back_dy + clk_anim_dy))
         if s_surf is not None and s_behind:
-            canvas.blit(s_surf, (s_dx, s_dy))
+            canvas.blit(s_surf, (s_dx + shd_anim_dx, s_dy + shd_anim_dy))
         if w_surf is not None and w_behind:
-            canvas.blit(w_surf, (w_dx, w_dy))
+            canvas.blit(w_surf, (w_dx + wpn_anim_dx, w_dy + wpn_anim_dy))
 
-        # 2. Hero armored body (exact 8-direction turnaround sprite)
-        canvas.blit(v2_armor, (0, 0))
+        # 2. Hero armored body (exact 8-direction turnaround sprite, articulated when walking!)
+        canvas.blit(body_to_draw, (0, 0))
 
-        # 3. Boots overlay (aligned for SE; rear/side views display armored/leather boots natively)
-        if show_boots:
-            boots_key = _resolve_v2_boots(boots_id)
-            if boots_key:
-                b_surf = _load_layer(base_root, v2_folder, boots_key)
-                if b_surf is not None:
-                    canvas.blit(b_surf, (b_dx, b_dy))
+        # 3. Boots overlay (aligned for SE; already baked into animated legs during SE walk)
+        if boots_surf is not None and not boots_baked:
+            canvas.blit(boots_surf, (b_dx, b_dy))
 
         # 4. Elven cloak over shoulders/back (drapes visibly across back on N / NE / NW!)
         if c_back is not None and cloak_over_body:
-            canvas.blit(c_back, (c_back_dx, c_back_dy))
+            canvas.blit(c_back, (c_back_dx + clk_anim_dx, c_back_dy + clk_anim_dy))
         if c_front is not None:
-            canvas.blit(c_front, (c_front_dx, c_front_dy))
+            canvas.blit(c_front, (c_front_dx + torso_dx, c_front_dy + torso_dy))
 
         # 5. Foreground weapon & shield
         if w_surf is not None and not w_behind:
-            canvas.blit(w_surf, (w_dx, w_dy))
+            canvas.blit(w_surf, (w_dx + wpn_anim_dx, w_dy + wpn_anim_dy))
         if s_surf is not None and not s_behind:
-            canvas.blit(s_surf, (s_dx, s_dy))
+            canvas.blit(s_surf, (s_dx + shd_anim_dx, s_dy + shd_anim_dy))
 
         scaled = pygame.transform.smoothscale(canvas, (size, size))
         return pygame.transform.flip(scaled, True, False) if mirror_x else scaled

@@ -2154,7 +2154,7 @@ class GameEngine:
         bonus = int(self.data.rules["loot"]["quantum_chest_level_bonus"]) if quantum else 0
         drops = roll_loot_drops(self.data, p, self.rng, loot_dc=dc, level_bonus=bonus)
         if not drops:
-            empty_line = "Only cobwebs and dust remain beside the coins."
+            empty_line = "Besides the gold are nought but cobwebs and dust..."
             events.append(LogEvent(empty_line, "info"))
             modal_lines.append("")
             modal_lines.append(empty_line)

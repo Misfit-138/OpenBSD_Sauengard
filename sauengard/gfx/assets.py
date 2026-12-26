@@ -539,12 +539,18 @@ class AssetManager:
     MONSTER_HEIGHT_SCALE: dict[str, float] = {
         "crimson_ghost": 1.85,
         "queen_jannbrielle": 1.42,
+        "cyclops": 1.38,
+        "zombie_ogre": 1.32,
         "specter_king": 1.30,
         "morbid_king": 1.28,
+        "troll": 1.28,
         "half_ogre": 1.26,
         "minotaur": 1.24,
         "harpy": 1.14,
         "bugbear": 1.12,
+        "hobgoblin_captain": 1.12,
+        "mummy": 1.04,
+        "dark_dwarf": 0.94,
         "gnoll": 0.84,
     }
 
@@ -652,10 +658,14 @@ def pick_monster_sprite_key(
     if "doppelganger" in s:
         return "doppelganger"
 
-    # Rotting Undead (Zombies, Ghouls, Mummies, Corpsegrinders)
+    # Rotting Undead (Zombie Ogres, Mummies, Zombies, Ghouls, Corpsegrinders)
+    if "zombieogre" in s or "zombie ogre" in s:
+        return "zombie_ogre"
+    if "mummy" in s:
+        return "mummy"
     if "zombie" in s:
         return "zombie"
-    if any(k in s for k in ("ghoul", "mummy", "corpsegrinder", "necrophagist", "apocryphage")):
+    if any(k in s for k in ("ghoul", "corpsegrinder", "necrophagist", "apocryphage")):
         return "ghoul"
 
     # Arachnids & Chitinous Horrors
@@ -690,11 +700,11 @@ def pick_monster_sprite_key(
     if "troglodyte" in s:
         return "troglodyte"
 
-    # Bugbears (bespoke furred bruiser), Hobgoblins (Elite Goblinoids), & Goblins
+    # Bugbears, Hobgoblin Captains/Warlords, & Goblins
     if "bugbear" in s:
         return "bugbear"
     if "hobgoblin" in s:
-        return "goblin_elite"
+        return "hobgoblin_captain"
     if "goblin" in s:
         return "goblin"
 
@@ -706,14 +716,22 @@ def pick_monster_sprite_key(
     if any(k in s for k in ("cult", "manipulator", "quantum", "mentor", "darkelf", "dark elf", "diamondking", "diamond king")):
         return "cultist"
 
-    # Half-Ogres (towering barbarian-giant) vs Ogres, Giants, Trolls, Cyclopes & Behemoths
+    # Towering Brutes: Cyclops, Trolls (Troll & Morbid Troll), Half-Ogres, & Ogres/Giants
+    if "cyclops" in s:
+        return "cyclops"
+    if "troll" in s:
+        return "troll"
     if "halfogre" in s or "half-ogre" in s or "half ogre" in s:
         return "half_ogre"
-    if any(k in s for k in ("giant", "ogre", "troll", "cyclops", "behemoth", "chaosmonster", "chaos monster")):
+    if any(k in s for k in ("giant", "ogre", "behemoth", "chaosmonster", "chaos monster")):
         return "giant_ogre"
 
-    # Dark Armored Warriors, Dark Dwarves, Morbid Knights/Assassins, Doppelgangers
-    if any(k in s for k in ("dwarf", "assassin", "knight", "defender", "vastator", "avenger", "doppelganger", "morbid")):
+    # Tenebris Dark Dwarves (Dark Dwarf, Veteran, & Warlord)
+    if "dwarf" in s:
+        return "dark_dwarf"
+
+    # Dark Armored Warriors, Morbid Knights/Assassins, Defenders
+    if any(k in s for k in ("assassin", "knight", "defender", "vastator", "avenger", "morbid")):
         return "dark_warrior"
 
     return "skeleton_king" if is_boss else "orc_warrior"

@@ -202,7 +202,7 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
     assert "fiend folio" not in modals_src.lower()
     assert "CHRONICLE DESCRIPTION" not in modals_src
 
-    # Verify Wave 3A + Queen Jannbrielle dedicated sprite routing & files exist
+    # Verify Wave 3A, Wave 3B, & Queen Jannbrielle dedicated sprite routing & files exist
     expected_sprites = {
         "MorbidKing": "morbid_king",
         "ZombieProphet": "zombie_prophet",
@@ -212,9 +212,22 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
         "SpecterKing": "specter_king",
         "Harpy": "harpy",
         "WickedQueenJannbrielle": "queen_jannbrielle",
+        # Wave 3B (Dwarf Tunnels Lv 4-6 & variants)
+        "Mummy": "mummy",
+        "DarkDwarf": "dark_dwarf",
+        "DarkDwarfVeteran": "dark_dwarf",
+        "DarkDwarfWarlord": "dark_dwarf",
+        "ZombieOgre": "zombie_ogre",
+        "HobgoblinCaptain": "hobgoblin_captain",
+        "HobgoblinWarlord": "hobgoblin_captain",
+        "Troll": "troll",
+        "MorbidTroll": "troll",
+        "Cyclops": "cyclops",
     }
     for mid, skey in expected_sprites.items():
         assert pick_monster_sprite_key(mid) == skey
+        if skey != "queen_jannbrielle":
+            assert (root / "assets" / "sprites" / "monsters" / f"{skey}.png").is_file()
 
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")

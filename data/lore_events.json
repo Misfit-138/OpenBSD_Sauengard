@@ -246,5 +246,12 @@
       "Si'Kira smiles dangerously over her dark goblet. 'Let the others boast—when the Long Hallway opens, we finish what the Wicked Queen began.'",
       "Si'Kira rests a gloved hand on the pommel of her blade. 'Rest well tonight, {player_name}. The Wicked Queen's guardians will not sleep.'"
     ]
-  }
+  },
+  "misty_shadow_sightings": [
+    "To the {direction}, a shroud of black mist conceals either fortune or peril.",
+    "A ring of dark fog lingers to the {direction}—too dim to tell treasure, trap, or threat.",
+    "Something sits hidden in a knot of shadow to the {direction}, refusing to yield its shape.",
+    "To the {direction}, a smear of creeping gloom blurs whatever occupies that space.",
+    "You catch the faint outline of something to the {direction}, cloaked in impenetrable mist."
+  ]
 }

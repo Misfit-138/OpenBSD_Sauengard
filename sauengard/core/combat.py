@@ -948,10 +948,9 @@ def apply_found_item_auto(
 
 
 def _stow_in_pack(player: PlayerState, item: Item) -> list[LogEvent]:
-    if not player.has_duplicate_item(item.item_type, item.name):
-        player.pack[item.item_type].append(item)
-        return [LogEvent(f"Found {item.a_an} {item.name} — stowed in your pack.", "loot")]
-    return [LogEvent(f"Found {item.a_an} {item.name} (already own one; left behind).", "info")]
+    """Always stow looted gear in the player's pack (duplicates are preserved for swapping or selling)."""
+    player.pack[item.item_type].append(item)
+    return [LogEvent(f"Found {item.a_an} {item.name} — stowed in your pack.", "loot")]
 
 
 def equip_found_item(player: PlayerState, item: Item, accept: bool) -> list[LogEvent]:
@@ -970,7 +969,7 @@ def equip_found_item(player: PlayerState, item: Item, accept: bool) -> list[LogE
     old_item: Item = getattr(player, slot_attr)
     setattr(player, slot_attr, item)
     logs = [LogEvent(f"Equipped {item.summary()}!", "loot")]
-    if old_item.name != "No Shield" and not player.has_duplicate_item(old_item.item_type, old_item.name):
+    if old_item.name != "No Shield":
         player.pack[old_item.item_type].append(old_item)
         logs.append(LogEvent(f"Stowed your old {old_item.name} in your pack.", "info"))
     return logs

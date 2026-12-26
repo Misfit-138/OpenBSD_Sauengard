@@ -61,9 +61,100 @@ class SauengardApp:
         self.show_automap: bool = True
         self.path_queue: list[tuple[int, int]] = []
         self.step_cooldown: float = 0.0
+        # Unified hold-to-move state (keyboard WASD/Arrows + Steam Deck / gamepad D-pad & left stick)
+        self._key_to_dir: dict[int, str] = {
+            pygame.K_w: "north",
+            pygame.K_UP: "north",
+            pygame.K_s: "south",
+            pygame.K_DOWN: "south",
+            pygame.K_a: "west",
+            pygame.K_LEFT: "west",
+            pygame.K_d: "east",
+            pygame.K_RIGHT: "east",
+        }
+        self._held_move_keys: list[int] = []  # Stack so most recently pressed held direction wins
+        self._move_repeat_initial: float = 0.22  # Tap precision before continuous repeat kicks in
+        self._move_repeat_interval: float = 0.13  # Matches smooth A* step cadence
+        self._move_repeat_timer: float = 0.0
+        self._blocked_hold_dir: str | None = None
+        self._pad_last_dir: str | None = None
+        self._stick_deadzone: float = 0.55
+        self._joysticks: dict[int, pygame.joystick.JoystickType] = {}
+        self._init_joysticks()
         self.viewport: pygame.Rect = pygame.Rect(420, 44, width - 420, height - 110)
         self.floating_fx: list[dict[str, Any]] = []
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
+
+    def _init_joysticks(self) -> None:
+        """Safely initialize connected gamepads / Steam Deck controllers (no-op in headless setups)."""
+        try:
+            if not pygame.joystick.get_init():
+                pygame.joystick.init()
+            for idx in range(pygame.joystick.get_count()):
+                joy = pygame.joystick.Joystick(idx)
+                if not joy.get_init():
+                    joy.init()
+                self._joysticks[joy.get_instance_id()] = joy
+        except pygame.error:
+            pass
+
+    def _clear_held_movement(self) -> None:
+        """Immediately cancel any held directional repeat (safe when entering combat/prompts/menus)."""
+        self._held_move_keys.clear()
+        self._move_repeat_timer = 0.0
+        self._blocked_hold_dir = None
+        self._pad_last_dir = None
+
+    def _poll_gamepad_direction(self) -> str | None:
+        """Read strictly 4-way cardinal intent from a connected Steam Deck / gamepad D-pad or left stick."""
+        for joy in self._joysticks.values():
+            try:
+                # 1. D-pad hat takes priority (strictly 4-way cardinal)
+                if joy.get_numhats() > 0:
+                    hx, hy = joy.get_hat(0)
+                    if hy > 0:
+                        return "north"
+                    if hy < 0:
+                        return "south"
+                    if hx > 0:
+                        return "east"
+                    if hx < 0:
+                        return "west"
+                # 2. Left analog stick (dominant axis exceeding deadzone -> strictly 4-way cardinal)
+                if joy.get_numaxes() >= 2:
+                    ax = float(joy.get_axis(0))
+                    ay = float(joy.get_axis(1))
+                    if max(abs(ax), abs(ay)) >= self._stick_deadzone:
+                        if abs(ay) >= abs(ax):
+                            return "north" if ay < 0 else "south"
+                        return "east" if ax > 0 else "west"
+            except pygame.error:
+                continue
+        return None
+
+    def _active_held_direction(self) -> tuple[str | None, bool]:
+        """Return (direction, from_gamepad) for the currently held directional input."""
+        if self._held_move_keys:
+            return self._key_to_dir.get(self._held_move_keys[-1]), False
+        pad_dir = self._poll_gamepad_direction()
+        if pad_dir is not None:
+            return pad_dir, True
+        return None, False
+
+    def _step_held_direction(self, direction: str, *, is_repeat: bool) -> None:
+        """Execute a single cardinal exploration step, avoiding Chronicle spam when holding into a wall."""
+        if is_repeat and self._blocked_hold_dir == direction:
+            return
+        self.path_queue.clear()
+        p = self.engine.player
+        before_pos = (p.x, p.y) if p is not None else None
+        res = self.engine.move(direction)
+        self._consume_result(res)
+        after_pos = (self.engine.player.x, self.engine.player.y) if self.engine.player is not None else None
+        if res.mode == GameMode.EXPLORING and before_pos == after_pos:
+            self._blocked_hold_dir = direction
+        else:
+            self._blocked_hold_dir = None
 
     def toggle_fullscreen(self) -> None:
         """Toggle seamlessly between Fullscreen and Resizable Windowed mode (F11 / Alt+Enter)."""
@@ -104,6 +195,7 @@ class SauengardApp:
         self.audio.stop_voice()
         self.audio.stop_music()
         self._delayed_audio.clear()
+        self._clear_held_movement()
         self.engine.mode = GameMode.TITLE
         self.engine.player = None
         self.engine.floor = None
@@ -152,9 +244,10 @@ class SauengardApp:
                 )
                 fx_index += 1
 
-        # Entering combat, prompt, cutscene, town, or death immediately halts queued A* walking!
+        # Entering combat, prompt, cutscene, town, or death immediately halts queued walking & held keys!
         if res.mode != GameMode.EXPLORING:
             self.path_queue.clear()
+            self._clear_held_movement()
         if res.mode == GameMode.CUTSCENE:
             self.modals.cutscene_id_active = ""
             self.modals.cutscene_scroll = 0
@@ -163,7 +256,7 @@ class SauengardApp:
         self.hud.notify_log_activity()
 
     def update(self, dt: float) -> None:
-        """Advance smooth interpolation, eerie Chronicle crawl, queued A* walking, staggered SFX, and VFX."""
+        """Advance smooth interpolation, eerie Chronicle crawl, hold-to-move, queued A* walking, staggered SFX, and VFX."""
         self.renderer.update(self.engine, dt)
         self.hud.update(dt)
 
@@ -184,21 +277,40 @@ class SauengardApp:
                 fx["age"] += dt
             self.floating_fx = [fx for fx in self.floating_fx if fx["age"] < fx["ttl"]]
 
-        # Step through queued 4-way A* path smoothly when exploring
+        # Step through held directional input (WASD/Arrows or Steam Deck/gamepad stick & D-pad) or A* path
         if self.step_cooldown > 0.0:
             self.step_cooldown = max(0.0, self.step_cooldown - dt)
 
-        if (
+        can_explore = (
             self.engine.mode == GameMode.EXPLORING
             and not self.modals.grimoire_open
             and not self.modals.system_menu_open
-            and self.path_queue
-            and self.step_cooldown <= 0.0
-        ):
-            nx, ny = self.path_queue.pop(0)
-            res = self.engine.step_to_tile(nx, ny)
-            self._consume_result(res)
-            self.step_cooldown = 0.13
+        )
+        if can_explore:
+            held_dir, from_pad = self._active_held_direction()
+            if held_dir is not None:
+                if from_pad and held_dir != self._pad_last_dir:
+                    # Immediate crisp first step on new D-pad / analog stick push, then repeat after initial delay
+                    self._pad_last_dir = held_dir
+                    self._blocked_hold_dir = None
+                    self._step_held_direction(held_dir, is_repeat=False)
+                    self._move_repeat_timer = self._move_repeat_initial
+                else:
+                    self._move_repeat_timer -= dt
+                    if self._move_repeat_timer <= 0.0:
+                        self._step_held_direction(held_dir, is_repeat=True)
+                        self._move_repeat_timer = self._move_repeat_interval
+                return
+            self._pad_last_dir = None
+            self._blocked_hold_dir = None
+
+            if self.path_queue and self.step_cooldown <= 0.0:
+                nx, ny = self.path_queue.pop(0)
+                res = self.engine.step_to_tile(nx, ny)
+                self._consume_result(res)
+                self.step_cooldown = 0.13
+        else:
+            self._pad_last_dir = None
 
     def render_frame(self) -> None:
         """Render one complete frame for the current engine mode."""
@@ -347,6 +459,32 @@ class SauengardApp:
 
         if ev.type == pygame.KEYDOWN:
             self._handle_key(ev)
+            return
+
+        if ev.type == pygame.KEYUP:
+            if ev.key in self._held_move_keys:
+                self._held_move_keys = [k for k in self._held_move_keys if k != ev.key]
+                self._blocked_hold_dir = None
+            return
+
+        if ev.type == getattr(pygame, "WINDOWFOCUSLOST", -1):
+            self._clear_held_movement()
+            return
+
+        if ev.type == getattr(pygame, "JOYDEVICEADDED", -1):
+            try:
+                joy = pygame.joystick.Joystick(ev.device_index)
+                if not joy.get_init():
+                    joy.init()
+                self._joysticks[joy.get_instance_id()] = joy
+            except pygame.error:
+                pass
+            return
+
+        if ev.type == getattr(pygame, "JOYDEVICEREMOVED", -1):
+            self._joysticks.pop(getattr(ev, "instance_id", -1), None)
+            self._pad_last_dir = None
+            return
 
     def _scroll_cutscene(self, delta_lines: int) -> None:
         """Scroll active cutscene cleanly within [0, max_scroll] and unlock Continue at bottom."""
@@ -413,6 +551,7 @@ class SauengardApp:
             self.modals.system_menu_open = not self.modals.system_menu_open
             if self.modals.system_menu_open:
                 self.path_queue.clear()
+                self._clear_held_movement()
         elif action_id == "close_system_menu":
             self.modals.system_menu_open = False
         elif action_id == "toggle_map":
@@ -501,6 +640,7 @@ class SauengardApp:
         elif action_id.startswith("prompt:"):
             self._consume_result(self.engine.respond(action_id.split(":", 1)[1]))
         elif action_id == "open_grimoire":
+            self._clear_held_movement()
             self.modals.grimoire_open = True
             self.modals.grimoire_tier = min(self.modals.grimoire_tier, self.engine.player.quantum_level if self.engine.player else 1)
         elif action_id == "close_grimoire":
@@ -644,18 +784,13 @@ class SauengardApp:
                 self._dispatch_button("toggle_system_menu")
             elif ev.key == pygame.K_TAB:
                 self.show_automap = not self.show_automap
-            elif ev.key in (pygame.K_w, pygame.K_UP):
-                self.path_queue.clear()
-                self._consume_result(self.engine.move("north"))
-            elif ev.key in (pygame.K_s, pygame.K_DOWN):
-                self.path_queue.clear()
-                self._consume_result(self.engine.move("south"))
-            elif ev.key in (pygame.K_a, pygame.K_LEFT):
-                self.path_queue.clear()
-                self._consume_result(self.engine.move("west"))
-            elif ev.key in (pygame.K_d, pygame.K_RIGHT):
-                self.path_queue.clear()
-                self._consume_result(self.engine.move("east"))
+            elif ev.key in self._key_to_dir:
+                direction = self._key_to_dir[ev.key]
+                self._held_move_keys = [k for k in self._held_move_keys if k != ev.key]
+                self._held_move_keys.append(ev.key)
+                self._blocked_hold_dir = None
+                self._step_held_direction(direction, is_repeat=False)
+                self._move_repeat_timer = self._move_repeat_initial
             elif ev.key == pygame.K_SPACE:
                 self.path_queue.clear()
                 self._consume_result(self.engine.wait_turn())

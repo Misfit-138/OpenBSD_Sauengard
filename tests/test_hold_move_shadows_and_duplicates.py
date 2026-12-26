@@ -1,0 +1,208 @@
+"""Tests for hold-to-move (keyboard + controller/Steam Deck), misty shadow Chronicle sightings,
+and duplicate equipment stowing/selling/roundtrip.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import pygame
+
+from sauengard.core.combat import apply_found_item_auto, equip_found_item
+from sauengard.core.data_loader import load_game_data
+from sauengard.core.dice import DiceRoller
+from sauengard.core.engine import GameEngine
+from sauengard.core.events import GameMode, LogEvent
+from sauengard.core.models import Item
+from sauengard.gfx.app import SauengardApp
+
+
+def test_duplicate_equipment_stowed_stacked_sold_and_saved(tmp_path: Path) -> None:
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=17), save_dir=tmp_path)
+    engine.new_game("Tarn", world_seed=17, skip_intro=True)
+    assert engine.player is not None
+    p = engine.player
+
+    # 1. Find and equip first Buckler
+    b1 = Item.from_catalog(data, "Buckler")
+    needs_prompt, _ = apply_found_item_auto(p, b1)
+    assert needs_prompt is True
+    equip_found_item(p, b1, accept=True)
+    assert p.shield.name == "Buckler"
+    assert len(p.pack["Shields"]) == 0
+
+    # 2. Find a 2nd and 3rd Buckler -> MUST be stowed in pack, never discarded!
+    for _ in range(2):
+        b_dup = Item.from_catalog(data, "Buckler")
+        needs_prompt, logs = apply_found_item_auto(p, b_dup)
+        assert needs_prompt is False
+        assert any("stowed in your pack" in lg.text.lower() for lg in logs)
+    assert len(p.pack["Shields"]) == 2
+
+    # 3. Equip a Kite Shield -> equipped Buckler is ALSO stowed alongside the 2 duplicates (total 3!)
+    kite = Item.from_catalog(data, "KiteShield")
+    equip_found_item(p, kite, accept=True)
+    assert p.shield.name == "Kite Shield"
+    assert len(p.pack["Shields"]) == 3
+
+    # 4. Save & reload JSON preserves all 3 duplicate Bucklers!
+    engine.save_current_game()
+    save_path = tmp_path / "Tarn.json"
+    engine2 = GameEngine(data=data, rng=DiceRoller(seed=17), save_dir=tmp_path)
+    engine2.load_saved_game(save_path)
+    assert engine2.player is not None
+    assert len(engine2.player.pack["Shields"]) == 3
+
+    # 5. Blacksmith Sell stacks them cleanly as ×3, pops 1 per sale, and Liquidate sells the rest!
+    engine2.open_blacksmith()
+    engine2.respond("s")
+    assert engine2.current_prompt is not None and engine2.current_prompt.kind == "blacksmith_sell"
+    assert any("×3" in opt.label for opt in engine2.current_prompt.options)
+
+    gold_before = engine2.player.gold
+    sell_val = b1.sell_price
+    engine2.respond("1")
+    assert len(engine2.player.pack["Shields"]) == 2
+    assert engine2.player.gold == gold_before + sell_val
+    assert engine2.current_prompt is not None and any("×2" in opt.label for opt in engine2.current_prompt.options)
+
+    # Back to Forge -> Liquidate sells the remaining 2 copies for 2 * sell_val
+    engine2.respond("b")
+    engine2.respond("l")
+    assert len(engine2.player.pack["Shields"]) == 0
+    assert engine2.player.gold == gold_before + (3 * sell_val)
+
+
+def test_misty_shadow_chronicle_sighting_direction_and_no_spam() -> None:
+    data = load_game_data()
+    templates = data.lore_data.get("misty_shadow_sightings", [])
+    assert len(templates) >= 5
+    assert all("{direction}" in t for t in templates)
+
+    # Verify compass helper
+    assert GameEngine._compass_direction(0, -4) == "north"
+    assert GameEngine._compass_direction(0, 4) == "south"
+    assert GameEngine._compass_direction(4, 0) == "east"
+    assert GameEngine._compass_direction(-4, 0) == "west"
+    assert GameEngine._compass_direction(3, -3) == "northeast"
+    assert GameEngine._compass_direction(-3, 3) == "southwest"
+
+    engine = GameEngine(data=data, rng=DiceRoller(seed=55))
+    engine.new_game("Seer", world_seed=55, skip_intro=True)
+    engine.enter_dungeon()
+    engine.dismiss_cutscene()
+    assert engine.player is not None and engine.floor is not None
+
+    # Find an open horizontal or vertical corridor/room span of 4 tiles to place an unidentified shadow 3 tiles away
+    floor = engine.floor
+    placed = False
+    for y in range(2, floor.height - 2):
+        for x in range(2, floor.width - 5):
+            if all(floor.is_walkable(x + dx, y) for dx in range(5)):
+                # Place hero at (x, y), step east to (x+1, y), shadow at (x+4, y) (dist 3 -> dim!)
+                engine.player.x, engine.player.y = x, y
+                floor.guardians.clear()
+                shadow_pos = (x + 4, y)
+                floor.guardians[shadow_pos] = {"room_id": 999, "kind": "regular", "monster_id": "Goblin"}
+                # Force perception roll to fail so it stays an ambiguous misty shadow!
+                engine._perception_rolls[(floor.floor_key, shadow_pos[0], shadow_pos[1])] = False
+                engine._announced_shadows.clear()
+                # Prevent random wandering encounter on this single step
+                engine.player.steps_since_wandering_check = 0
+                res = engine.move("east")
+                sighting_logs = [
+                    e.text for e in res.events
+                    if isinstance(e, LogEvent) and any(kw in e.text.lower() for kw in ("mist", "fog", "shadow", "gloom"))
+                ]
+                assert len(sighting_logs) >= 1, f"Expected misty shadow sighting in Chronicle, got: {[e.text for e in res.events if isinstance(e, LogEvent)]}"
+                assert "east" in sighting_logs[0].lower(), f"Expected 'east' direction in: {sighting_logs[0]}"
+
+                # Stepping back west while keeping the same shadow announced must NOT spam it again!
+                res_again = engine.move("west")
+                res_reenter = engine.move("east")
+                repeat_sightings = [
+                    e.text for e in res_reenter.events
+                    if isinstance(e, LogEvent) and "east" in e.text.lower() and any(kw in e.text.lower() for kw in ("mist", "fog", "shadow", "gloom"))
+                ]
+                assert not repeat_sightings, "Same misty shadow must not spam Chronicle on every wiggle step!"
+                placed = True
+                break
+        if placed:
+            break
+    assert placed, "Could not find 5-tile walkable test corridor on floor 1"
+
+
+def test_hold_to_move_keyboard_wall_guard_and_gamepad_stick(tmp_path: Path) -> None:
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=88), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+
+    try:
+        engine.new_game("Strider", world_seed=88, skip_intro=True)
+        engine.enter_dungeon()
+        engine.dismiss_cutscene()
+        assert engine.player is not None and engine.floor is not None
+        floor = engine.floor
+        floor.guardians.clear()
+        floor.landmarks.clear()
+
+        # Find a 5-tile open east corridor bounded by a wall at the end (or carve a safe open test strip)
+        start_x = start_y = None
+        for y in range(2, floor.height - 2):
+            for x in range(2, floor.width - 6):
+                if all(floor.is_walkable(x + dx, y) for dx in range(5)) and not floor.is_walkable(x + 5, y):
+                    start_x, start_y = x, y
+                    break
+            if start_x is not None:
+                break
+        assert start_x is not None and start_y is not None
+
+        engine.player.x, engine.player.y = start_x, start_y
+        engine.player.steps_since_wandering_check = -50  # Disable wandering check during pure movement test
+
+        # 1. Hold D key -> immediate 1st step, then continuous repeat across tiles until hitting wall
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d"))
+        assert engine.player.x == start_x + 1
+        # Advance 0.10s (< 0.22s initial delay) -> tap precision, must NOT double-step yet!
+        app.update(0.10)
+        assert engine.player.x == start_x + 1
+        # Advance past initial delay -> takes 2nd step
+        app.update(0.15)
+        assert engine.player.x == start_x + 2
+        # Hold further through 3rd and 4th step, then into the wall multiple times
+        for _ in range(6):
+            app.update(0.14)
+        assert engine.player.x == start_x + 4
+        # Wall bump must be logged AT MOST once while holding into the wall (zero Chronicle spam!)
+        blocked_count = sum(1 for lg in engine.log_history if "way is blocked" in lg.text.lower())
+        assert blocked_count <= 1, f"Holding into wall spammed {blocked_count} blocked messages!"
+
+        # 2. Releasing D stops movement cleanly
+        app.handle_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_d))
+        assert app._held_move_keys == []
+
+        # 3. Simulated Steam Deck / gamepad left analog stick held West moves continuously too!
+        class FakeGamepad:
+            def get_numhats(self) -> int:
+                return 1
+            def get_hat(self, _i: int) -> tuple[int, int]:
+                return (0, 0)
+            def get_numaxes(self) -> int:
+                return 2
+            def get_axis(self, idx: int) -> float:
+                return -0.9 if idx == 0 else 0.1  # Hard West on left stick
+
+        app._joysticks = {0: FakeGamepad()}  # type: ignore[assignment]
+        app.update(0.016)  # First frame of stick push -> immediate 1st step west!
+        assert engine.player.x == start_x + 3
+        app.update(0.25)   # Past initial delay -> 2nd step west!
+        assert engine.player.x == start_x + 2
+        app.update(0.14)   # Repeat interval -> 3rd step west!
+        assert engine.player.x == start_x + 1
+    finally:
+        pygame.quit()

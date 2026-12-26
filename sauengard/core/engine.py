@@ -131,6 +131,9 @@ class GameEngine:
 
         # OSR distant-shadow Perception cache: (floor_key, x, y) -> True if identified, False if still shadowed
         self._perception_rolls: dict[tuple[str, int, int], bool] = {}
+        # Misty-shadow Chronicle sighting cache: (floor_key, x, y) already announced on this floor visit
+        self._announced_shadows: set[tuple[str, int, int]] = set()
+        self._recent_shadow_phrases: deque[int] = deque(maxlen=3)
 
         # Telengard-style active non-boss pursuer (bosses NEVER pursue!)
         self.pursuer: dict[str, Any] | None = None
@@ -284,6 +287,7 @@ class GameEngine:
         )
         self.pursuer = None
         self._stalk_rolled.clear()
+        self._announced_shadows.clear()
         self._update_fov()
         return self.floor
 
@@ -344,6 +348,118 @@ class GameEngine:
             return True
         return self._perception_rolls.get((self.floor.floor_key, tx, ty), False)
 
+    @staticmethod
+    def _compass_direction(dx: int, dy: int) -> str:
+        """Convert grid delta (dx, dy) into a natural compass direction (north, northeast, etc.)."""
+        if dx == 0 and dy == 0:
+            return "shadows nearby"
+        ax, ay = abs(dx), abs(dy)
+        if ay >= ax * 2:
+            return "north" if dy < 0 else "south"
+        if ax >= ay * 2:
+            return "east" if dx > 0 else "west"
+        ns = "north" if dy < 0 else "south"
+        ew = "east" if dx > 0 else "west"
+        return f"{ns}{ew}"
+
+    def visible_misty_shadows(self) -> set[tuple[int, int]]:
+        """Return all currently visible tile coordinates rendering as an unidentified misty shadow."""
+        if self.player is None or self.floor is None:
+            return set()
+        p = self.player
+        floor = self.floor
+        visible = self.visible_tiles
+        discovered = set(p.discovered_interactives)
+        shadows: set[tuple[int, int]] = set()
+
+        story_tag_map = {
+            "encounter_deaf_one_1": "deaf_one_1",
+            "encounter_deaf_one_2": "deaf_one_2",
+            "encounter_sikira": "encounter_sikira",
+            "encounter_the_party": "encounter_the_party",
+        }
+        skip_landmarks = {"teleporter_landing", "elevator_landing", "pit_landing", "deaf_one_portal_gate"}
+
+        for lkey, (lx, ly) in floor.landmarks.items():
+            if lkey in skip_landmarks or (lx, ly) not in visible:
+                continue
+            if lkey == "treasure_chest" and f"level {floor.level} {'pit ' if floor.is_pit else ''}treasure chest" in discovered:
+                continue
+            if lkey == "quantum_treasure_chest" and f"level {floor.level} quantum treasure chest" in discovered:
+                continue
+            if lkey == "altar" and f"level {floor.level} altar" in discovered:
+                continue
+            if lkey in story_tag_map:
+                if story_tag_map[lkey] not in discovered:
+                    shadows.add((lx, ly))
+                continue
+            if lkey in ("elite_monster", "legendary_monster", "wicked_queen"):
+                tag = "wicked_queen" if lkey == "wicked_queen" else f"level {floor.level} {'elite' if lkey == 'elite_monster' else 'legendary'}"
+                if tag not in discovered and not self.is_tile_identified(lx, ly):
+                    shadows.add((lx, ly))
+                continue
+            is_open_exit = (lkey == "exit" and self.is_exit_cleared(floor.level))
+            if lkey in ("staircase", "town_staircase") or is_open_exit:
+                continue
+            if not self.is_tile_identified(lx, ly):
+                shadows.add((lx, ly))
+
+        active_gpos = self.active_guardian_pos if self.mode in (GameMode.COMBAT, GameMode.PROMPT) else None
+        for gx, gy in floor.guardians.keys():
+            if (gx, gy) in visible and (gx, gy) != active_gpos and not self.is_tile_identified(gx, gy):
+                shadows.add((gx, gy))
+
+        if self.pursuer is not None and self.mode != GameMode.COMBAT:
+            px_m, py_m = self.pursuer["pos"]
+            if (px_m, py_m) in visible and not self.is_tile_identified(px_m, py_m):
+                shadows.add((px_m, py_m))
+
+        return shadows
+
+    def _collect_misty_shadow_sightings(self) -> list[LogEvent]:
+        """Emit evocative directional Chronicle prose when newly sighted misty shadows enter view."""
+        if self.player is None or self.floor is None:
+            return []
+        p = self.player
+        fkey = self.floor.floor_key
+        current_shadows = self.visible_misty_shadows()
+
+        # Find shadows newly entering view on this floor visit (nearest first)
+        unannounced = [
+            pos for pos in current_shadows
+            if (fkey, pos[0], pos[1]) not in self._announced_shadows
+        ]
+        if not unannounced:
+            return []
+
+        unannounced.sort(key=lambda pos: abs(pos[0] - p.x) + abs(pos[1] - p.y))
+
+        templates = self.data.lore_data.get("misty_shadow_sightings") or [
+            "To the {direction}, a shroud of black mist conceals either fortune or peril.",
+            "A ring of dark fog lingers to the {direction}—too dim to tell treasure, trap, or threat.",
+            "Something sits hidden in a knot of shadow to the {direction}, refusing to yield its shape.",
+            "To the {direction}, a smear of creeping gloom blurs whatever occupies that space.",
+            "You catch the faint outline of something to the {direction}, cloaked in impenetrable mist.",
+        ]
+
+        logs: list[LogEvent] = []
+        used_dirs: set[str] = set()
+        for tx, ty in unannounced:
+            self._announced_shadows.add((fkey, tx, ty))
+            direction = self._compass_direction(tx - p.x, ty - p.y)
+            # Keep Chronicle crisp: at most 1 line per distinct compass direction (max 2 per step)
+            if direction in used_dirs or len(logs) >= 2:
+                continue
+            used_dirs.add(direction)
+            candidates = [i for i in range(len(templates)) if i not in self._recent_shadow_phrases]
+            if not candidates:
+                candidates = list(range(len(templates)))
+            pick = self.rng.choice(candidates)
+            self._recent_shadow_phrases.append(pick)
+            logs.append(LogEvent(templates[pick].format(direction=direction), "lore"))
+
+        return logs
+
     def explored_set(self) -> set[tuple[int, int]]:
         """Return explored (memory) tiles for the current floor."""
         if self.player is None or self.floor is None or self.floor.is_pit:
@@ -389,6 +505,8 @@ class GameEngine:
         self._cutscene_queue.clear()
         self._post_prompt_queue.clear()
         self._perception_rolls.clear()
+        self._announced_shadows.clear()
+        self._recent_shadow_phrases.clear()
         self._pending_augment_points = 0
         self.encounter_text.reset_history()
         self.log_history.clear()
@@ -418,6 +536,8 @@ class GameEngine:
         self._cutscene_queue.clear()
         self._post_prompt_queue.clear()
         self._perception_rolls.clear()
+        self._announced_shadows.clear()
+        self._recent_shadow_phrases.clear()
         self._pending_augment_points = 0
         self.encounter_text.reset_history()
         self.log_history.clear()
@@ -849,21 +969,34 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
 
     def _show_blacksmith_sell(self, *, quip: str | None = None) -> None:
-        """Sell individual pack items to Lucino with live blacksmith banter."""
+        """Sell individual pack items to Lucino with live blacksmith banter (groups duplicates cleanly as ×N)."""
         assert self.player is not None
         p = self.player
-        entries: list[tuple[str, int, Item]] = []
+        # Group identical items (same category + stat summary) so duplicate loot stays tidy
+        grouped: list[tuple[str, int, Item, int]] = []
+        seen_idx: dict[tuple[str, str], int] = {}
+        total_items = 0
         for cat in PACK_CATEGORIES:
             for idx, it in enumerate(p.pack[cat]):
-                entries.append((cat, idx, it))
+                total_items += 1
+                gkey = (cat, it.summary())
+                if gkey in seen_idx:
+                    pos = seen_idx[gkey]
+                    c0, i0, it0, cnt = grouped[pos]
+                    grouped[pos] = (c0, i0, it0, cnt + 1)
+                else:
+                    seen_idx[gkey] = len(grouped)
+                    grouped.append((cat, idx, it, 1))
 
         options: list[PromptOption] = []
-        for num, (_cat, _idx, it) in enumerate(entries[:8], start=1):
-            options.append(PromptOption(str(num), f"Sell {it.summary()} (+{it.sell_price} GP)"))
+        for num, (_cat, _idx, it, cnt) in enumerate(grouped[:8], start=1):
+            qty = f" ×{cnt}" if cnt > 1 else ""
+            options.append(PromptOption(str(num), f"Sell {it.summary()}{qty} (+{it.sell_price} GP)"))
         options.append(PromptOption("b", "Back to Forge"))
 
         line = quip or self._merchant_quip("lucino", "browse", "Show me what you hauled up from the dark.")
-        body = f"Lucino: \"{line}\"\n\nYour Gold: {p.gold} GP" + ("" if entries else "\nYour pack has nothing left to sell.")
+        extra = f"  |  Pack Items: {total_items}" if total_items else ""
+        body = f"Lucino: \"{line}\"\n\nYour Gold: {p.gold} GP{extra}" + ("" if grouped else "\nYour pack has nothing left to sell.")
         prompt = PendingPrompt(
             kind="blacksmith_sell",
             title="Sell Gear to Lucino",
@@ -877,8 +1010,8 @@ class GameEngine:
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             if choice.isdigit():
                 pick = int(choice) - 1
-                if 0 <= pick < len(entries[:8]):
-                    cat, idx, it = entries[pick]
+                if 0 <= pick < len(grouped[:8]):
+                    cat, idx, _it, _cnt = grouped[pick]
                     sold = p.pack[cat].pop(idx)
                     p.gold += sold.sell_price
                     say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
@@ -1071,10 +1204,20 @@ class GameEngine:
     def _show_equipment_manager(self, on_close: Callable[[], None] | None) -> None:
         assert self.player is not None
         p = self.player
-        entries: list[tuple[str, int, Item]] = []
+        grouped: list[tuple[str, int, Item, int]] = []
+        seen_idx: dict[tuple[str, str], int] = {}
+        total_pack = 0
         for cat in PACK_CATEGORIES:
             for idx, it in enumerate(p.pack[cat]):
-                entries.append((cat, idx, it))
+                total_pack += 1
+                gkey = (cat, it.summary())
+                if gkey in seen_idx:
+                    pos = seen_idx[gkey]
+                    c0, i0, it0, cnt = grouped[pos]
+                    grouped[pos] = (c0, i0, it0, cnt + 1)
+                else:
+                    seen_idx[gkey] = len(grouped)
+                    grouped.append((cat, idx, it, 1))
 
         body = (
             f"Equipped:\n"
@@ -1084,11 +1227,14 @@ class GameEngine:
             f"  Boots:  {p.boots.summary()}\n"
             f"  Cloak:  {p.cloak.summary()}\n"
             f"  Rings:  {p.ring_of_reg.summary()} | {p.ring_of_prot.summary()}\n"
-            f"Total AC: {p.armor_class} | Stealth: {p.stealth}"
+            f"Total AC: {p.armor_class} | Stealth: {p.stealth} | Pack: {total_pack} item{'s' if total_pack != 1 else ''}"
         )
         options = [
-            PromptOption(str(i + 1), f"Equip {it.summary()} [{cat}]")
-            for i, (cat, _, it) in enumerate(entries)
+            PromptOption(
+                str(i + 1),
+                f"Equip {it.summary()}{' ×' + str(cnt) if cnt > 1 else ''} [{cat}]",
+            )
+            for i, (cat, _, it, cnt) in enumerate(grouped[:8])
         ]
         options.append(PromptOption("e", "Exit Inventory"))
 
@@ -1103,8 +1249,8 @@ class GameEngine:
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             if choice.isdigit():
                 pick = int(choice) - 1
-                if 0 <= pick < len(entries):
-                    cat, idx, new_item = entries[pick]
+                if 0 <= pick < len(grouped[:8]):
+                    cat, idx, new_item, _cnt = grouped[pick]
                     slot_attr = {
                         "Weapons": "wielded_weapon",
                         "Armor": "armor",
@@ -1253,6 +1399,15 @@ class GameEngine:
             and self.current_cutscene is None
         ):
             events.extend(self._check_osr_wandering_monster(floor, noise=False))
+
+        # 6. Chronicle atmospheric sighting prose when newly visible misty shadows appear in the gloom
+        if (
+            not triggered_combat_or_prompt
+            and self.mode == GameMode.EXPLORING
+            and self.current_cutscene is None
+            and self.current_prompt is None
+        ):
+            events.extend(self._collect_misty_shadow_sightings())
 
         self.current_location_note = describe_location(self.data, floor, p.x, p.y)
         return self._finish(events)

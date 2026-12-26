@@ -1,0 +1,250 @@
+"""Tests for Deaf One non-exit prose, HUD Studded Leather & PROT +N fixes,
+per-monster slain_counts persistence, and the illustrated Fiend Folio Bestiary.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pygame
+import pytest
+
+from sauengard.core.bestiary import build_bestiary, filter_bestiary
+from sauengard.core.data_loader import load_game_data
+from sauengard.core.dice import DiceRoller
+from sauengard.core.engine import GameEngine
+from sauengard.core.events import GameMode
+from sauengard.core.models import Item, MonsterInstance, PlayerState
+from sauengard.core.save_load import list_saves
+from sauengard.gfx.app import SauengardApp
+
+
+def _make_engine(tmp_path: Path, seed: int = 138) -> GameEngine:
+    data = load_game_data()
+    eng = GameEngine(data=data, rng=DiceRoller(seed), save_dir=tmp_path)
+    eng.new_game("Valerius")
+    while eng.mode == GameMode.CUTSCENE:
+        eng.dismiss_cutscene()
+    return eng
+
+
+# ---------------------------------------------------------------------------
+# 1. Deaf One Direction Fix (Non-Exit Misty Shadow vs Exit Descent)
+# ---------------------------------------------------------------------------
+
+
+def test_deaf_one_misty_shadow_sidesteps_compass_direction(tmp_path: Path) -> None:
+    eng = _make_engine(tmp_path)
+    eng.town_action("d")
+    while eng.mode == GameMode.CUTSCENE:
+        eng.dismiss_cutscene()
+    if eng.player and "deaf_one_1" in eng.player.discovered_interactives:
+        eng.player.discovered_interactives.remove("deaf_one_1")
+
+    eng._finish(eng._trigger_deaf_one_1(at_exit=False))
+    assert eng.current_cutscene is not None
+    body = eng.current_cutscene.body
+    assert "Out of the swirling gloom before you," in body
+    assert "From the north" not in body
+    assert "From the south" not in body
+
+
+def test_deaf_one_at_exit_uses_descent_prose(tmp_path: Path) -> None:
+    eng = _make_engine(tmp_path)
+    eng.town_action("d")
+    while eng.mode == GameMode.CUTSCENE:
+        eng.dismiss_cutscene()
+    if eng.player and "deaf_one_1" in eng.player.discovered_interactives:
+        eng.player.discovered_interactives.remove("deaf_one_1")
+
+    eng._finish(eng._trigger_deaf_one_1(at_exit=True))
+    assert eng.current_cutscene is not None
+    assert "As you begin to descend," in eng.current_cutscene.body
+
+
+# ---------------------------------------------------------------------------
+# 2. HUD Fixes: No '_' Ellipsis on Studded Leather & PROT +N Pill
+# ---------------------------------------------------------------------------
+
+
+def test_gfx_ui_never_uses_unsupported_unicode_ellipsis_and_uses_prot_pill() -> None:
+    root = Path(__file__).resolve().parents[1]
+    hud_src = (root / "sauengard" / "gfx" / "hud.py").read_text(encoding="utf-8")
+    modals_src = (root / "sauengard" / "gfx" / "modals.py").read_text(encoding="utf-8")
+    assert "\u2026" not in hud_src
+    assert "\u2026" not in modals_src
+    assert 'PROT +{' in hud_src
+    assert 'RING +{' not in hud_src
+
+
+def test_hud_renders_studded_leather_cleanly_and_prot_pill(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app.modals.name_input = "Aldric"
+        app._dispatch_button("start_default")
+        app.engine.dismiss_cutscene()
+        p = app.engine.player
+        assert p is not None
+        studded_id = next(k for k in app.data.items if "studded" in k.lower())
+        prot_id = next(k for k in app.data.items if "protection" in k.lower())
+        p.armor = Item.from_catalog(app.data, studded_id)
+        p.ring_of_prot = Item.from_catalog(app.data, prot_id)
+        p.ring_of_prot.protect = 2
+
+        # Verify compact armor label drops redundant " Armor" and never emits Unicode ellipsis
+        compact_arm = p.armor.name.replace(" Armor", "").replace(" armor", "")
+        assert compact_arm == "Studded Leather"
+
+        # Render full frame cleanly (verifies PROT +2 pill & Studded Leather draw without errors)
+        app.render_frame()
+    finally:
+        pygame.quit()
+
+
+# ---------------------------------------------------------------------------
+# 3. Per-Monster slain_counts Tracking & JSON Save/Load Round-Trip
+# ---------------------------------------------------------------------------
+
+
+def test_slain_counts_increments_on_victory_and_persists_in_save(tmp_path: Path) -> None:
+    eng = _make_engine(tmp_path)
+    p = eng.player
+    assert p is not None
+
+    # Simulate winning against a Gnoll twice
+    for _ in range(2):
+        gnoll = MonsterInstance.spawn(eng.data, "Gnoll", eng.rng)
+        eng.active_monster = gnoll
+        eng.mode = GameMode.COMBAT
+        eng._resolve_combat_victory(grant_loot=False)
+
+    assert p.slain_counts.get("Gnoll") == 2
+    assert p.vanquished_foes == 2
+
+    # Save & reload JSON round-trip
+    eng.save_current_game()
+    saves = list_saves(save_dir=tmp_path)
+    assert len(saves) == 1
+    save_path = Path(saves[0]["path"])
+    assert save_path.exists()
+
+    eng2 = GameEngine(data=eng.data, rng=DiceRoller(138), save_dir=tmp_path)
+    eng2.load_saved_game(save_path)
+    assert eng2.player is not None
+    assert eng2.player.slain_counts == {"Gnoll": 2}
+
+    # Legacy save dict without slain_counts still deserializes safely to {}
+    raw = p.to_dict()
+    raw.pop("slain_counts", None)
+    rebuilt = PlayerState.from_dict(raw)
+    assert rebuilt.slain_counts == {}
+
+
+# ---------------------------------------------------------------------------
+# 4. Fiend Folio Bestiary Core (Weakest -> Strongest, Field Notes, Filters)
+# ---------------------------------------------------------------------------
+
+
+def test_bestiary_catalog_ordering_notes_and_filters() -> None:
+    data = load_game_data(force_reload=True)
+    entries = build_bestiary(data)
+
+    assert len(entries) == len(data.monsters) == 87
+    assert entries[0].id == "Gnoll"
+    assert entries[0].rank == 1
+    assert entries[-2].id == "CrimsonGhost"
+    assert entries[-1].id == "WickedQueenJannbrielle"
+    assert entries[-1].rank == 87
+
+    # Monotonic non-decreasing Challenge Level across entire catalog
+    levels = [e.level for e in entries]
+    assert levels == sorted(levels)
+
+    # Every monster has valid stat ranges, canon lore, field notes, and encounter SFX
+    for e in entries:
+        assert e.hp_range.low >= 1 and e.hp_range.low <= e.hp_range.high
+        assert e.ac_range.low <= e.ac_range.high
+        assert e.str_range.low <= e.str_range.high
+        assert e.canon_lore, f"Missing canon_lore for {e.id}"
+        assert e.habitat, f"Missing habitat for {e.id}"
+        assert e.ecology, f"Missing ecology for {e.id}"
+        assert e.tactics, f"Missing tactics for {e.id}"
+        assert e.encounter_sfx.startswith("enc_")
+        assert "\u2026" not in e.canon_lore
+
+    # Filter checks
+    bosses = filter_bestiary(entries, "bosses")
+    boss_ids = {b.id for b in bosses}
+    assert {"SkeletonKing", "MorbidKing", "SpecterKing", "ZombieProphet", "SkeletalProphet", "CrimsonGhost", "WickedQueenJannbrielle"} <= boss_ids
+
+    low_tier = filter_bestiary(entries, "lv1_4")
+    assert all(1 <= e.level <= 4 for e in low_tier)
+    assert len(low_tier) > 0
+
+    slain_only = filter_bestiary(entries, "slain", {"Gnoll": 3, "BoltThrower": 1})
+    assert [e.id for e in slain_only] == ["Gnoll", "BoltThrower"]
+
+
+# ---------------------------------------------------------------------------
+# 5. Headless Fiend Folio UI Across Title Screen, Town Hub, & ESC Menu
+# ---------------------------------------------------------------------------
+
+
+def test_fiend_folio_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1280, height=760)
+    try:
+        # 1) Title Screen: FIEND FOLIO button exists & opens cleanly; typing in Folio doesn't pollute name_input
+        app.render_frame()
+        assert any(b.action_id == "open_bestiary" for b in app.modals.buttons)
+        app._dispatch_button("open_bestiary")
+        assert app.modals.bestiary_open is True
+        app.render_frame()
+        assert app.modals.selected_bestiary_entry(app.engine).id == "Gnoll"
+
+        # Keyboard navigation inside Fiend Folio (Down -> WingedKobold, End -> WickedQueenJannbrielle, C -> Cry)
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, unicode="", mod=0))
+        assert app.modals.selected_bestiary_entry(app.engine).id == "WingedKobold"
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_END, unicode="", mod=0))
+        assert app.modals.selected_bestiary_entry(app.engine).id == "WickedQueenJannbrielle"
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_c, unicode="c", mod=0))
+        assert app.modals.name_input == ""  # Never leaked into Title name field!
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))
+        assert app.modals.bestiary_open is False
+
+        # 2) Town of Fieldenberg Hub: [F] hotkey & button open Fiend Folio
+        app.modals.name_input = "Kaelen"
+        app._dispatch_button("start_default")
+        app.engine.dismiss_cutscene()
+        assert app.engine.mode == GameMode.TOWN
+        app.render_frame()
+        assert any(b.action_id == "open_bestiary" for b in app.modals.buttons)
+
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_f, unicode="f", mod=0))
+        assert app.modals.bestiary_open is True
+        app.render_frame()
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))
+        assert app.modals.bestiary_open is False
+
+        # 3) ESC Expedition Menu in Dungeon: [B] hotkey & button open Fiend Folio
+        app._dispatch_button("town:d")
+        if app.engine.mode == GameMode.CUTSCENE:
+            app.engine.dismiss_cutscene()
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))
+        assert app.modals.system_menu_open is True
+        app.render_frame()
+        assert any(b.action_id == "open_bestiary" for b in app.modals.buttons)
+
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_b, unicode="b", mod=0))
+        assert app.modals.bestiary_open is True
+        app.render_frame()
+        # Closing Fiend Folio returns cleanly to the Expedition Menu underneath
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))
+        assert app.modals.bestiary_open is False
+        assert app.modals.system_menu_open is True
+    finally:
+        pygame.quit()

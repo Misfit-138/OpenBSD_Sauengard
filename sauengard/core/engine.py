@@ -1962,6 +1962,11 @@ class GameEngine:
         if at_exit:
             lead = body[0].lower() + body[1:] if body else ""
             body = f"As you begin to descend, {lead}"
+        else:
+            # Sidestep compass direction when approaching his misty shadow from any side
+            prefix = f"From the {orient}, "
+            if body.startswith(prefix):
+                body = "Out of the swirling gloom before you, " + body[len(prefix):]
         if p.hit_points < p.maximum_hit_points:
             events.append(LogEvent("The remnants of the low-lying fog pulse with Wyrdness...", "quantum"))
             events.extend(self._apply_heal_event())
@@ -3503,6 +3508,7 @@ class GameEngine:
                 return events
 
         p.vanquished_foes += 1
+        p.slain_counts[m.id] = int(p.slain_counts.get(m.id, 0)) + 1
         events.append(LogEvent(f"VICTORY! You vanquished {m.named_ref}!", "loot"))
 
         # Allies heal to full and rally

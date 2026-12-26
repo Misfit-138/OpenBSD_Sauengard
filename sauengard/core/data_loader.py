@@ -42,6 +42,7 @@ class GameData:
     biomes_data: dict[str, Any]
     lore_data: dict[str, Any]
     encounter_phrases: dict[str, Any]
+    bestiary_notes: dict[str, Any]
 
     @property
     def monsters(self) -> dict[str, dict[str, Any]]:
@@ -117,8 +118,11 @@ def load_game_data(root: Path | None = None, *, force_reload: bool = False) -> G
     base = root or get_project_root()
     data_dir = base / "data"
 
-    def _read_json(name: str) -> dict[str, Any]:
-        return json.loads((data_dir / name).read_text(encoding="utf-8"))
+    def _read_json(name: str, *, optional: bool = False) -> dict[str, Any]:
+        path = data_dir / name
+        if optional and not path.exists():
+            return {}
+        return json.loads(path.read_text(encoding="utf-8"))
 
     loaded = GameData(
         root=base,
@@ -129,6 +133,7 @@ def load_game_data(root: Path | None = None, *, force_reload: bool = False) -> G
         biomes_data=_read_json("biomes.json"),
         lore_data=_read_json("lore_events.json"),
         encounter_phrases=_read_json("encounter_phrases.json"),
+        bestiary_notes=_read_json("bestiary_notes.json", optional=True),
     )
     if root is None:
         _CACHED_DATA = loaded

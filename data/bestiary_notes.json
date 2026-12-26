@@ -1,0 +1,462 @@
+{
+  "_notes": "Grimdark Fiend Folio field notes for Sauengard's Bestiary. Every entry supplements (never replaces) the canon introduction in data/monsters.json. Add entries keyed by monster ID to expand lore for new monsters.",
+  "archetype_fallbacks": {
+    "undead": {
+      "habitat": "Crypts, Ossuaries, & Cursed Vaults",
+      "ecology": "Sustained by lingering malice and pockets of Quantum Wyrdness, these restless dead feel neither fatigue nor mercy. Torchlight barely holds their gaze at bay in the deeper catacombs.",
+      "tactics": "Watch for paralysis, necrotic chill, and immunity to mundane sleep or charm. Holy resolve, heavy steel, and wyrd fire cut them down fastest."
+    },
+    "wyrd": {
+      "habitat": "Warped Sanctums & Deep Realms",
+      "ecology": "Touched by the forbidden physics of the Black Mountain, such beings bend local reality around them, leaving static ozone and hairline cracks in the stonework.",
+      "tactics": "Close the distance swiftly before their Wyrd Arts can unravel your guard. Rings of Protection and high Dexterity help blunt their unnatural barrages."
+    },
+    "boss": {
+      "habitat": "Throne Chambers & Sealed Sanctums",
+      "ecology": "Apex horrors bound by ancient oath or dark ambition to the darkest vaults of Sauengard. Unlike lesser denizens, they never abandon their seat of power to chase fleeing intruders.",
+      "tactics": "Enter fully healed with potions, antidotes, and Quantum Units at the ready. Study their immunities before wasting spells."
+    },
+    "default": {
+      "habitat": "Subterranean Corridors of Sauengard",
+      "ecology": "Drawn beneath the Black Mountain by plunder, carrion, or the warped pull of Quantum improbability, these dungeon denizens carve bleak territories out of the dark.",
+      "tactics": "Keep your shield raised, mind your flanks, and watch for opportunistic lunges at your pack or belt."
+    }
+  },
+  "monsters": {
+    "Gnoll": {
+      "habitat": "Upper Catacombs & Refuse Pits",
+      "ecology": "Gaunt, hunched scavengers that skulk through the Fieldenberg Catacombs in ragged packs, gnawing marrow from old tombs and trailing the scent of fresh iron and blood. Frailer than their surface-dwelling kin, they survive through cunning cowardice and opportunism.",
+      "tactics": "Individually weak, yet quick to snatch loose trinkets or harass wounded delvers. Easy to shake off in flight if you round a bend and break their line of sight."
+    },
+    "Kobold": {
+      "habitat": "Upper Catacombs & Narrow Cracks",
+      "ecology": "Wiry reptilian tunnel-dwellers that nest in collapsed burial niches and damp culverts. Their pale greenish scales blend seamlessly with wet limestone, letting them lurk unseen until an adventurer steps within dagger reach.",
+      "tactics": "Frail in a stand-up clash, but nimble and fond of ambushes from darkness. Strike hard and watch your belt pouch before they dart away."
+    },
+    "WingedKobold": {
+      "habitat": "Vaulted Catacombs & Chasm Ledges",
+      "ecology": "A wicked, leathery-winged mutation of common kobold stock, perched high among the crumbling rafters of the first crypts. Their jagged scales rattle softly in the drafts before they swoop down shrieking.",
+      "tactics": "Slightly tougher to pin down than their wingless kin due to erratic fluttering dodges. Steady melee blows ground them quickly."
+    },
+    "Goblin": {
+      "habitat": "Catacombs & Abandoned Guardrooms",
+      "ecology": "Spiteful, flat-faced tunnel vermin that claim rusted blades and tarnished coin from fallen explorers. Their twitching ears detect approaching boots long before torchlight reaches their hideouts.",
+      "tactics": "Vicious when cornered and prone to thieving lunges. Their crude shields and leather scraps yield readily to clean swordplay."
+    },
+    "Cultist": {
+      "habitat": "Desecrated Shrines & Catacomb Altars",
+      "ecology": "Hollow-eyed devotees of the Wicked Queen's forbidden order, wrapped in filth-stained vestments daubed with profane geometry. Many were once townsfolk of Fieldenberg seduced by whispers from the Black Mountain.",
+      "tactics": "Fanatical in battle and unnervingly quick to lunge at a hero's gear. Expect little mercy and cut them down before they summon deeper aid."
+    },
+    "Skeleton": {
+      "habitat": "Catacombs, Crypts, & Forgotten Battlefields",
+      "ecology": "Bleached bones knit together by residual necromantic current. Clattering shield against rusted hilt, these tireless sentinels march the same patrol routes they walked centuries before Fieldenberg fell into shadow.",
+      "tactics": "Immune to fear and exhaustion, capable of rapid follow-up swings. Blunt strikes and heavy steel shatter their brittle frames."
+    },
+    "Zombie": {
+      "habitat": "Damp Ossuaries & Slime-Walled Pits",
+      "ecology": "Sodden, shambling cadavers hauled upright by creeping corruption. Reeking of grave-mold and rancid tallow, they endure ghastly wounds that would fell any living warrior ten times over.",
+      "tactics": "Sluggish and poorly armored, yet surprisingly durable with deep reserves of rotten vitality. Keep swinging until the corpse collapses for good."
+    },
+    "Ghoul": {
+      "habitat": "Charnel Vaults & Burial Niches",
+      "ecology": "Feral, corpse-gorged horrors with sunken yellow eyes and teeth filed to jagged needles. Classic dungeon folklore warns that a ghoul's carrion-caked claws carry a numbing venom capable of freezing a warrior mid-stride.",
+      "tactics": "High priority threat on early floors: its paralyzing touch can lock you helpless for a free savage mauling. Strike first or bring Wyrd fire."
+    },
+    "Orc": {
+      "habitat": "Catacomb Barracks & Dwarf Tunnel Borders",
+      "ecology": "Broad-shouldered, tusked marauders driven underground by endless blood feuds. Smelling of sour iron and wet hide, they hoard notched cleavers and crude spoils in blackened fire-pits.",
+      "tactics": "Hits harder than goblins or gnolls and relishes direct brawls. Respect their brute strength and keep a sturdy shield between you and their axe."
+    },
+    "Troglodyte": {
+      "habitat": "Flooded Passages & Fetid Pits",
+      "ecology": "Loathsome, hunched lizard-folk whose mottled hides ooze a musk foul enough to turn a seasoned soldier's stomach. They lurk in dank sumps where torch-smoke hangs thick and low.",
+      "tactics": "Armed with barbed clubs, claws, and snapping jaws. Their scaly hide turns glancing blows, so commit to solid, accurate strikes."
+    },
+    "DarkElfUnderling": {
+      "habitat": "Upper Catacombs & Shadowed Alcoves",
+      "ecology": "Cruel subterranean scouts bearing ashen skin and silver-white hair, dispatched upward from the deeper realms to test intruders and gather captives for their Manipulator masters.",
+      "tactics": "Fast, cunning, and steeped in minor Quantum Wyrdness. Far harder to shake off in pursuit than common cavern dregs."
+    },
+    "Shadow": {
+      "habitat": "Unlit Vaults & Flickering Corridors",
+      "ecology": "A living absence of light torn loose from the fabric of reality. Where a Shadow glides, torch flames gutter blue and breath turns to frost as it hungers for mortal warmth.",
+      "tactics": "Incorporeal and infused with Wyrdness; mundane blades bite less reliably against its shifting form. Prepare for unnatural necrotic chill."
+    },
+    "CultFanatic": {
+      "habitat": "Blood Altars & Hidden Sanctuaries",
+      "ecology": "Anointed zealots of the dark priesthood, clad in black-and-gold robes crackling with stolen Wyrdness. They lead lesser cultists in chanting litanies to the slumbering terrors of the deep.",
+      "tactics": "Far deadlier than ordinary cultists, wielding both blades and Quantum barrages. Disrupt them quickly before their wyrd volleys wear you down."
+    },
+    "ZombieProphet": {
+      "habitat": "Cursed Shrines & Summoning Altars",
+      "ecology": "Once-revered seers of ancient Sauengard whose mouldering corpses still stammer blasphemous prophecies through worm-riddled jaws. Disturbing their shrines calls them back from the grave.",
+      "tactics": "A bound guardian who never flees his post. Guard against necrotic contagion and relentless heavy blows."
+    },
+    "SkeletalProphet": {
+      "habitat": "Ancient Crypts & Profane Altars",
+      "ecology": "Tattered vestments of faded velvet hang from bleached ribs as this shrieking oracle brandishes a tarnished scepter. Its hollow laugh echoes down corridors long after its bones crumble.",
+      "tactics": "An anchored shrine boss with sharp defenses and swift skeletal combos. Bring healing and finish it before attrition tells."
+    },
+    "SkeletonKing": {
+      "habitat": "Cursed Thrones of the Upper Depths",
+      "ecology": "A forgotten monarch of the mountain vaults whose crown fused to his skull in death. Rising whenever a bold fool dares claim his ancient throne, he fights with regal, unyielding savagery.",
+      "tactics": "A stationary throne boss boasting heavy armor and punishing multi-strikes. Do not take his seat lightly without solid gear."
+    },
+    "MorbidKing": {
+      "habitat": "Shadowed Thrones & Ossuary Halls",
+      "ecology": "An aristocratic revenant steeped in pitch-black Wyrdness, drinking the torchlight around his throne until only eyes of pale malice remain. Even lesser undead recoil from his sovereign dread.",
+      "tactics": "Combines high defenses with Quantum assaults. Never pursues beyond his throne room, so weigh your strength before sitting."
+    },
+    "Specter": {
+      "habitat": "Haunted Halls & Desecrated Tombs",
+      "ecology": "A shrieking remnant of pure spite forged by Quantum corruption and mortal atrocity. Drifting silently through solid masonry, it drains life force with a single ghostly brush.",
+      "tactics": "Wields Quantum energy and chilling strikes. Keep HP topped off and rely on enchanted steel or Wyrd spells."
+    },
+    "SpecterKing": {
+      "habitat": "Cursed Royal Thrones",
+      "ecology": "The dreaded sovereign of the phantom host, manifesting in tattered spectral regalia when an intruder disturbs his seat. His freezing gaze alone can halt a veteran's heart.",
+      "tactics": "Capable of paralyzing paralysis and devastating Wyrd strikes. Never sit on an unknown throne while wounded or short on potions."
+    },
+    "Bugbear": {
+      "habitat": "Catacomb Ambush Points & Dwarf Tunnels",
+      "ecology": "Hulking, shaggy goblinoids that stalk with eerie silence despite their massive bulk. Draped in coarse pelts and rusted mail, they delight in shattering shields with morningstars from behind pillars.",
+      "tactics": "Tough armor and brutal melee damage mark a sharp step up from floor-one vermin. Watch for crushing multi-blows."
+    },
+    "HalfOgre": {
+      "habitat": "Collapsed Tunnels & Rough-Hewn Caverns",
+      "ecology": "Spurned by humanity and beaten by purebred ogres, these towering brutes nurse a bottomless hatred for every living soul they meet. Crude iron plates strapped over scarred flesh turn aside weak thrusts.",
+      "tactics": "Hits like a battering ram, though slower to react than nimble foes. Outmaneuver them or burn them down with Quantum spells."
+    },
+    "Gargoyle": {
+      "habitat": "Pillared Chambers & Vault Archways",
+      "ecology": "Horned predators of living basalt that perch motionless above dungeon doorways until their quarry walks beneath. Only the faint rasp of grinding granite betrays them before they pounce.",
+      "tactics": "Stony hide grants high Armor Class and heavy durability. Heavy axes, enchanted blades, and armor-piercing Wyrdness serve best."
+    },
+    "Doppelganger": {
+      "habitat": "Labyrinthine Corridors & Shifting Halls",
+      "ecology": "Fluid, pitch-black shapeshifters whose silhouettes ripple like oil-slicked water before snapping into a mocking mirror of their prey. Classic dungeon lore counts them among the cruelest ambushers below ground.",
+      "tactics": "Surprisingly resilient with sharp reflexes and deceptive reach. Stay wary of its feints and press the offense relentlessly."
+    },
+    "WhiteDragonWyrmling": {
+      "habitat": "Rimelocked Vaults & Frost-Rimmed Caverns",
+      "ecology": "Feral and dim-witted compared to its elder kin, yet already a terrifying apex predator. Hoarfrost crackles across its pale scales, and frozen bones litter the approaches to its den.",
+      "tactics": "Fast, vicious, and armored in icy scales. Resist its freezing fury and put it down before its draconic breath wears through your guard."
+    },
+    "GreenDragonWyrmling": {
+      "habitat": "Stagnant Cisterns & Moss-Choked Halls",
+      "ecology": "Even in youth, a green dragon delights in mockery, cruelty, and slow suffocation. Emerald scales gleam slickly in the gloom as acrid chlorine vapors curl from its grinning jaws.",
+      "tactics": "Clever enough to taunt and dangerous with poisonous fangs and breath. Keep antidotes close at hand."
+    },
+    "Harpy": {
+      "habitat": "High-Vaulted Galleries & Pit Rims",
+      "ecology": "Grotesque, screeching horrors pairing gaunt, blood-streaked female torsos with filthy vulture wings and hooked talons. Their dissonant wails unsettle nerves and draw careless explorers toward ledges.",
+      "tactics": "Agile and vicious with raking claws, though less heavily armored than stony or plated foes. Strike hard when she swoops low."
+    },
+    "HobgoblinCaptain": {
+      "habitat": "Fortified Dwarf Tunnels & Guard Posts",
+      "ecology": "Iron-disciplined war-leaders of the goblinoid legions, marching in burnished scale and half-plate with oiled steel at the ready. Unlike chaotic goblins, they drill relentlessly and hold ground to the death.",
+      "tactics": "Formidable AC and disciplined multi-attacks demand respect. Buff your defenses or weaken their armor with Wyrdness."
+    },
+    "BugbearCaptain": {
+      "habitat": "Dwarf Tunnel Strongholds & Loot Vaults",
+      "ecology": "Battle-scarred chieftains who won command by tearing rivals limb from limb. Draped in trophies of splintered shields and blackened mail, they guard the richer hoards of the middle tiers.",
+      "tactics": "High HP, solid armor, and vicious weapon mastery. Treat every exchange as lethal and heal before dipping low."
+    },
+    "Ogre": {
+      "habitat": "Dwarf Tunnels & Broad Caverns",
+      "ecology": "Nine-foot mountains of foul muscle and greasy hides, lugging iron-banded tree trunks and butcher cleavers. What they lack in craft they compensate for with sheer bone-splintering force.",
+      "tactics": "Low Armor Class makes them easy to strike, but a single clean smash can stagger an under-armored hero."
+    },
+    "ZombieOgre": {
+      "habitat": "Deep Ossuaries & Cursed Tunnels",
+      "ecology": "A staggering hulk of bloated gray meat stitched back into motion by evil Quantum Manipulation. Even severed sinews fail to slow its dull, unstoppable swing.",
+      "tactics": "Terribly fragile AC paired with an enormous pool of undead hit points. Unload your heaviest swings and stay clear of its crushing reach."
+    },
+    "DarkDwarf": {
+      "habitat": "Dwarf Tunnels & Deep Mines of Tenebris",
+      "ecology": "Exiled kin of the mountain clans who delved too deep and swore allegiance to the darkness below. Squat, grim-bearded, and clad in blackened iron, they guard the ancient veins with bitter fanaticism.",
+      "tactics": "Sturdy armor, high Constitution, and disciplined war-axes make them stubborn adversaries. Expect dogged pursuit if you flee."
+    },
+    "Minotaur": {
+      "habitat": "Twisting Tunnels & Ancient Labyrinths",
+      "ecology": "Towering, bull-headed horrors born of impossible wyrd convergence, snorting steam through brass nose-rings as they patrol winding stonework. They never lose their bearings in the dark.",
+      "tactics": "Ferocious greataxe swings and bone-jarring horn charges punish sloppy footing. Keep your shield locked and watch your HP."
+    },
+    "Mummy": {
+      "habitat": "Sealed Sarcophagi & Ancient Crypts",
+      "ecology": "Embalmed monarchs and priests wrapped in resin-stiffened linen, trailing dry dust and a curse of creeping rot. Fire makes their ancient wrappings flare, while ordinary steel struggles to slow their march.",
+      "tactics": "Inflicts dreaded necrotic rot and shrugs off mundane fear. Bring antidotes, healing, and fire-based Wyrd spells if you can."
+    },
+    "Troll": {
+      "habitat": "Damp Tunnels & Putrid Caverns",
+      "ecology": "Lanky, rubbery-skinned apex scavengers with long clawed arms and an insatiable hunger for warm flesh. Old dungeon manuals warn that severed limbs knit shut unless seared by fire or wyrd power.",
+      "tactics": "Relentless multi-clawing and biting assaults paired with savage vitality. Burn through its health fast so the fight does not drag out."
+    },
+    "HillGiant": {
+      "habitat": "Cavernous Halls & Ruined Bridges",
+      "ecology": "Gargantuan, dim-witted brutes who uproot gnarled ironwood trunks to serve as clubs. Their heavy tread shakes loose dust from the ceiling two corridors away.",
+      "tactics": "Enormous Strength turns every connect into a potential crisis. Lean on high AC, Protection buffs, and steady damage."
+    },
+    "Cyclops": {
+      "habitat": "Sunken Galleries & Ancient Vaults",
+      "ecology": "Lonely, one-eyed colossi drifting sluggishly through the subterranean dark, muttering in a dead tongue older than Fieldenberg. Their single baleful eye fixes on movement with terrifying intensity.",
+      "tactics": "Huge durability and earth-shaking blows. Keep your distance only if casting; in melee, strike cleanly and heal proactively."
+    },
+    "WrathfulAvenger": {
+      "habitat": "Execution Chambers & Haunted Corridors",
+      "ecology": "The seething, wyrd-saturated remains of a soul betrayed and butchered in the dark. Driven by blind vengeance, it hunts living and dead alike with cold, unblinking fury.",
+      "tactics": "Undead resilience combined with relentless vengeance strikes. Watch for chilling blows and stay ready to drink healing drafts."
+    },
+    "HobgoblinWarlord": {
+      "habitat": "Command Vaults of the Mid-Dungeon",
+      "ecology": "Scarred veterans of a hundred subterranean campaigns, encased from gorget to greave in masterwork blackened steel. Their icy discipline turns every clash into a lethal duel.",
+      "tactics": "Very high Armor Class and ruthless multi-attacks. Use accuracy buffs, Strength potions, or Quantum spells to crack their guard."
+    },
+    "Wyvern": {
+      "habitat": "Abyssal Bridges & Deep Vaults",
+      "ecology": "Fierce, two-legged draconic predators with jagged hides and barbed whip-tails dripping paralytic venom. Less clever than true dragons, they make up for it in savage territorial fury.",
+      "tactics": "Beware the poisoned tail stinger above all else. Carry antidotes and strike before it can coil for a full-force lunge."
+    },
+    "DarkElfManipulator": {
+      "habitat": "Wyrd-Warped Sanctums & Deep Halls",
+      "ecology": "Aristocratic adepts of the subterranean elves who weave Quantum Wyrdness as naturally as breathing. Their silhouettes blur in static haze, making steel swing wide of the mark.",
+      "tactics": "Dangerous Wyrd spellcaster with sharp cunning and persistent pursuit. Close quickly and overwhelm its relatively modest health."
+    },
+    "MorbidDefender": {
+      "habitat": "Ancient Gates of Fallen Sauengard",
+      "ecology": "Once sworn knights of Sauengard's royal guard, bound past death by broken oaths and Quantum corruption. Even rotted to gray sinew inside corroded plate, they hold every doorway like a fortress wall.",
+      "tactics": "Heavy armor and 100-HP undead stamina turn fights into grim wars of attrition. Bring upgraded weapons and steady sustain."
+    },
+    "Reptoranicus": {
+      "habitat": "Quantum-Tainted Chasms & Weird Pools",
+      "ecology": "A nightmarish reptilian tyrant bristling with wyrd-entangled tentacles that lash independent of its wicked mind. Scholars whisper it crawled straight through a fissure between realities.",
+      "tactics": "Fuses physical brutality with erratic Quantum attacks. Never underestimate its reach or alien resilience."
+    },
+    "BoltThrower": {
+      "habitat": "Deep Tunnels & Charged Vaults",
+      "ecology": "Armored, predatory warriors from beyond the veil whose chitinous plates crackle with caged lightning. Armed with arcing greataxes, warhammers, and crackling Quantum whips, they hunt for sport and honor.",
+      "tactics": "Immune to Lightning, Sleep, and Web, and capable of paralyzing whip-strikes. Do not waste electrical spells; rely on steel and raw force."
+    },
+    "FrostGiant": {
+      "habitat": "Glacial Vaults & Deep Realms",
+      "ecology": "Mythic titans of blue-white flesh and frost-rimmed mail pulled into Sauengard by Quantum improbability. Ice crystals shower from their beards with every thunderous swing of their frost-edged axes.",
+      "tactics": "High HP and crushing strength make them lethal bruisers. Fire Wyrdness and disciplined shieldwork tilt the odds."
+    },
+    "YoungBlackDragon": {
+      "habitat": "Acidic Sumps & Flooded Deep Vaults",
+      "ecology": "Cruel, skull-faced serpents of jet-black scale and tarnished gold belly that revel in slow torment. Their lairs reek of sulfur and dissolved bone.",
+      "tactics": "High AC, deep HP, and caustic breath assaults. Bring strong armor, healing potions, and relentless offense."
+    },
+    "YoungGreenDragon": {
+      "habitat": "Blighted Caverns & Poisoned Halls",
+      "ecology": "A mature predator of venomous cunning whose thick emerald plates shrug off careless thrusts. Clouds of choking green vapor precede its snapping maw.",
+      "tactics": "Dangerous poison and relentless draconic combos. Keep antidotes ready and never let your health slip below half."
+    },
+    "MorbidKnight": {
+      "habitat": "Royal Corridors of the Deep Realms",
+      "ecology": "Elite undead cavaliers of the fallen realm, marching in solemn silence beneath rusted helms. Bound forever to defend the ruined halls, they strike with cold, mechanical precision.",
+      "tactics": "Very high AC (18) and disciplined multi-strikes make them walls of dead iron. Enchanted arms and Wyrd spells shine here."
+    },
+    "Assassin": {
+      "habitat": "Shadowed Crossings & Unlit Galleries",
+      "ecology": "Black-clad contract killers who stalk the middle depths for plunder or the Queen's bounties. Every seam of their dark leather hides poisoned stilettos and garrotes.",
+      "tactics": "Terrifyingly high AC (21) and venomous blades make them slippery, lethal foes. Accurate weapons, Strength buffs, and unavoidable Wyrd damage counter their evasion."
+    },
+    "FireGiant": {
+      "habitat": "Magma-Warmed Forge Halls & Deep Realms",
+      "ecology": "Black-skinned titans forged in subterranean furnaces, clad in slag-iron plate that radiates blistering heat. Sparks hiss off their massive greatswords as they advance.",
+      "tactics": "Stalwart AC (18), immense Strength, and scorching swings. Avoid fire-based tricks and bring your sharpest steel."
+    },
+    "Widow": {
+      "habitat": "Web-Choked Vaults & Silk-Draped Halls",
+      "ecology": "A cruel triumph of a Quantum Mentor's perverse genius: an alluring, pale-skinned torso fused seamlessly to a bloated, chitinous arachnid lower body. Victims lured close rarely escape her dripping fangs.",
+      "tactics": "High HP, sturdy chitin, and wicked poison/webbing threats. Carry antidotes and end the fight before venom drains you dry."
+    },
+    "YoungBlueDragon": {
+      "habitat": "Storm-Charged Galleries & Deep Sanctums",
+      "ecology": "Sapphire-scaled tyrants whose ridged horns arc with snapping indigo lightning. Ozone saturates every corridor they claim as territory.",
+      "tactics": "Electrified breath and armored scales punish unprepared delvers. Keep Protection active and avoid lightning magic."
+    },
+    "Wraith": {
+      "habitat": "Chilled Crypts & Wyrd-Saturated Halls",
+      "ecology": "A billowing shroud of living night pierced only by twin embers of pale malice. Born where Quantum Wyrdness pools over mass graves, it glides inches above the flagstones without a sound.",
+      "tactics": "High AC, necrotic drain, and ghostly resilience. Rely on magical steel and heavy Wyrd blasts to scatter its shadow."
+    },
+    "Necrophagist": {
+      "habitat": "Plague Vaults & Charnel Corridors",
+      "ecology": "A hunched, grey-fleshed wretch hauling a splintered, weeping coffin lashed to its spine. Malignant boils split as it lurches forward, trailing a suffocating miasma of grave-rot.",
+      "tactics": "Notorious for necrotic affliction and relentless undead endurance. Heal aggressively and bring antidotes or restorative Wyrdness."
+    },
+    "DarkDwarfVeteran": {
+      "habitat": "Tenebris Garrisons & Deep Mines",
+      "ecology": "Grim-eyed veterans of endless subterranean warfare, clad head to toe in master-forged dark iron. Neither fear nor pain slows their steady, methodical advance.",
+      "tactics": "Tough AC (18) and disciplined heavy strikes. Respect their stamina and come armed with tiered +1/+2 gear."
+    },
+    "YoungRedDragon": {
+      "habitat": "Scorched Halls & Treasure Vaults",
+      "ecology": "Arrogant, crimson-scaled apex hunters wreathed in choking embers and furnace heat. Even as youths they hoard mountains of tarnished gold and incinerate trespassers on sight.",
+      "tactics": "Among the deadliest foes of the tenth depth, boasting 145 HP and blistering attacks. Prepare fully before engaging."
+    },
+    "MorbidBehemoth": {
+      "habitat": "Collapsed Sanctums & Deep Realms",
+      "ecology": "An obscene tower of wyrd-warped flesh and exposed bone, mindless in undeath yet fueled by bottomless hatred. Stone cracks beneath its lumbering stride.",
+      "tactics": "Massive AC (18) and staggering melee blows. Keep Protection up and unload your strongest combat spells."
+    },
+    "ChaosMonster": {
+      "habitat": "Reality Rifts & Deep Realms",
+      "ecology": "A flickering, kaleidoscopic silhouette that refuses to settle into any mortal geometry. Merely looking at it induces vertigo as colors and limbs shift mid-swing.",
+      "tactics": "Unpredictable, crackling with erratic Quantum energy, and stubbornly hard to hit. Stay disciplined and burst it down."
+    },
+    "Leviathan": {
+      "habitat": "Subterranean Abyssal Channels",
+      "ecology": "A colossal, spike-armored serpent of primordial ruin that coils around stone pillars like a living avalanche. Its scales ring like anvil plates against ordinary blades.",
+      "tactics": "Crushing coils and thick armored hide demand upgraded weaponry and sturdy healing reserves."
+    },
+    "Gojira": {
+      "habitat": "Flooded Deep Caverns & Shattered Vaults",
+      "ecology": "A looming, eight-eyed amphibious abomination crawled from some sunken primordial trench through Quantum improbability. Cold black eyes stare unblinking as its horned bulk shakes the floor.",
+      "tactics": "Dense natural armor and devastating heavy impacts. Watch its ferocious combos and keep your HP high."
+    },
+    "CorpseGrinder": {
+      "habitat": "Slaughter Halls of the Deep Realms",
+      "ecology": "Barbaric, other-dimensional giants related to the Bolt Throwers, though trading discipline for sheer meat-cleaving savagery. Blood-crusted aprons and jagged iron plates mark their brutal calling.",
+      "tactics": "Very high AC (19) and ferocious multi-attacks. Do not trade blows casually without top-tier armor and potions."
+    },
+    "BerserkCorpseGrinder": {
+      "habitat": "Blood-Soaked Deep Galleries",
+      "ecology": "A Corpsegrinder lost utterly to frothing battle-trance, shrugging off torn muscle and shattered ribs as it hacks through anything in reach.",
+      "tactics": "Terrifying 165 HP and 21 AC paired with frenzied brutality. Use your strongest Quantum spells, Strength boosts, and Protection."
+    },
+    "BoltThrowerCaptain": {
+      "habitat": "Charged Strongholds of the Deep Realms",
+      "ecology": "Decorated officers of the Bolt Thrower warrior caste, bearing reinforced storm-chitin and twin arcing weapons. Strict martial honor makes them fearless and utterly lethal.",
+      "tactics": "AC 20, lightning immunity, and paralyzing whip combos. Bring enchanted steel and heavy non-electric Wyrdness."
+    },
+    "Apocryphage": {
+      "habitat": "Forbidden Libraries & Ruined Scriptoria",
+      "ecology": "Once-human scholars who devoured forbidden necrotic scrolls until parchment, ink, and rotting flesh fused into a withered horror. Whispered syllogisms spill from its jaws as life withers around it.",
+      "tactics": "Lower HP than other Depth-11 brutes, but dangerously armored (AC 18) and steeped in necrotic dread. Strike fast and hard."
+    },
+    "MorbidAssassin": {
+      "habitat": "Silent Crossings of the Deep Realms",
+      "ecology": "Master killers bound beyond the grave by a Quantum Mentor's cruel will. Untroubled by breath, heartbeat, or tremor, they wait motionless in pitch shadow for decades.",
+      "tactics": "AC 21 and deadly undead precision make them brutal ambushers. Keep healing drafts ready and rely on reliable damage."
+    },
+    "TorinManipulator": {
+      "habitat": "Arcane Sanctums of the Deep Realms",
+      "ecology": "Human initiates schooled in the Wyrd Arts by tyrannical Quantum Mentors. Cold-eyed and warped by forbidden study, they twist probability into slicing force.",
+      "tactics": "Dangerous Wyrd barrages paired with keen intelligence. Cut them down rapidly before their Quantum volleys stack up."
+    },
+    "DiamondKingInitiate": {
+      "habitat": "Marble Vaults & Aristocratic Crypts",
+      "ecology": "An undead neophyte of the arrogant Diamond Kings—a fallen order of noble revenants who view all living mortals as filthy trespassers fit only for execution.",
+      "tactics": "High HP (155), sturdy armor (AC 18), and proud martial lethality. Prepare for a punishing, drawn-out duel."
+    },
+    "QueenWasp": {
+      "habitat": "Chitinous Hives & Deep Chasms",
+      "ecology": "The horrific Quantum-anthropomorphic fate of a banished noblewoman fused with a giant predatory hornet. Sleek obsidian-and-amber carapace gleams beneath translucent droning wings.",
+      "tactics": "Blistering speed, high AC (18), and agonizing venomous stings. Keep antidotes primed and watch for repeated lunges."
+    },
+    "FireGiantCaptain": {
+      "habitat": "Infernal Forge-Halls of the Deep Realms",
+      "ecology": "Seasoned commanders of the Fire Giant legions whose flawless bladework matches their colossal frame. Their blackened plate glows dull cherry-red in the dark.",
+      "tactics": "165 HP, AC 18, and relentless master-level weapon strikes. Treat every turn as high-stakes and buff beforehand."
+    },
+    "DarkDwarfWarlord": {
+      "habitat": "Deep Bastions of Tenebris",
+      "ecology": "Uncompromising chieftains of the Tenebris clans, forged by centuries of subterranean paranoia and brutal civil strife. Their runed dark-iron armor turns aside all but the finest steel.",
+      "tactics": "Heavy AC (20), 165 HP, and lethal warlord combos. Bring your highest-tier weapons and Protection."
+    },
+    "MorbidVastator": {
+      "habitat": "War-Tombs of Ancient Sauengard",
+      "ecology": "A legendary Sauengard warlord torn out of history and locked in tireless undeath by supreme Quantum Manipulation. Centuries of martial mastery endure inside his dead eyes.",
+      "tactics": "AC 19, 150 HP, and ferocious undead skill. Fight with full resources and respect his punishing multi-attacks."
+    },
+    "MorbidTroll": {
+      "habitat": "Rotting Chasms of the Lower Realms",
+      "ecology": "Far viler than any living troll, this undead colossus stitches necrotic filth back into its torn hide with terrifying stubbornness.",
+      "tactics": "Massive 175 HP pool despite modest AC (15). Pour on relentless damage and guard against necrotic contagion."
+    },
+    "SheStalker": {
+      "habitat": "Velvet-Draped Sanctums & Shadowed Halls",
+      "ecology": "A statuesque, deadly huntress conjured by an evil Quantum Mentor to seduce, isolate, and butcher unwary heroes. Grace conceals razor-edged brutality.",
+      "tactics": "Swift, accurate, and tough to strike cleanly (AC 18). Stay focused and strike without hesitation."
+    },
+    "AbsconditusManipulator": {
+      "habitat": "Hidden Conclaves of the Lower Realms",
+      "ecology": "A mid-ranking master of the hidden Wyrd brotherhood, versed in spatial distortion and lethal Quantum projection. Their hooded silhouettes flicker between heartbeats.",
+      "tactics": "Wields potent Quantum attacks that ignore weak resolve. Close in fast and disrupt their casting."
+    },
+    "BoltThrowerChampion": {
+      "habitat": "Apex Battle-Halls of the Lower Realms",
+      "ecology": "Revered standard-bearers of the Bolt Thrower race whose reflexes, armor, and storm-forged weaponry represent the pinnacle of their martial creed.",
+      "tactics": "AC 21, storm immunities, and brutal electrified combos. Bring +2/+3 gear and non-electric Wyrd spells."
+    },
+    "AltiorManipulator": {
+      "habitat": "High Sanctums of the Long Hallway",
+      "ecology": "Senior adepts standing just below the Mentors in the hierarchy of Wyrdness. Eyes burning with cold violet static, they bend dungeon geometry at will.",
+      "tactics": "Devastating Quantum barrages backed by 140 HP and AC 17. Maintain Protection and healing throughout."
+    },
+    "DiamondKingPatrician": {
+      "habitat": "Gilded Ossuaries of the Long Hallway",
+      "ecology": "A full-vested lord of the undead Diamond Kings, glaring down with smouldering disdain from beneath an ancient funerary diadem. Every stroke carries centuries of cold aristocratic cruelty.",
+      "tactics": "High stamina, polished AC (18), and lethal precision. Do not enter this clash under-geared."
+    },
+    "FrostGiantChampion": {
+      "habitat": "Frozen Vaults of the Long Hallway",
+      "ecology": "Undefeated titans of countless mythic wars whose frozen flesh has hardened to the resilience of glacier iron. Few blades leave more than white scratches on their armor.",
+      "tactics": "Astonishing AC (24) and colossal Strength. Accuracy bonuses, Strength drafts, and reliable Wyrd damage are essential."
+    },
+    "BerserkDoppelganger": {
+      "habitat": "Nightmare Corridors of the Long Hallway",
+      "ecology": "A shapeshifter driven mad by deep-dungeon Wyrdness, churning violently like a storm of liquid pitch as limbs elongate into impossible jagged blades.",
+      "tactics": "162 HP, AC 20, and savage unpredictable strikes. Stay defensive and strike back with top-tier steel."
+    },
+    "Mentor": {
+      "habitat": "Inner Cabals of the Long Hallway",
+      "ecology": "A dreaded preceptor of the Wyrd Arts who trains lesser Manipulators and enforces the Quantum Master's decrees. Reality itself groans under the weight of their presence.",
+      "tactics": "Master-tier Quantum spellcaster with 160 HP and AC 19. Bring maximum Protection, potions, and high-tier Wyrdness."
+    },
+    "AdultBlackDragon": {
+      "habitat": "Abyssal Acid Vaults of the Long Hallway",
+      "ecology": "A full-grown sovereign of malice whose jet-black armor plates and horned skull strike terror into veteran knights. Entire chambers lie scarred by centuries of its corrosive fury.",
+      "tactics": "200 HP and AC 21 make this an endgame trial. Enter fully buffed with deep potion reserves."
+    },
+    "AdultGreenDragon": {
+      "habitat": "Venom-Choked Halls of the Long Hallway",
+      "ecology": "A cunning, colossal engine of cruelty draped in thick emerald scales. It savors breaking both body and spirit with toxic clouds and razor-lined jaws.",
+      "tactics": "205 HP, AC 21, and lethal poison. Carry ample antidotes and keep healing ready every round."
+    },
+    "AdultBlueDragon": {
+      "habitat": "Thunder-Racked Sanctums of the Deepest Tiers",
+      "ecology": "An immense draconic storm-lord whose jagged scales crackle with blinding arcs of Quantum lightning. Thunder rolls down the Long Hallway whenever it draws breath.",
+      "tactics": "215 HP and devastating electrical devastation. Shrug off nothing and unleash your highest-tier attacks."
+    },
+    "AdultRedDragon": {
+      "habitat": "Cinder-Strewn Vaults of the Deepest Tiers",
+      "ecology": "The undisputed tyrant of chromatic dragons—proud, incandescent, and monstrously strong. Billowing furnace smoke coils from its jaws as gold melts beneath its claws.",
+      "tactics": "225 HP, AC 20, and catastrophic fire and melee damage. Only fully geared endgame heroes survive its wrath."
+    },
+    "QuantumMaster": {
+      "habitat": "Threshold of the Final Sanctum",
+      "ecology": "A transcendent adept who has nearly dissolved mortal limits through the forbidden Wyrd Arts. Space ripples around their robes like heat haze over black glass.",
+      "tactics": "200 HP, AC 20, and reality-rending Quantum assaults. Spend your strongest spells and consumables without hesitation."
+    },
+    "AncientDragon": {
+      "habitat": "Primordial Hoards Near the Abyss",
+      "ecology": "A living cataclysm older than the foundations of Fieldenberg itself. Scarred by forgotten wars and swollen with centuries of Quantum exposure, it views mortals as fleeting sparks.",
+      "tactics": "245 HP and AC 23—among the toughest beasts ever recorded in the Fiend Folio. Bring endgame +3 gear, allies, and every buff you own."
+    },
+    "CrimsonGhost": {
+      "habitat": "The Twentieth Depth — Threshold of Doom",
+      "ecology": "A towering, eleven-foot phantom draped in a heavy blood-crimson robe, bearing a glowing brass lantern that illuminates a horrific, fleshless skull-grin beneath his cowl. Wielding the terrifying Cyclotrode X, he is the penultimate terror of Sauengard.",
+      "tactics": "Immune to All spells and effects, boasting 345 HP, AC 25, and 30 in every physical and mental attribute. Only raw martial mastery, allies, Protection, and relentless courage can fell him."
+    },
+    "WickedQueenJannbrielle": {
+      "habitat": "The Obsidian Throne — Depth 20 Sanctum",
+      "ecology": "The immortal undead sovereign of Sauengard—seductive, terrifying, and steeped in bottomless Quantum malice. From her shadowed throne at the heart of the twentieth depth, she draws the life-energy of the entire mountain into her cold alabaster flesh.",
+      "tactics": "1,750 HP, AC 23, Immunity to All magic, Paralysis, Poison, Necrotic mist, and reality-crushing Quantum armies. Gather your tavern allies, master your finest +3 relics, hoard every potion and scroll, and fight for the fate of Sauengard."
+    }
+  }
+}

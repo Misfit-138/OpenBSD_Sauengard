@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pygame
 
+from sauengard.core.bestiary import BestiaryEntry, build_bestiary, filter_bestiary
 from sauengard.core.engine import GameEngine
 from sauengard.core.events import CutscenePayload, GameMode, PendingPrompt
 from sauengard.core.save_load import list_saves
@@ -26,9 +27,11 @@ from sauengard.gfx.ui_theme import (
     BORDER_SHADOW,
     BRASS_RIVET,
     EMERALD_OK,
+    NECRO_PURPLE,
     PANEL_DARK,
     PANEL_INNER,
     PANEL_RAISED,
+    POISON_GREEN,
     QUANTUM_BRIGHT,
     TEXT_BONE,
     TEXT_GOLD,
@@ -58,6 +61,20 @@ class ModalRenderer:
         self.grimoire_tier: int = 1
         self.hovered_spell_desc: str = ""
         self.system_menu_open: bool = False
+
+        # Illustrated Fiend Folio Bestiary state
+        self.bestiary_open: bool = False
+        self.bestiary_filter: str = "all"
+        self.bestiary_selected_id: str = ""
+        self.bestiary_list_scroll: int = 0
+        self.bestiary_list_max_scroll: int = 0
+        self.bestiary_list_visible_rows: int = 10
+        self.bestiary_lore_scroll: int = 0
+        self.bestiary_lore_max_scroll: int = 0
+        self.bestiary_list_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self.bestiary_lore_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self._bestiary_cache: list[BestiaryEntry] | None = None
+        self._bestiary_cache_source_id: int = 0
 
         self.name_input: str = ""
         self.custom_stats_mode: bool = False
@@ -89,6 +106,91 @@ class ModalRenderer:
             if btn.enabled and btn.rect.collidepoint(pos):
                 return btn
         return None
+
+    def get_bestiary_entries(self, engine: GameEngine) -> list[BestiaryEntry]:
+        """Return cached weakest-to-strongest Fiend Folio entries for engine.data."""
+        src_id = id(engine.data)
+        if self._bestiary_cache is None or self._bestiary_cache_source_id != src_id:
+            self._bestiary_cache = build_bestiary(engine.data)
+            self._bestiary_cache_source_id = src_id
+        return self._bestiary_cache
+
+    def get_filtered_bestiary(self, engine: GameEngine) -> list[BestiaryEntry]:
+        """Return currently filtered Fiend Folio entries, falling back if Slain is unavailable."""
+        all_entries = self.get_bestiary_entries(engine)
+        slain = engine.player.slain_counts if engine.player is not None else None
+        if self.bestiary_filter == "slain" and engine.player is None:
+            self.bestiary_filter = "all"
+        return filter_bestiary(all_entries, self.bestiary_filter, slain)
+
+    def selected_bestiary_entry(self, engine: GameEngine) -> BestiaryEntry | None:
+        """Return the currently selected BestiaryEntry within the active filter."""
+        filtered = self.get_filtered_bestiary(engine)
+        if not filtered:
+            return None
+        for entry in filtered:
+            if entry.id == self.bestiary_selected_id:
+                return entry
+        self.bestiary_selected_id = filtered[0].id
+        self.bestiary_lore_scroll = 0
+        return filtered[0]
+
+    def open_bestiary(self, engine: GameEngine) -> None:
+        """Open the illustrated Fiend Folio, defaulting selection to the first entry."""
+        self.bestiary_open = True
+        if self.bestiary_filter == "slain" and engine.player is None:
+            self.bestiary_filter = "all"
+        filtered = self.get_filtered_bestiary(engine)
+        if filtered and not any(e.id == self.bestiary_selected_id for e in filtered):
+            self.bestiary_selected_id = filtered[0].id
+            self.bestiary_list_scroll = 0
+            self.bestiary_lore_scroll = 0
+
+    def set_bestiary_filter(self, filter_id: str, engine: GameEngine) -> None:
+        """Switch the active Fiend Folio filter tab and reset scroll cleanly."""
+        self.bestiary_filter = filter_id
+        self.bestiary_list_scroll = 0
+        self.bestiary_lore_scroll = 0
+        filtered = self.get_filtered_bestiary(engine)
+        if filtered and not any(e.id == self.bestiary_selected_id for e in filtered):
+            self.bestiary_selected_id = filtered[0].id
+
+    def select_bestiary_monster(self, monster_id: str) -> None:
+        """Select a monster in the Fiend Folio and reset the lore pane scroll."""
+        if monster_id != self.bestiary_selected_id:
+            self.bestiary_selected_id = monster_id
+            self.bestiary_lore_scroll = 0
+
+    def step_bestiary_selection(self, delta: int, engine: GameEngine) -> None:
+        """Move selection up/down by `delta` entries and keep the selected row in view."""
+        filtered = self.get_filtered_bestiary(engine)
+        if not filtered:
+            return
+        cur_idx = 0
+        for i, e in enumerate(filtered):
+            if e.id == self.bestiary_selected_id:
+                cur_idx = i
+                break
+        new_idx = max(0, min(len(filtered) - 1, cur_idx + delta))
+        if new_idx != cur_idx or not self.bestiary_selected_id:
+            self.bestiary_selected_id = filtered[new_idx].id
+            self.bestiary_lore_scroll = 0
+        vis = max(1, self.bestiary_list_visible_rows)
+        if new_idx < self.bestiary_list_scroll:
+            self.bestiary_list_scroll = new_idx
+        elif new_idx >= self.bestiary_list_scroll + vis:
+            self.bestiary_list_scroll = new_idx - vis + 1
+        self.bestiary_list_scroll = max(0, min(self.bestiary_list_max_scroll, self.bestiary_list_scroll))
+
+    def scroll_bestiary_list(self, delta_rows: int) -> None:
+        self.bestiary_list_scroll = max(
+            0, min(self.bestiary_list_max_scroll, self.bestiary_list_scroll + delta_rows)
+        )
+
+    def scroll_bestiary_lore(self, delta_lines: int) -> None:
+        self.bestiary_lore_scroll = max(
+            0, min(self.bestiary_lore_max_scroll, self.bestiary_lore_scroll + delta_lines)
+        )
 
     def reset_char_create(self, data_defaults: list[int]) -> None:
         self.custom_stats_mode = False
@@ -122,7 +224,7 @@ class ModalRenderer:
             shade.fill((8, 6, 10, 170))
             surface.blit(shade, (0, 0))
 
-        # Top-right Title controls: [M MUTE] [F11 FULL/WIN] [QUIT]
+        # Top-right Title controls: [FIEND FOLIO] [M MUTE] [F11 FULL/WIN] [QUIT]
         quit_btn = UIButton(pygame.Rect(w - 104, 14, 90, 32), "quit_app", "QUIT", accent=BLOOD_BRIGHT)
         fs_btn = UIButton(
             pygame.Rect(w - 216, 14, 104, 32),
@@ -138,7 +240,13 @@ class ModalRenderer:
             hotkey="M",
             accent=BLOOD_BRIGHT if muted else BORDER_IRON,
         )
-        for btn in (mute_btn, fs_btn, quit_btn):
+        folio_btn = UIButton(
+            pygame.Rect(w - 494, 14, 148, 32),
+            "open_bestiary",
+            "FIEND FOLIO",
+            accent=BORDER_GOLD,
+        )
+        for btn in (folio_btn, mute_btn, fs_btn, quit_btn):
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
 
@@ -292,7 +400,7 @@ class ModalRenderer:
         # Ornate gothic medieval stone & wrought-iron plaque centered over the medieval town scene
         pad_x = max(68, min(116, viewport.width // 8))
         panel_w = max(420, viewport.width - pad_x * 2)
-        panel_h = min(max(430, viewport.height - 84), 482)
+        panel_h = min(max(468, viewport.height - 52), 532)
         panel = pygame.Rect(
             viewport.centerx - panel_w // 2,
             viewport.centery - panel_h // 2,
@@ -304,7 +412,7 @@ class ModalRenderer:
         # Header banner band with flanking heraldic filigree diamonds
         t_w = self.fonts.title.size("Town of Fieldenberg")[0]
         title_x = panel.centerx - t_w // 2
-        title_y = panel.y + 22
+        title_y = panel.y + 20
         draw_text_shadow(surface, self.fonts.title, "Town of Fieldenberg", TEXT_GOLD, (title_x, title_y))
         orn_y = title_y + self.fonts.title.get_height() // 2
         for side_x in (title_x - 18, title_x + t_w + 18):
@@ -313,9 +421,9 @@ class ModalRenderer:
                 pygame.draw.polygon(surface, (118, 24, 34), dia)
                 pygame.draw.polygon(surface, BORDER_GOLD, dia, 1)
         sub = self.fonts.body.render("Shadowed hamlet beneath the Black Mountain.", True, TEXT_SOFT)
-        surface.blit(sub, (panel.centerx - sub.get_width() // 2, panel.y + 66))
-        draw_divider(surface, panel.x + 36, panel.y + 94, panel.width - 72, BORDER_GOLD)
-        pygame.draw.line(surface, (62, 52, 38), (panel.x + 56, panel.y + 98), (panel.right - 56, panel.y + 98), 1)
+        surface.blit(sub, (panel.centerx - sub.get_width() // 2, panel.y + 62))
+        draw_divider(surface, panel.x + 36, panel.y + 90, panel.width - 72, BORDER_GOLD)
+        pygame.draw.line(surface, (62, 52, 38), (panel.x + 56, panel.y + 94), (panel.right - 56, panel.y + 94), 1)
 
         p = engine.player
         if p and p.town_portal_exists:
@@ -328,15 +436,18 @@ class ModalRenderer:
             ("town:b", "Lucino's Blacksmith", "B", BORDER_IRON),
             ("town:c", "Jahns — Quantum Chemist", "C", QUANTUM_BRIGHT),
             ("town:i", "Manage Equipment & Pack", "I", BORDER_IRON),
+            ("open_bestiary", "Fiend Folio (Bestiary)", "F", (196, 146, 76)),
             ("town:s", "Save Character", "S", (110, 185, 220)),
         ]
-        y = panel.y + 114
+        y = panel.y + 108
         bw = min(468, panel.width - 64)
         bx = panel.centerx - bw // 2
-        btn_h = 44 if panel.height >= 485 else 38
-        step_y = btn_h + (10 if panel.height >= 485 else 7)
+        avail_h = max(240, panel.bottom - 20 - y)
+        gap = 7 if panel.height >= 490 else 5
+        btn_h = min(42, max(32, (avail_h - gap * (len(choices) - 1)) // len(choices)))
+        step_y = btn_h + gap
         for aid, lbl, hk, acc in choices:
-            if y + btn_h > panel.bottom - 20:
+            if y + btn_h > panel.bottom - 14:
                 break
             btn = UIButton(pygame.Rect(bx, y, bw, btn_h), aid, lbl, hotkey=hk, accent=acc)
             self.buttons.append(btn)
@@ -858,7 +969,7 @@ class ModalRenderer:
         )
 
         box_w = min(470, viewport.width - 36)
-        box_h = min(492, viewport.height - 20)
+        box_h = min(538, viewport.height - 16)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
         draw_stone_panel(surface, box, bg=PANEL_DARK, border=BORDER_GOLD, ornate=True)
 
@@ -904,6 +1015,7 @@ class ModalRenderer:
         fs_lbl = "Switch to Windowed Mode" if fullscreen else "Switch to Fullscreen"
         specs = [
             ("close_system_menu", "Resume Expedition", "Esc", True, BORDER_GOLD),
+            ("open_bestiary", "Fiend Folio (Bestiary)", "B", True, (196, 146, 76)),
             ("toggle_fullscreen", fs_lbl, "F11", True, BORDER_IRON),
             (
                 "menu_save_title",
@@ -922,10 +1034,11 @@ class ModalRenderer:
             ),
         ]
 
-        y = box.y + 192
+        y = box.y + 190
         btn_w = box.width - 48
-        avail = max(180, box.bottom - 14 - y)
-        btn_h = min(42, max(32, (avail - 8 * (len(specs) - 1)) // len(specs)))
+        avail = max(210, box.bottom - 14 - y)
+        gap = 7
+        btn_h = min(40, max(30, (avail - gap * (len(specs) - 1)) // len(specs)))
         for aid, lbl, hk, en, acc in specs:
             btn = UIButton(
                 pygame.Rect(box.x + 24, y, btn_w, btn_h),
@@ -937,5 +1050,475 @@ class ModalRenderer:
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
-            y += btn_h + 8
+            y += btn_h + gap
+
+    # -----------------------------------------------------------------------
+    # 7. The Fiend Folio — Illustrated Bestiary of Sauengard
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def _trunc_ascii(font: pygame.font.Font, text: str, max_w: int) -> str:
+        """Truncate text cleanly using ASCII '...' (Gothica-Book lacks Unicode ellipsis)."""
+        if max_w <= 12 or font.size(text)[0] <= max_w:
+            return text
+        out = text
+        while len(out) > 2 and font.size(out + "...")[0] > max_w:
+            out = out[:-1]
+        return out.rstrip() + "..."
+
+    @staticmethod
+    def _blit_fitted_sprite(
+        surface: pygame.Surface,
+        sprite: pygame.Surface,
+        box: pygame.Rect,
+        pad: int = 4,
+    ) -> None:
+        """Scale and center a 3D monster sprite inside `box` preserving aspect ratio."""
+        sw, sh = sprite.get_size()
+        if sw <= 0 or sh <= 0:
+            return
+        max_w = max(8, box.width - pad * 2)
+        max_h = max(8, box.height - pad * 2)
+        scale = min(max_w / sw, max_h / sh)
+        nw = max(1, int(round(sw * scale)))
+        nh = max(1, int(round(sh * scale)))
+        scaled = pygame.transform.smoothscale(sprite, (nw, nh))
+        surface.blit(scaled, (box.centerx - nw // 2, box.centery - nh // 2))
+
+    def draw_bestiary(
+        self,
+        surface: pygame.Surface,
+        engine: GameEngine,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        """Render the full-screen illustrated Two-Page Fiend Folio Bestiary."""
+        self.buttons.clear()
+        w, h = surface.get_size()
+
+        # Deep obsidian veil behind the open tome
+        veil = pygame.Surface((w, h), pygame.SRCALPHA)
+        veil.fill((6, 5, 9, 224))
+        surface.blit(veil, (0, 0))
+
+        fw = min(1224, w - 16)
+        fh = min(734, h - 14)
+        folio = pygame.Rect((w - fw) // 2, (h - fh) // 2, fw, fh)
+        draw_ornate_medieval_frame(surface, folio, bg=(16, 14, 20), alpha=246, border_gold=BORDER_GOLD)
+
+        all_entries = self.get_bestiary_entries(engine)
+        slain_counts = engine.player.slain_counts if engine.player is not None else {}
+        total_slain = sum(int(v) for v in slain_counts.values())
+        species_slain = sum(1 for v in slain_counts.values() if int(v) > 0)
+        filtered = self.get_filtered_bestiary(engine)
+        selected = self.selected_bestiary_entry(engine)
+
+        # ---- Header Band (inset cleanly inside the carved gothic frame pillars & ruby crest) ----
+        inner_l = folio.x + 56
+        inner_r = folio.right - 56
+        hdr_y = folio.y + 42
+
+        title_str = "THE FIEND FOLIO"
+        draw_text_shadow(surface, self.fonts.title, title_str, TEXT_GOLD, (inner_l, hdr_y))
+        tw = self.fonts.title.size(title_str)[0]
+        # Crimson heraldic diamond beside title
+        dia_x = inner_l + tw + 16
+        dia_y = hdr_y + self.fonts.title.get_height() // 2
+        if dia_x < inner_r - 220:
+            dia = [(dia_x, dia_y - 5), (dia_x + 5, dia_y), (dia_x, dia_y + 5), (dia_x - 5, dia_y)]
+            pygame.draw.polygon(surface, (148, 28, 38), dia)
+            pygame.draw.polygon(surface, BORDER_GOLD, dia, 1)
+
+        sub_parts = [f"Bestiary of Sauengard  ({len(all_entries)} Denizens, Weakest to Strongest)"]
+        if engine.player is not None:
+            sub_parts.append(f"Slain: {total_slain} ({species_slain}/{len(all_entries)} Species)")
+        sub_txt = "   |   ".join(sub_parts)
+        sub_surf = self.fonts.small_bold.render(sub_txt, True, TEXT_SOFT)
+        surface.blit(sub_surf, (inner_l, hdr_y + self.fonts.title.get_height() + 1))
+
+        close_btn = UIButton(
+            pygame.Rect(inner_r - 114, hdr_y + 4, 114, 34),
+            "close_bestiary",
+            "Close",
+            hotkey="Esc",
+            accent=BLOOD_BRIGHT,
+        )
+        self.buttons.append(close_btn)
+        draw_button(surface, close_btn, self.fonts, mouse_pos)
+
+        div_y = hdr_y + self.fonts.title.get_height() + 23
+        draw_divider(surface, inner_l, div_y, inner_r - inner_l, BORDER_GOLD)
+
+        # ---- Filter Bar ----
+        filt_y = div_y + 9
+        filter_specs: list[tuple[str, str]] = [
+            ("all", f"All ({len(all_entries)})"),
+            ("lv1_4", "Lv 1-4"),
+            ("lv5_9", "Lv 5-9"),
+            ("lv10_14", "Lv 10-14"),
+            ("lv15_20", "Lv 15-20"),
+            ("bosses", "Bosses"),
+        ]
+        if engine.player is not None:
+            filter_specs.append(("slain", f"Slain ({species_slain})"))
+
+        fx = inner_l
+        for fid, flbl in filter_specs:
+            bw = max(76, self.fonts.small_bold.size(flbl)[0] + 24)
+            if fx + bw > inner_r:
+                break
+            active = (self.bestiary_filter == fid)
+            acc = BLOOD_BRIGHT if (active and fid in ("bosses", "slain")) else (BORDER_GOLD if active else BORDER_IRON)
+            fbtn = UIButton(pygame.Rect(fx, filt_y, bw, 28), f"bestiary_filter:{fid}", flbl, accent=acc)
+            self.buttons.append(fbtn)
+            draw_button(surface, fbtn, self.fonts, mouse_pos)
+            if active:
+                pygame.draw.rect(surface, TEXT_GOLD, fbtn.rect.inflate(-4, -4), 1, border_radius=3)
+            fx += bw + 7
+
+        # ---- Two-Page Open Tome Body ----
+        body_y = filt_y + 36
+        body_bottom = folio.bottom - 44
+        body_h = max(240, body_bottom - body_y)
+
+        spine_w = 18
+        total_body_w = inner_r - inner_l
+        left_w = max(270, min(398, int((total_body_w - spine_w) * 0.37)))
+        right_w = total_body_w - spine_w - left_w
+
+        left_page = pygame.Rect(inner_l, body_y, left_w, body_h)
+        spine_rect = pygame.Rect(left_page.right, body_y, spine_w, body_h)
+        right_page = pygame.Rect(spine_rect.right, body_y, right_w, body_h)
+
+        # Recessed gothic page backgrounds
+        draw_stone_panel(surface, left_page, bg=(14, 12, 18), border=BORDER_IRON, ornate=False)
+        draw_stone_panel(surface, right_page, bg=(18, 15, 22), border=BORDER_GOLD, ornate=False)
+
+        # Dark leather book-spine gutter with subtle shadow lines & brass binding rivets
+        pygame.draw.rect(surface, (10, 8, 12), spine_rect)
+        pygame.draw.line(surface, (44, 38, 34), (spine_rect.centerx, spine_rect.y + 8), (spine_rect.centerx, spine_rect.bottom - 8), 2)
+        for ry_frac in (0.14, 0.50, 0.86):
+            ry = spine_rect.y + int(spine_rect.height * ry_frac)
+            pygame.draw.circle(surface, BRASS_RIVET, (spine_rect.centerx, ry), 3)
+            pygame.draw.circle(surface, BORDER_SHADOW, (spine_rect.centerx, ry), 1)
+
+        # ---- LEFT PAGE: Power-Ranked Monster Index ----
+        list_pad = 8
+        footer_h = 22
+        list_area = pygame.Rect(
+            left_page.x + list_pad,
+            left_page.y + list_pad,
+            left_page.width - list_pad * 2 - 8,
+            max(80, left_page.height - list_pad * 2 - footer_h),
+        )
+        self.bestiary_list_rect = left_page
+
+        row_h = 44
+        row_gap = 4
+        step_h = row_h + row_gap
+        vis_rows = max(1, (list_area.height + row_gap) // step_h)
+        self.bestiary_list_visible_rows = vis_rows
+        self.bestiary_list_max_scroll = max(0, len(filtered) - vis_rows)
+        self.bestiary_list_scroll = max(0, min(self.bestiary_list_max_scroll, self.bestiary_list_scroll))
+
+        if not filtered:
+            empty_msg = "No foes match this filter yet."
+            esurf = self.fonts.body.render(empty_msg, True, TEXT_MUTED)
+            surface.blit(esurf, (list_area.centerx - esurf.get_width() // 2, list_area.y + 40))
+        else:
+            start_i = self.bestiary_list_scroll
+            end_i = min(len(filtered), start_i + vis_rows)
+            ry = list_area.y
+            for idx in range(start_i, end_i):
+                entry = filtered[idx]
+                row_rect = pygame.Rect(list_area.x, ry, list_area.width, row_h)
+                is_sel = (selected is not None and entry.id == selected.id)
+                is_hov = row_rect.collidepoint(mouse_pos)
+
+                # Register invisible click target button for crisp selection
+                self.buttons.append(UIButton(row_rect, f"bestiary_select:{entry.id}", ""))
+
+                bg_col = (42, 33, 46) if is_sel else ((30, 26, 36) if is_hov else (20, 18, 26))
+                bdr_col = BORDER_GOLD if is_sel else (BORDER_IRON if is_hov else (44, 39, 46))
+                pygame.draw.rect(surface, bg_col, row_rect, border_radius=4)
+                pygame.draw.rect(surface, bdr_col, row_rect, 1, border_radius=4)
+                if is_sel:
+                    pygame.draw.rect(
+                        surface,
+                        BLOOD_BRIGHT if entry.is_boss else BORDER_GOLD,
+                        pygame.Rect(row_rect.x + 1, row_rect.y + 3, 3, row_rect.height - 6),
+                        border_radius=2,
+                    )
+
+                # Rank numeral (1..87 — avoids Gothica-Book's cross-like '#' glyph)
+                rk_txt = f"{entry.rank}."
+                rk_surf = self.fonts.micro.render(rk_txt, True, TEXT_GOLD if is_sel else TEXT_MUTED)
+                surface.blit(rk_surf, (row_rect.x + 8, row_rect.centery - rk_surf.get_height() // 2))
+
+                # 34x34 Sprite Thumbnail
+                thumb_box = pygame.Rect(row_rect.x + 34, row_rect.y + 5, 34, 34)
+                pygame.draw.rect(surface, (12, 10, 16), thumb_box, border_radius=3)
+                pygame.draw.rect(surface, (52, 46, 56), thumb_box, 1, border_radius=3)
+                spr = self.assets.get_monster_sprite(entry.id, size=64)
+                self._blit_fitted_sprite(surface, spr, thumb_box, pad=2)
+
+                # Right-side Slain badge or Boss tag
+                kills = int(slain_counts.get(entry.id, 0))
+                right_reserve = 8
+                if kills > 0:
+                    pill_txt = f"Slain: {kills}"
+                    pw = self.fonts.micro.size(pill_txt)[0] + 12
+                    pill_rect = pygame.Rect(row_rect.right - pw - 6, row_rect.y + 5, pw, 17)
+                    pygame.draw.rect(surface, (56, 16, 22), pill_rect, border_radius=3)
+                    pygame.draw.rect(surface, BLOOD_BRIGHT, pill_rect, 1, border_radius=3)
+                    ps = self.fonts.micro.render(pill_txt, True, (255, 198, 198))
+                    surface.blit(ps, (pill_rect.x + 6, pill_rect.y + 2))
+                    right_reserve = pw + 12
+                elif entry.is_boss:
+                    btxt = "BOSS"
+                    bw_p = self.fonts.micro.size(btxt)[0] + 10
+                    brect = pygame.Rect(row_rect.right - bw_p - 6, row_rect.y + 5, bw_p, 17)
+                    pygame.draw.rect(surface, (52, 18, 26), brect, border_radius=3)
+                    pygame.draw.rect(surface, BORDER_GOLD, brect, 1, border_radius=3)
+                    bs = self.fonts.micro.render(btxt, True, TEXT_GOLD)
+                    surface.blit(bs, (brect.x + 5, brect.y + 2))
+                    right_reserve = bw_p + 12
+
+                # Name + mini combat vitals
+                tx = thumb_box.right + 8
+                max_name_w = max(60, row_rect.right - right_reserve - tx)
+                name_col = BLOOD_BRIGHT if (entry.is_boss and is_sel) else (TEXT_GOLD if is_sel else TEXT_BONE)
+                nm = self._trunc_ascii(self.fonts.small_bold, entry.display_name, max_name_w)
+                surface.blit(self.fonts.small_bold.render(nm, True, name_col), (tx, row_rect.y + 4))
+
+                meta_txt = f"Lv {entry.level}   HP {entry.hp_range.format()}   AC {entry.ac_range.format()}"
+                meta_col = TEXT_SOFT if is_sel else TEXT_MUTED
+                meta_trunc = self._trunc_ascii(self.fonts.micro, meta_txt, max(60, row_rect.right - 8 - tx))
+                surface.blit(self.fonts.micro.render(meta_trunc, True, meta_col), (tx, row_rect.y + 24))
+
+                ry += step_h
+
+        # Left page scrollbar track & brass thumb
+        if self.bestiary_list_max_scroll > 0:
+            sb_x = left_page.right - 10
+            sb_track = pygame.Rect(sb_x, list_area.y, 5, list_area.height)
+            pygame.draw.rect(surface, (28, 24, 34), sb_track, border_radius=3)
+            thumb_h = max(24, int(sb_track.height * (vis_rows / max(1, len(filtered)))))
+            ratio = self.bestiary_list_scroll / max(1, self.bestiary_list_max_scroll)
+            thumb_y = sb_track.y + int((sb_track.height - thumb_h) * ratio)
+            pygame.draw.rect(surface, BORDER_GOLD, pygame.Rect(sb_x, thumb_y, 5, thumb_h), border_radius=3)
+
+        # Left page compact controls hint
+        hint_surf = self.fonts.micro.render("Up/Down or Wheel: Browse  |  C: Cry  |  Esc: Close", True, TEXT_MUTED)
+        surface.blit(hint_surf, (left_page.x + 10, left_page.bottom - 18))
+
+        # ---- RIGHT PAGE: Specimen Plate, Full Stat Ranges, & Enriched Lore ----
+        if selected is None:
+            self.bestiary_lore_rect = pygame.Rect(0, 0, 0, 0)
+            self.bestiary_lore_max_scroll = 0
+            return
+
+        rx = right_page.x + 16
+        rw = right_page.width - 32
+        cur_y = right_page.y + 14
+
+        # Top Plate + Identity Block
+        plate_size = 148 if right_page.height >= 480 else 120
+        plate_rect = pygame.Rect(rx, cur_y, plate_size, plate_size)
+        draw_stone_panel(surface, plate_rect, bg=(12, 10, 16), border=BLOOD_BRIGHT if selected.is_boss else BORDER_GOLD, ornate=False)
+
+        # Subtle torchlight / crimson aura behind specimen
+        glow = pygame.Surface(plate_rect.size, pygame.SRCALPHA)
+        g_col = (140, 26, 38) if selected.is_boss else ((94, 48, 160) if selected.quantum_energy else (112, 82, 42))
+        for rad, alp in ((plate_size // 2 - 4, 24), (plate_size // 3, 38), (plate_size // 5, 48)):
+            pygame.draw.circle(glow, (*g_col, alp), (plate_size // 2, plate_size // 2), max(6, rad))
+        surface.blit(glow, plate_rect.topleft)
+
+        big_spr = self.assets.get_monster_sprite(selected.id, size=144)
+        self._blit_fitted_sprite(surface, big_spr, plate_rect, pad=8)
+
+        # Identity column beside Specimen Plate
+        ix = plate_rect.right + 16
+        iw = max(160, right_page.right - 16 - ix)
+        iy = cur_y
+
+        name_col = BLOOD_BRIGHT if selected.is_boss else TEXT_GOLD
+        name_lines = wrap_text(selected.display_name, self.fonts.heading, iw)[:2]
+        for nl in name_lines:
+            draw_text_shadow(surface, self.fonts.heading, nl, name_col, (ix, iy))
+            iy += self.fonts.heading.get_height() + 1
+
+        rank_sub = f"Rank {selected.rank} of {len(all_entries)}   |   Challenge Level {selected.level}"
+        surface.blit(self.fonts.small_bold.render(rank_sub, True, TEXT_BONE), (ix, iy + 2))
+        iy += 21
+
+        # Pursuit Tier & Slain counter
+        kills = int(slain_counts.get(selected.id, 0))
+        pursuit_txt = self._trunc_ascii(self.fonts.small, f"Pursuit: {selected.pursuit_tier}", max(100, iw - 102))
+        surface.blit(self.fonts.small.render(pursuit_txt, True, TEXT_SOFT), (ix, iy + 2))
+
+        slain_lbl = f"Slain: {kills}"
+        slain_w = max(78, self.fonts.small_bold.size(slain_lbl)[0] + 18)
+        slain_rect = pygame.Rect(right_page.right - 16 - slain_w, iy, slain_w, 22)
+        pygame.draw.rect(surface, (52, 16, 22) if kills > 0 else (24, 21, 30), slain_rect, border_radius=4)
+        pygame.draw.rect(surface, BLOOD_BRIGHT if kills > 0 else BORDER_IRON, slain_rect, 1, border_radius=4)
+        sl_surf = self.fonts.small_bold.render(slain_lbl, True, (255, 206, 206) if kills > 0 else TEXT_MUTED)
+        surface.blit(sl_surf, (slain_rect.centerx - sl_surf.get_width() // 2, slain_rect.y + 3))
+        iy += 26
+
+        # Trait badges (Boss Role, Undead, Wyrd Caster, Paralyze, Poison, Necrotic, Multi-Attack)
+        if selected.traits:
+            bx = ix
+            by = iy
+            for tr in selected.traits:
+                tl = tr.lower()
+                if "boss" in tl or "sovereign" in tl or "terror" in tl:
+                    bg_t, bd_t, fg_t = (58, 18, 24), BLOOD_BRIGHT, TEXT_GOLD
+                elif "wyrd" in tl:
+                    bg_t, bd_t, fg_t = (34, 20, 56), QUANTUM_BRIGHT, QUANTUM_BRIGHT
+                elif "poison" in tl:
+                    bg_t, bd_t, fg_t = (20, 42, 22), POISON_GREEN, POISON_GREEN
+                elif "necrotic" in tl or "undead" in tl:
+                    bg_t, bd_t, fg_t = (38, 20, 48), NECRO_PURPLE, (226, 178, 246)
+                elif "paralyze" in tl:
+                    bg_t, bd_t, fg_t = (54, 34, 14), BORDER_GOLD, TEXT_GOLD
+                else:
+                    bg_t, bd_t, fg_t = (28, 25, 34), BORDER_IRON, TEXT_SOFT
+                tw_p = self.fonts.micro.size(tr)[0] + 12
+                if bx + tw_p > right_page.right - 16:
+                    bx = ix
+                    by += 21
+                    if by > plate_rect.bottom - 38:
+                        break
+                prect = pygame.Rect(bx, by, tw_p, 18)
+                pygame.draw.rect(surface, bg_t, prect, border_radius=3)
+                pygame.draw.rect(surface, bd_t, prect, 1, border_radius=3)
+                tsurf = self.fonts.micro.render(tr, True, fg_t)
+                surface.blit(tsurf, (prect.x + 6, prect.y + 2))
+                bx += tw_p + 5
+            iy = by + 23
+
+        # [C] Hear Encounter Cry button anchored cleanly near bottom of plate
+        cry_y = max(iy, plate_rect.bottom - 32)
+        cry_btn = UIButton(
+            pygame.Rect(ix, cry_y, min(206, iw), 30),
+            "bestiary_play_cry",
+            "Hear Encounter Cry",
+            hotkey="C",
+            accent=QUANTUM_BRIGHT if selected.quantum_energy else BORDER_GOLD,
+        )
+        self.buttons.append(cry_btn)
+        draw_button(surface, cry_btn, self.fonts, mouse_pos)
+
+        cur_y = max(plate_rect.bottom, cry_btn.rect.bottom) + 10
+        draw_divider(surface, rx, cur_y, rw, BORDER_IRON)
+        cur_y += 9
+
+        # ---- Stat Range Table (2 Crisp Rows of 6 Gothic Cells) ----
+        cell_gap = 6
+        cell_w = (rw - cell_gap * 5) // 6
+        cell_h = 39
+
+        row1_stats = [
+            ("HP", selected.hp_range.format(), BLOOD_BRIGHT),
+            ("AC", selected.ac_range.format(), TEXT_GOLD),
+            ("HIT DICE", selected.hit_dice_str, TEXT_BONE),
+            ("XP", str(selected.xp_award), EMERALD_OK),
+            ("GOLD (GP)", selected.gold_range.format(), TEXT_GOLD),
+            ("HIDE / ARM", selected.armor_name.title(), TEXT_SOFT),
+        ]
+        row2_stats = [
+            ("STR", selected.str_range.format(), TEXT_BONE),
+            ("DEX", selected.dex_range.format(), TEXT_BONE),
+            ("CON", selected.con_range.format(), TEXT_BONE),
+            ("INT", selected.int_range.format(), QUANTUM_BRIGHT if selected.quantum_energy else TEXT_BONE),
+            ("WIS", selected.wis_range.format(), TEXT_BONE),
+            ("CHA", selected.cha_range.format(), TEXT_BONE),
+        ]
+
+        for row_items in (row1_stats, row2_stats):
+            cx = rx
+            for col_idx, (lbl, val, vcol) in enumerate(row_items):
+                cw = (rx + rw - cx) if col_idx == 5 else cell_w
+                crect = pygame.Rect(cx, cur_y, cw, cell_h)
+                pygame.draw.rect(surface, PANEL_INNER, crect, border_radius=4)
+                pygame.draw.rect(surface, (52, 46, 54), crect, 1, border_radius=4)
+                lsurf = self.fonts.micro.render(lbl, True, TEXT_MUTED)
+                surface.blit(lsurf, (crect.centerx - lsurf.get_width() // 2, crect.y + 4))
+                vtxt = self._trunc_ascii(self.fonts.small_bold, val, cw - 8)
+                vsurf = self.fonts.small_bold.render(vtxt, True, vcol)
+                surface.blit(vsurf, (crect.centerx - vsurf.get_width() // 2, crect.y + 18))
+                cx += cw + cell_gap
+            cur_y += cell_h + 6
+
+        # Defenses Strip (Immunities / Resistances / Vulnerabilities)
+        def_parts: list[tuple[str, tuple[int, int, int]]] = []
+        if selected.immunities:
+            def_parts.append((f"Immune: {', '.join(selected.immunities)}", TEXT_GOLD))
+        if selected.resistances:
+            def_parts.append((f"Resist: {', '.join(selected.resistances)}", EMERALD_OK))
+        if selected.vulnerabilities:
+            def_parts.append((f"Vulnerable: {', '.join(selected.vulnerabilities)}", BLOOD_BRIGHT))
+        if def_parts:
+            dx = rx
+            for dtxt, dcol in def_parts:
+                avail_d = max(80, rx + rw - dx)
+                dsurf = self.fonts.small_bold.render(self._trunc_ascii(self.fonts.small_bold, dtxt, avail_d), True, dcol)
+                surface.blit(dsurf, (dx, cur_y + 1))
+                dx += dsurf.get_width() + 18
+                if dx > rx + rw - 60:
+                    break
+            cur_y += 21
+
+        cur_y += 3
+        # ---- Scrollable Lore & Fiend Folio Field Notes Pane ----
+        lore_box = pygame.Rect(rx, cur_y, rw, max(92, right_page.bottom - 12 - cur_y))
+        self.bestiary_lore_rect = lore_box
+        pygame.draw.rect(surface, PANEL_INNER, lore_box, border_radius=5)
+        pygame.draw.rect(surface, BORDER_IRON, lore_box, 1, border_radius=5)
+
+        text_w = lore_box.width - 28
+        lore_lines: list[tuple[str, tuple[int, int, int], bool]] = []
+
+        def _add_section(heading: str, body: str, head_col: tuple[int, int, int], body_col: tuple[int, int, int]) -> None:
+            if not body:
+                return
+            if lore_lines:
+                lore_lines.append(("", TEXT_SOFT, False))
+            lore_lines.append((heading, head_col, True))
+            for line in wrap_text(body, self.fonts.small, text_w):
+                lore_lines.append((line, body_col, False))
+
+        if selected.habitat:
+            lore_lines.append((f"HABITAT:  {selected.habitat}", TEXT_GOLD, True))
+        if len(selected.armor_name) > 13:
+            lore_lines.append((f"DEFENSE:  {selected.armor_name.title()}", TEXT_SOFT, False))
+        _add_section("CHRONICLE DESCRIPTION", selected.canon_lore, (226, 178, 112), TEXT_BONE)
+        _add_section("FIEND FOLIO ECOLOGY", selected.ecology, QUANTUM_BRIGHT, TEXT_SOFT)
+        _add_section("COMBAT & TACTICS", selected.tactics, BLOOD_BRIGHT, TEXT_SOFT)
+
+        line_h = self.fonts.small.get_height() + 4
+        vis_lore = max(1, (lore_box.height - 16) // line_h)
+        self.bestiary_lore_max_scroll = max(0, len(lore_lines) - vis_lore)
+        self.bestiary_lore_scroll = max(0, min(self.bestiary_lore_max_scroll, self.bestiary_lore_scroll))
+
+        prev_clip = surface.get_clip()
+        surface.set_clip(lore_box.inflate(-6, -6))
+        ly = lore_box.y + 8
+        for ltxt, lcol, is_hdr in lore_lines[self.bestiary_lore_scroll : self.bestiary_lore_scroll + vis_lore + 1]:
+            if ltxt:
+                fnt = self.fonts.small_bold if is_hdr else self.fonts.small
+                surface.blit(fnt.render(ltxt, True, lcol), (lore_box.x + 12, ly))
+            ly += line_h
+        surface.set_clip(prev_clip)
+
+        # Lore pane scrollbar if scrollable
+        if self.bestiary_lore_max_scroll > 0:
+            lsb_x = lore_box.right - 9
+            lsb_track = pygame.Rect(lsb_x, lore_box.y + 8, 4, lore_box.height - 16)
+            pygame.draw.rect(surface, (28, 24, 34), lsb_track, border_radius=2)
+            lthumb_h = max(20, int(lsb_track.height * (vis_lore / max(1, len(lore_lines)))))
+            lratio = self.bestiary_lore_scroll / max(1, self.bestiary_lore_max_scroll)
+            lthumb_y = lsb_track.y + int((lsb_track.height - lthumb_h) * lratio)
+            pygame.draw.rect(surface, BORDER_GOLD, pygame.Rect(lsb_x, lthumb_y, 4, lthumb_h), border_radius=2)
+
 

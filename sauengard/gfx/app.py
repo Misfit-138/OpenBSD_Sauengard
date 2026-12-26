@@ -267,6 +267,7 @@ class SauengardApp:
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
+        self.modals.bestiary_open = False
         self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
 
     def _consume_result(self, res: StepResult) -> None:
@@ -339,6 +340,7 @@ class SauengardApp:
             self.engine.mode == GameMode.EXPLORING
             and not self.modals.grimoire_open
             and not self.modals.system_menu_open
+            and not self.modals.bestiary_open
         )
         if not can_explore:
             self._pad_last_dir = None
@@ -389,6 +391,8 @@ class SauengardApp:
                 fullscreen=self.fullscreen,
                 mouse_pos=mouse_pos,
             )
+            if self.modals.bestiary_open:
+                self.modals.draw_bestiary(self.screen, self.engine, mouse_pos)
             pygame.display.flip()
             return
 
@@ -430,8 +434,10 @@ class SauengardApp:
             )
             self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
 
-        # Gameplay overlays anchor cleanly inside self.viewport so the right-hand Hero Sheet & Chronicle Log stay visible!
-        if self.modals.system_menu_open:
+        # Gameplay overlays anchor cleanly inside self.viewport so the Hero Sheet & Chronicle Log stay visible!
+        if self.modals.bestiary_open:
+            self.modals.draw_bestiary(self.screen, self.engine, mouse_pos)
+        elif self.modals.system_menu_open:
             self.modals.draw_system_menu(
                 self.screen,
                 self.viewport,
@@ -489,7 +495,12 @@ class SauengardApp:
 
         if ev.type == pygame.MOUSEWHEEL:
             mouse_pos = pygame.mouse.get_pos()
-            if self.engine.mode == GameMode.CUTSCENE:
+            if self.modals.bestiary_open:
+                if self.modals.bestiary_lore_rect.collidepoint(mouse_pos):
+                    self.modals.scroll_bestiary_lore(-ev.y * 2)
+                else:
+                    self.modals.scroll_bestiary_list(-ev.y * 3)
+            elif self.engine.mode == GameMode.CUTSCENE:
                 self._scroll_cutscene(-ev.y * 2)
             elif self.hud.log_rect.collidepoint(mouse_pos):
                 self.hud.scroll_log(ev.y * 3)
@@ -501,7 +512,7 @@ class SauengardApp:
 
         if ev.type == pygame.MOUSEMOTION:
             dragging = getattr(self.modals, "dragging_slider", None)
-            if dragging and self.modals.system_menu_open:
+            if dragging and self.modals.system_menu_open and not self.modals.bestiary_open:
                 val = self.modals.slider_value_for_x(dragging, ev.pos[0])
                 if dragging == "music":
                     self.audio.set_music_volume(val, persist=False)
@@ -558,7 +569,14 @@ class SauengardApp:
             self.modals.cutscene_reached_bottom = True
 
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
-        # 0. Check ESC Expedition Menu Music / SFX volume sliders first
+        # 0. When the full-screen Fiend Folio is open, only its own buttons are clickable
+        if self.modals.bestiary_open:
+            m_btn = self.modals.button_at(pos)
+            if m_btn is not None:
+                self._dispatch_button(m_btn.action_id)
+            return
+
+        # 0b. Check ESC Expedition Menu Music / SFX volume sliders first
         if self.modals.system_menu_open:
             hit = self.modals.slider_at(pos)
             if hit is not None:
@@ -703,6 +721,20 @@ class SauengardApp:
             self.renderer.snap_to_player(self.engine)
         elif action_id.startswith("prompt:"):
             self._consume_result(self.engine.respond(action_id.split(":", 1)[1]))
+        elif action_id == "open_bestiary":
+            self.path_queue.clear()
+            self._clear_held_movement()
+            self.modals.open_bestiary(self.engine)
+        elif action_id == "close_bestiary":
+            self.modals.bestiary_open = False
+        elif action_id.startswith("bestiary_filter:"):
+            self.modals.set_bestiary_filter(action_id.split(":", 1)[1], self.engine)
+        elif action_id.startswith("bestiary_select:"):
+            self.modals.select_bestiary_monster(action_id.split(":", 1)[1])
+        elif action_id == "bestiary_play_cry":
+            entry = self.modals.selected_bestiary_entry(self.engine)
+            if entry is not None:
+                self.audio.play_sfx(entry.encounter_sfx)
         elif action_id == "open_grimoire":
             self._clear_held_movement()
             self.modals.grimoire_open = True
@@ -733,6 +765,29 @@ class SauengardApp:
             self.toggle_fullscreen()
             return
 
+        # Illustrated Fiend Folio keyboard navigation (works cleanly from Title, Town, & ESC Menu!)
+        if self.modals.bestiary_open:
+            page_step = max(4, self.modals.bestiary_list_visible_rows - 1)
+            if ev.key == pygame.K_ESCAPE:
+                self.modals.bestiary_open = False
+            elif ev.key == pygame.K_m:
+                self.audio.toggle_mute()
+            elif ev.key in (pygame.K_UP, pygame.K_w):
+                self.modals.step_bestiary_selection(-1, self.engine)
+            elif ev.key in (pygame.K_DOWN, pygame.K_s):
+                self.modals.step_bestiary_selection(1, self.engine)
+            elif ev.key == pygame.K_PAGEUP:
+                self.modals.step_bestiary_selection(-page_step, self.engine)
+            elif ev.key == pygame.K_PAGEDOWN:
+                self.modals.step_bestiary_selection(page_step, self.engine)
+            elif ev.key == pygame.K_HOME:
+                self.modals.step_bestiary_selection(-9999, self.engine)
+            elif ev.key == pygame.K_END:
+                self.modals.step_bestiary_selection(9999, self.engine)
+            elif ev.key == pygame.K_c or (ev.unicode and ev.unicode.lower() == "c"):
+                self._dispatch_button("bestiary_play_cry")
+            return
+
         # Title screen character creation input (Hero Name + Male/Female + Default or Custom Stat Pool)
         if self.engine.mode == GameMode.TITLE:
             if ev.key == pygame.K_BACKSPACE:
@@ -759,6 +814,8 @@ class SauengardApp:
         if self.modals.system_menu_open:
             if ev.key == pygame.K_ESCAPE:
                 self.modals.system_menu_open = False
+            elif ev.unicode and ev.unicode.lower() == "b":
+                self._dispatch_button("open_bestiary")
             elif ev.unicode and ev.unicode.lower() == "s" and self._can_save_now():
                 self._dispatch_button("menu_save_title")
             elif ev.unicode and ev.unicode.lower() == "t":
@@ -839,6 +896,8 @@ class SauengardApp:
         if self.engine.mode == GameMode.TOWN:
             if ev.key == pygame.K_ESCAPE:
                 self._dispatch_button("toggle_system_menu")
+            elif ev.unicode and ev.unicode.lower() == "f":
+                self._dispatch_button("open_bestiary")
             elif ev.unicode and ev.unicode.lower() in ("d", "e", "t", "b", "c", "i", "s"):
                 self._dispatch_button(f"town:{ev.unicode.lower()}")
             return

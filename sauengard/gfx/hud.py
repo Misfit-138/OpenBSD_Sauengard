@@ -363,10 +363,15 @@ class GameHUD:
             s_surf = self.fonts.micro.render(stat, True, TEXT_GOLD if highlight else TEXT_SOFT)
             surface.blit(t_surf, (rx + 5, ry + 4))
             surface.blit(s_surf, (r.right - s_surf.get_width() - 5, ry + 4))
-            max_name_w = rw - t_surf.get_width() - s_surf.get_width() - 18
+            max_name_w = rw - t_surf.get_width() - s_surf.get_width() - 16
             disp = name
-            while len(disp) > 4 and self.fonts.micro.size(disp)[0] > max_name_w:
-                disp = disp[:-2] + "…"
+            if tag == "ARM" and " Armor" in disp:
+                disp = disp.replace(" Armor", "")
+            if self.fonts.micro.size(disp)[0] > max_name_w:
+                trimmed = disp
+                while len(trimmed) > 4 and self.fonts.micro.size(trimmed + "...")[0] > max_name_w:
+                    trimmed = trimmed[:-1].rstrip()
+                disp = trimmed + "..."
             n_surf = self.fonts.micro.render(disp, True, TEXT_BONE if highlight else TEXT_SOFT)
             surface.blit(n_surf, (rx + 5 + t_surf.get_width() + 5, ry + 4))
 
@@ -403,7 +408,7 @@ class GameHUD:
         if p.ring_of_reg.regenerate > 0:
             badges.append((f"REGEN +{p.ring_of_reg.regenerate}", EMERALD_OK))
         if p.ring_of_prot.protect > 0:
-            badges.append((f"RING +{p.ring_of_prot.protect}", QUANTUM_BRIGHT))
+            badges.append((f"PROT +{p.ring_of_prot.protect}", QUANTUM_BRIGHT))
 
         if badges:
             bx = x
@@ -565,7 +570,7 @@ class GameHUD:
             ]
         else:
             if engine.mode == GameMode.TOWN:
-                hint_txt = "Click a destination or press its hotkey (D / T / B / C / I / S)   •   M = Global Instant Mute"
+                hint_txt = "Click a destination or press its hotkey (D / T / B / C / I / F / S)   •   M = Global Instant Mute"
             elif engine.mode == GameMode.PROMPT:
                 hint_txt = "Click an option above or press its hotkey   •   M = Global Instant Mute"
             else:

@@ -206,7 +206,7 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
         assert app.modals.system_menu_open is True
         app.render_frame()
-        assert len(app.modals.buttons) == 5
+        assert len(app.modals.buttons) == 6
         for btn in app.modals.buttons:
             assert app.viewport.contains(btn.rect), f"Expedition Menu button {btn.action_id} obscured sidebar!"
         m_rect = app.modals.music_slider_rect

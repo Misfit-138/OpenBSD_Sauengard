@@ -585,6 +585,7 @@ class PlayerState:
     boss_hint_2_event: bool = False
     boss_hint_3_event: bool = False
     vanquished_foes: int = 0
+    slain_counts: dict[str, int] = field(default_factory=dict)
 
     # Allies (Bug 5 fixed: all 4 flags are independent, queried via active_allies())
     sikira_ally: bool = False
@@ -914,6 +915,7 @@ class PlayerState:
             "boss_hint_2_event": self.boss_hint_2_event,
             "boss_hint_3_event": self.boss_hint_3_event,
             "vanquished_foes": self.vanquished_foes,
+            "slain_counts": {str(k): int(v) for k, v in self.slain_counts.items()},
             "sikira_ally": self.sikira_ally,
             "torbron_ally": self.torbron_ally,
             "magnus_ally": self.magnus_ally,
@@ -928,6 +930,12 @@ class PlayerState:
         d = dict(raw)
         d.pop("save_version", None)
         d.setdefault("encountered_monsters", [])
+        raw_slain = d.get("slain_counts")
+        d["slain_counts"] = (
+            {str(k): int(v) for k, v in raw_slain.items()}
+            if isinstance(raw_slain, dict)
+            else {}
+        )
         for slot in (
             "wielded_weapon", "armor", "shield", "boots",
             "cloak", "ring_of_reg", "ring_of_prot",

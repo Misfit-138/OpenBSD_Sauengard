@@ -73,7 +73,7 @@ class ModalRenderer:
             "skin": "fair",
             "hair_style": "short",
             "hair_color": "raven",
-            "cloak_color": "crimson",
+            "cloak_color": "charcoal",
         }
         self.preview_gear_idx: int = 0
 
@@ -141,37 +141,53 @@ class ModalRenderer:
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
 
-        if self.appearance_step:
-            self._draw_appearance_panel(surface, w, h, mouse_pos)
-            return
-
-        box = pygame.Rect((w - 660) // 2, max(54, (h - 540) // 2), 660, 535)
+        box_h = 602
+        box = pygame.Rect((w - 660) // 2, max(44, (h - box_h) // 2), 660, box_h)
         draw_stone_panel(surface, box, bg=(18, 15, 22), border=BORDER_GOLD, ornate=True)
 
         title = self.fonts.title.render("S A U E N G A R D", True, TEXT_GOLD)
-        draw_text_shadow(surface, self.fonts.title, "S A U E N G A R D", TEXT_GOLD, (box.centerx - title.get_width() // 2, box.y + 22))
+        draw_text_shadow(surface, self.fonts.title, "S A U E N G A R D", TEXT_GOLD, (box.centerx - title.get_width() // 2, box.y + 20))
         sub = self.fonts.body.render("Grimdark 2.5D Spiritual Successor to Telengard", True, TEXT_MUTED)
-        surface.blit(sub, (box.centerx - sub.get_width() // 2, box.y + 64))
-        draw_divider(surface, box.x + 40, box.y + 92, box.width - 80)
+        surface.blit(sub, (box.centerx - sub.get_width() // 2, box.y + 62))
+        draw_divider(surface, box.x + 40, box.y + 88, box.width - 80)
 
-        y = box.y + 108
+        y = box.y + 102
         surface.blit(self.fonts.body_bold.render("Hero Name (3+ letters):", True, TEXT_BONE), (box.x + 36, y))
-        y += 26
+        y += 24
         inp_rect = pygame.Rect(box.x + 36, y, box.width - 72, 36)
         pygame.draw.rect(surface, PANEL_INNER, inp_rect, border_radius=4)
         pygame.draw.rect(surface, BORDER_GOLD, inp_rect, 2, border_radius=4)
         surface.blit(self.fonts.body_bold.render(self.name_input + "_", True, TEXT_GOLD), (inp_rect.x + 12, inp_rect.y + 8))
+        y += 46
+
+        # Simple Male / Female choice right on character creation (dungeon sprite evolves with armor, weapons & helms!)
+        cur_build = self.appearance.get("build", "warrior")
+        sex_gap = 12
+        sex_w = (box.width - 72 - sex_gap) // 2
+        for idx, (bid, blbl) in enumerate((("warrior", "Male"), ("valkyrie", "Female"))):
+            selected = (cur_build == bid)
+            sbtn = UIButton(
+                pygame.Rect(box.x + 36 + idx * (sex_w + sex_gap), y, sex_w, 36),
+                f"set_app:build:{bid}",
+                blbl,
+                accent=BLOOD_BRIGHT if selected else BORDER_IRON,
+            )
+            self.buttons.append(sbtn)
+            draw_button(surface, sbtn, self.fonts, mouse_pos)
+            if selected:
+                pygame.draw.rect(surface, TEXT_GOLD, sbtn.rect.inflate(-4, -4), 1, border_radius=3)
         y += 50
 
         if not self.custom_stats_mode:
             defs = engine.data.rules["starting_stats"]["defaults"]
             st_txt = f"Default Stats: STR {defs['strength']}  DEX {defs['dexterity']}  CON {defs['constitution']}  INT {defs['intelligence']}  WIS {defs['wisdom']}  CHA {defs['charisma']}"
             surface.blit(self.fonts.small.render(st_txt, True, TEXT_SOFT), (box.x + 36, y))
-            y += 26
+            y += 24
             start_btn = UIButton(
                 pygame.Rect(box.x + 36, y, 286, 40),
-                "goto_appearance_default",
-                "Customize Appearance ->",
+                "start_default",
+                "Begin Descent",
+                hotkey="Enter",
                 enabled=(len(self.name_input.strip()) >= 3),
                 accent=BLOOD_BRIGHT,
             )
@@ -184,235 +200,58 @@ class ModalRenderer:
             self.buttons.extend([start_btn, cust_btn])
             draw_button(surface, start_btn, self.fonts, mouse_pos)
             draw_button(surface, cust_btn, self.fonts, mouse_pos)
-            y += 58
+            y += 54
         else:
             next_idx = len(self.assigned_stats)
             if next_idx < len(self.stat_order):
                 cur_stat = self.stat_order[next_idx].upper()
                 surface.blit(self.fonts.body_bold.render(f"Assign value for {cur_stat}:", True, QUANTUM_BRIGHT), (box.x + 36, y))
-                y += 28
+                y += 26
                 bx = box.x + 36
                 for idx, val in enumerate(self.stat_pool):
-                    b = UIButton(pygame.Rect(bx, y, 68, 36), f"pick_stat:{idx}", str(val), accent=BORDER_GOLD)
+                    b = UIButton(pygame.Rect(bx, y, 68, 34), f"pick_stat:{idx}", str(val), accent=BORDER_GOLD)
                     self.buttons.append(b)
                     draw_button(surface, b, self.fonts, mouse_pos)
                     bx += 76
-                y += 46
+                y += 42
             else:
                 start_btn = UIButton(
                     pygame.Rect(box.x + 36, y, 326, 40),
-                    "goto_appearance_custom",
-                    "Customize Appearance ->",
+                    "start_custom",
+                    "Begin Descent",
+                    hotkey="Enter",
                     enabled=(len(self.name_input.strip()) >= 3),
                     accent=BLOOD_BRIGHT,
                 )
                 self.buttons.append(start_btn)
                 draw_button(surface, start_btn, self.fonts, mouse_pos)
-                y += 48
+                y += 46
 
             assigned_str = "   ".join(f"{k[:3].upper()} {v}" for k, v in self.assigned_stats.items())
             if assigned_str:
                 surface.blit(self.fonts.small_bold.render(assigned_str, True, TEXT_GOLD), (box.x + 36, y))
-                y += 24
-            rst_btn = UIButton(pygame.Rect(box.x + 36, y, 185, 32), "toggle_custom_stats", "Reset / Use Defaults")
+                y += 22
+            rst_btn = UIButton(pygame.Rect(box.x + 36, y, 185, 30), "toggle_custom_stats", "Reset / Use Defaults")
             self.buttons.append(rst_btn)
             draw_button(surface, rst_btn, self.fonts, mouse_pos)
-            y += 44
+            y += 40
 
         draw_divider(surface, box.x + 36, y, box.width - 72)
-        y += 14
+        y += 12
         surface.blit(self.fonts.body_bold.render("Load Saved Expedition:", True, TEXT_GOLD), (box.x + 36, y))
-        y += 28
+        y += 26
         saves = list_saves(save_dir=engine.save_dir)[:4]
         if not saves:
             surface.blit(self.fonts.small.render("No saved characters found yet.", True, TEXT_MUTED), (box.x + 36, y))
         else:
             for s in saves:
+                if y + 34 > box.bottom - 10:
+                    break
                 lbl = f"{s['name']}  •  Level {s['level']}  •  Depth {s['dungeon_level']}  •  {s['gold']} GP"
                 b = UIButton(pygame.Rect(box.x + 36, y, box.width - 72, 34), f"load_save:{s['path']}", lbl)
                 self.buttons.append(b)
                 draw_button(surface, b, self.fonts, mouse_pos)
-                y += 40
-
-    def _draw_appearance_panel(
-        self,
-        surface: pygame.Surface,
-        w: int,
-        h: int,
-        mouse_pos: tuple[int, int],
-    ) -> None:
-        """Step 2 of Character Creation: Simple Male/Female 3D hero selection & live gear preview."""
-        from sauengard.gfx.paperdoll import (
-            APPEARANCE_OPTIONS,
-            FEMALE_PRESETS,
-            MALE_PRESETS,
-            render_player_paperdoll,
-        )
-
-        box_w = min(840, w - 48)
-        box_h = min(540, h - 96)
-        box = pygame.Rect((w - box_w) // 2, max(56, (h - box_h) // 2), box_w, box_h)
-        draw_stone_panel(surface, box, bg=(18, 15, 22), border=BORDER_GOLD, ornate=True)
-
-        hdr = f"FORGE YOUR HERO  —  {self.name_input.strip()}"
-        t_w = self.fonts.title.size(hdr)[0]
-        draw_text_shadow(surface, self.fonts.title, hdr, TEXT_GOLD, (box.centerx - t_w // 2, box.y + 18))
-        sub = self.fonts.small.render(
-            "Your 3D dungeon sprite updates live as you equip Leather Armor, Scale, Full Plate, Axes, Greatswords & Shields.",
-            True,
-            TEXT_SOFT,
-        )
-        surface.blit(sub, (box.centerx - sub.get_width() // 2, box.y + 60))
-        draw_divider(surface, box.x + 28, box.y + 86, box.width - 56, BORDER_GOLD)
-
-        # Left Showcase Pedestal: Live Pre-Rendered 3D Map Sprite ONLY (portraits appear in-game beside your name)
-        ped_w = 266
-        ped_rect = pygame.Rect(box.x + 28, box.y + 102, ped_w, box.height - 184)
-        draw_stone_panel(surface, ped_rect, bg=PANEL_INNER, border=BORDER_IRON)
-
-        preview_loadouts = (
-            ("Starting: Padded + Short Sword", "PaddedArmor", "ShortSword", "NoShield", "LeatherBoots", "CanvasCloak"),
-            ("Mercenary: Leather + Broad Sword", "LeatherArmor", "BroadSword", "Buckler", "LeatherBoots", "CanvasCloak"),
-            ("Raider: Studded + Short Axe", "StuddedLeatherArmor", "ShortAxe", "Buckler", "LeatherBoots", "CanvasCloak"),
-            ("Veteran: Scale + Battle Axe", "ScaleMail", "BattleAxe", "KiteShield", "ElvenBoots", "ElvenCloak"),
-            ("Legend: Full Plate + Quantum", "FullPlate", "QuantumSword", "QuantumTowerShield", "AncestralFootsteps", "CanvasCloak"),
-        )
-        plbl, p_arm, p_wpn, p_shd, p_bts, p_clk = preview_loadouts[self.preview_gear_idx % len(preview_loadouts)]
-
-        stage = pygame.Rect(ped_rect.centerx - 94, ped_rect.y + 20, 188, 188)
-        fl_tile = self.assets.get_floor_tile("catacombs", tx=0, ty=0)
-        for gy in range(0, stage.height, fl_tile.get_height()):
-            for gx in range(0, stage.width, fl_tile.get_width()):
-                surface.blit(
-                    fl_tile,
-                    (stage.x + gx, stage.y + gy),
-                    pygame.Rect(0, 0, min(fl_tile.get_width(), stage.width - gx), min(fl_tile.get_height(), stage.height - gy)),
-                )
-        glow = pygame.Surface(stage.size, pygame.SRCALPHA)
-        pygame.draw.circle(glow, (255, 165, 80, 46), (stage.width // 2, stage.height // 2 + 6), 82)
-        surface.blit(glow, stage.topleft)
-        pygame.draw.rect(surface, BORDER_GOLD, stage, 2)
-
-        hero_preview = render_player_paperdoll(
-            self.appearance,
-            armor_id=p_arm,
-            weapon_id=p_wpn,
-            shield_id=p_shd,
-            boots_id=p_bts,
-            cloak_id=p_clk,
-            size=178,
-            root=self.assets.root,
-        )
-        surface.blit(hero_preview, (stage.centerx - 89, stage.centery - 89))
-
-        gl_surf = self.fonts.small_bold.render(plbl, True, TEXT_GOLD)
-        surface.blit(gl_surf, (ped_rect.centerx - gl_surf.get_width() // 2, stage.bottom + 14))
-
-        cyc_btn = UIButton(
-            pygame.Rect(ped_rect.x + 16, stage.bottom + 44, ped_rect.width - 32, 36),
-            "cycle_preview_gear",
-            "Preview Armor / Weapons",
-            accent=QUANTUM_BRIGHT,
-        )
-        self.buttons.append(cyc_btn)
-        draw_button(surface, cyc_btn, self.fonts, mouse_pos)
-
-        note_surf = self.fonts.micro.render("(Starts in Padded Armor)", True, TEXT_MUTED)
-        surface.blit(note_surf, (ped_rect.centerx - note_surf.get_width() // 2, cyc_btn.rect.bottom + 12))
-
-        # Right Column: Simple, Rock-Solid Choices (Male/Female -> Hooded or 3 Females -> Trim)
-        rx = ped_rect.right + 24
-        rw = box.right - rx - 28
-        ry = box.y + 114
-
-        # 1. Male or Female
-        surface.blit(self.fonts.small_bold.render("Sex", True, TEXT_GOLD), (rx, ry))
-        ry += 24
-        cur_build = self.appearance.get("build", "warrior")
-        sex_opts = APPEARANCE_OPTIONS["build"]
-        s_gap = 12
-        s_bw = (rw - s_gap) // 2
-        for idx, (bid, blbl) in enumerate(sex_opts):
-            selected = (cur_build == bid)
-            btn = UIButton(
-                pygame.Rect(rx + idx * (s_bw + s_gap), ry, s_bw, 40),
-                f"set_app:build:{bid}",
-                blbl,
-                accent=BLOOD_BRIGHT if selected else BORDER_IRON,
-            )
-            self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
-            if selected:
-                pygame.draw.rect(surface, TEXT_GOLD, btn.rect.inflate(-4, -4), 1, border_radius=3)
-        ry += 64
-
-        # 2. Contextual Appearance Preset (Male: No Hood / Hooded | Female: 3 Hair Colors)
-        if cur_build == "valkyrie":
-            heading = "Hair"
-            presets = FEMALE_PRESETS
-            default_pid = "valkyrie_raven"
-        else:
-            heading = "Hood"
-            presets = MALE_PRESETS
-            default_pid = "warrior_grim"
-
-        surface.blit(self.fonts.small_bold.render(heading, True, TEXT_GOLD), (rx, ry))
-        ry += 24
-        cur_port = self.appearance.get("portrait", default_pid)
-        p_gap = 10
-        p_bw = (rw - p_gap * (len(presets) - 1)) // len(presets)
-        for idx, (pid, plbl) in enumerate(presets):
-            selected = (cur_port == pid)
-            btn = UIButton(
-                pygame.Rect(rx + idx * (p_bw + p_gap), ry, p_bw, 40),
-                f"set_app:portrait:{pid}",
-                plbl,
-                accent=BLOOD_BRIGHT if selected else BORDER_IRON,
-            )
-            self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
-            if selected:
-                pygame.draw.rect(surface, TEXT_GOLD, btn.rect.inflate(-4, -4), 1, border_radius=3)
-        ry += 68
-
-        # 3. Tunic & Hood Trim Accent
-        surface.blit(self.fonts.small_bold.render("Tunic & Hood Trim", True, TEXT_GOLD), (rx, ry))
-        ry += 24
-        t_opts = APPEARANCE_OPTIONS["cloak_color"]
-        t_gap = 8
-        t_bw = (rw - t_gap * (len(t_opts) - 1)) // len(t_opts)
-        cur_cloak = self.appearance.get("cloak_color", "crimson")
-        for idx, (cid, clbl) in enumerate(t_opts):
-            selected = (cur_cloak == cid)
-            btn = UIButton(
-                pygame.Rect(rx + idx * (t_bw + t_gap), ry, t_bw, 36),
-                f"set_app:cloak_color:{cid}",
-                clbl,
-                accent=BLOOD_BRIGHT if selected else BORDER_IRON,
-            )
-            self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
-            if selected:
-                pygame.draw.rect(surface, TEXT_GOLD, btn.rect.inflate(-4, -4), 1, border_radius=3)
-
-        # Bottom Navigation Bar
-        draw_divider(surface, box.x + 28, box.bottom - 70, box.width - 56, BORDER_IRON)
-        back_btn = UIButton(
-            pygame.Rect(box.x + 28, box.bottom - 56, 190, 42),
-            "back_to_stats",
-            "<- Back to Stats",
-            accent=BORDER_IRON,
-        )
-        go_btn = UIButton(
-            pygame.Rect(box.right - 344, box.bottom - 56, 316, 42),
-            "confirm_new_hero",
-            "Begin Descent into Sauengard",
-            hotkey="Enter",
-            accent=BLOOD_BRIGHT,
-        )
-        self.buttons.extend([back_btn, go_btn])
-        draw_button(surface, back_btn, self.fonts, mouse_pos)
-        draw_button(surface, go_btn, self.fonts, mouse_pos)
+                y += 38
 
     # -----------------------------------------------------------------------
     # 2. Town of Fieldenberg Hub
@@ -981,12 +820,12 @@ class ModalRenderer:
             ("toggle_fullscreen", fs_lbl, "F11", True, BORDER_IRON),
             (
                 "menu_save_title",
-                "Save & Return to Title" if can_save else "Save & Return to Title (Unavailable)",
+                "Save & Return to Title Screen" if can_save else "Save & Return to Title Screen (Unavailable)",
                 "S",
                 can_save,
                 (110, 185, 220),
             ),
-            ("return_title", "Return to Title (Without Saving)", "T", True, BORDER_IRON),
+            ("return_title", "Return to Title Screen (Without Saving)", "T", True, BORDER_IRON),
             (
                 "menu_save_quit" if can_save else "quit_app",
                 "Save & Quit Sauengard" if can_save else "Quit Sauengard (Without Saving)",

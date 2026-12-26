@@ -193,16 +193,28 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert list(tmp_path.glob("*.json")), "Save & Return to Title should persist a JSON save file"
         app.render_frame()
 
-        # 11. End screen hotkeys: R returns to Title, Q quits Sauengard cleanly
+        # 11. End screen hotkeys: R returns to Title Screen, Q quits Sauengard cleanly
         engine.mode = GameMode.GAME_OVER
         app.render_frame()
+        ret_btn = next(b for b in app.modals.buttons if b.action_id == "return_title")
+        assert ret_btn.label == "Return to Title Screen"
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_r, mod=0, unicode="r"))
         assert engine.mode == GameMode.TITLE
+        app.render_frame()
+        title_ids = {b.action_id for b in app.modals.buttons}
+        assert "set_app:build:warrior" in title_ids and "set_app:build:valkyrie" in title_ids
+        assert "start_default" in title_ids
+
+        # Verify metallic shield_block SFX is wired and valid
+        from sauengard.gfx.audio import _is_valid_audio_file
+        assert _is_valid_audio_file(app.audio._resolve_track_path("shield_block"))
+
         engine.mode = GameMode.VICTORY
         app.render_frame()
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_q, mod=0, unicode="q"))
         assert app.running is False
     finally:
         pygame.quit()
+
 
 

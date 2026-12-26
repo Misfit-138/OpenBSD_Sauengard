@@ -141,14 +141,15 @@ def _resolve_armor_layers(
     if "fullplate" in al:
         return ("plate_cuirass", "plate_greaves", "plate_gauntlets", None)
     if "halfplate" in al:
-        return ("plate_cuirass", "chain_greaves", "leather_gloves", (222, 224, 232))
+        return ("plate_cuirass", "chain_greaves", "leather_gloves", (214, 218, 228))
     if "scale" in al:
         return ("chain_cuirass", "chain_greaves", "chain_gloves", None)
     if "studded" in al:
         return ("leather_chest", "leather_pants", "chain_gloves", (188, 174, 168))
     if "leather" in al:
         return ("leather_chest", "leather_pants", "leather_gloves", None)
-    tint = (176, 214, 186) if is_elven_cloak else _CLOTH_TINTS.get(cloak_color, (218, 206, 198))
+    # Starting Padded Armor: weathered grimdark quilted gambeson (subtle forest hue if wearing Elven Cloak)
+    tint = (168, 198, 174) if is_elven_cloak else _CLOTH_TINTS.get(cloak_color, (194, 178, 168))
     return ("cloth_shirt", "cloth_pants", "cloth_gloves", tint)
 
 
@@ -213,20 +214,35 @@ def _resolve_head_layer(
     cloak_color: str,
     armor_id: str,
     is_elven_cloak: bool,
+    helm_id: str = "",
 ) -> tuple[str, tuple[int, int, int] | None]:
-    """Choose the authentic Flare 3D head/hood/helm layer — NEVER tinting skin pixels!"""
+    """Choose the authentic Flare 3D head/helm/hood layer — placing helms on the head as armor upgrades!"""
+    hl = (helm_id or "").lower()
+    if hl and hl not in ("nohelm", "none"):
+        if "coif" in hl or "chain" in hl or "mail" in hl:
+            return ("chain_coif", None)
+        if "hood" in hl or "leather" in hl:
+            return ("leather_hood", None)
+        return ("plate_helm", None)
+
     al = armor_id.lower()
+    # Heavy armor tiers visibly place an authentic steel/mail helm on the hero's head!
+    if "fullplate" in al:
+        return ("plate_helm", None)
+    if "halfplate" in al:
+        return ("plate_helm", (198, 204, 218))
+    if "scale" in al:
+        return ("chain_coif", None)
+
     if is_elven_cloak:
         return ("leather_hood", (134, 158, 140))
-    if "fullplate" in al and hair_style != "hooded":
-        return ("plate_helm", None)
+
     if gender == "female":
         if portrait_id == "valkyrie_auburn" or hair_color == "blood":
             return ("head_long_auburn", None)
         if portrait_id == "valkyrie_blonde" or hair_color in ("blonde", "bone"):
             return ("head_long_blonde", None)
         return ("head_long_raven", None)
-    # Male: Hooded or Short Hair (no bald head!)
     if portrait_id == "warrior_hooded" or hair_style == "hooded":
         return ("leather_hood", _CLOTH_TINTS.get(cloak_color))
     return ("head_short", None)
@@ -240,6 +256,7 @@ def render_player_paperdoll(
     shield_id: str = "NoShield",
     boots_id: str = "LeatherBoots",
     cloak_id: str = "CanvasCloak",
+    helm_id: str = "",
     size: int = 56,
     flip_x: bool = False,
     root: Path | None = None,
@@ -266,7 +283,7 @@ def render_player_paperdoll(
     chest_name, legs_name, hands_name, armor_tint = _resolve_armor_layers(armor_id, cloak_color, is_elven_cloak)
     wpn_name, wpn_tint, wpn_glow = _resolve_weapon_layer(weapon_id)
     head_name, head_tint = _resolve_head_layer(
-        gender, portrait_id, hair_style, hair_color, cloak_color, armor_id, is_elven_cloak
+        gender, portrait_id, hair_style, hair_color, cloak_color, armor_id, is_elven_cloak, helm_id=helm_id
     )
     shd_name, shd_tint, shd_glow = _resolve_shield_layer(shield_id)
 

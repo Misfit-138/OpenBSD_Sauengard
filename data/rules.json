@@ -126,6 +126,7 @@
     "sword_hit": "assets/sfx/sword_hit.ogg",
     "sword_crit": "assets/sfx/sword_crit.ogg",
     "sword_miss": "assets/sfx/sword_miss.ogg",
+    "shield_block": "assets/sfx/shield_block.ogg",
     "monster_hit": "assets/sfx/monster_hit.ogg",
     "victory_stinger": "assets/sfx/victory_stinger.ogg",
     "chest_open": "assets/sfx/chest_open.ogg",

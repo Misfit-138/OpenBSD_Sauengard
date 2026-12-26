@@ -542,9 +542,9 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
     atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)
     roll = rng.d20()
     if roll == 1:
-        events.append(AudioEvent("sfx", "sword_miss", loop=False))
+        events.append(AudioEvent("sfx", "shield_block", loop=False))
         events.append(LogEvent(f"The {monster.display_name} lunges awkwardly (nat 1) and you easily block.", "combat"))
-        events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "BLOCKED"))
+        events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), "BLOCKED"))
         return events
 
     total = roll + monster.dexterity_modifier + monster.to_hit_bonus + monster.evil_bonus
@@ -565,12 +565,18 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
             events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
             events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}"))
         else:
-            events.append(AudioEvent("sfx", "sword_hit", loop=False))
+            events.append(AudioEvent("sfx", "shield_block", loop=False))
             events.append(LogEvent(f"The {monster.display_name} strikes, but your armor absorbs the blow!", "combat"))
+            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), "BLOCKED"))
     else:
-        events.append(AudioEvent("sfx", "sword_miss", loop=False))
-        events.append(LogEvent(f"The {monster.display_name} misses you ({total} vs AC {player.armor_class}).", "combat"))
-        events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "MISS"))
+        if total >= 10:
+            events.append(AudioEvent("sfx", "shield_block", loop=False))
+            events.append(LogEvent(f"You block the {monster.display_name}'s blow ({total} vs AC {player.armor_class})!", "combat"))
+            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), "BLOCKED"))
+        else:
+            events.append(AudioEvent("sfx", "sword_miss", loop=False))
+            events.append(LogEvent(f"The {monster.display_name} misses you ({total} vs AC {player.armor_class}).", "combat"))
+            events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "MISS"))
     return events
 
 

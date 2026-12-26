@@ -360,16 +360,17 @@ class AssetManager:
 
         elif prop_id == "shadow_unknown":
             # Soft, natural cast-shadow darkness hanging over a section of the floor texture
-            # (organic feathered dark blotch — lets stone texture faintly breathe underneath, zero igloo/arch outline!)
+            # (pronounced ominous floor-shadow blotch — lets stone faintly breathe at edges, zero igloo/arch outline!)
             offsets = (
-                (0, 2, 23, 18, 44),
-                (-2, 1, 19, 15, 62),
-                (3, 3, 17, 13, 68),
-                (-1, 2, 14, 11, 88),
-                (1, 3, 10, 8, 96),
+                (0, 2, 25, 20, 68),
+                (-2, 1, 21, 17, 94),
+                (3, 3, 19, 15, 106),
+                (-1, 2, 15, 12, 134),
+                (1, 3, 11, 9, 158),
+                (0, 2, 7, 6, 176),
             )
             for ox, oy, rx, ry, alpha in offsets:
-                pygame.draw.ellipse(surf, (3, 2, 5, alpha), (cx + ox - rx, cy + oy - ry, rx * 2, ry * 2))
+                pygame.draw.ellipse(surf, (2, 1, 4, alpha), (cx + ox - rx, cy + oy - ry, rx * 2, ry * 2))
 
         elif prop_id in ("encounter_deaf_one_1", "encounter_deaf_one_2", "encounter_sikira", "encounter_the_party"):
             # Distinct eerie pale-silver mist lantern sigil for friendly/mysterious NPCs (never looks like a monster!)

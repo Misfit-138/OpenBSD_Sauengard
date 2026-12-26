@@ -292,8 +292,8 @@ class SauengardApp:
             s_surf = self.fonts.body.render(stat_txt, True, TEXT_BONE)
             self.screen.blit(s_surf, (box.centerx - s_surf.get_width() // 2, box.y + 104))
 
-        b1 = UIButton(pygame.Rect(box.centerx - 135, box.y + 170, 270, 42), "return_title", "Return to Title", hotkey="R", accent=BORDER_GOLD)
-        b2 = UIButton(pygame.Rect(box.centerx - 135, box.y + 226, 270, 42), "quit_app", "Quit Sauengard", hotkey="Q", accent=BLOOD_BRIGHT)
+        b1 = UIButton(pygame.Rect(box.centerx - 155, box.y + 170, 310, 42), "return_title", "Return to Title Screen", hotkey="R", accent=BORDER_GOLD)
+        b2 = UIButton(pygame.Rect(box.centerx - 155, box.y + 226, 310, 42), "quit_app", "Quit Sauengard", hotkey="Q", accent=BLOOD_BRIGHT)
         self.modals.buttons.extend([b1, b2])
         draw_button(self.screen, b1, self.fonts, mouse_pos)
         draw_button(self.screen, b2, self.fonts, mouse_pos)
@@ -441,61 +441,38 @@ class SauengardApp:
                 self.modals.assigned_stats[stat_name] = val
         elif action_id == "goto_appearance_default":
             if len(self.modals.name_input.strip()) >= 3:
-                self.modals.use_custom_stats_for_start = False
-                self.modals.appearance_step = True
+                self._dispatch_button("start_default")
         elif action_id == "goto_appearance_custom":
             if len(self.modals.name_input.strip()) >= 3 and len(self.modals.assigned_stats) == 6:
-                self.modals.use_custom_stats_for_start = True
-                self.modals.appearance_step = True
-        elif action_id == "back_to_stats":
-            self.modals.appearance_step = False
-        elif action_id == "cycle_preview_gear":
-            self.modals.preview_gear_idx += 1
+                self._dispatch_button("start_custom")
         elif action_id.startswith("set_app:"):
             _, fkey, fval = action_id.split(":", 2)
             self.modals.appearance[fkey] = fval
             if fkey == "build":
                 if fval == "valkyrie":
-                    if not self.modals.appearance.get("portrait", "").startswith("valkyrie_"):
-                        self.modals.appearance["portrait"] = "valkyrie_raven"
-                        self.modals.appearance["hair_style"] = "long"
-                        self.modals.appearance["hair_color"] = "raven"
+                    self.modals.appearance["portrait"] = "valkyrie_raven"
+                    self.modals.appearance["hair_style"] = "long"
+                    self.modals.appearance["hair_color"] = "raven"
+                    self.modals.appearance["cloak_color"] = "crimson"
                 else:
-                    if not self.modals.appearance.get("portrait", "").startswith("warrior_"):
-                        self.modals.appearance["portrait"] = "warrior_grim"
-                        self.modals.appearance["hair_style"] = "short"
-                        self.modals.appearance["hair_color"] = "raven"
-            elif fkey == "portrait":
-                from sauengard.gfx.paperdoll import HERO_PORTRAITS
-
-                meta = HERO_PORTRAITS.get(fval)
-                if meta is not None:
-                    _, p_build, p_style, p_color, _ = meta
-                    self.modals.appearance["build"] = p_build
-                    self.modals.appearance["hair_style"] = p_style
-                    self.modals.appearance["hair_color"] = p_color
-        elif action_id == "confirm_new_hero":
-            stats_arg = dict(self.modals.assigned_stats) if self.modals.use_custom_stats_for_start else None
-            res = self.engine.new_game(
-                self.modals.name_input,
-                stats=stats_arg,
-                appearance=dict(self.modals.appearance),
-            )
-            self.modals.appearance_step = False
-            self._consume_result(res)
-            self.renderer.snap_to_player(self.engine)
+                    self.modals.appearance["portrait"] = "warrior_grim"
+                    self.modals.appearance["hair_style"] = "short"
+                    self.modals.appearance["hair_color"] = "raven"
+                    self.modals.appearance["cloak_color"] = "charcoal"
         elif action_id == "start_default":
-            res = self.engine.new_game(self.modals.name_input, appearance=dict(self.modals.appearance))
-            self._consume_result(res)
-            self.renderer.snap_to_player(self.engine)
+            if len(self.modals.name_input.strip()) >= 3:
+                res = self.engine.new_game(self.modals.name_input, appearance=dict(self.modals.appearance))
+                self._consume_result(res)
+                self.renderer.snap_to_player(self.engine)
         elif action_id == "start_custom":
-            res = self.engine.new_game(
-                self.modals.name_input,
-                stats=dict(self.modals.assigned_stats),
-                appearance=dict(self.modals.appearance),
-            )
-            self._consume_result(res)
-            self.renderer.snap_to_player(self.engine)
+            if len(self.modals.name_input.strip()) >= 3 and len(self.modals.assigned_stats) == 6:
+                res = self.engine.new_game(
+                    self.modals.name_input,
+                    stats=dict(self.modals.assigned_stats),
+                    appearance=dict(self.modals.appearance),
+                )
+                self._consume_result(res)
+                self.renderer.snap_to_player(self.engine)
         elif action_id.startswith("load_save:"):
             path = Path(action_id.split(":", 1)[1])
             res = self.engine.load_saved_game(path)
@@ -546,23 +523,15 @@ class SauengardApp:
             self.toggle_fullscreen()
             return
 
-        # Title screen & Appearance Customization input
+        # Title screen character creation input (Hero Name + Male/Female + Default or Custom Stat Pool)
         if self.engine.mode == GameMode.TITLE:
-            if self.modals.appearance_step:
-                if ev.key == pygame.K_ESCAPE:
-                    self._dispatch_button("back_to_stats")
-                elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                    self._dispatch_button("confirm_new_hero")
-                elif ev.key == pygame.K_m:
-                    self.audio.toggle_mute()
-                return
             if ev.key == pygame.K_BACKSPACE:
                 self.modals.name_input = self.modals.name_input[:-1]
             elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and len(self.modals.name_input.strip()) >= 3:
                 if not self.modals.custom_stats_mode:
-                    self._dispatch_button("goto_appearance_default")
+                    self._dispatch_button("start_default")
                 elif len(self.modals.assigned_stats) == 6:
-                    self._dispatch_button("goto_appearance_custom")
+                    self._dispatch_button("start_custom")
             elif ev.unicode and ev.unicode.isprintable() and len(self.modals.name_input) < 20:
                 self.modals.name_input += ev.unicode
             return

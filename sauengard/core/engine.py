@@ -3534,7 +3534,7 @@ class GameEngine:
                         drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["regular_loot_dc"]))
                         after_events.extend(self._process_loot_items(drops, announce_auto=True))
                 if bonus_chest:
-                    hoard_msg = "The slain guardian was hoarding a chest in this chamber!"
+                    hoard_msg = "The slain guardian was hoarding a chest!"
                     after_events.append(LogEvent(hoard_msg, "loot"))
                     after_events.extend(self._open_treasure_chest(quantum=False, header_note=hoard_msg))
 

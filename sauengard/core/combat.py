@@ -335,9 +335,15 @@ def player_melee(
             events.append(CombatFxEvent("damage", "monster", dmg, (235, 110, 80), f"-{dmg}"))
             return dmg, events
 
-    events.append(AudioEvent("sfx", "sword_miss", loop=False))
-    events.append(LogEvent(f"Your strike misses the {monster.display_name} ({total} vs AC {monster.armor_class}).", "combat"))
-    events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS"))
+    if total >= 10:
+        def_sfx, def_msg, def_lbl = pick_monster_defense_feedback(monster, total=total)
+        events.append(AudioEvent("sfx", def_sfx, loop=False))
+        events.append(LogEvent(def_msg, "combat"))
+        events.append(CombatFxEvent("miss", "monster", 0, (195, 208, 225), def_lbl))
+    else:
+        events.append(AudioEvent("sfx", "sword_miss", loop=False))
+        events.append(LogEvent(f"Your strike misses the {monster.display_name} ({total} vs AC {monster.armor_class}).", "combat"))
+        events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS"))
     return 0, events
 
 
@@ -537,14 +543,133 @@ def pick_monster_encounter_sfx(monster: MonsterInstance) -> str:
     return "enc_cultist"
 
 
+def pick_player_defense_feedback(
+    player: PlayerState,
+    monster_name: str,
+    *,
+    total: int,
+    absorbed: bool = False,
+    nat1: bool = False,
+) -> tuple[str, str, str]:
+    """Select material-accurate SFX, prose, and floating label for the player's equipped gear.
+
+    Differentiates wooden Buckler vs steel Kite/Tower Shield vs weapon parry (no shield)
+    vs Padded / Leather / Studded / Scale / Half-Plate / Full-Plate armor deflections.
+    """
+    ac = player.armor_class
+    shield_id = (player.shield.id or "").lower()
+    shield_name = player.shield.name
+    has_shield = player.shield.ac > 0 and "noshield" not in shield_id and shield_name != "No Shield"
+    is_wood_shield = has_shield and ("buckler" in shield_id or "buckler" in shield_name.lower())
+
+    armor_id = (player.armor.id or "").lower()
+    armor_name = player.armor.name
+    is_metal_armor = any(k in armor_id for k in ("scale", "halfplate", "fullplate", "plate", "chain"))
+    is_leather_armor = (not is_metal_armor) and any(k in armor_id for k in ("leather", "studded"))
+
+    weapon_name = player.wielded_weapon.name
+
+    # 1. Blow hit AC, but armor absorbed 0-damage impact
+    if absorbed:
+        if is_metal_armor:
+            return ("armor_metal", f"The {monster_name} strikes, but your {armor_name} deflects the blow!", "DEFLECTED")
+        if is_leather_armor:
+            return ("armor_leather", f"The {monster_name} strikes, but your {armor_name} absorbs the blow!", "ABSORBED")
+        return ("armor_padded", f"The {monster_name} strikes, but your {armor_name} cushions the blow!", "ABSORBED")
+
+    # 2. Monster rolled a natural 1 awkward lunge -> active block/parry with shield or weapon
+    if nat1:
+        if is_wood_shield:
+            return ("block_shield_wood", f"The {monster_name} lunges awkwardly (nat 1) and you turn it aside with your {shield_name}.", "BLOCKED")
+        if has_shield:
+            return ("block_shield_metal", f"The {monster_name} lunges awkwardly (nat 1) and you block cleanly with your {shield_name}.", "BLOCKED")
+        return ("block_sword", f"The {monster_name} lunges awkwardly (nat 1) and you parry easily with your {weapon_name}.", "PARRIED")
+
+    # 3. On-target swing (10 <= total < AC) stopped by shield band, armor band, or weapon parry
+    if has_shield and total >= (ac - player.shield.ac):
+        if is_wood_shield:
+            return ("block_shield_wood", f"You block the {monster_name}'s blow with your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
+        return ("block_shield_metal", f"The {monster_name}'s strike clangs off your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
+
+    if (is_metal_armor or is_leather_armor) and total >= (10 + max(0, player.dexterity_modifier)):
+        if is_metal_armor:
+            return ("armor_metal", f"The {monster_name}'s strike scrapes harmlessly off your {armor_name} ({total} vs AC {ac})!", "DEFLECTED")
+        return ("armor_leather", f"The {monster_name}'s blow glances off your {armor_name} ({total} vs AC {ac})!", "DEFLECTED")
+
+    if has_shield:
+        if is_wood_shield:
+            return ("block_shield_wood", f"You turn aside the {monster_name}'s blow with your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
+        return ("block_shield_metal", f"You block the {monster_name}'s blow with your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
+
+    if "padded" in armor_id and total >= (ac - 1):
+        return ("armor_padded", f"Your {armor_name} cushions the {monster_name}'s glancing blow ({total} vs AC {ac})!", "ABSORBED")
+
+    return ("block_sword", f"You parry the {monster_name}'s strike with your {weapon_name} ({total} vs AC {ac})!", "PARRIED")
+
+
+def pick_monster_defense_feedback(monster: MonsterInstance, *, total: int) -> tuple[str, str, str]:
+    """Select canon-accurate defense SFX, prose, and floating label when a monster turns aside a blow."""
+    key = f"{monster.id} {monster.name} {monster.display_name}".lower()
+    intro = (monster.introduction or "").lower()
+    m = monster.display_name
+    ac = monster.armor_class
+
+    # 1. Living stone (Gargoyle)
+    if "gargoyle" in key or " statue " in f" {intro} " or " statue." in intro or " statue," in intro:
+        return ("block_stone", f"Sparks fly as your strike rebounds off the {m}'s stone hide ({total} vs AC {ac})!", "DEFLECTED")
+
+    # 2. Hard insectoid / arachnid carapace (Widow, Queen Wasp)
+    if any(k in key for k in ("wasp", "widow", "spider")) or any(k in intro for k in ("carapace", "chitin")):
+        return ("block_chitin", f"Your blow clacks off the {m}'s hard carapace ({total} vs AC {ac})!", "DEFLECTED")
+
+    # 3. Armored scales & reptilian hides (Dragons, Wyvern, Leviathan, Gojira, Kobolds, Troglodyte, Reptoranicus, Trolls)
+    if (
+        any(k in key for k in ("dragon", "wyvern", "leviathan", "gojira", "kobold", "troglodyte", "reptoranicus", "troll"))
+        or any(k in intro for k in ("armored scales", "scaly", "jagged scales", "reptilian", "lizard-like"))
+    ):
+        return ("block_scales", f"Your blow scrapes harshly across the {m}'s tough scales ({total} vs AC {ac})!", "DEFLECTED")
+
+    # 4. Incorporeal / spectral / shifting forms (Shadow, Specter, Wraith, Crimson Ghost, Morbid King, Doppelgangers)
+    if (
+        any(k in key for k in ("shadow", "specter", "spectre", "wraith", "crimson ghost", "crimsonghost", "morbid king", "morbidking", "wrathful", "doppelganger"))
+        or any(k in intro for k in ("without form", "black mist", "absorbing all ambient light"))
+    ):
+        return ("block_ethereal", f"Your weapon shears through the {m}'s shadowy form ({total} vs AC {ac})!", "PHASED")
+
+    # 5. Quantum / arcane wards (Manipulators, Mentor, Quantum Master, Cultists, Apocryphage, Chaos Monster, Wicked Queen)
+    if (
+        any(k in key for k in ("manipulator", "mentor", "quantum master", "quantummaster", "cult", "apocryphage", "chaos", "jannbrielle", "wicked queen"))
+        or "schooled in the wyrd arts" in intro
+    ):
+        return ("block_arcane", f"A shimmer of Quantum Wyrdness turns your strike aside ({total} vs AC {ac})!", "WARDED")
+
+    # 6. Heavy metal armor (Hobgoblins, Dark Dwarves, Knights/Defenders/Vastators, Bolt Throwers, Fire/Frost Giants, Diamond Kings, Skeleton King)
+    if (
+        any(k in key for k in ("hobgoblin", "dark dwarf", "darkdwarf", "knight", "defender", "vastator", "bolt thrower", "boltthrower", "fire giant", "firegiant", "frost giant", "frostgiant", "diamond king", "diamondking", "skeleton king", "skeletonking"))
+        or any(k in intro for k in ("heavy armor", "gleaming armor", "plate armor"))
+    ):
+        return ("armor_metal", f"Your strike clangs off the {m}'s heavy armor ({total} vs AC {ac})!", "ARMOR")
+
+    # 7. Armed warriors / skirmishers parrying with blade or weapon (Orc, Goblin, Gnoll, Bugbear, Dark Elf, Assassin, Corpsegrinder, Skeleton, Minotaur)
+    if (
+        any(k in key for k in ("orc", "goblin", "gnoll", "bugbear", "dark elf", "darkelf", "assassin", "corpsegrinder", "corpse grinder", "skeleton", "skeletal", "stalker", "minotaur"))
+        or "weaponry" in intro
+    ):
+        return ("block_sword", f"The {m} parries your strike with its weapon ({total} vs AC {ac})!", "PARRIED")
+
+    # 8. Thick brutal hide / leathery undead flesh (Ogre, Half-Ogre, Hill Giant, Cyclops, Behemoth, Harpy, Ghoul, Zombie, Mummy, Necrophagist)
+    return ("armor_leather", f"Your blow glances off the {m}'s tough hide ({total} vs AC {ac})!", "DEFLECTED")
+
+
 def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)
     roll = rng.d20()
     if roll == 1:
-        events.append(AudioEvent("sfx", "shield_block", loop=False))
-        events.append(LogEvent(f"The {monster.display_name} lunges awkwardly (nat 1) and you easily block.", "combat"))
-        events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), "BLOCKED"))
+        def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=1, nat1=True)
+        events.append(AudioEvent("sfx", def_sfx, loop=False))
+        events.append(LogEvent(def_msg, "combat"))
+        events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl))
         return events
 
     total = roll + monster.dexterity_modifier + monster.to_hit_bonus + monster.evil_bonus
@@ -565,14 +690,16 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
             events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
             events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}"))
         else:
-            events.append(AudioEvent("sfx", "shield_block", loop=False))
-            events.append(LogEvent(f"The {monster.display_name} strikes, but your armor absorbs the blow!", "combat"))
-            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), "BLOCKED"))
+            def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=total, absorbed=True)
+            events.append(AudioEvent("sfx", def_sfx, loop=False))
+            events.append(LogEvent(def_msg, "combat"))
+            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl))
     else:
         if total >= 10:
-            events.append(AudioEvent("sfx", "shield_block", loop=False))
-            events.append(LogEvent(f"You block the {monster.display_name}'s blow ({total} vs AC {player.armor_class})!", "combat"))
-            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), "BLOCKED"))
+            def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=total)
+            events.append(AudioEvent("sfx", def_sfx, loop=False))
+            events.append(LogEvent(def_msg, "combat"))
+            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl))
         else:
             events.append(AudioEvent("sfx", "sword_miss", loop=False))
             events.append(LogEvent(f"The {monster.display_name} misses you ({total} vs AC {player.armor_class}).", "combat"))

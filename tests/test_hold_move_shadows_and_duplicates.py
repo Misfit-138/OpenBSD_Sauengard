@@ -168,15 +168,15 @@ def test_hold_to_move_keyboard_wall_guard_and_gamepad_stick(tmp_path: Path) -> N
         # 1. Hold D key -> immediate 1st step, then deliberate continuous repeat until hitting wall
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d"))
         assert engine.player.x == start_x + 1
-        # Advance 0.16s (< 0.28s initial delay) -> tap precision, must NOT double-step yet!
-        app.update(0.16)
+        # Advance 0.22s (< 0.34s initial delay) -> tap precision, must NOT double-step yet!
+        app.update(0.22)
         assert engine.player.x == start_x + 1
         # Advance past initial delay -> takes 2nd step
         app.update(0.14)
         assert engine.player.x == start_x + 2
         # Hold further through 3rd and 4th step, then into the wall multiple times
         for _ in range(6):
-            app.update(0.22)
+            app.update(0.32)
         assert engine.player.x == start_x + 4
         # Wall bump must be logged AT MOST once while holding into the wall (zero Chronicle spam!)
         blocked_count = sum(1 for lg in engine.log_history if "way is blocked" in lg.text.lower())
@@ -200,9 +200,9 @@ def test_hold_to_move_keyboard_wall_guard_and_gamepad_stick(tmp_path: Path) -> N
         app._joysticks = {0: FakeGamepad()}  # type: ignore[assignment]
         app.update(0.016)  # First frame of stick push -> immediate 1st step west!
         assert engine.player.x == start_x + 3
-        app.update(0.30)   # Past 0.28s initial delay -> 2nd step west!
+        app.update(0.36)   # Past 0.34s initial delay -> 2nd step west!
         assert engine.player.x == start_x + 2
-        app.update(0.22)   # Past 0.21s repeat interval -> 3rd step west!
+        app.update(0.32)   # Past 0.30s repeat interval -> 3rd step west!
         assert engine.player.x == start_x + 1
     finally:
         pygame.quit()
@@ -293,3 +293,91 @@ def test_chronicle_does_not_auto_scroll_on_silent_steps(tmp_path: Path) -> None:
         assert app.hud.log_target_px == 0.0
     finally:
         pygame.quit()
+
+
+def test_material_defense_sfx_for_player_gear_and_all_87_monsters() -> None:
+    from sauengard.core.combat import pick_monster_defense_feedback, pick_player_defense_feedback
+    from sauengard.core.models import MonsterInstance, PlayerState
+
+    data = load_game_data()
+    tracks = data.rules["audio_tracks"]
+    rng = DiceRoller(seed=13)
+
+    # 1. Verify all 11 new defense SFX exist and are valid OGG files
+    expected_sfx = [
+        "block_sword",
+        "block_shield_wood",
+        "block_shield_metal",
+        "armor_padded",
+        "armor_leather",
+        "armor_metal",
+        "block_scales",
+        "block_stone",
+        "block_chitin",
+        "block_arcane",
+        "block_ethereal",
+    ]
+    for tid in expected_sfx:
+        assert tid in tracks, f"Missing audio_track: {tid}"
+        p_ogg = data.root / tracks[tid]
+        assert p_ogg.is_file() and p_ogg.stat().st_size > 1000, f"Invalid OGG: {p_ogg}"
+
+    # 2. Player equipment defense SFX checks
+    p = PlayerState.create_new(
+        data,
+        "Vanguard",
+        {"strength": 14, "dexterity": 14, "constitution": 14, "intelligence": 10, "wisdom": 10, "charisma": 10},
+        world_seed=5,
+    )
+    # No shield + Padded Armor -> sword parry on nat1/parry, padded thump on armor absorption
+    assert pick_player_defense_feedback(p, "Orc", total=1, nat1=True)[0] == "block_sword"
+    assert pick_player_defense_feedback(p, "Orc", total=12, absorbed=True)[0] == "armor_padded"
+    # Wooden Buckler -> wooden shield block
+    p.shield = Item.from_catalog(data, "Buckler")
+    assert pick_player_defense_feedback(p, "Orc", total=1, nat1=True)[0] == "block_shield_wood"
+    assert pick_player_defense_feedback(p, "Orc", total=p.armor_class - 1)[0] == "block_shield_wood"
+    # Better Metal Shield (Kite / Quantum Tower) -> metal shield clang
+    p.shield = Item.from_catalog(data, "KiteShield")
+    assert pick_player_defense_feedback(p, "Orc", total=1, nat1=True)[0] == "block_shield_metal"
+    assert pick_player_defense_feedback(p, "Orc", total=p.armor_class - 1)[0] == "block_shield_metal"
+    # Leather Armor vs Full Plate -> leather slap vs steel plate scrape
+    p.shield = Item.from_catalog(data, "NoShield")
+    p.armor = Item.from_catalog(data, "StuddedLeatherArmor")
+    assert pick_player_defense_feedback(p, "Orc", total=14, absorbed=True)[0] == "armor_leather"
+    assert pick_player_defense_feedback(p, "Orc", total=12)[0] == "armor_leather"
+    p.armor = Item.from_catalog(data, "FullPlate")
+    assert pick_player_defense_feedback(p, "Orc", total=18, absorbed=True)[0] == "armor_metal"
+    assert pick_player_defense_feedback(p, "Orc", total=14)[0] == "armor_metal"
+
+    # 3. Canon monster defense SFX checks across ALL 87 monsters
+    spot_checks = {
+        "AdultBlackDragon": "block_scales",
+        "Kobold": "block_scales",
+        "Troglodyte": "block_scales",
+        "Gargoyle": "block_stone",
+        "Widow": "block_chitin",
+        "QueenWasp": "block_chitin",
+        "HobgoblinCaptain": "armor_metal",
+        "DarkDwarfWarlord": "armor_metal",
+        "Orc": "block_sword",
+        "Skeleton": "block_sword",
+        "SheStalker": "block_sword",
+        "Wraith": "block_ethereal",
+        "CrimsonGhost": "block_ethereal",
+        "Cultist": "block_arcane",
+        "WickedQueenJannbrielle": "block_arcane",
+        "Ogre": "armor_leather",
+        "Ghoul": "armor_leather",
+    }
+    for mid in data.monsters:
+        m = MonsterInstance.spawn(data, mid, rng)
+        sfx, msg, lbl = pick_monster_defense_feedback(m, total=11)
+        assert sfx in tracks, f"Monster {mid} mapped to unregistered SFX {sfx}"
+        assert msg and lbl
+        if mid in spot_checks:
+            assert sfx == spot_checks[mid], f"Expected {mid} -> {spot_checks[mid]}, got {sfx}"
+
+    # 4. Guard against regression of 'in this chamber' suffix on slain guardian chest message
+    eng_src = Path("sauengard/core/engine.py").read_text(encoding="utf-8")
+    assert "hoarding a chest in this chamber" not in eng_src
+    assert "The slain guardian was hoarding a chest!" in eng_src

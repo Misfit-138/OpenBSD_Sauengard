@@ -63,11 +63,11 @@ class GameHUD:
             self.log_scroll_px = self.log_target_px
             self._log_fast_scroll = False
             return
-        # Deliberate, eerie crawl (~72 px/sec) for incoming events; brisk glide (~440 px/sec) for mouse wheel
-        speed = 440.0 if self._log_fast_scroll else 72.0
-        # Gentle ease-out in the final 24 pixels so lines settle with weight
-        if abs(diff) < 24.0 and not self._log_fast_scroll:
-            speed = max(22.0, speed * (abs(diff) / 24.0))
+        # Smooth, readable Chronicle glide (~118 px/sec) for incoming events; brisk (~440 px/sec) for mouse wheel
+        speed = 440.0 if self._log_fast_scroll else 118.0
+        # Gentle ease-out in the final 20 pixels so lines settle with weight
+        if abs(diff) < 20.0 and not self._log_fast_scroll:
+            speed = max(36.0, speed * (abs(diff) / 20.0))
         step = speed * dt
         if abs(diff) <= step:
             self.log_scroll_px = self.log_target_px

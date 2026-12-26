@@ -1303,26 +1303,8 @@ class GameEngine:
                 triggered = True
 
             elif key == "encounter_deaf_one_1":
-                tag = "deaf_one_1"
-                if tag not in p.discovered_interactives:
-                    p.discovered_interactives.append(tag)
-                    orient = self.rng.choice(("north", "south", "east", "west"))
-                    tpl = self.data.lore_data["cutscenes"]["deaf_one_1"]["dialogue"]
-                    body = tpl.format(
-                        orientation=orient,
-                        weapon_name=p.wielded_weapon.name,
-                        player_name=p.name,
-                    )
-                    if p.hit_points < p.maximum_hit_points:
-                        events.append(LogEvent("The remnants of the low-lying fog pulse with Wyrdness...", "quantum"))
-                        events.extend(self._apply_heal_event())
-                    events.extend(
-                        self._queue_cutscene(
-                            "deaf_one_1",
-                            custom_body=body,
-                            after=lambda: [AudioEvent("music", "dungeon", loop=True)],
-                        )
-                    )
+                if "deaf_one_1" not in p.discovered_interactives:
+                    events.extend(self._trigger_deaf_one_1())
                     triggered = True
 
             elif key == "encounter_deaf_one_2":
@@ -1433,18 +1415,57 @@ class GameEngine:
             elif key == "exit":
                 max_lvl = int(self.data.rules["progression"]["max_dungeon_level"])
                 if p.dungeon_level < max_lvl:
-                    if not self.is_exit_cleared(floor.level):
+                    # Guarantee players ALWAYS encounter Deaf One on procedural Level 1 before descending!
+                    if floor.level == 1 and "deaf_one_1" not in p.discovered_interactives:
+                        def _after_deaf_one_at_exit() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                            if not self.is_exit_cleared(1):
+                                return [
+                                    AudioEvent("music", "dungeon", loop=True),
+                                    LogEvent("A dreadful guardian bars the descending passage!", "warning"),
+                                ] + self._start_encounter("exit")
+                            return [AudioEvent("music", "dungeon", loop=True)] + self._prompt_descend_exit(1)
+
+                        events.extend(self._trigger_deaf_one_1(after=_after_deaf_one_at_exit))
+                        triggered = True
+                    elif not self.is_exit_cleared(floor.level):
                         events.append(LogEvent("A dreadful guardian bars the descending passage!", "warning"))
                         events.extend(self._start_encounter("exit"))
+                        triggered = True
                     else:
                         if self._post_prompt_queue or self.current_prompt is not None:
                             lvl_now = floor.level
                             self._post_prompt_queue.append(lambda l=lvl_now: self._prompt_descend_exit(l))
                         else:
                             self._prompt_descend_exit(floor.level)
-                    triggered = True
+                        triggered = True
 
         return events, triggered
+
+    def _trigger_deaf_one_1(
+        self,
+        *,
+        after: Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]] | None = None,
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Trigger the mandatory Level 1 Deaf One encounter & cutscene (on his tile or as exit failsafe)."""
+        assert self.player is not None
+        p = self.player
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+        if "deaf_one_1" in p.discovered_interactives:
+            return events
+        p.discovered_interactives.append("deaf_one_1")
+        orient = self.rng.choice(("north", "south", "east", "west"))
+        tpl = self.data.lore_data["cutscenes"]["deaf_one_1"]["dialogue"]
+        body = tpl.format(
+            orientation=orient,
+            weapon_name=p.wielded_weapon.name,
+            player_name=p.name,
+        )
+        if p.hit_points < p.maximum_hit_points:
+            events.append(LogEvent("The remnants of the low-lying fog pulse with Wyrdness...", "quantum"))
+            events.extend(self._apply_heal_event())
+        after_cb = after or (lambda: [AudioEvent("music", "dungeon", loop=True)])
+        events.extend(self._queue_cutscene("deaf_one_1", custom_body=body, after=after_cb))
+        return events
 
     def is_exit_cleared(self, level: int | None = None) -> bool:
         """Return True if the exit guardian on `level` (or current floor) has been slain."""

@@ -571,10 +571,17 @@ class GameHUD:
             surface.blit(hint, (x, rect.y + 23))
             return
 
-        for aid, lbl, hk, en, acc, bw in specs:
+        gap = 6
+        avail_w = max(200, rect.width - 20 - gap * (len(specs) - 1))
+        total_w = sum(s[5] for s in specs)
+        scale = min(1.0, avail_w / max(1, total_w))
+
+        x = rect.x + 10
+        for aid, lbl, hk, en, acc, raw_bw in specs:
+            bw = max(62, int(round(raw_bw * scale)))
             if x + bw > rect.right - 8:
-                break
+                bw = max(56, rect.right - 8 - x)
             btn = UIButton(pygame.Rect(x, y, bw, 38), aid, lbl, enabled=en, hotkey=hk, accent=acc)
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
-            x += bw + 7
+            x += bw + gap

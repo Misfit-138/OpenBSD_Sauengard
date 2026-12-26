@@ -130,6 +130,26 @@ def test_deaf_one_triggers_with_full_dialogue_at_7_14() -> None:
     assert "ontological, or epistemological" in res.cutscene.body
     assert "Jules" in res.cutscene.body
 
+    # Also verify 100% failsafe: reaching Level 1 Exit without having met Deaf One triggers Deaf One before descending!
+    eng2 = GameEngine(data=data, rng=DiceRoller(seed=202))
+    eng2.new_game("BypassTest", world_seed=202, skip_intro=True)
+    eng2.enter_dungeon()
+    eng2.dismiss_cutscene()
+    assert eng2.floor is not None
+    # Mark exit guardian cleared so stepping onto exit directly attempts descent -> Deaf One MUST intercept!
+    eng2.player.discovered_interactives.append("level 1 exit guardian")
+    ex, ey = eng2.floor.landmarks["exit"]
+    for dname, ddx, ddy in (("south", 0, -1), ("north", 0, 1), ("east", -1, 0), ("west", 1, 0)):
+        if eng2.floor.is_walkable(ex + ddx, ey + ddy):
+            eng2.player.x, eng2.player.y = ex + ddx, ey + ddy
+            res_exit = eng2.move(dname)
+            assert res_exit.mode == GameMode.CUTSCENE and res_exit.cutscene is not None
+            assert "Though hearing, I hear in vain" in res_exit.cutscene.body
+            assert "deaf_one_1" in eng2.player.discovered_interactives
+            res_after = eng2.dismiss_cutscene()
+            assert res_after.prompt is not None and res_after.prompt.kind == "exit_descend"
+            break
+
 
 def test_pit_passages_prose_and_iron_cage_prompt() -> None:
     data = load_game_data()
@@ -344,6 +364,7 @@ def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> Non
     engine.enter_dungeon()
     engine.dismiss_cutscene()
     assert engine.player is not None and engine.floor is not None
+    engine.player.discovered_interactives.append("deaf_one_1")
     assert engine.player.dungeon_level == 1
     assert engine.is_exit_cleared(1) is False
 

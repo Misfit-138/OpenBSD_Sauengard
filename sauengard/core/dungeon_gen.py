@@ -346,10 +346,27 @@ def _generate_procedural_floor(
                 break
 
     if level == 1 and free_rooms:
-        # Place Deaf One's first encounter in an early-to-mid chamber so explorers reliably meet him on Level 1
-        target_x = (stair_pos[0] * 2 + exit_pos[0]) // 3
-        target_y = (stair_pos[1] * 2 + exit_pos[1]) // 3
-        deaf_room = min(free_rooms, key=lambda r: abs(r.center[0] - target_x) + abs(r.center[1] - target_y))
+        # Place Deaf One in a chamber directly along the shortest path from staircase to exit
+        # (so players naturally cross his path early on procedural Level 1; engine also enforces a failsafe at the Exit!)
+        tmp_floor = DungeonFloor(
+            level=1, biome_id=biome_id, name="", casual_name="", intro="",
+            width=width, height=height, grid=grid,
+        )
+        main_path = find_path_4way(tmp_floor, stair_pos, exit_pos)
+        path_rooms = [r for r in free_rooms if any(r.contains(px, py) for px, py in main_path)]
+        if path_rooms:
+            # Pick an early-to-mid room directly on the main path (~30% from staircase toward exit)
+            def _path_idx(rm: Room) -> int:
+                for idx, (px, py) in enumerate(main_path):
+                    if rm.contains(px, py):
+                        return idx
+                return 0
+            path_rooms.sort(key=_path_idx)
+            deaf_room = path_rooms[min(len(path_rooms) - 1, max(0, len(path_rooms) // 3))]
+        else:
+            target_x = (stair_pos[0] * 2 + exit_pos[0]) // 3
+            target_y = (stair_pos[1] * 2 + exit_pos[1]) // 3
+            deaf_room = min(free_rooms, key=lambda r: abs(r.center[0] - target_x) + abs(r.center[1] - target_y))
         free_rooms.remove(deaf_room)
         deaf_room.stock_type = "special"
         landmarks["encounter_deaf_one_1"] = _claim_tile(deaf_room, ".")

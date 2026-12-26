@@ -75,6 +75,9 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         app.render_frame()
         assert app.viewport.x > 0, "Hero Sheet & Chronicle sidebar should sit on the left side"
         assert app.hud.log_rect.right <= app.viewport.x, "Chronicle log should remain cleanly inside the left sidebar"
+        portal_btns = [b for b in app.hud.buttons if b.action_id == "use_p"]
+        assert portal_btns, "Scroll of Town Portal button [P] Portal must always appear in the exploration bar!"
+        assert portal_btns[0].rect.right <= app.screen.get_width(), "Portal button must never clip off-screen!"
 
         # 5. Strictly 4-way WASD movement (all 4 cardinal directions inside procedural Level 1 start chamber)
         start_pos = (engine.player.x, engine.player.y)

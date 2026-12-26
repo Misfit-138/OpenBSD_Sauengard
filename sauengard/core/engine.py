@@ -139,6 +139,10 @@ class GameEngine:
         # Option A Eye-Flow: latest combat turn lines shown right in the main viewport ticker
         self.last_combat_summary: list[tuple[str, str]] = []
 
+        # Tavern bar banter memory (prevents stale hints or back-to-back identical lines)
+        self._bar_chat_turns: dict[str, int] = {}
+        self._last_bar_line: dict[str, str] = {}
+
         # Persistent recent adventure log (last 200 entries)
         self.log_history: list[LogEvent] = []
 
@@ -522,6 +526,7 @@ class GameEngine:
         """Enter the Slumbering Bear Inn, triggering any unlocked story hint cutscenes."""
         assert self.player is not None
         p = self.player
+        self._bar_chat_turns.clear()
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("music", "tavern", loop=True)]
 
         # Check pending boss-clue tavern cutscenes
@@ -541,6 +546,16 @@ class GameEngine:
         events.extend(self._show_tavern_menu())
         return self._finish(events)
 
+    def _pick_fresh_line(self, key: str, pool: list[str], fallback: str = "") -> str:
+        """Pick a random line from `pool` without repeating the exact previous line back-to-back."""
+        if not pool:
+            return fallback
+        last = self._last_bar_line.get(key)
+        candidates = [s for s in pool if str(s) != last] if len(pool) > 1 else pool
+        chosen = str(self.rng.choice(candidates or pool))
+        self._last_bar_line[key] = chosen
+        return chosen
+
     def _merchant_quip(self, merchant: str, category: str, fallback: str = "") -> str:
         """Pick a random small-talk line for Lucino or Jahns from data/lore_events.json."""
         pool = (
@@ -548,7 +563,7 @@ class GameEngine:
             .get(merchant, {})
             .get(category, [])
         )
-        return str(self.rng.choice(pool)) if pool else fallback
+        return self._pick_fresh_line(f"merchant:{merchant}:{category}", list(pool), fallback)
 
     def _show_tavern_menu(self, *, status_note: str | None = None) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
@@ -654,40 +669,80 @@ class GameEngine:
         assert self.player is not None
         p = self.player
         bar_banter = self.data.lore_data.get("bar_banter", {})
+        turn = self._bar_chat_turns.get(npc_id, 0)
+        self._bar_chat_turns[npc_id] = turn + 1
 
         if npc_id == "jenna":
             title = "At the Bar — Jenna"
             portrait = "portrait.jenna"
-            opener = str(self.rng.choice(bar_banter.get("jenna", ["Jenna leans over the scarred oak bar with a warm smile."])))
-            if p.dungeon_level == 1:
-                if "level 1 treasure chest" in p.discovered_interactives:
-                    tip = "Jenna grins: 'So you found that hidden hoard down in the catacombs! Careful—deeper floors hold far worse.'"
+            if turn == 0:
+                opener = self._pick_fresh_line(
+                    "bar:jenna_greet",
+                    list(bar_banter.get("jenna", [])),
+                    "Jenna leans over the scarred oak bar with a warm smile.",
+                )
+                if p.dungeon_level == 1:
+                    if "level 1 treasure chest" in p.discovered_interactives:
+                        tip = "Jenna grins: 'So you found that hidden hoard down in the catacombs! Careful—deeper floors hold far worse.'"
+                    else:
+                        tip = "Jenna leans in quietly: 'Old miners whisper of a pit in the Catacombs that hides a forgotten treasure hoard... and an iron cage to climb back out.'"
                 else:
-                    tip = "Jenna leans in quietly: 'Old miners whisper of a pit in the Catacombs that hides a forgotten treasure hoard... and an iron cage to climb back out.'"
+                    raw_tip = self._pick_fresh_line("bar:jenna_tips", list(self.data.lore_data.get("tavern_tips", [])), "")
+                    tip = f"Jenna whispers: '{raw_tip}'" if raw_tip else ""
+                body = f"{opener}\n\n{tip}" if tip else opener
+                log_line = tip or opener
             else:
-                tip = f"Jenna whispers: '{self.rng.choice(self.data.lore_data['tavern_tips'])}'"
-            body = f"{opener}\n\n{tip}"
-            log_line = tip
+                # Subsequent drinks: clear the opening hint so it never sticks on screen; cycle fresh chit-chat & busy-barmaid lines!
+                busy_pool = list(bar_banter.get("jenna_busy", []))
+                chat_pool = list(bar_banter.get("jenna_chat", [])) + list(bar_banter.get("jenna", []))
+                if turn >= 2 and busy_pool and self.rng.randint(1, 100) <= 30:
+                    body = self._pick_fresh_line("bar:jenna_busy", busy_pool, "Jenna waves apologetically as she rushes to pour another table's mugs.")
+                elif p.dungeon_level > 1 and self.rng.randint(1, 100) <= 35:
+                    raw_tip = self._pick_fresh_line("bar:jenna_tips", list(self.data.lore_data.get("tavern_tips", [])), "")
+                    body = f"Jenna refills your tankard and lowers her voice. '{raw_tip}'" if raw_tip else self._pick_fresh_line("bar:jenna_chat", chat_pool, "")
+                else:
+                    body = self._pick_fresh_line(
+                        "bar:jenna_chat",
+                        chat_pool,
+                        "Jenna wipes down the scarred oak bar with a knowing smile.",
+                    )
+                log_line = body
         elif npc_id == "torbron":
             title = "At the Bar — Tor'Bron"
             portrait = "portrait.torbron"
-            body = str(self.rng.choice(bar_banter.get("torbron", ["Tor'Bron raises a heavy stout mug across the bar."])))
+            body = self._pick_fresh_line(
+                "bar:torbron",
+                list(bar_banter.get("torbron", [])),
+                "Tor'Bron raises a heavy stout mug across the bar.",
+            )
             log_line = body
         elif npc_id == "magnus":
             title = "At the Bar — Magnus"
             portrait = "portrait.magnus"
-            body = str(self.rng.choice(bar_banter.get("magnus", ["Magnus nods quietly from the shadows of the bar."])))
+            body = self._pick_fresh_line(
+                "bar:magnus",
+                list(bar_banter.get("magnus", [])),
+                "Magnus nods quietly from the shadows of the bar.",
+            )
             log_line = body
         elif npc_id == "vozzbozz":
             title = "At the Bar — Vozzbozz"
             portrait = "portrait.vozzbozz"
-            body = str(self.rng.choice(bar_banter.get("vozzbozz", ["Vozzbozz grins wildly over a foaming mug."])))
+            body = self._pick_fresh_line(
+                "bar:vozzbozz",
+                list(bar_banter.get("vozzbozz", [])),
+                "Vozzbozz grins wildly over a foaming mug.",
+            )
             log_line = body
         else:
             title = "At the Bar — Si'Kira"
             portrait = "portrait.sikira"
             pool_key = "sikira_ally" if p.sikira_ally else "sikira_early"
-            raw_line = str(self.rng.choice(bar_banter.get(pool_key, ["Si'Kira watches you quietly over a goblet of dark wine."])))
+            raw_line = self._pick_fresh_line(
+                f"bar:{pool_key}",
+                list(bar_banter.get(pool_key, [])),
+                "Si'Kira watches you quietly over a goblet of dark wine.",
+            )
             body = raw_line.format(player_name=p.name)
             log_line = body
 
@@ -698,7 +753,7 @@ class GameEngine:
             portrait=portrait,
             context={"backdrop": "tavern"},
             options=[
-                PromptOption("a", "Share another drink & keep talking"),
+                PromptOption("a", "Have another drink & keep talking"),
                 PromptOption("p", "Speak with someone else at the bar"),
                 PromptOption("b", "Back to Tavern Menu"),
             ],

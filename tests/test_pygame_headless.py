@@ -267,8 +267,21 @@ def test_town_interiors_npc_portraits_and_merchant_banter(tmp_path: Path) -> Non
         app.render_frame()
         assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
 
-        # 3. Sit at the Bar and talk to Jenna, Tor'Bron, Magnus, Vozzbozz, and Si'Kira
-        app._dispatch_button("prompt:b")
+        # 3. Sit at the Bar and talk to Jenna (multi-turn chit-chat, no sticky pit hint) plus Tor'Bron, Magnus, Vozzbozz, & Si'Kira
+        app._dispatch_button("prompt:t")  # Talk to Jenna directly
+        assert engine.current_prompt is not None
+        assert engine.current_prompt.portrait == "portrait.jenna"
+        assert any(o.label == "Have another drink & keep talking" for o in engine.current_prompt.options)
+        first_jenna_body = engine.current_prompt.body
+        assert "Old miners whisper" in first_jenna_body
+        prev_body = first_jenna_body
+        for _ in range(5):
+            app._dispatch_button("prompt:a")  # Have another drink & keep talking
+            assert engine.current_prompt is not None and engine.current_prompt.portrait == "portrait.jenna"
+            assert "Old miners whisper" not in engine.current_prompt.body, "Level 1 pit hint must NOT stick on follow-up drinks!"
+            assert engine.current_prompt.body != prev_body, "Jenna must not repeat the exact same line back-to-back!"
+            prev_body = engine.current_prompt.body
+        app._dispatch_button("prompt:p")
         assert engine.current_prompt.kind == "tavern_bar"
         app.render_frame()
         expected_patrons = [

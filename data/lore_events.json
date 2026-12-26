@@ -198,32 +198,53 @@
   },
   "bar_banter": {
     "jenna": [
-      "Jenna slides a foaming tankard across the scarred oak and leans close. 'Still breathing, handsome? Better let me pour you something strong before you go back down.'",
+      "Jenna slides a foaming tankard across the scarred oak and leans close. 'Still breathing, hero? Better let me pour you something strong before you head back down.'",
       "Jenna smiles warmly in the hearthlight, tucking a golden curl behind her ear. 'Half the fools who march beneath the Black Mountain never return for a second ale. Don't make me worry.'",
       "Jenna rests her elbows on the bar, eyes glinting by candlelight. 'A warm bed upstairs is ten gold—cheaper than a coffin, and far better company than the ghouls.'"
+    ],
+    "jenna_chat": [
+      "Jenna polishes a pewter tankard and laughs softly. 'Jahns blew the hinges off his shutter again Tuesday. Whole street smelled like scorched juniper for three days.'",
+      "Jenna pours you another dark stout, foam cresting the rim. 'Lucino acts all granite and thunder, but he stayed up till dawn hammering rivets for the last kid who survived the Catacombs.'",
+      "Jenna lowers her voice as a draft rattles the shutters. 'Strange folk pass through Fieldenberg lately. Hooded men buying salt and lamp oil by the crate, never touching a drop of ale.'",
+      "Jenna leans over the counter with a sultry smirk. 'You wear iron better than most of the braggarts who sit on that stool. Just try not to bleed on my oak floorboards.'",
+      "Jenna glances toward the corner hearth and shakes her head. 'That gnome Vozzbozz tried to pay his tab with a levitating copper coin last week. It's still stuck to the rafters.'",
+      "Jenna wipes a stray spill from the oak bar. 'Miners used to haul silver out of the upper shafts before the dark rolled in. Now all anyone hauls back is nightmares and dented shields.'",
+      "Jenna rests her chin on her hand, studying you in the amber candlelight. 'Most warriors talk loud before they descend and whisper if they come back. You've got steadier eyes than most.'",
+      "Jenna refills your mug with a practiced tilt of the pitcher. 'If you ever find a clean bottle of Tinbar red down in those crypts, save it for me—I'll knock a night off your room rate.'"
+    ],
+    "jenna_busy": [
+      "Jenna flashes an apologetic smile as a table of miners bangs empty mugs. 'Hold that thought, hero—table three's about to riot over dry throats. Sip your stout and I'll swing right back.'",
+      "Jenna grabs two foaming pitchers from the tap. 'I'd love to linger by the bar with you, handsome, but Lucino's apprentices just stumbled in thirsty from the forge. Give me a moment.'",
+      "Jenna winks over her shoulder as she hurries down the oak counter. 'Busy night at the Slumbering Bear—don't go wandering off before I get back!'",
+      "Jenna sets a fresh mug beside your elbow and darts toward the kitchen hatch. 'Stew's boiling over in the back and three merchants are shouting for ale. Sit tight, warrior!'"
     ],
     "torbron": [
       "Tor'Bron thumps a heavy iron-banded mug onto the bar. 'Hah! Good stout and thick mail—only two things worth trusting under that mountain. Drink up!'",
       "Tor'Bron strokes his braided beard, eyes narrowing toward the hearth. 'My kin carved those deep tunnels centuries back. If you reach the volcanic rock, watch your flanks—the dark remembers us.'",
-      "Tor'Bron grunts appreciatively over his ale. 'Axes bite deeper than swords when bone gets thick. Tell Lucino I said his steel's finally worth the coin.'"
+      "Tor'Bron grunts appreciatively over his ale. 'Axes bite deeper than swords when bone gets thick. Tell Lucino I said his steel's finally worth the coin.'",
+      "Tor'Bron taps the scarred rim of his helm. 'Never corner yourself in a narrow shaft without checking your back. Ghouls love a fighter who forgets to listen.'"
     ],
     "magnus": [
       "Magnus nurses a dark wine in the shadow of the timber beam, eyes sharp and unblinking. 'Sound travels far in stone corridors. Step softly, and learn to read a shadow before it strikes.'",
       "Magnus gives a quiet, grim nod across the bar. 'An Elven Cloak buys you a heartbeat of warning in the dark. Down there, a single heartbeat is the whole difference between life and bone.'",
-      "Magnus tilts his cup toward the hearth. 'Don't linger in the putrid pits longer than you must. Nothing good breeds in that slime.'"
+      "Magnus tilts his cup toward the hearth. 'Don't linger in the putrid pits longer than you must. Nothing good breeds in that slime.'",
+      "Magnus traces the fletching of an arrow resting across his knee. 'Trackers know when a corridor's been swept clean—and when something's circling back behind your heels.'"
     ],
     "vozzbozz": [
       "Vozzbozz nearly tips his stool leaning toward you, eyes sparkling with mad curiosity. 'Have you felt the Wyrdness humming through the flagstones yet?! Don't try to tame it—ride the wobble!'",
       "Vozzbozz giggles into his frothy mug. 'Jahns thinks Quantum energy belongs in tidy corked bottles! Nonsense! It wants to bend iron, crack skulls, and rearrange Tuesday!'",
-      "Vozzbozz taps the side of his nose conspiratorially. 'If you ever meet a gray-skinned fellow wrapped in fog who talks in riddles—listen to every word. He's older than the mountain.'"
+      "Vozzbozz taps the side of his nose conspiratorially. 'If you ever meet a gray-skinned fellow wrapped in fog who talks in riddles—listen to every word. He's older than the mountain.'",
+      "Vozzbozz peers inside his empty tankard as if expecting a portal. 'More Wisdom and Intelligence, my friend—that's how you bend a roomful of bones into splinters!'"
     ],
     "sikira_early": [
       "From a shadowed corner booth beside the bar, a pale, crimson-eyed Shadow Elf studies you over a goblet of dark wine. 'You smell of surface rain and iron, mortal. Survive to the Deep Realms, and perhaps our blades will cross.'",
-      "The alluring, sharp-featured Elven warrior in the dim booth flashes the faintest hint of fangs as she raises her glass. 'Seek the crowned witch beneath the mountain? Many boast at this bar. Few live past the Dwarf Tunnels.'"
+      "The alluring, sharp-featured Elven warrior in the dim booth flashes the faintest hint of fangs as she raises her glass. 'Seek the crowned witch beneath the mountain? Many boast at this bar. Few live past the Dwarf Tunnels.'",
+      "Si'Kira swirls dark crimson wine in her glass, her gaze cool and amused. 'Drink your tavern ale while you can, surface-dweller. Beneath the black stone, only steel and Wyrdness matter.'"
     ],
     "sikira_ally": [
       "Si'Kira leans gracefully against the oak bar beside you, crimson eyes gleaming in the candlelight. 'A brief truce with ale and firelight, {player_name}. When you are ready, my blade still thirsts for Jannbrielle's blood.'",
-      "Si'Kira smiles dangerously over her dark goblet. 'Let the others boast—when the Long Hallway opens, we finish what the Wicked Queen began.'"
+      "Si'Kira smiles dangerously over her dark goblet. 'Let the others boast—when the Long Hallway opens, we finish what the Wicked Queen began.'",
+      "Si'Kira rests a gloved hand on the pommel of her blade. 'Rest well tonight, {player_name}. The Wicked Queen's guardians will not sleep.'"
     ]
   }
 }

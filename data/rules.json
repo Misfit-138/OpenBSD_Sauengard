@@ -69,7 +69,8 @@
     "regular_chest_trap_chance": 0.40,
     "regular_chest_disarm_dc": 12,
     "quantum_chest_unlock_dc": 10,
-    "quantum_chest_level_bonus": 2
+    "quantum_chest_level_bonus": 2,
+    "ring_keep_chance": 0.35
   },
   "town": {
     "tavern_room_cost": 10

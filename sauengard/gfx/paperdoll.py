@@ -336,6 +336,12 @@ def render_player_paperdoll(
     v2_armor = _load_layer(base_root, v2_folder, _resolve_v2_armor(armor_id))
     if v2_armor is not None:
         canvas = pygame.Surface(v2_armor.get_size(), pygame.SRCALPHA)
+
+        if is_elven_cloak:
+            c_back = _load_layer(base_root, v2_folder, "cloak_elven_back")
+            if c_back is not None:
+                canvas.blit(c_back, (0, 0))
+
         canvas.blit(v2_armor, (0, 0))
 
         boots_key = _resolve_v2_boots(boots_id)

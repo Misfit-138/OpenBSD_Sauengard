@@ -844,10 +844,15 @@ def roll_loot_drops(
     """Roll repeating 1d20 >= loot_dc item drops from top_level_loot_dict."""
     cats = data.items_data["loot_categories"]
     cat_keys = list(cats.keys())
+    ring_cats = {"Rings of Regeneration", "Rings of Protection"}
+    non_ring_keys = [k for k in cat_keys if k not in ring_cats] or cat_keys
+    ring_keep_pct = int(round(float(data.rules.get("loot", {}).get("ring_keep_chance", 0.35)) * 100))
     found: list[Item] = []
 
     while rng.d20() >= loot_dc:
         cat = rng.choice(cat_keys)
+        if cat in ring_cats and rng.randint(1, 100) > ring_keep_pct:
+            cat = rng.choice(non_ring_keys)
         item_id = rng.choice(cats[cat])
         item = Item.from_catalog(data, item_id)
         if item.minimum_level <= player.level + level_bonus:

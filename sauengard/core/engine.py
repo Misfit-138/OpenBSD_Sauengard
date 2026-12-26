@@ -8,7 +8,7 @@ instance. Zero terminal or graphics I/O lives in this module.
 from __future__ import annotations
 
 import math
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 from typing import Any, Callable
 
@@ -1881,7 +1881,7 @@ class GameEngine:
 
             if needs_prompt:
                 equip_items.append(it)
-                summaries.append(f"{it.summary()} — equip choice next")
+                summaries.append(it.summary())
             elif it.item_type in belt_labels:
                 summaries.append(belt_labels[it.item_type])
             elif it.item_type == "Rings of Regeneration":
@@ -2715,6 +2715,35 @@ class GameEngine:
             trait_parts.append("Vulnerable: " + ", ".join(monster.vulnerabilities))
         traits_line = "   |   ".join(trait_parts)
 
+        # Dramatic boss / guardian encounter headers so major confrontations feel weighty on the main screen
+        if monster.boss_kind == "exit":
+            card_title = f"STAIRWAY GUARDIAN: {monster.name}"
+            if not opening_note:
+                opening_note = (
+                    "THE WAY DOWN IS BARRED! A dreaded stairway guardian rises before the stairwell "
+                    "to the deeper dark—none descend without spilling blood!"
+                )
+        elif monster.boss_kind == "king":
+            card_title = f"THRONE MONARCH: {monster.display_name}"
+            if not opening_note:
+                opening_note = (
+                    "THE DEAD SOVEREIGN AWAKENS! Freezing fury erupts around the ancient throne as "
+                    "its undying ruler rises to strike down the usurper!"
+                )
+        elif monster.boss_kind == "prophet":
+            card_title = f"UNDEAD PROPHET: {monster.display_name}"
+            if not opening_note:
+                opening_note = (
+                    "THE ALTAR CRIES OUT! An Undead Prophet tears free from the cursed stone to "
+                    "exact vengeance for your sacrilege!"
+                )
+        elif monster.boss_kind == "queen":
+            card_title = f"FINAL RECKONING: {monster.display_name}"
+        elif monster.boss_kind in ("elite", "legendary"):
+            card_title = f"DREAD FOE: {monster.display_name}"
+        else:
+            card_title = f"ENCOUNTER: {monster.display_name}"
+
         body_parts: list[str] = []
         if opening_note:
             body_parts.append(opening_note)
@@ -2728,31 +2757,167 @@ class GameEngine:
 
         prompt = PendingPrompt(
             kind="encounter_intro",
-            title=f"ENCOUNTER: {monster.display_name}",
+            title=card_title,
             body="\n".join(body_parts),
             options=[PromptOption("enter", "Continue")],
             allow_cancel=False,
             context={
                 "stats_line": stats_line,
                 "traits_line": traits_line,
+                "is_boss": monster.is_boss,
+                "boss_kind": monster.boss_kind,
             },
         )
 
         def _engage(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             self._clear_prompt(GameMode.COMBAT)
-            evs: list[LogEvent | AudioEvent | CombatFxEvent] = []
             player_first, init_log = roll_initiative(p, monster, self.rng, stealth_bonus=stealth_bonus)
-            evs.append(init_log)
-            if not player_first:
-                evs.extend(monster_turn_vs_player(monster, p, self.rng))
-                if p.hit_points <= 0:
-                    evs.extend(self._begin_death_saves())
-                else:
-                    evs.extend(monster_turn_vs_allies(monster, p, self.rng))
+            if player_first:
+                evs: list[LogEvent | AudioEvent | CombatFxEvent] = [init_log]
+                self._record_combat_ticker(evs)
+                return evs
+
+            m_events = monster_turn_vs_player(monster, p, self.rng)
+            player_died = p.hit_points <= 0
+            if not player_died:
+                m_events.extend(monster_turn_vs_allies(monster, p, self.rng))
+
+            beats = self._build_dramatic_turn_beats(
+                monster,
+                m_events,
+                is_opening=True,
+                init_log=init_log,
+                player_died=player_died,
+            )
+            if beats:
+                return self._present_combat_beats(
+                    beats,
+                    after=(self._begin_death_saves if player_died else None),
+                )
+
+            evs = [init_log] + m_events
+            if player_died:
+                evs.extend(self._begin_death_saves())
             self._record_combat_ticker(evs)
             return evs
 
         self._set_prompt(prompt, _engage, return_mode=GameMode.COMBAT)
+
+    def _build_dramatic_turn_beats(
+        self,
+        monster: MonsterInstance,
+        turn_events: list[LogEvent | AudioEvent | CombatFxEvent],
+        *,
+        is_opening: bool,
+        init_log: LogEvent | None,
+        player_died: bool,
+    ) -> list[tuple[str, str, list[LogEvent | AudioEvent | CombatFxEvent], bool]]:
+        """Split high-stakes boss ambush / paralysis / mortal-blow turns into readable bottom-docked beats.
+
+        Returns a list of `(title, body, beat_events, is_danger)` tuples, or an empty list for routine
+        turns so regular skirmishes stay snappy.
+        """
+        log_events = [e for e in turn_events if isinstance(e, LogEvent)]
+        para_idx = next(
+            (i for i, e in enumerate(turn_events) if isinstance(e, LogEvent) and "YOU ARE PARALYZED!" in e.text),
+            None,
+        )
+        has_paralyze = para_idx is not None
+        boss_opening = is_opening and monster.is_boss
+
+        if not (has_paralyze or boss_opening or player_died):
+            return []
+
+        beats: list[tuple[str, str, list[LogEvent | AudioEvent | CombatFxEvent], bool]] = []
+
+        if has_paralyze and para_idx is not None:
+            # Walk back over the paralysis SFX and paralysis-attempt flavor line so Beat 2 starts cleanly
+            split_idx = para_idx
+            if split_idx > 0:
+                prev = turn_events[split_idx - 1]
+                if isinstance(prev, AudioEvent) and prev.track_id == "status_paralyze":
+                    split_idx -= 1
+            if split_idx > 0:
+                prev = turn_events[split_idx - 1]
+                if isinstance(prev, LogEvent) and prev.category == "status" and monster.paralyze_phrase and prev.text == monster.paralyze_phrase:
+                    split_idx -= 1
+
+            pre_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+            if init_log is not None:
+                pre_events.append(init_log)
+            pre_events.extend(turn_events[:split_idx])
+            pre_lines = [e.text for e in pre_events if isinstance(e, LogEvent)]
+            if pre_lines:
+                pre_title = f"{monster.display_name} Strikes First!" if is_opening else f"{monster.display_name}'s Assault"
+                beats.append((pre_title, "\n".join(pre_lines), pre_events, False))
+
+            para_events = list(turn_events[split_idx:])
+            para_lines = [e.text for e in para_events if isinstance(e, LogEvent)]
+            if player_died:
+                para_lines.append("")
+                para_lines.append("You collapse beneath the onslaught — brace for Death Saving Throws!")
+            beats.append(("PARALYZED!", "\n".join(para_lines), para_events, True))
+        else:
+            all_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+            if init_log is not None:
+                all_events.append(init_log)
+            all_events.extend(turn_events)
+            lines = [e.text for e in all_events if isinstance(e, LogEvent)]
+            if not lines and log_events:
+                lines = [e.text for e in log_events]
+            if player_died:
+                lines.append("")
+                lines.append("Your strength gives out — brace for Death Saving Throws!")
+                title = "Mortal Blow!"
+            elif is_opening:
+                title = f"{monster.display_name} Strikes First!"
+            else:
+                title = f"{monster.display_name}'s Assault"
+            beats.append((title, "\n".join(lines), all_events, player_died))
+
+        return beats
+
+    def _present_combat_beats(
+        self,
+        beats: list[tuple[str, str, list[LogEvent | AudioEvent | CombatFxEvent], bool]],
+        *,
+        after: Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]] | None = None,
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Step through dramatic combat beats one at a time in a non-obscuring bottom strip.
+
+        Each beat returns ONLY its own Chronicle logs, SFX, and floating combat VFX right when it appears.
+        """
+        assert beats
+        first_title, first_body, first_evs, first_danger = beats[0]
+        self._record_combat_ticker(first_evs)
+
+        def _show_step(idx: int) -> None:
+            title, body, _evs, is_danger = beats[idx]
+            prompt = PendingPrompt(
+                kind="combat_beat",
+                title=title,
+                body=body,
+                options=[PromptOption("enter", "Continue")],
+                allow_cancel=False,
+                context={"dock": "bottom", "danger": is_danger},
+            )
+
+            def _on_continue(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                nxt = idx + 1
+                if nxt < len(beats):
+                    _show_step(nxt)
+                    nxt_evs = beats[nxt][2]
+                    self._record_combat_ticker(nxt_evs)
+                    return nxt_evs
+                self._clear_prompt(GameMode.COMBAT)
+                if after is not None:
+                    return after()
+                return []
+
+            self._set_prompt(prompt, _on_continue, return_mode=GameMode.COMBAT)
+
+        _show_step(0)
+        return list(first_evs)
 
     def _present_theft_sequence(
         self,
@@ -2829,7 +2994,15 @@ class GameEngine:
 
         # First-encounter preserves full original prose; repeat encounters generate concise + flavor text!
         intro_desc, _is_first = self.encounter_text.build_description(monster, p, self.rng)
-        events.append(LogEvent(f"ENCOUNTER: {monster.display_name} (Challenge Lv {monster.level}, AC {monster.armor_class})!", "encounter"))
+        if monster.boss_kind == "exit":
+            enc_header = f"STAIRWAY GUARDIAN: {monster.name} bars the descent! (Challenge Lv {monster.level}, AC {monster.armor_class})"
+        elif monster.boss_kind == "king":
+            enc_header = f"THRONE MONARCH: {monster.display_name} rises in fury! (Challenge Lv {monster.level}, AC {monster.armor_class})"
+        elif monster.boss_kind == "prophet":
+            enc_header = f"UNDEAD PROPHET: {monster.display_name} manifests! (Challenge Lv {monster.level}, AC {monster.armor_class})"
+        else:
+            enc_header = f"ENCOUNTER: {monster.display_name} (Challenge Lv {monster.level}, AC {monster.armor_class})!"
+        events.append(LogEvent(enc_header, "encounter"))
         if intro_desc:
             events.append(LogEvent(intro_desc, "lore"))
 
@@ -2966,13 +3139,31 @@ class GameEngine:
             return events
 
         # 2. Monster strikes player (+ end-of-turn ticks + paralyze)
-        events.extend(monster_turn_vs_player(m, p, self.rng))
-        if p.hit_points <= 0:
-            events.extend(self._begin_death_saves())
+        m_events = monster_turn_vs_player(m, p, self.rng)
+        player_died = p.hit_points <= 0
+        if not player_died:
+            # 3. Monster multi-attack vs allies
+            m_events.extend(monster_turn_vs_allies(m, p, self.rng))
+
+        beats = self._build_dramatic_turn_beats(
+            m,
+            m_events,
+            is_opening=False,
+            init_log=None,
+            player_died=player_died,
+        )
+        if beats:
+            events.extend(
+                self._present_combat_beats(
+                    beats,
+                    after=(self._begin_death_saves if player_died else None),
+                )
+            )
             return events
 
-        # 3. Monster multi-attack vs allies
-        events.extend(monster_turn_vs_allies(m, p, self.rng))
+        events.extend(m_events)
+        if player_died:
+            events.extend(self._begin_death_saves())
         return events
 
     def _mark_guardian_cleared(self, gpos: tuple[int, int]) -> None:
@@ -3163,7 +3354,13 @@ class GameEngine:
     def _process_loot_items(self, items: list[Item], *, announce_auto: bool = False) -> list[LogEvent]:
         assert self.player is not None
         logs, summaries, equip_items = self._describe_found_items(items)
-        auto_bullets = [s for s in summaries if "equip choice next" not in s]
+        equip_counts = Counter(eq.summary() for eq in equip_items)
+        auto_bullets: list[str] = []
+        for s in summaries:
+            if equip_counts[s] > 0:
+                equip_counts[s] -= 1
+            else:
+                auto_bullets.append(s)
         if announce_auto and auto_bullets:
             self._queue_outcome_prompt(
                 "Spoils Recovered!",
@@ -3261,12 +3458,30 @@ class GameEngine:
     # Non-Blocking D&D 5e Death Saves
     # -----------------------------------------------------------------------
 
+    def _current_ambient_music_track(self) -> str:
+        """Return the music track matching the player's active encounter or location."""
+        if self.active_monster is not None and self.active_monster.is_boss:
+            if self.active_monster.boss_kind == "king":
+                return "king_boss"
+            if self.active_monster.boss_kind == "queen":
+                return "queen_confrontation"
+            return "boss"
+        if self.player is not None:
+            if self.player.in_a_pit:
+                return "pit"
+            if self.player.in_town:
+                return "town"
+        return "dungeon"
+
     def _begin_death_saves(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         self._ds_successes = 0
         self._ds_failures = 0
         self._ds_last_roll = "Awaiting first Death Saving Throw..."
         self._show_death_save_prompt()
-        return [LogEvent("You collapse to the cold stone! Roll Death Saving Throws to cling to life!", "warning")]
+        return [
+            AudioEvent("music", "sad_cello", loop=True),
+            LogEvent("You collapse to the cold stone! Roll Death Saving Throws to cling to life!", "warning"),
+        ]
 
     def _show_death_save_prompt(self) -> None:
         prompt = PendingPrompt(
@@ -3295,6 +3510,7 @@ class GameEngine:
             if status == "revived":
                 self.player.hit_points = 1
                 self._clear_prompt()
+                events.append(AudioEvent("music", self._current_ambient_music_track(), loop=True))
                 return events
             if status == "dead":
                 self.current_prompt = None

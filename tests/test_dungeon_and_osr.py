@@ -376,11 +376,17 @@ def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> Non
     assert (engine.player.x, engine.player.y) == (ex, ey + 1), "Hero must NOT swap places past the exit boss!"
     assert engine.last_combat_tile == (ex, ey), "Exit boss must stay anchored on the exit tile in front of the hero!"
     assert res_step.prompt is not None and res_step.prompt.kind == "encounter_intro"
+    assert res_step.prompt.title.startswith("STAIRWAY GUARDIAN: ")
+    assert "Stairway Guardian (" not in res_step.prompt.title
+    assert "THE WAY DOWN IS BARRED!" in res_step.prompt.body
     assert res_step.prompt.options[0].key == "enter" and res_step.prompt.options[0].label == "Continue"
     assert engine.active_monster is not None and engine.active_monster.boss_kind == "exit"
 
-    # Continue from Encounter Intro Card via Enter -> transitions cleanly to COMBAT & populates Live Combat Ticker
+    # Continue from Encounter Intro Card via Enter (step through any paced boss opening beat) -> COMBAT
     res_eng = engine.respond("enter")
+    while res_eng.prompt is not None and res_eng.prompt.kind == "combat_beat":
+        assert res_eng.prompt.context.get("dock") == "bottom"
+        res_eng = engine.respond("enter")
     assert res_eng.mode == GameMode.COMBAT
     assert engine.last_combat_summary, "Live Combat Ticker should show initiative/opening action"
 

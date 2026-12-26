@@ -646,11 +646,11 @@ class PlayerState:
 
     @property
     def max_protection_effect_uses(self) -> int:
-        return self.quantum_level + self.constitution_modifier
+        return max(1, self.quantum_level + self.constitution_modifier)
 
     @property
     def max_quantum_strength_uses(self) -> int:
-        return self.quantum_level + self.strength_modifier
+        return max(1, self.quantum_level + self.strength_modifier)
 
     def active_allies(self) -> list[Ally]:
         """Return currently recruited allies in canonical turn order.

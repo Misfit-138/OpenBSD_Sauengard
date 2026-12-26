@@ -468,8 +468,10 @@ class ModalRenderer:
 
         is_death = (prompt.kind == "death_save")
         is_encounter = (prompt.kind == "encounter_intro")
+        is_boss_enc = is_encounter and bool(ctx.get("is_boss"))
         is_theft = prompt.kind in ("theft_spotted", "theft_vanished")
-        is_crimson = is_death or is_encounter or is_theft
+        is_combat_danger = (prompt.kind == "combat_beat") and bool(ctx.get("danger"))
+        is_crimson = is_death or is_encounter or is_theft or is_combat_danger
         box_w = (viewport.width - 28) if is_bottom_dock else min(740 if has_scene_bg else 680, viewport.width - 36)
 
         n_opts = len(prompt.options)
@@ -485,7 +487,7 @@ class ModalRenderer:
             btn_h, gap = 39, 7
 
         options_block = max(1, n_opts) * (btn_h + gap) - gap
-        max_box_h = min(225, viewport.height // 3 + 22) if is_bottom_dock else (viewport.height - 28)
+        max_box_h = min(238, viewport.height // 3 + 34) if is_bottom_dock else (viewport.height - 28)
         # Compute how much vertical space remains for the portrait + prose above the option buttons
         max_header_h = max(64 if is_bottom_dock else 124, max_box_h - 100 - options_block)
 
@@ -501,7 +503,7 @@ class ModalRenderer:
             art = self.assets.get_artwork(prompt.portrait, target_port_w, target_port_h) if prompt.portrait else None
 
         text_w = box_w - 48 - ((art.get_width() + 20) if art is not None else 0)
-        max_body = 5 if is_bottom_dock else (12 if n_opts <= 3 else (9 if n_opts <= 6 else 6))
+        max_body = 6 if is_bottom_dock else (12 if n_opts <= 3 else (9 if n_opts <= 6 else 6))
         body_lines = wrap_text(prompt.body, self.fonts.body, text_w)[:max_body]
 
         enc_stats = str(ctx.get("stats_line", "")) if is_encounter else ""
@@ -529,16 +531,19 @@ class ModalRenderer:
         if has_scene_bg or is_bottom_dock:
             # Translucent grimdark parchment-slate card
             glass = pygame.Surface(box.size, pygame.SRCALPHA)
-            glass.fill((22, 12, 16, 224) if is_theft else (13, 10, 16, 218 if is_bottom_dock else 198))
+            glass.fill((26, 11, 16, 228) if (is_theft or is_combat_danger) else (13, 10, 16, 218 if is_bottom_dock else 198))
             surface.blit(glass, box.topleft)
             pygame.draw.rect(surface, border, box, 2, border_radius=4)
             pygame.draw.rect(surface, (44, 34, 24), box.inflate(-6, -6), 1, border_radius=3)
         else:
-            panel_bg = (24, 13, 17) if is_encounter else PANEL_DARK
+            panel_bg = (30, 12, 16) if is_boss_enc else ((24, 13, 17) if is_encounter else PANEL_DARK)
             draw_stone_panel(surface, box, bg=panel_bg, border=border, ornate=True)
+            if is_boss_enc:
+                # Extra gold inner trim around Stairway Guardians, Throne Monarchs, and Dread Bosses!
+                pygame.draw.rect(surface, BORDER_GOLD, box.inflate(-8, -8), 1, border_radius=3)
 
         draw_text_shadow(surface, self.fonts.heading, prompt.title, BLOOD_BRIGHT if is_crimson else TEXT_GOLD, (box.x + 22, box.y + 15))
-        draw_divider(surface, box.x + 22, box.y + 47, box.width - 44, border)
+        draw_divider(surface, box.x + 22, box.y + 47, box.width - 44, BORDER_GOLD if is_boss_enc else border)
 
         content_top = box.y + 58
         text_x = box.x + 22

@@ -392,11 +392,14 @@ class GameHUD:
         if p.necrotic:
             badges.append(("NECROTIC", NECRO_PURPLE))
         if p.quantum_strength_effect:
-            badges.append(("Q-STR 2x", BLOOD_BRIGHT))
+            q_rem = max(1, p.max_quantum_strength_uses - max(0, p.quantum_strength_uses))
+            badges.append((f"QUANTUM STR ({q_rem}t)", BLOOD_BRIGHT))
         elif p.potion_of_strength_effect:
-            badges.append(("P-STR 1.33x", (238, 158, 76)))
+            s_rem = max(1, p.max_quantum_strength_uses - max(0, p.potion_of_strength_uses))
+            badges.append((f"STR POTION ({s_rem}t)", (238, 158, 76)))
         if p.protection_effect:
-            badges.append((f"PROT +{p.protection_effect_value}", TEXT_GOLD))
+            pr_rem = max(1, p.max_protection_effect_uses - max(0, p.protection_effect_uses))
+            badges.append((f"WARD +{p.protection_effect_value} ({pr_rem}t)", TEXT_GOLD))
         if p.ring_of_reg.regenerate > 0:
             badges.append((f"REGEN +{p.ring_of_reg.regenerate}", EMERALD_OK))
         if p.ring_of_prot.protect > 0:

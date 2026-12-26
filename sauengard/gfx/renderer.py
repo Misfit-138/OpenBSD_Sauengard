@@ -110,8 +110,8 @@ class DungeonRenderer:
             self.snap_to_player(engine)
             return
 
-        # Weighty tile-to-tile glide matching deliberate exploration pace
-        move_alpha = min(1.0, dt * 11.5)
+        # Smooth tile-to-tile glide matched to 4 tiles/sec exploration cadence
+        move_alpha = min(1.0, dt * 14.0)
         self.visual_x += (engine.player.x - self.visual_x) * move_alpha
         self.visual_y += (engine.player.y - self.visual_y) * move_alpha
 

@@ -168,15 +168,15 @@ def test_hold_to_move_keyboard_wall_guard_and_gamepad_stick(tmp_path: Path) -> N
         # 1. Hold D key -> immediate 1st step, then deliberate continuous repeat until hitting wall
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d"))
         assert engine.player.x == start_x + 1
-        # Advance 0.22s (< 0.34s initial delay) -> tap precision, must NOT double-step yet!
-        app.update(0.22)
+        # Advance 0.18s (< 0.30s initial delay) -> tap precision, must NOT double-step yet!
+        app.update(0.18)
         assert engine.player.x == start_x + 1
         # Advance past initial delay -> takes 2nd step
         app.update(0.14)
         assert engine.player.x == start_x + 2
         # Hold further through 3rd and 4th step, then into the wall multiple times
         for _ in range(6):
-            app.update(0.32)
+            app.update(0.26)
         assert engine.player.x == start_x + 4
         # Wall bump must be logged AT MOST once while holding into the wall (zero Chronicle spam!)
         blocked_count = sum(1 for lg in engine.log_history if "way is blocked" in lg.text.lower())
@@ -200,9 +200,9 @@ def test_hold_to_move_keyboard_wall_guard_and_gamepad_stick(tmp_path: Path) -> N
         app._joysticks = {0: FakeGamepad()}  # type: ignore[assignment]
         app.update(0.016)  # First frame of stick push -> immediate 1st step west!
         assert engine.player.x == start_x + 3
-        app.update(0.36)   # Past 0.34s initial delay -> 2nd step west!
+        app.update(0.32)   # Past 0.30s initial delay -> 2nd step west!
         assert engine.player.x == start_x + 2
-        app.update(0.32)   # Past 0.30s repeat interval -> 3rd step west!
+        app.update(0.26)   # Past 0.25s repeat interval -> 3rd step west!
         assert engine.player.x == start_x + 1
     finally:
         pygame.quit()

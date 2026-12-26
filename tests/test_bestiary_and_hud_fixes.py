@@ -298,3 +298,39 @@ def test_player_3d_model_scaling_and_balanced_chest_hinge_sfx(monkeypatch: pytes
     creak_rms = math.sqrt(sum(x * x for x in creak_seg) / max(1, len(creak_seg)))
     assert creak_rms >= 0.08, f"Chest hinge creak too quiet (rms={creak_rms:.4f})"
 
+
+def test_spoils_recovered_does_not_play_chest_sfx_before_chest_opens(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sauengard.core.engine as engine_mod
+    from sauengard.core.events import AudioEvent
+
+    eng = _make_engine(tmp_path)
+    p = eng.player
+    assert p is not None
+
+    # Force: no random chest on regular loot roll, guaranteed Healing Potion drop, PLUS a hoarded bonus chest
+    monkeypatch.setattr(eng.rng, "d20", lambda: 1)
+    heal_id = next(k for k in eng.data.items if "healing" in k.lower())
+    pot = Item.from_catalog(eng.data, heal_id)
+    monkeypatch.setattr(engine_mod, "roll_loot_drops", lambda *a, **kw: [pot])
+
+    gnoll = MonsterInstance.spawn(eng.data, "Gnoll", eng.rng)
+    eng.active_monster = gnoll
+    eng.active_guardian_bonus_chest = True
+    eng.mode = GameMode.COMBAT
+    eng._finish(eng._resolve_combat_victory(grant_loot=True))
+
+    # Step 1: Continue past "<Monster> Slain!" -> lands on "Spoils Recovered!" with ZERO chest_open SFX!
+    assert eng.current_prompt is not None and "Slain!" in eng.current_prompt.title
+    res_spoils = eng.respond(eng.current_prompt.options[0].key)
+    assert eng.current_prompt is not None
+    assert eng.current_prompt.title == "Spoils Recovered!"
+    sfx_on_spoils = [ev.track_id for ev in res_spoils.events if isinstance(ev, AudioEvent) and ev.channel == "sfx"]
+    assert "chest_open" not in sfx_on_spoils, f"chest_open fired prematurely on Spoils Recovered!: {sfx_on_spoils}"
+
+    # Step 2: Continue past "Spoils Recovered!" -> NOW the hoarded chest opens & plays chest_open!
+    res_chest = eng.respond(eng.current_prompt.options[0].key)
+    sfx_on_chest = [ev.track_id for ev in res_chest.events if isinstance(ev, AudioEvent) and ev.channel == "sfx"]
+    assert "chest_open" in sfx_on_chest
+    assert eng.current_prompt is not None and "Chest Opened!" in eng.current_prompt.title
+
+

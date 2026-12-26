@@ -199,12 +199,24 @@ class GameEngine:
                 events.append(AudioEvent("voice", cs.voice_id, loop=False))
 
         # Drain queued prompts if not in cutscene or already prompting
-        if self.current_cutscene is None and self.current_prompt is None and self._post_prompt_queue:
+        while self.current_cutscene is None and self.current_prompt is None and self._post_prompt_queue:
             nxt = self._post_prompt_queue.popleft()
-            events.extend(nxt())
-            for ev in events:
-                if isinstance(ev, LogEvent) and ev not in self.log_history[-10:]:
+            nxt_events = nxt()
+            events.extend(nxt_events)
+            for ev in nxt_events:
+                if isinstance(ev, LogEvent):
                     self.log_history.append(ev)
+            if self.current_cutscene is None and self._cutscene_queue:
+                cs, after_cb = self._cutscene_queue.popleft()
+                self.current_cutscene = cs
+                self._cutscene_after = after_cb
+                self.mode = GameMode.CUTSCENE
+                cs_meta = self.data.lore_data["cutscenes"].get(cs.cutscene_id, {})
+                if cs_meta.get("music"):
+                    events.append(AudioEvent("music", cs_meta["music"], loop=True))
+                if cs.voice_id:
+                    events.append(AudioEvent("voice", cs.voice_id, loop=False))
+                break
 
         # Always keep the Location Banner synchronized with the player's actual floor & tile
         # (prevents stale Catacombs passages after dropping into a Pit, fighting, or teleporting!)
@@ -3621,20 +3633,30 @@ class GameEngine:
             if grant_loot:
                 lcfg = self.data.rules["loot"]
                 opened_loot_chest = False
+
+                def _queue_or_open_chest(header_note: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                    def _do_open() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                        evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent(header_note, "loot")]
+                        evs.extend(self._open_treasure_chest(quantum=False, header_note=header_note))
+                        return evs
+
+                    if self.current_prompt is not None or self._post_prompt_queue:
+                        self._post_prompt_queue.append(_do_open)
+                        return []
+                    return _do_open()
+
                 if was_boss:
                     if self.rng.d20() >= int(lcfg["boss_chest_dc"]):
                         opened_loot_chest = True
                         chest_note = "Among the fallen foe's spoils you spot a battered treasure chest!"
-                        after_events.append(LogEvent(chest_note, "loot"))
-                        after_events.extend(self._open_treasure_chest(quantum=False, header_note=chest_note))
+                        after_events.extend(_queue_or_open_chest(chest_note))
                     drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["boss_loot_dc"]))
                     after_events.extend(self._process_loot_items(drops, announce_auto=True))
                 else:
                     if self.rng.d20() >= int(lcfg["regular_chest_dc"]):
                         opened_loot_chest = True
                         chest_note = "Among the fallen foe's spoils you spot a battered treasure chest!"
-                        after_events.append(LogEvent(chest_note, "loot"))
-                        after_events.extend(self._open_treasure_chest(quantum=False, header_note=chest_note))
+                        after_events.extend(_queue_or_open_chest(chest_note))
                     else:
                         drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["regular_loot_dc"]))
                         after_events.extend(self._process_loot_items(drops, announce_auto=True))
@@ -3644,8 +3666,7 @@ class GameEngine:
                         if opened_loot_chest
                         else "The slain guardian was hoarding a chest!"
                     )
-                    after_events.append(LogEvent(hoard_msg, "loot"))
-                    after_events.extend(self._open_treasure_chest(quantum=False, header_note=hoard_msg))
+                    after_events.extend(_queue_or_open_chest(hoard_msg))
 
             # If a guardian/ambush interrupted stepping onto a landmark, trigger it safely AFTER spoils/equip prompts
             if self.floor is not None:

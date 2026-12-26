@@ -1362,7 +1362,10 @@ class GameEngine:
                     if old_item.name not in ("No Shield", "Bare Fists", "No Cloak"):
                         p.pack[cat].append(old_item)
                     self._show_equipment_manager(on_close=on_close)
-                    return [LogEvent(f"Equipped {new_item.summary()}. AC is now {p.armor_class}.", "info")]
+                    return [
+                        AudioEvent("sfx", "equip_gear", loop=False),
+                        LogEvent(f"Equipped {new_item.summary()}. AC is now {p.armor_class}.", "info"),
+                    ]
             if on_close is not None:
                 on_close()
             else:
@@ -2032,6 +2035,7 @@ class GameEngine:
             p.x, p.y = new_floor.landmarks["staircase"]
             self._update_fov()
             return [
+                AudioEvent("sfx", "stairs_descend", loop=False),
                 LogEvent(f"You descend to Depth {p.dungeon_level}: {new_floor.name}!", "lore"),
                 AudioEvent("music", "dungeon", loop=True),
             ]
@@ -2477,9 +2481,15 @@ class GameEngine:
                 if self.rng.d20() + p.strength_modifier > 15:
                     p.discovered_interactives.append(tag)
                     xp = p.level * 600
+                    prev_lvl = p.level
                     aug, logs = apply_xp_and_level_up(self.data, p, xp, 0, self.rng)
                     smash_msg = "You smash the unholy altar to rubble!"
-                    evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent(smash_msg, "quantum")] + logs
+                    evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                        AudioEvent("sfx", "spell_stone", loop=False),
+                        LogEvent(smash_msg, "quantum"),
+                    ] + logs
+                    if p.level > prev_lvl:
+                        evs.append(AudioEvent("sfx", "level_up", loop=False))
                     stat_evs = self._adjust_random_ability(1)
                     evs.extend(stat_evs)
                     modal_lines = [smash_msg, ""] + [lg.text for lg in logs] + [e.text for e in stat_evs if isinstance(e, LogEvent)]
@@ -2557,9 +2567,12 @@ class GameEngine:
                 if self.rng.d20() + p.intelligence_modifier <= 8:
                     return [LogEvent("The translation falters—a spectral King rises in fury!", "warning")] + self._start_encounter("king")
                 xp = p.level * 700
+                prev_lvl = p.level
                 aug, logs = apply_xp_and_level_up(self.data, p, xp, 0, self.rng)
                 proverb_msg = "You decipher the ancient royal proverb—insight and hidden treasure reward you!"
                 evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent(proverb_msg, "lore")] + logs
+                if p.level > prev_lvl:
+                    evs.insert(0, AudioEvent("sfx", "level_up", loop=False))
                 stat_evs = self._adjust_random_ability(1)
                 evs.extend(stat_evs)
                 drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(self.data.rules["loot"]["regular_loot_dc"]))
@@ -2809,6 +2822,7 @@ class GameEngine:
                 p.town_portal_exists = False
                 self.pursuer = None
                 return [
+                    AudioEvent("sfx", "stairs_descend", loop=False),
                     AudioEvent("music", "town", loop=True),
                     LogEvent(
                         "You climb the long, forgotten stairwell and emerge into the chill mountain air of Fieldenberg!",
@@ -2909,6 +2923,7 @@ class GameEngine:
             p.in_town = True
             p.town_portal_exists = True
             self.mode = GameMode.TOWN
+            events.append(AudioEvent("sfx", "scroll_read", loop=False))
             events.append(AudioEvent("sfx", "portal_warp", loop=False))
             events.append(LogEvent("You read a Scroll of Town Portal and step back into Fieldenberg!", "quantum"))
             events.append(AudioEvent("music", "town", loop=True))
@@ -3593,10 +3608,20 @@ class GameEngine:
             events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_victory_mode()))
             return events
 
-        # Play distinct victory stinger (or gong for bosses) and restore exploration theme
+        # Include any Level-Up / HP / Quantum gain lines cleanly in the Victory summary
+        level_up_lines = [
+            lg.text for lg in lvl_logs
+            if not lg.text.startswith("Looted ") and not lg.text.startswith("Gained ")
+        ]
+
+        # Play distinct victory stinger (or gong for bosses, or level_up chime on level gain!)
         if was_boss:
             events.append(AudioEvent("sfx", "gong", loop=False))
+            if level_up_lines:
+                events.append(AudioEvent("sfx", "level_up", loop=False))
             events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
+        elif level_up_lines:
+            events.append(AudioEvent("sfx", "level_up", loop=False))
         else:
             events.append(AudioEvent("sfx", "victory_stinger", loop=False))
 
@@ -3608,11 +3633,6 @@ class GameEngine:
         ]
         if gold_award > 0:
             summary_lines.append(f"Gold Recovered: +{gold_award} GP")
-        # Include any Level-Up / HP / Quantum gain lines cleanly in the Victory summary
-        level_up_lines = [
-            lg.text for lg in lvl_logs
-            if not lg.text.startswith("Looted ") and not lg.text.startswith("Gained ")
-        ]
         if level_up_lines:
             summary_lines.append("")
             summary_lines.extend(level_up_lines[:3])
@@ -3777,9 +3797,13 @@ class GameEngine:
             allow_cancel=True,
         )
 
-        def _handle(choice: str) -> list[LogEvent]:
+        def _handle(choice: str) -> list[LogEvent | AudioEvent]:
             self._clear_prompt()
-            return equip_found_item(p, item, accept=(choice in ("e", "y")))
+            accept = choice in ("e", "y")
+            evs: list[LogEvent | AudioEvent] = list(equip_found_item(p, item, accept=accept))
+            if accept:
+                evs.insert(0, AudioEvent("sfx", "equip_gear", loop=False))
+            return evs
 
         self._set_prompt(prompt, _handle)
         return []

@@ -319,9 +319,10 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
         assert app.modals.bestiary_open is False
         assert app.modals.system_menu_open is True
 
-        # Verify gold_coins SFX is registered and exists on disk
-        assert "gold_coins" in app.data.rules["audio_tracks"]
-        assert (root / app.data.rules["audio_tracks"]["gold_coins"]).exists()
+        # Verify gold_coins & SFX Pass Part 2 Flare foley tracks are registered and exist on disk
+        for sfx_key in ("gold_coins", "level_up", "stairs_descend", "scroll_read", "equip_gear", "spell_fire", "spell_ice", "spell_lightning", "spell_heal", "portal_warp", "chest_trap"):
+            assert sfx_key in app.data.rules["audio_tracks"], f"Missing SFX track: {sfx_key}"
+            assert (root / app.data.rules["audio_tracks"][sfx_key]).is_file(), f"Missing SFX file: {sfx_key}"
     finally:
         pygame.quit()
 

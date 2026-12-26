@@ -725,6 +725,7 @@ class SauengardApp:
             self.path_queue.clear()
             self._clear_held_movement()
             self.modals.open_bestiary(self.engine)
+            self.audio.play_sfx("scroll_read")
         elif action_id == "close_bestiary":
             self.modals.bestiary_open = False
         elif action_id.startswith("bestiary_filter:"):

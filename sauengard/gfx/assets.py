@@ -444,10 +444,10 @@ class AssetManager:
         return surf
 
     # Dungeon map height multipliers for the v2 pre-rendered 3D hero sprites
-    # (Female = +10% over original 1.0x male; Male = +10% over new female = 1.21x)
+    # Proportionately bold 2.5D presence while preserving exact +10% male-over-female height ratio
     PLAYER_HEIGHT_SCALE: dict[str, float] = {
-        "valkyrie": 1.10,
-        "warrior": 1.21,
+        "valkyrie": 1.32,
+        "warrior": 1.45,
     }
 
     def get_player_sprite(

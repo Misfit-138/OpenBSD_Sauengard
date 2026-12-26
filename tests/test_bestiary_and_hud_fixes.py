@@ -270,12 +270,12 @@ def test_player_3d_model_scaling_and_balanced_chest_hinge_sfx(monkeypatch: pytes
         p.appearance["build"] = "valkyrie"
         p.appearance["portrait"] = "valkyrie_raven"
         fem = app.assets.get_player_sprite(p)
-        assert fem.get_height() == int(round(ts * 1.10))
+        assert fem.get_height() == int(round(ts * 1.32))
 
         p.appearance["build"] = "warrior"
         p.appearance["portrait"] = "warrior_grim"
         mal = app.assets.get_player_sprite(p)
-        assert mal.get_height() == int(round(ts * 1.21))
+        assert mal.get_height() == int(round(ts * 1.45))
         assert 1.08 <= (mal.get_height() / fem.get_height()) <= 1.12
 
         # Explicit size requests (e.g., HUD thumbnail) still honor caller's exact pixel size

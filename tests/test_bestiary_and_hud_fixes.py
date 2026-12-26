@@ -245,6 +245,14 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
         "Necrophagist": "necrophagist",
         "Widow": "widow",
         "ChaosMonster": "chaos_monster",
+        # Wave 3E (Endgame Lv 10-12 horrors & variants)
+        "Gojira": "gojira",
+        "Leviathan": "leviathan",
+        "MorbidBehemoth": "morbid_behemoth",
+        "CorpseGrinder": "corpsegrinder",
+        "BerserkCorpseGrinder": "corpsegrinder",
+        "Apocryphage": "apocryphage",
+        "QueenWasp": "queen_wasp",
     }
     for mid, skey in expected_sprites.items():
         assert pick_monster_sprite_key(mid) == skey

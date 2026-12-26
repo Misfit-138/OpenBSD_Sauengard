@@ -486,9 +486,10 @@ class DungeonRenderer:
             bw = max(210, msg.get_width() + 26)
             box = pygame.Rect(viewport.right - bw - 14, viewport.top + 14, bw, 42)
             ov = pygame.Surface(box.size, pygame.SRCALPHA)
-            ov.fill((12, 10, 14, 215))
+            ov.fill((12, 10, 14, 224))
             surface.blit(ov, box.topleft)
-            pygame.draw.rect(surface, (110, 95, 70), box, 1, border_radius=3)
+            pygame.draw.rect(surface, (156, 128, 78), box, 2, border_radius=3)
+            pygame.draw.rect(surface, (52, 43, 38), box.inflate(-5, -5), 1, border_radius=2)
             surface.blit(msg, (box.centerx - msg.get_width() // 2, box.centery - msg.get_height() // 2))
             return box.bottom
 
@@ -496,9 +497,10 @@ class DungeonRenderer:
         mw, mh = floor.width * cell, floor.height * cell
         box = pygame.Rect(viewport.right - mw - 24, viewport.top + 14, mw + 12, mh + 26)
         ov = pygame.Surface(box.size, pygame.SRCALPHA)
-        ov.fill((10, 9, 14, 205))
+        ov.fill((10, 9, 14, 218))
         surface.blit(ov, box.topleft)
-        pygame.draw.rect(surface, (125, 110, 88), box, 1)
+        pygame.draw.rect(surface, (156, 128, 78), box, 2, border_radius=3)
+        pygame.draw.rect(surface, (52, 43, 38), box.inflate(-5, -5), 1, border_radius=2)
 
         explored = engine.explored_set()
         ox, oy = box.x + 6, box.y + 20
@@ -578,9 +580,10 @@ class DungeonRenderer:
         bw, bh = 186, 52
         box = pygame.Rect(viewport.right - bw - 14, top_y, bw, bh)
         ov = pygame.Surface(box.size, pygame.SRCALPHA)
-        ov.fill((26, 10, 14, 224))
+        ov.fill((26, 10, 14, 228))
         surface.blit(ov, box.topleft)
         pygame.draw.rect(surface, crimson, box, 2, border_radius=4)
+        pygame.draw.rect(surface, (156, 128, 78), box.inflate(-5, -5), 1, border_radius=2)
 
         # Pulsing crimson Telengard stalker circle + inner glowing eye slit
         cx, cy = box.x + 24, box.centery

@@ -142,10 +142,12 @@ class GameHUD:
 
     def draw_location_banner(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> None:
         """Draw the bottom-of-viewport prose strip: Room/Passages while exploring, or Live Combat Ticker in battle!"""
+        from sauengard.gfx.ui_theme import draw_ornate_medieval_frame
+
         # Option A Eye-Flow: during Combat, show the latest exchange right above the Melee/Quantum bar!
         if engine.mode == GameMode.COMBAT and engine.last_combat_summary:
             wrapped_rows: list[tuple[str, tuple[int, int, int]]] = []
-            max_w = viewport.width - 46
+            max_w = viewport.width - 68
             for cat, txt in engine.last_combat_summary[-4:]:
                 col = LOG_COLORS.get(cat, TEXT_BONE)
                 for ln in wrap_text(txt, self.fonts.body, max_w):
@@ -154,12 +156,17 @@ class GameHUD:
             rows = wrapped_rows[-4:]
             if rows:
                 bar_h = 18 + len(rows) * 23
-                bar_rect = pygame.Rect(viewport.x + 10, viewport.bottom - bar_h - 8, viewport.width - 20, bar_h)
-                ov = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
-                ov.fill((22, 11, 15, 232))
-                surface.blit(ov, bar_rect.topleft)
-                pygame.draw.rect(surface, BLOOD_RED, bar_rect, 1, border_radius=4)
-                pygame.draw.rect(surface, BLOOD_BRIGHT, (bar_rect.x + 1, bar_rect.y + 4, 4, bar_rect.height - 8), border_radius=1)
+                bar_rect = pygame.Rect(viewport.x + 18, viewport.bottom - bar_h - 16, viewport.width - 36, bar_h)
+                draw_ornate_medieval_frame(
+                    surface,
+                    bar_rect,
+                    bg=(22, 11, 15),
+                    alpha=236,
+                    border_gold=BLOOD_BRIGHT,
+                    rim=12,
+                    show_crest=False,
+                )
+                pygame.draw.rect(surface, BLOOD_BRIGHT, (bar_rect.x + 4, bar_rect.y + 6, 3, bar_rect.height - 12), border_radius=1)
                 ly = bar_rect.y + 8
                 for ln, col in rows:
                     draw_rich_line(surface, self.fonts.body, ln, col, (bar_rect.x + 15, ly))
@@ -172,17 +179,22 @@ class GameHUD:
         note = engine.current_location_note
         if note.startswith("[") and "] " in note:
             note = note.split("] ", 1)[1]
-        lines = wrap_text(note, self.fonts.body, viewport.width - 46)[:3]
+        lines = wrap_text(note, self.fonts.body, viewport.width - 68)[:3]
         bar_h = 16 + len(lines) * 23
-        bar_rect = pygame.Rect(viewport.x + 10, viewport.bottom - bar_h - 8, viewport.width - 20, bar_h)
-        ov = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
-        ov.fill((14, 12, 19, 224))
-        surface.blit(ov, bar_rect.topleft)
-        pygame.draw.rect(surface, BORDER_IRON, bar_rect, 1, border_radius=4)
-        pygame.draw.rect(surface, BORDER_GOLD, (bar_rect.x + 1, bar_rect.y + 4, 3, bar_rect.height - 8), border_radius=1)
+        bar_rect = pygame.Rect(viewport.x + 18, viewport.bottom - bar_h - 16, viewport.width - 36, bar_h)
+        draw_ornate_medieval_frame(
+            surface,
+            bar_rect,
+            bg=(14, 12, 19),
+            alpha=228,
+            border_gold=BORDER_GOLD,
+            rim=12,
+            show_crest=False,
+        )
+        pygame.draw.rect(surface, BORDER_GOLD, (bar_rect.x + 4, bar_rect.y + 6, 3, bar_rect.height - 12), border_radius=1)
         ly = bar_rect.y + 7
         for ln in lines:
-            surface.blit(self.fonts.body.render(ln, True, TEXT_BONE), (bar_rect.x + 14, ly))
+            surface.blit(self.fonts.body.render(ln, True, TEXT_BONE), (bar_rect.x + 15, ly))
             ly += 23
 
     def _draw_top_bar(
@@ -451,7 +463,7 @@ class GameHUD:
 
             plate_h = 34 + len(m_rows) * 19
             plate = pygame.Rect(x, y, w, plate_h)
-            draw_stone_panel(surface, plate, bg=(36, 15, 20), border=BLOOD_BRIGHT)
+            draw_stone_panel(surface, plate, bg=(36, 15, 20), border=BLOOD_BRIGHT, ornate=True)
             hdr_txt = f"{m.display_name}{'  [UNDEAD]' if m.undead else ''}"
             draw_text_shadow(surface, self.fonts.body_bold, hdr_txt, BLOOD_BRIGHT, (x + 10, y + 7))
             my = y + 30
@@ -470,7 +482,7 @@ class GameHUD:
         # Smooth Eerie-Crawl Chronicle Log (sub-pixel scrolling with clipped parchment pane!)
         log_h = max(100, rect.bottom - y - 12)
         self.log_rect = pygame.Rect(x, y, w, log_h)
-        draw_stone_panel(surface, self.log_rect, bg=PANEL_INNER, border=BORDER_IRON)
+        draw_stone_panel(surface, self.log_rect, bg=PANEL_INNER, border=BORDER_IRON, ornate=True)
 
         inner_w = w - 28  # Reserve room for left accent bar & right scrollbar
         visual_rows: list[tuple[str, tuple[int, int, int], int]] = []

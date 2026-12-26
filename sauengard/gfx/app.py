@@ -456,14 +456,21 @@ class SauengardApp:
         pygame.display.flip()
 
     def _draw_end_screen(self, mouse_pos: tuple[int, int]) -> None:
-        from sauengard.gfx.ui_theme import BLOOD_BRIGHT, BORDER_GOLD, TEXT_BONE, TEXT_GOLD, UIButton, draw_button, draw_stone_panel
+        from sauengard.gfx.ui_theme import BLOOD_BRIGHT, BORDER_GOLD, TEXT_BONE, TEXT_GOLD, UIButton, draw_button, draw_ornate_medieval_frame
 
         w, h = self.screen.get_size()
         self.screen.fill((8, 7, 10))
         self.modals.buttons.clear()
-        box = pygame.Rect((w - 520) // 2, (h - 320) // 2, 520, 320)
+        box = pygame.Rect((w - 540) // 2, (h - 320) // 2, 540, 320)
         is_vic = (self.engine.mode == GameMode.VICTORY)
-        draw_stone_panel(self.screen, box, bg=(18, 15, 22), border=BORDER_GOLD if is_vic else BLOOD_BRIGHT)
+        draw_ornate_medieval_frame(
+            self.screen,
+            box,
+            bg=(18, 15, 22),
+            alpha=246,
+            border_gold=BORDER_GOLD if is_vic else BLOOD_BRIGHT,
+            rim=28,
+        )
         title_txt = "VICTORY OVER SAUENGARD!" if is_vic else "YOU HAVE PERISHED"
         t_surf = self.fonts.title.render(title_txt, True, TEXT_GOLD if is_vic else BLOOD_BRIGHT)
         self.screen.blit(t_surf, (box.centerx - t_surf.get_width() // 2, box.y + 34))

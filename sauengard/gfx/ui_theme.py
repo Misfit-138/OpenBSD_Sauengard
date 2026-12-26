@@ -313,7 +313,7 @@ def draw_stone_panel(
     border: tuple[int, int, int] = BORDER_IRON,
     ornate: bool = False,
 ) -> None:
-    """Draw a beveled dark-iron gothic stone panel with optional aged-brass rivets."""
+    """Draw a beveled dark-iron gothic stone panel with forged corner brackets and aged-brass rivets."""
     # Outer recessed shadow
     pygame.draw.rect(surface, bg, rect, border_radius=4)
     # Subtle lighter top strip for stone bevel depth
@@ -322,20 +322,24 @@ def draw_stone_panel(
         tint = (min(255, bg[0] + 8), min(255, bg[1] + 7), min(255, bg[2] + 9))
         pygame.draw.rect(surface, tint, top_strip, border_radius=2)
 
-    # Outer border + inner bevel
+    # Outer border + recessed double bevel
     pygame.draw.rect(surface, border, rect, 2 if ornate else 1, border_radius=4)
     inner = rect.inflate(-6, -6)
     if inner.width > 8 and inner.height > 8:
-        pygame.draw.rect(surface, (36, 32, 42), inner, 1, border_radius=2)
+        pygame.draw.rect(surface, (52, 43, 38) if ornate else (36, 32, 42), inner, 1, border_radius=2)
 
-    if ornate and rect.width > 40 and rect.height > 40:
-        # Four aged-brass corner rivets
-        for rx, ry in (
-            (rect.x + 8, rect.y + 8),
-            (rect.right - 9, rect.y + 8),
-            (rect.x + 8, rect.bottom - 9),
-            (rect.right - 9, rect.bottom - 9),
+    if ornate and rect.width > 48 and rect.height > 48:
+        # Forged medieval L-shaped iron & tarnished-gold corner clasps with rivets
+        arm = min(18, rect.width // 8, rect.height // 8)
+        for cx, cy, sx, sy in (
+            (rect.left + 2, rect.top + 2, 1, 1),
+            (rect.right - 3, rect.top + 2, -1, 1),
+            (rect.left + 2, rect.bottom - 3, 1, -1),
+            (rect.right - 3, rect.bottom - 3, -1, -1),
         ):
+            pygame.draw.line(surface, BORDER_GOLD, (cx, cy), (cx + sx * arm, cy), 2)
+            pygame.draw.line(surface, BORDER_GOLD, (cx, cy), (cx, cy + sy * arm), 2)
+            rx, ry = cx + sx * 5, cy + sy * 5
             pygame.draw.circle(surface, BORDER_SHADOW, (rx + 1, ry + 1), 3)
             pygame.draw.circle(surface, BRASS_RIVET, (rx, ry), 2)
 
@@ -351,11 +355,11 @@ def draw_divider(surface: pygame.Surface, x: int, y: int, width: int, color: tup
 
 _ORNATE_FRAME_RAW: pygame.Surface | None = None
 _ORNATE_FRAME_TRIED: bool = False
-_ORNATE_FRAME_SCALED: dict[tuple[int, int], pygame.Surface] = {}
+_ORNATE_FRAME_9SLICE_CACHE: dict[tuple[int, int, int, bool], pygame.Surface] = {}
 
 
-def _get_ornate_frame_surface(width: int, height: int) -> pygame.Surface | None:
-    """Load and cache the bespoke carved stone & wrought-iron gothic border frame (`assets/ui/ornate_frame.png`)."""
+def _load_ornate_frame_raw() -> pygame.Surface | None:
+    """Load once and cache the raw 800x600 wrought-iron & stone gothic border (`assets/ui/ornate_frame.png`)."""
     global _ORNATE_FRAME_RAW, _ORNATE_FRAME_TRIED
     if not _ORNATE_FRAME_TRIED:
         _ORNATE_FRAME_TRIED = True
@@ -366,18 +370,107 @@ def _get_ornate_frame_surface(width: int, height: int) -> pygame.Surface | None:
                 _ORNATE_FRAME_RAW = raw.convert_alpha() if pygame.display.get_surface() else raw
             except pygame.error:
                 _ORNATE_FRAME_RAW = None
-    if _ORNATE_FRAME_RAW is None:
+    return _ORNATE_FRAME_RAW
+
+
+def _tile_edge_h(dst: pygame.Surface, tile: pygame.Surface, x0: int, x1: int, y: int) -> None:
+    """Tile a horizontal carved border strip cleanly across [x0, x1) without distorting stonework."""
+    tw, th = tile.get_size()
+    if tw <= 0 or x1 <= x0:
+        return
+    cx = x0
+    while cx < x1:
+        rem = x1 - cx
+        if rem >= tw:
+            dst.blit(tile, (cx, y))
+        else:
+            dst.blit(tile, (cx, y), pygame.Rect(0, 0, rem, th))
+        cx += tw
+
+
+def _tile_edge_v(dst: pygame.Surface, tile: pygame.Surface, x: int, y0: int, y1: int) -> None:
+    """Tile a vertical carved border strip cleanly down [y0, y1) without distorting stonework."""
+    tw, th = tile.get_size()
+    if th <= 0 or y1 <= y0:
+        return
+    cy = y0
+    while cy < y1:
+        rem = y1 - cy
+        if rem >= th:
+            dst.blit(tile, (x, cy))
+        else:
+            dst.blit(tile, (x, cy), pygame.Rect(0, 0, tw, rem))
+        cy += th
+
+
+def _get_ornate_frame_surface(
+    width: int,
+    height: int,
+    *,
+    rim: int = 28,
+    show_crest: bool = True,
+) -> pygame.Surface | None:
+    """Compose a crisp, undistorted 9-slice medieval gothic border of exact `rim` thickness."""
+    raw = _load_ornate_frame_raw()
+    if raw is None:
         return None
-    key = (max(1, width), max(1, height))
-    cached = _ORNATE_FRAME_SCALED.get(key)
+    fw = max(16, int(width))
+    fh = max(16, int(height))
+    r = max(10, min(int(rim), fw // 3, fh // 3))
+    key = (fw, fh, r, bool(show_crest))
+    cached = _ORNATE_FRAME_9SLICE_CACHE.get(key)
     if cached is not None:
         return cached
-    # Keep cache tiny across resizes
-    if len(_ORNATE_FRAME_SCALED) > 8:
-        _ORNATE_FRAME_SCALED.clear()
-    scaled = pygame.transform.smoothscale(_ORNATE_FRAME_RAW, key)
-    _ORNATE_FRAME_SCALED[key] = scaled
-    return scaled
+    if len(_ORNATE_FRAME_9SLICE_CACHE) > 40:
+        _ORNATE_FRAME_9SLICE_CACHE.clear()
+
+    rw, rh = raw.get_size()
+    # Native 800x600 border geometry: 67px side/bottom bars, 68px top bar, 112px ornate corners, 240x84 top ruby crest
+    scale = r / 67.0
+    cs_src = min(112, rw // 3, rh // 3)
+    c = max(r + 4, min(int(round(cs_src * scale)), fw // 2, fh // 2))
+
+    out = pygame.Surface((fw, fh), pygame.SRCALPHA)
+
+    # 1. Tiled horizontal top & bottom stone-and-iron bars (drawn first so corners & crest overlap seamlessly)
+    top_src = raw.subsurface(pygame.Rect(112, 0, min(168, rw - 224), min(68, rh))).copy()
+    bot_src = raw.subsurface(pygame.Rect(112, max(0, rh - 67), min(168, rw - 224), min(67, rh))).copy()
+    tw_h = max(16, int(round(top_src.get_width() * scale)))
+    top_tile = pygame.transform.smoothscale(top_src, (tw_h, r))
+    bot_tile = pygame.transform.smoothscale(bot_src, (tw_h, r))
+    _tile_edge_h(out, top_tile, c - 2, fw - c + 2, 0)
+    _tile_edge_h(out, bot_tile, c - 2, fw - c + 2, fh - r)
+
+    # 2. Tiled vertical left & right stone-and-iron bars
+    left_src = raw.subsurface(pygame.Rect(0, 112, min(67, rw), max(16, rh - 224))).copy()
+    right_src = raw.subsurface(pygame.Rect(max(0, rw - 67), 112, min(67, rw), max(16, rh - 224))).copy()
+    th_v = max(16, int(round(left_src.get_height() * scale)))
+    left_tile = pygame.transform.smoothscale(left_src, (r, th_v))
+    right_tile = pygame.transform.smoothscale(right_src, (r, th_v))
+    _tile_edge_v(out, left_tile, 0, c - 2, fh - c + 2)
+    _tile_edge_v(out, right_tile, fw - r, c - 2, fh - c + 2)
+
+    # 3. Four unstretched wrought-iron gothic corner finials & bronze scrollwork
+    tl = pygame.transform.smoothscale(raw.subsurface(pygame.Rect(0, 0, cs_src, cs_src)), (c, c))
+    tr = pygame.transform.smoothscale(raw.subsurface(pygame.Rect(rw - cs_src, 0, cs_src, cs_src)), (c, c))
+    bl = pygame.transform.smoothscale(raw.subsurface(pygame.Rect(0, rh - cs_src, cs_src, cs_src)), (c, c))
+    br = pygame.transform.smoothscale(raw.subsurface(pygame.Rect(rw - cs_src, rh - cs_src, cs_src, cs_src)), (c, c))
+    out.blit(tl, (0, 0))
+    out.blit(tr, (fw - c, 0))
+    out.blit(bl, (0, fh - c))
+    out.blit(br, (fw - c, fh - c))
+
+    # 4. Centered crimson-ruby keystone medallion on top bar when width allows
+    if show_crest and rw >= 520 and rh >= 84:
+        crest_w = max(28, int(round(240 * scale)))
+        crest_h = max(14, int(round(84 * scale)))
+        if fw >= 2 * c + crest_w - 6:
+            crest_src = raw.subsurface(pygame.Rect(280, 0, 240, 84))
+            crest = pygame.transform.smoothscale(crest_src, (crest_w, crest_h))
+            out.blit(crest, ((fw - crest_w) // 2, 0))
+
+    _ORNATE_FRAME_9SLICE_CACHE[key] = out
+    return out
 
 
 def draw_ornate_medieval_frame(
@@ -387,30 +480,38 @@ def draw_ornate_medieval_frame(
     bg: tuple[int, int, int] = (14, 12, 18),
     alpha: int = 232,
     border_gold: tuple[int, int, int] = BORDER_GOLD,
+    rim: int = 26,
+    show_crest: bool = True,
 ) -> None:
-    """Draw an ornate grimdark medieval frame using our carved wrought-iron gothic border art (with procedural fallback)."""
+    """Draw an ornate grimdark medieval frame using 9-sliced wrought-iron gothic stonework (with procedural fallback)."""
+    eff_rim = max(11, min(int(rim), rect.width // 4, rect.height // 3))
+
     # 1. Soft dark drop-shadow behind plaque
-    shadow_rect = rect.inflate(16, 16).move(3, 5)
+    shadow_rect = rect.inflate(eff_rim * 2 + 10, eff_rim * 2 + 10).move(3, 5)
     sh = pygame.Surface(shadow_rect.size, pygame.SRCALPHA)
-    pygame.draw.rect(sh, (0, 0, 0, 150), sh.get_rect(), border_radius=8)
+    pygame.draw.rect(sh, (0, 0, 0, 145), sh.get_rect(), border_radius=8)
     surface.blit(sh, shadow_rect.topleft)
 
     # 2. Recessed dark stone interior with subtle top lantern glow gradient
     card = pygame.Surface(rect.size, pygame.SRCALPHA)
-    pygame.draw.rect(card, (*bg, alpha), card.get_rect(), border_radius=5)
-    glow_h = min(56, rect.height // 5)
+    pygame.draw.rect(card, (*bg, alpha), card.get_rect(), border_radius=4)
+    glow_h = min(56, rect.height // 4)
     for row in range(glow_h):
-        a = int(28 * (1.0 - row / max(1, glow_h)))
-        pygame.draw.line(card, (165, 130, 72, a), (6, 4 + row), (rect.width - 7, 4 + row))
+        a = int(26 * (1.0 - row / max(1, glow_h)))
+        pygame.draw.line(card, (165, 130, 72, a), (4, 3 + row), (rect.width - 5, 3 + row))
     surface.blit(card, rect.topleft)
 
-    # 3. Primary bespoke gothic stone, wrought-iron & crimson-ruby border overlay (expanded slightly around rect
-    #    so the carved frame wraps OUTSIDE the text/button area without encroaching on content!)
-    pad_x = max(24, int(rect.width * 0.062))
-    pad_y = max(32, int(rect.height * 0.088))
-    frame_rect = rect.inflate(pad_x * 2, pad_y * 2)
-    ornate_surf = _get_ornate_frame_surface(frame_rect.width, frame_rect.height)
+    # 3. 9-sliced gothic stone, wrought-iron & crimson-ruby border overlay wrapping cleanly OUTSIDE `rect`
+    frame_rect = rect.inflate(eff_rim * 2, eff_rim * 2)
+    ornate_surf = _get_ornate_frame_surface(
+        frame_rect.width,
+        frame_rect.height,
+        rim=eff_rim,
+        show_crest=show_crest,
+    )
     if ornate_surf is not None:
+        # Subtle themed inner lip (crimson for danger/combat, violet for Grimoire, gold for standard)
+        pygame.draw.rect(surface, border_gold, rect.inflate(2, 2), 1, border_radius=2)
         pygame.draw.rect(surface, (42, 34, 46), rect.inflate(-2, -2), 1, border_radius=2)
         surface.blit(ornate_surf, frame_rect.topleft)
         return

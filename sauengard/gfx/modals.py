@@ -476,10 +476,10 @@ class ModalRenderer:
         dim.fill((0, 0, 0, 175))
         surface.blit(dim, viewport.topleft)
 
-        box_w = min(740, viewport.width - 32)
-        box_h = min(530, viewport.height - 28)
+        box_w = min(716, viewport.width - 56)
+        box_h = min(520, viewport.height - 54)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
-        draw_stone_panel(surface, box, bg=(18, 15, 26), border=QUANTUM_BRIGHT, ornate=True)
+        draw_ornate_medieval_frame(surface, box, bg=(18, 15, 26), alpha=244, border_gold=QUANTUM_BRIGHT, rim=22)
 
         hdr = f"QUANTUM WYRDNESS GRIMOIRE   •   QLv {p.quantum_level}   •   QU {p.quantum_units}/{p.maximum_quantum_units}"
         draw_text_shadow(surface, self.fonts.heading, hdr, QUANTUM_BRIGHT, (box.x + 20, box.y + 16))
@@ -529,7 +529,7 @@ class ModalRenderer:
             sy += 48
 
         desc_rect = pygame.Rect(box.x + 20, box.bottom - 108, box.width - 40, 92)
-        draw_stone_panel(surface, desc_rect, bg=PANEL_INNER, border=BORDER_IRON)
+        draw_stone_panel(surface, desc_rect, bg=PANEL_INNER, border=BORDER_IRON, ornate=True)
         desc = self.hovered_spell_desc or (spells[0]["description"] if spells else "Hover a Quantum Effect to read its rules.")
         dy = desc_rect.y + 10
         for ln in wrap_text(desc, self.fonts.small, desc_rect.width - 20)[:4]:
@@ -582,7 +582,8 @@ class ModalRenderer:
         is_theft = prompt.kind in ("theft_spotted", "theft_vanished")
         is_combat_danger = (prompt.kind == "combat_beat") and bool(ctx.get("danger"))
         is_crimson = is_death or is_encounter or is_theft or is_combat_danger
-        box_w = (viewport.width - 28) if is_bottom_dock else min(740 if has_scene_bg else 680, viewport.width - 36)
+        frame_rim = 14 if is_bottom_dock else 22
+        box_w = (viewport.width - (frame_rim * 2 + 16)) if is_bottom_dock else min(706 if has_scene_bg else 656, viewport.width - (frame_rim * 2 + 16))
 
         n_opts = len(prompt.options)
         if is_bottom_dock:
@@ -597,18 +598,18 @@ class ModalRenderer:
             btn_h, gap = 39, 7
 
         options_block = max(1, n_opts) * (btn_h + gap) - gap
-        max_box_h = min(238, viewport.height // 3 + 34) if is_bottom_dock else (viewport.height - 28)
+        max_box_h = min(230, viewport.height // 3 + 26) if is_bottom_dock else (viewport.height - (frame_rim * 2 + 16))
         # Compute how much vertical space remains for the portrait + prose above the option buttons
         max_header_h = max(64 if is_bottom_dock else 124, max_box_h - 100 - options_block)
 
         if is_bottom_dock:
             art = None
         elif has_scene_bg:
-            target_port_h = min(275 if n_opts <= 5 else 228, max_header_h)
+            target_port_h = min(265 if n_opts <= 5 else 218, max_header_h)
             target_port_w = max(108, int(target_port_h * 0.75))
             art = self.assets.get_artwork(prompt.portrait, target_port_w, target_port_h) if prompt.portrait else None
         else:
-            target_port_h = min(215, max_header_h)
+            target_port_h = min(210, max_header_h)
             target_port_w = max(108, int(target_port_h * 0.77))
             art = self.assets.get_artwork(prompt.portrait, target_port_w, target_port_h) if prompt.portrait else None
 
@@ -629,25 +630,48 @@ class ModalRenderer:
 
         if is_bottom_dock:
             # Dock cleanly along the bottom edge of the viewport so the Hero & Monster tokens stay 100% unobstructed!
-            box_y = viewport.bottom - box_h - 10
+            box_y = viewport.bottom - box_h - (frame_rim + 6)
         else:
             # Anchor slightly lower on interior scenes so the upper rafters, hearth, or forge glow visibly above!
             box_y = viewport.centery - box_h // 2
-            if has_scene_bg and (viewport.height - box_h) > 64:
-                box_y = min(viewport.bottom - box_h - 16, box_y + min(34, (viewport.height - box_h) // 4))
+            if has_scene_bg and (viewport.height - box_h) > (frame_rim * 2 + 40):
+                box_y = min(viewport.bottom - box_h - (frame_rim + 10), box_y + min(28, (viewport.height - box_h) // 5))
+            box_y = max(viewport.top + frame_rim + 8, min(viewport.bottom - box_h - frame_rim - 8, box_y))
         box = pygame.Rect(viewport.centerx - box_w // 2, box_y, box_w, box_h)
         border = BLOOD_BRIGHT if is_crimson else BORDER_GOLD
 
-        if has_scene_bg or is_bottom_dock:
-            # Translucent grimdark parchment-slate card
-            glass = pygame.Surface(box.size, pygame.SRCALPHA)
-            glass.fill((26, 11, 16, 228) if (is_theft or is_combat_danger) else (13, 10, 16, 218 if is_bottom_dock else 198))
-            surface.blit(glass, box.topleft)
-            pygame.draw.rect(surface, border, box, 2, border_radius=4)
-            pygame.draw.rect(surface, (44, 34, 24), box.inflate(-6, -6), 1, border_radius=3)
+        if is_bottom_dock:
+            panel_bg = (26, 11, 16) if (is_theft or is_combat_danger) else (13, 10, 16)
+            draw_ornate_medieval_frame(
+                surface,
+                box,
+                bg=panel_bg,
+                alpha=232,
+                border_gold=border,
+                rim=frame_rim,
+                show_crest=False,
+            )
+        elif has_scene_bg:
+            draw_ornate_medieval_frame(
+                surface,
+                box,
+                bg=(13, 10, 16),
+                alpha=204,
+                border_gold=border,
+                rim=frame_rim,
+                show_crest=True,
+            )
         else:
             panel_bg = (30, 12, 16) if is_boss_enc else ((24, 13, 17) if is_encounter else PANEL_DARK)
-            draw_stone_panel(surface, box, bg=panel_bg, border=border, ornate=True)
+            draw_ornate_medieval_frame(
+                surface,
+                box,
+                bg=panel_bg,
+                alpha=242,
+                border_gold=border,
+                rim=frame_rim,
+                show_crest=True,
+            )
             if is_boss_enc:
                 # Extra gold inner trim around Stairway Guardians, Throne Monarchs, and Dread Bosses!
                 pygame.draw.rect(surface, BORDER_GOLD, box.inflate(-8, -8), 1, border_radius=3)
@@ -766,15 +790,15 @@ class ModalRenderer:
             self.cutscene_scroll = 0
             self.cutscene_reached_bottom = False
 
-        box = pygame.Rect(48, 36, w - 96, h - 72)
-        if tavern_bg is not None:
-            glass = pygame.Surface(box.size, pygame.SRCALPHA)
-            glass.fill((14, 11, 18, 214))
-            surface.blit(glass, box.topleft)
-            pygame.draw.rect(surface, BORDER_GOLD, box, 2, border_radius=4)
-            pygame.draw.rect(surface, (46, 36, 26), box.inflate(-6, -6), 1, border_radius=3)
-        else:
-            draw_stone_panel(surface, box, bg=(16, 14, 20), border=BORDER_GOLD, ornate=True)
+        box = pygame.Rect(46, 40, w - 92, h - 80)
+        draw_ornate_medieval_frame(
+            surface,
+            box,
+            bg=(14, 11, 18) if tavern_bg is not None else (16, 14, 20),
+            alpha=216 if tavern_bg is not None else 244,
+            border_gold=BORDER_GOLD,
+            rim=28,
+        )
 
         t_w = self.fonts.title.size(cutscene.title)[0]
         draw_text_shadow(surface, self.fonts.title, cutscene.title, TEXT_GOLD, (box.centerx - t_w // 2, box.y + 18))
@@ -968,14 +992,14 @@ class ModalRenderer:
             and not in_death_save
         )
 
-        box_w = min(470, viewport.width - 36)
-        box_h = min(538, viewport.height - 16)
+        box_w = min(464, viewport.width - 56)
+        box_h = min(524, viewport.height - 54)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
-        draw_stone_panel(surface, box, bg=PANEL_DARK, border=BORDER_GOLD, ornate=True)
+        draw_ornate_medieval_frame(surface, box, bg=PANEL_DARK, alpha=244, border_gold=BORDER_GOLD, rim=22)
 
         hdr = "EXPEDITION MENU"
         hdr_w = self.fonts.heading.size(hdr)[0]
-        draw_text_shadow(surface, self.fonts.heading, hdr, TEXT_GOLD, (box.centerx - hdr_w // 2, box.y + 16))
+        draw_text_shadow(surface, self.fonts.heading, hdr, TEXT_GOLD, (box.centerx - hdr_w // 2, box.y + 20))
 
         sub_txt = (
             "Save before leaving so your descent is preserved."
@@ -983,8 +1007,8 @@ class ModalRenderer:
             else "Saving is unavailable during combat or death saves."
         )
         sub_surf = self.fonts.small.render(sub_txt, True, TEXT_SOFT if can_save else BLOOD_BRIGHT)
-        surface.blit(sub_surf, (box.centerx - sub_surf.get_width() // 2, box.y + 44))
-        draw_divider(surface, box.x + 24, box.y + 68, box.width - 48, BORDER_GOLD)
+        surface.blit(sub_surf, (box.centerx - sub_surf.get_width() // 2, box.y + 48))
+        draw_divider(surface, box.x + 24, box.y + 72, box.width - 48, BORDER_GOLD)
 
         # Separate Music Volume & Sound FX Volume Sliders (click or drag smoothly!)
         slider_w = box.width - 56

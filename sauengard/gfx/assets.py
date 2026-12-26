@@ -538,17 +538,23 @@ class AssetManager:
     # Towering monsters scaled taller than the 6-foot hero (e.g. Crimson Ghost ~11 ft tall = 1.85x tile height!)
     MONSTER_HEIGHT_SCALE: dict[str, float] = {
         "crimson_ghost": 1.85,
+        "fire_giant": 1.48,
         "frost_giant": 1.46,
         "queen_jannbrielle": 1.42,
+        "hill_giant": 1.40,
+        "chaos_monster": 1.38,
         "cyclops": 1.38,
+        "wyvern": 1.32,
         "zombie_ogre": 1.32,
         "specter_king": 1.30,
         "morbid_king": 1.28,
         "troll": 1.28,
         "half_ogre": 1.26,
         "minotaur": 1.24,
+        "widow": 1.24,
         "reptoranicus": 1.22,
         "morbid_knight": 1.18,
+        "necrophagist": 1.18,
         "harpy": 1.14,
         "wrathful_avenger": 1.14,
         "bugbear": 1.12,
@@ -626,15 +632,17 @@ def pick_monster_sprite_key(
     if "reptoranicus" in s:
         return "reptoranicus"
 
-    # Dragons, Wyverns, & Draconic Titans
-    if any(k in s for k in ("dragon", "wyvern", "gojira", "leviathan")):
+    # Bespoke Spiked Barbed-Tail Wyvern vs Chromatic Dragons & Sea Titans
+    if "wyvern" in s:
+        return "wyvern"
+    if any(k in s for k in ("dragon", "gojira", "leviathan")):
         if "white" in s:
             return "wyvern_white"
         if "red" in s:
             return "wyvern_red"
         if "blue" in s or "leviathan" in s:
             return "wyvern_blue"
-        if "green" in s or "wyvern" in s:
+        if "green" in s:
             return "wyvern_green"
         return "wyvern_black"
 
@@ -668,18 +676,22 @@ def pick_monster_sprite_key(
     if "doppelganger" in s:
         return "doppelganger"
 
-    # Rotting Undead (Zombie Ogres, Mummies, Zombies, Ghouls, Corpsegrinders)
+    # Rotting Undead (Necrophagist, Zombie Ogres, Mummies, Zombies, Ghouls, Corpsegrinders)
+    if "necrophagist" in s:
+        return "necrophagist"
     if "zombieogre" in s or "zombie ogre" in s:
         return "zombie_ogre"
     if "mummy" in s:
         return "mummy"
     if "zombie" in s:
         return "zombie"
-    if any(k in s for k in ("ghoul", "corpsegrinder", "necrophagist", "apocryphage")):
+    if any(k in s for k in ("ghoul", "corpsegrinder", "apocryphage")):
         return "ghoul"
 
-    # Arachnids & Chitinous Horrors
-    if any(k in s for k in ("spider", "widow", "wasp", "shestalker", "she-stalker")):
+    # Widow (Drider Arachnid-Humanoid) vs Spiders, Wasps, & She-Stalkers
+    if "widow" in s:
+        return "widow"
+    if any(k in s for k in ("spider", "wasp", "shestalker", "she-stalker")):
         return "spider"
 
     # Electric / Arcane Construct Shooters
@@ -728,16 +740,22 @@ def pick_monster_sprite_key(
     if any(k in s for k in ("cult", "quantum", "mentor", "darkelf", "dark elf", "diamondking", "diamond king")):
         return "cultist"
 
-    # Towering Brutes: Frost Giants, Cyclops, Trolls, Half-Ogres, & Ogres/Giants
+    # Towering Brutes & Eldritch Horrors: Fire/Frost/Hill Giants, Chaos Monster, Cyclops, Trolls, Half-Ogres, Ogres
+    if "firegiant" in s or "fire giant" in s:
+        return "fire_giant"
     if "frostgiant" in s or "frost giant" in s:
         return "frost_giant"
+    if "hillgiant" in s or "hill giant" in s:
+        return "hill_giant"
+    if "chaosmonster" in s or "chaos monster" in s:
+        return "chaos_monster"
     if "cyclops" in s:
         return "cyclops"
     if "troll" in s:
         return "troll"
     if "halfogre" in s or "half-ogre" in s or "half ogre" in s:
         return "half_ogre"
-    if any(k in s for k in ("giant", "ogre", "behemoth", "chaosmonster", "chaos monster")):
+    if any(k in s for k in ("giant", "ogre", "behemoth")):
         return "giant_ogre"
 
     # Tenebris Dark Dwarves (Dark Dwarf, Veteran, & Warlord)

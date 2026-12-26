@@ -237,6 +237,14 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
         "MorbidVastator": "morbid_knight",
         "FrostGiant": "frost_giant",
         "FrostGiantChampion": "frost_giant",
+        # Wave 3D (Deep Realms Lv 6-10 heavy hitters & variants)
+        "HillGiant": "hill_giant",
+        "Wyvern": "wyvern",
+        "FireGiant": "fire_giant",
+        "FireGiantCaptain": "fire_giant",
+        "Necrophagist": "necrophagist",
+        "Widow": "widow",
+        "ChaosMonster": "chaos_monster",
     }
     for mid, skey in expected_sprites.items():
         assert pick_monster_sprite_key(mid) == skey

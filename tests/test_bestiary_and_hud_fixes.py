@@ -676,3 +676,57 @@ def test_soft_wall_bump_sfx_cooldown_and_smooth_non_jarring_cushion(
     finally:
         pygame.quit()
 
+
+def test_victory_sfx_has_zero_digital_crackle_and_3d_directional_elven_cloak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import struct
+
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    pygame.mixer.init(frequency=44100, size=-16, channels=1)
+    pygame.display.set_mode((1, 1))
+    try:
+        root = Path(__file__).resolve().parents[1]
+
+        # 1. Verify victory_stinger, level_up, & status_necrotic have zero 32-sample dropout crackles or overdrive clipping
+        for fname in ("victory_stinger.ogg", "level_up.ogg", "status_necrotic.ogg"):
+            p = root / "assets" / "sfx" / fname
+            assert p.is_file()
+            snd = pygame.mixer.Sound(str(p))
+            raw = snd.get_raw()
+            vals = [v / 32768.0 for v in struct.unpack(f"<{len(raw)//2}h", raw)]
+            max_jump = max(abs(vals[i] - vals[i - 1]) for i in range(1, len(vals)))
+            peak = max(abs(x) for x in vals)
+            assert max_jump < 0.14, f"Digital crackle discontinuity detected in {fname}: max_jump={max_jump:.3f}"
+            assert 0.35 <= peak <= 0.85, f"Unexpected peak level in {fname}: peak={peak:.3f}"
+
+        # 2. Verify all 5 directional 3D Elven Cloak layers + 3D clasped collar exist for both male & female
+        from sauengard.gfx.paperdoll import VALID_DIRECTIONS, render_player_paperdoll
+
+        for folder in ("male_v2", "female_v2"):
+            for lname in ("cloak_elven_n", "cloak_elven_ne", "cloak_elven_e", "cloak_elven_se", "cloak_elven_s", "cloak_elven"):
+                lp = root / "assets" / "sprites" / "hero" / folder / f"{lname}.png"
+                assert lp.is_file() and lp.stat().st_size > 800, f"Missing 3D Elven Cloak layer: {lp}"
+
+        # 3. Verify Elven Cloak animates smoothly across all 8 directions during walking
+        for app_cfg in (
+            {"build": "warrior", "portrait": "warrior_grim"},
+            {"build": "valkyrie", "portrait": "valkyrie_raven"},
+        ):
+            for d in VALID_DIRECTIONS:
+                idle_b = pygame.image.tobytes(
+                    render_player_paperdoll(app_cfg, cloak_id="ElvenCloak", size=96, direction=d, walk_frame=0), "RGBA"
+                )
+                w3_b = pygame.image.tobytes(
+                    render_player_paperdoll(app_cfg, cloak_id="ElvenCloak", size=96, direction=d, walk_frame=3), "RGBA"
+                )
+                w7_b = pygame.image.tobytes(
+                    render_player_paperdoll(app_cfg, cloak_id="ElvenCloak", size=96, direction=d, walk_frame=7), "RGBA"
+                )
+                assert len({idle_b, w3_b, w7_b}) == 3
+    finally:
+        pygame.quit()
+
+

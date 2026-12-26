@@ -343,28 +343,28 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
         "s": {
             "wpn": (0, 2, False, False),
             "shd": (-4, 12, False, False),
-            "cloak_back": (14, 0, False),
-            "cloak_front": (5, 0, True),
+            "cloak_back": (0, 0, False),
+            "cloak_front": (3, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
             "wpn": (-11, 3, True, False),
             "shd": (-4, 12, False, True),
-            "cloak_back": (-8, 0, False),
-            "cloak_front": (2, 0, True),
+            "cloak_back": (0, 0, False),
+            "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
             "wpn": (1, 2, True, False),
             "shd": (3, 12, True, True),
-            "cloak_back": (11, 2, True),
+            "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
             "wpn": (4, 2, True, True),
             "shd": (1, 12, True, True),
-            "cloak_back": (14, 2, True),
+            "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
@@ -380,28 +380,28 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
         "s": {
             "wpn": (1, 0, False, False),
             "shd": (-4, 2, False, False),
-            "cloak_back": (11, 0, False),
-            "cloak_front": (3, 0, True),
+            "cloak_back": (0, 0, False),
+            "cloak_front": (1, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
             "wpn": (-13, 0, True, False),
             "shd": (-3, 1, False, True),
-            "cloak_back": (-8, 0, False),
-            "cloak_front": (0, 0, True),
+            "cloak_back": (0, 0, False),
+            "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
             "wpn": (-2, 0, True, False),
             "shd": (3, 1, True, True),
-            "cloak_back": (9, 1, True),
+            "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
             "wpn": (0, 0, True, True),
             "shd": (0, 1, True, True),
-            "cloak_back": (11, 1, True),
+            "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
@@ -602,6 +602,51 @@ def _animate_v2_body(
     return out, torso_dx, torso_dy
 
 
+def _animate_v2_cloak(
+    cloak_surf: pygame.Surface,
+    base_dir: str,
+    torso_dx: int,
+    torso_dy: int,
+    walk_frame: int,
+) -> pygame.Surface:
+    """Animate an Elven Cloak with shoulders strictly pinned to the hero's neck/shoulders while the lower hem flows naturally."""
+    import math
+
+    w, h = cloak_surf.get_size()
+    out = pygame.Surface((w, h), pygame.SRCALPHA)
+    theta = 2.0 * math.pi * ((walk_frame - 1) % WALK_CYCLE_FRAMES) / float(WALK_CYCLE_FRAMES)
+    stride = math.sin(theta)
+
+    # Top collar & shoulder mantle (y < 48) stays 100% locked to (torso_dx, torso_dy) — ZERO shoulder detachment!
+    y_pin = 48
+    out.blit(cloak_surf, (torso_dx, torso_dy), pygame.Rect(0, 0, w, y_pin))
+
+    # Below y_pin, progressive cloth ripple (t**1.65) sways/billows smoothly down to the hem
+    y_end = min(h, 118)
+    span = float(max(1, y_end - y_pin))
+    for dy_row in range(0, y_end - y_pin, 2):
+        rh = min(2, (y_end - y_pin) - dy_row)
+        y = y_pin + dy_row
+        t = dy_row / span
+        flex = t ** 1.65
+        if base_dir == "e":
+            # Sleek trailing backward billow & gentle wave behind the striding side-profile hero
+            wave = -(1.4 + 2.6 * abs(stride) + 1.0 * math.sin(theta - 1.5 * t)) * flex
+            lift = -(1.1 * abs(stride)) * (t ** 1.45)
+        elif base_dir in ("se", "ne"):
+            # Soft 3/4 trailing sway + subtle cloth wave ripple
+            wave = (-0.8 + stride * 2.2 + 0.9 * math.sin(theta - 1.8 * t)) * flex
+            lift = -(0.5 * abs(stride)) * (t ** 1.5)
+        else:
+            # Symmetrical front/back pendulum hem sway in phase with the alternating stride
+            wave = (stride * 2.5 + 0.8 * math.sin(theta - 2.0 * t)) * flex
+            lift = 0.0
+        dx = int(round(torso_dx + wave))
+        dy = int(round(torso_dy + lift))
+        out.blit(cloak_surf, (dx, y + dy), pygame.Rect(0, y, w, rh))
+    return out
+
+
 def render_player_paperdoll(
     appearance: Mapping[str, str],
     *,
@@ -663,12 +708,11 @@ def render_player_paperdoll(
             if boots_key:
                 boots_surf = _load_layer(base_root, v2_folder, boots_key)
 
-        # Compute articulated walk body & counter-swinging weapon/shield/cloak motion when walking
+        # Compute articulated walk body & counter-swinging weapon/shield motion when walking
         torso_dx = 0
         torso_dy = 0
         wpn_anim_dx = wpn_anim_dy = 0
         shd_anim_dx = shd_anim_dy = 0
-        clk_anim_dx = clk_anim_dy = 0
         body_to_draw = v2_armor
         boots_baked = False
         if wf > 0:
@@ -681,24 +725,24 @@ def render_player_paperdoll(
                 wpn_anim_dy = int(round(torso_dy - stride * 2.2))
                 shd_anim_dx = torso_dx
                 shd_anim_dy = int(round(torso_dy + stride * 1.8))
-                clk_anim_dx = int(round(stride * 2.2))
-                clk_anim_dy = int(round(torso_dy * 0.7))
             elif base_dir == "e":
                 wpn_anim_dx = int(round(-stride * 3.4))
                 wpn_anim_dy = int(round(torso_dy + stride * 1.6))
                 shd_anim_dx = int(round(stride * 2.2))
                 shd_anim_dy = int(round(torso_dy - stride * 1.4))
-                clk_anim_dx = int(round(-abs(stride) * 2.2 - 1.0))
-                clk_anim_dy = int(round(torso_dy * 0.6))
             else:
                 wpn_anim_dx = int(round(torso_dx - stride * 2.8))
                 wpn_anim_dy = int(round(torso_dy + stride * 1.6))
                 shd_anim_dx = int(round(torso_dx + stride * 2.0))
                 shd_anim_dy = int(round(torso_dy - stride * 1.4))
-                clk_anim_dx = int(round(stride * 2.0))
-                clk_anim_dy = int(round(torso_dy * 0.7))
 
-        c_back = _load_layer(base_root, v2_folder, "cloak_elven_back") if is_elven_cloak else None
+        c_back: pygame.Surface | None = None
+        if is_elven_cloak:
+            c_back = _load_layer(base_root, v2_folder, f"cloak_elven_{base_dir}")
+            if c_back is None:
+                c_back = _load_layer(base_root, v2_folder, "cloak_elven_back")
+            if c_back is not None and wf > 0:
+                c_back = _animate_v2_cloak(c_back, base_dir, torso_dx, torso_dy, wf)
         c_front = _load_layer(base_root, v2_folder, "cloak_elven") if (is_elven_cloak and show_cloak_front) else None
 
         wpn_key = _resolve_v2_weapon(weapon_id)
@@ -713,7 +757,7 @@ def render_player_paperdoll(
 
         # 1. Behind-body layers (cloak drape when facing front/side, far-side shield/weapon)
         if c_back is not None and not cloak_over_body:
-            canvas.blit(c_back, (c_back_dx + clk_anim_dx, c_back_dy + clk_anim_dy))
+            canvas.blit(c_back, (c_back_dx, c_back_dy))
         if s_surf is not None and s_behind:
             canvas.blit(s_surf, (s_dx + shd_anim_dx, s_dy + shd_anim_dy))
         if w_surf is not None and w_behind:
@@ -726,9 +770,9 @@ def render_player_paperdoll(
         if boots_surf is not None and not boots_baked:
             canvas.blit(boots_surf, (b_dx, b_dy))
 
-        # 4. Elven cloak over shoulders/back (drapes visibly across back on N / NE / NW!)
+        # 4. Elven cloak over shoulders/back (3D hooded mantle & pleats pinned cleanly to shoulders!)
         if c_back is not None and cloak_over_body:
-            canvas.blit(c_back, (c_back_dx + clk_anim_dx, c_back_dy + clk_anim_dy))
+            canvas.blit(c_back, (c_back_dx, c_back_dy))
         if c_front is not None:
             canvas.blit(c_front, (c_front_dx + torso_dx, c_front_dy + torso_dy))
 

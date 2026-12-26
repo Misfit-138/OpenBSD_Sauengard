@@ -1125,6 +1125,73 @@ def apply_xp_and_level_up(
     return pending_aug_points, logs
 
 
+_TIERABLE_EQUIPMENT_TYPES: frozenset[str] = frozenset(
+    {"Weapons", "Armor", "Shields", "Boots", "Cloaks"}
+)
+
+
+def apply_enchantment_tier(
+    data: GameData,
+    player: PlayerState,
+    item: Item,
+    rng: DiceRoller,
+    *,
+    level_bonus: int = 0,
+    forced_tier: int | None = None,
+) -> int:
+    """Apply a classic D&D/Diablo enchantment tier (+1/+2/+3) to looted equipment.
+
+    Depth and Quantum Chest bonuses govern how often higher-tier gear drops.
+    Returns the applied tier (0 if mundane, or 1..3 if enchanted).
+    """
+    if item.item_type not in _TIERABLE_EQUIPMENT_TYPES:
+        return 0
+
+    tcfg = data.rules.get("loot", {}).get("tiered_gear", {})
+    t1_depth = int(tcfg.get("tier1_min_depth", 2))
+    t2_depth = int(tcfg.get("tier2_min_depth", 6))
+    t3_depth = int(tcfg.get("tier3_min_depth", 11))
+    t1_pct = int(round(float(tcfg.get("tier1_chance", 0.30)) * 100))
+    t2_pct = int(round(float(tcfg.get("tier2_chance", 0.16)) * 100))
+    t3_pct = int(round(float(tcfg.get("tier3_chance", 0.08)) * 100))
+    q_min = int(tcfg.get("quantum_chest_min_tier", 1))
+
+    if forced_tier is not None:
+        tier = max(0, min(3, int(forced_tier)))
+    else:
+        eff_depth = max(player.dungeon_level, player.level) + level_bonus
+        tier = 0
+        if eff_depth >= t3_depth and rng.randint(1, 100) <= t3_pct:
+            tier = 3
+        elif eff_depth >= t2_depth and rng.randint(1, 100) <= t2_pct:
+            tier = 2
+        elif eff_depth >= t1_depth and rng.randint(1, 100) <= t1_pct:
+            tier = 1
+        if level_bonus > 0 and eff_depth >= t1_depth and tier < q_min:
+            tier = q_min
+
+    if tier <= 0:
+        return 0
+
+    item.name = f"{item.name} +{tier}"
+    if item.item_type == "Weapons":
+        item.damage_bonus += tier
+        item.to_hit_bonus += tier
+    elif item.item_type == "Armor":
+        item.armor_bonus += tier
+    elif item.item_type in ("Shields", "Boots"):
+        item.ac += tier
+    elif item.item_type == "Cloaks":
+        item.stealth += tier
+
+    mult = 1.0 + 0.65 * tier
+    if item.buy_price > 0:
+        item.buy_price = int(round(item.buy_price * mult))
+    if item.sell_price > 0:
+        item.sell_price = int(round(item.sell_price * mult))
+    return tier
+
+
 def roll_loot_drops(
     data: GameData,
     player: PlayerState,
@@ -1133,7 +1200,7 @@ def roll_loot_drops(
     loot_dc: int,
     level_bonus: int = 0,
 ) -> list[Item]:
-    """Roll repeating 1d20 >= loot_dc item drops from top_level_loot_dict."""
+    """Roll repeating 1d20 >= loot_dc item drops (with +1/+2/+3 tiered equipment scaling by depth)."""
     cats = data.items_data["loot_categories"]
     cat_keys = list(cats.keys())
     ring_cats = {"Rings of Regeneration", "Rings of Protection"}
@@ -1148,6 +1215,7 @@ def roll_loot_drops(
         item_id = rng.choice(cats[cat])
         item = Item.from_catalog(data, item_id)
         if item.minimum_level <= player.level + level_bonus:
+            apply_enchantment_tier(data, player, item, rng, level_bonus=level_bonus)
             found.append(item)
     return found
 
@@ -1156,10 +1224,11 @@ def apply_found_item_auto(
     player: PlayerState,
     item: Item,
 ) -> tuple[bool, list[LogEvent]]:
-    """Apply automatic item gains (consumables, ring fusion, same-item enhancement).
+    """Apply automatic item gains (consumables, ring fusion) or evaluate tiered equipment upgrades.
 
     Returns (needs_equip_prompt, log_events). When `needs_equip_prompt` is True,
-    the caller presents a non-blocking Yes/No equip substitution prompt.
+    the caller presents a non-blocking Equip / Stow prompt. Equal or lower-tier
+    duplicates stow cleanly in the player's pack (never silently merged or lost).
     """
     # Belt consumables
     belt_map = {
@@ -1197,20 +1266,15 @@ def apply_found_item_auto(
             return False, [LogEvent(f"Another Ring of Protection merges into yours (+{player.ring_of_prot.protect} Protection)!", "loot")]
         return False, [LogEvent("You found a Ring of Protection, but your fused ring is already at peak resonance.", "info")]
 
-    # Equipment auto-enhancement or substitution check
+    # Tiered Equipment Upgrades (+1/+2/+3): prompt when strictly better (or a different equal-tier weapon),
+    # otherwise stow cleanly in pack so you can swap or sell to Lucino!
     if item.item_type == "Weapons":
         cur = player.wielded_weapon
         if cur.id == "BareFists" or cur.name == "Bare Fists":
             return True, []
-        if item.name == cur.name:
-            if cur.damage_bonus < player.level * 2:
-                cur.damage_bonus += 1
-                return False, [LogEvent(f"You salvage a matching {item.name}—your weapon gains +1 Damage Bonus!", "loot")]
-            if cur.to_hit_bonus < 3:
-                cur.to_hit_bonus += 1
-                return False, [LogEvent(f"You refine your {cur.name} (+1 To-Hit Bonus)!", "loot")]
-            return False, _stow_in_pack(player, item)
-        if cur.damage_bonus < player.level * 2 or cur.to_hit_bonus < 3:
+        new_pwr = item.damage_bonus + item.to_hit_bonus
+        cur_pwr = cur.damage_bonus + cur.to_hit_bonus
+        if new_pwr > cur_pwr or (item.id != cur.id and new_pwr >= cur_pwr):
             return True, []
         return False, _stow_in_pack(player, item)
 
@@ -1230,10 +1294,6 @@ def apply_found_item_auto(
         return False, _stow_in_pack(player, item)
 
     if item.item_type == "Cloaks":
-        cap = math.ceil(player.dexterity * 0.25)
-        if item.name == player.cloak.name and player.cloak.stealth < cap:
-            player.cloak.stealth += 1
-            return False, [LogEvent(f"Your {player.cloak.name} weaves deeper into shadow (+1 Stealth)!", "loot")]
         if item.stealth > player.cloak.stealth:
             return True, []
         return False, _stow_in_pack(player, item)

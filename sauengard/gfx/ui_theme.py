@@ -349,6 +349,37 @@ def draw_divider(surface: pygame.Surface, x: int, y: int, width: int, color: tup
     pygame.draw.polygon(surface, BRASS_RIVET, pts)
 
 
+_ORNATE_FRAME_RAW: pygame.Surface | None = None
+_ORNATE_FRAME_TRIED: bool = False
+_ORNATE_FRAME_SCALED: dict[tuple[int, int], pygame.Surface] = {}
+
+
+def _get_ornate_frame_surface(width: int, height: int) -> pygame.Surface | None:
+    """Load and cache the bespoke carved stone & wrought-iron gothic border frame (`assets/ui/ornate_frame.png`)."""
+    global _ORNATE_FRAME_RAW, _ORNATE_FRAME_TRIED
+    if not _ORNATE_FRAME_TRIED:
+        _ORNATE_FRAME_TRIED = True
+        fpath = get_project_root() / "assets" / "ui" / "ornate_frame.png"
+        if fpath.is_file():
+            try:
+                raw = pygame.image.load(str(fpath))
+                _ORNATE_FRAME_RAW = raw.convert_alpha() if pygame.display.get_surface() else raw
+            except pygame.error:
+                _ORNATE_FRAME_RAW = None
+    if _ORNATE_FRAME_RAW is None:
+        return None
+    key = (max(1, width), max(1, height))
+    cached = _ORNATE_FRAME_SCALED.get(key)
+    if cached is not None:
+        return cached
+    # Keep cache tiny across resizes
+    if len(_ORNATE_FRAME_SCALED) > 8:
+        _ORNATE_FRAME_SCALED.clear()
+    scaled = pygame.transform.smoothscale(_ORNATE_FRAME_RAW, key)
+    _ORNATE_FRAME_SCALED[key] = scaled
+    return scaled
+
+
 def draw_ornate_medieval_frame(
     surface: pygame.Surface,
     rect: pygame.Rect,
@@ -357,11 +388,11 @@ def draw_ornate_medieval_frame(
     alpha: int = 232,
     border_gold: tuple[int, int, int] = BORDER_GOLD,
 ) -> None:
-    """Draw an ornate grimdark medieval frame with gothic wrought-iron corner clasps, double brass filigree, and keystone crest."""
+    """Draw an ornate grimdark medieval frame using our carved wrought-iron gothic border art (with procedural fallback)."""
     # 1. Soft dark drop-shadow behind plaque
-    shadow_rect = rect.inflate(10, 10).move(3, 4)
+    shadow_rect = rect.inflate(16, 16).move(3, 5)
     sh = pygame.Surface(shadow_rect.size, pygame.SRCALPHA)
-    pygame.draw.rect(sh, (0, 0, 0, 135), sh.get_rect(), border_radius=8)
+    pygame.draw.rect(sh, (0, 0, 0, 150), sh.get_rect(), border_radius=8)
     surface.blit(sh, shadow_rect.topleft)
 
     # 2. Recessed dark stone interior with subtle top lantern glow gradient
@@ -373,7 +404,18 @@ def draw_ornate_medieval_frame(
         pygame.draw.line(card, (165, 130, 72, a), (6, 4 + row), (rect.width - 7, 4 + row))
     surface.blit(card, rect.topleft)
 
-    # 3. Layered wrought-iron + antique-gold architectural borders
+    # 3. Primary bespoke gothic stone, wrought-iron & crimson-ruby border overlay (expanded slightly around rect
+    #    so the carved frame wraps OUTSIDE the text/button area without encroaching on content!)
+    pad_x = max(24, int(rect.width * 0.062))
+    pad_y = max(32, int(rect.height * 0.088))
+    frame_rect = rect.inflate(pad_x * 2, pad_y * 2)
+    ornate_surf = _get_ornate_frame_surface(frame_rect.width, frame_rect.height)
+    if ornate_surf is not None:
+        pygame.draw.rect(surface, (42, 34, 46), rect.inflate(-2, -2), 1, border_radius=2)
+        surface.blit(ornate_surf, frame_rect.topleft)
+        return
+
+    # 4. Crisp procedural fallback if ornate_frame.png is unavailable
     dark_iron = (26, 22, 30)
     tarnished = (98, 82, 54)
     bright_gold = (212, 178, 108)

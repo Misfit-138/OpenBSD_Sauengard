@@ -1,7 +1,6 @@
 # Sauengard Image Generation Backlog
 
-**Quota Reset Estimate:** ~**Thursday, December 31, 2026 at ~4:20 PM PT** (~7:20 PM ET / Jan 1, 2027 00:20 UTC)  
-*(Based on the `~133h20m` weekly cooldown returned on Dec 26, 2026 around 3:00 AM PT.)*
+**Status:** Image-gen quota unlocked! Priorities #1–#4 completed in full grimdark realism.
 
 **Style Rules (Non-Negotiable):**
 - Grimdark, gritty realism — weathered iron, shadowed stone, blood-stained parchment, chiaroscuro torchlight.
@@ -10,21 +9,16 @@
 
 ---
 
-## Queued Art Tasks (In Priority Order)
+## Completed Art Tasks
 
-1. **Ornate Medieval Welcome Screen & Town of Fieldenberg Inner Frames**
-   - Generate rich, carved gothic stone / tarnished wrought-iron / weathered antique-gold medieval architectural frames (transparent center) to surround both the inner Welcome / Title screen panel (`assets/ui/welcome_frame.png`) and the Town of Fieldenberg hub plaque (`assets/ui/town_frame.png`) — enhancing the procedural wrought-iron filigree frames currently drawn in `modals.py`.
+- [x] **1. Ornate Medieval Welcome Screen & Town of Fieldenberg Frame** (`assets/ui/ornate_frame.png` wired into `ui_theme.py:draw_ornate_medieval_frame` for both Title Screen and Town of Fieldenberg hub).
+- [x] **2. Male Hero `v2` — 3/4 Side-Facing Combat Stance** (`assets/sprites/hero/male_v2/armor_{padded,leather,studded,scale,half_plate,full_plate}.png` + aligned modular weapons, shields, boots, and flowing Elven Cloak).
+- [x] **3. Female Hero `v2` — Bespoke 3/4 Side-Facing Grimdark Miniature + Matching Goth Portrait** (`assets/sprites/hero/female_v2/armor_{padded,leather,studded,scale,half_plate,full_plate}.png` with clear unobstructed Goth face + ample bust across all 6 tiers + matching `assets/portraits/hero_valkyrie_raven.png`).
+- [x] **4. Tor'Bron Tavern & Companion Portrait Rework** (`assets/portraits/torbron.png` — titanic human Barbarian with colossal Mr. Olympia+ musculature, dark braided beard, iron pauldrons, and greatsword).
 
-2. **Male Hero `v2` — 3/4 Side-Facing Combat Stance**
-   - Rework `male_v2` so he stands in a natural **3/4 side-facing combat stance** (instead of facing straight at the camera) so `flip_x` looks completely natural moving and fighting left/right.
-   - Keep face/clothes aligned with the `NPC-Voyager-FC` portrait, and rebuild the modular armor tiers (`padded`, `leather`, `studded`, `scale`, `half_plate`, `full_plate`), weapons, shields, boots, and flowing Elven Cloak to match.
+---
 
-3. **Female Hero `v2` — Bespoke 3D Miniature + Matching Goth Portrait**
-   - Rework the female 3D token (`female_v2`) in a natural **3/4 side-facing stance** based on the uploaded grimdark adventurer reference (`female.jpg`) and Goth girl face reference so her 3D miniature and HUD portrait match closely (hair, face, clothing).
-   - Keep an ample, noticeable bust across all armor tiers (including armor), starting in Padded Armor and upgrading through Leather, Studded, Scale, Half Plate, and Full Plate.
+## Next Up (Wave 2+ Monster Roster)
 
-4. **Tor'Bron Tavern & Companion Portrait Rework**
-   - Rework Tor'Bron (human Barbarian — NOT a dwarf) with titanic muscles larger than a Mr. Olympia champion, fierce grimdark expression, and dark moody tavern lighting matching Magnus, Vozzbozz, and Si'Kira.
-
-5. **Monster Roster — Wave 2+ Bespoke Grimdark Sprites**
-   - Continue replacing remaining fallback/generic monster tokens from low-level dungeon foes upward (e.g., Giant Rat, Stirge, Dire Bat, Lizardfolk, Harpy, Skeleton Captain, and deeper mid/high-tier beasts and bosses) in the unified grimdark 3D miniature style.
+- [ ] **5. Monster Roster — Wave 2+ Bespoke Grimdark Sprites**
+  - Continue replacing remaining fallback/generic monster tokens from low-level dungeon foes upward (e.g., Giant Rat, Stirge, Dire Bat, Lizardfolk, Harpy, Skeleton Captain, and deeper mid/high-tier beasts and bosses) in the unified grimdark 3D miniature style.

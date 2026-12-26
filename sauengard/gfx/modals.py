@@ -142,8 +142,8 @@ class ModalRenderer:
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
 
-        box_h = 602
-        box = pygame.Rect((w - 660) // 2, max(44, (h - box_h) // 2), 660, box_h)
+        box_h = 564
+        box = pygame.Rect((w - 640) // 2, max(68, (h - box_h) // 2 + 12), 640, box_h)
         draw_ornate_medieval_frame(surface, box, bg=(18, 15, 22), alpha=238, border_gold=BORDER_GOLD)
 
         title = self.fonts.title.render("S A U E N G A R D", True, TEXT_GOLD)

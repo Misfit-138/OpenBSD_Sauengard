@@ -3714,23 +3714,21 @@ class GameEngine:
         }
         cur = current_map[item.item_type]
 
-        # Audit fix: if an earlier queued prompt in the same battle/chest equipped an identical
-        # Cloak or Weapon (e.g., Elven Cloak #1 from foe + Elven Cloak #2 from hoarded chest),
-        # re-run auto-enhancement so Cloak #2 weaves +1 Stealth (or salvages +1 Weapon bonus)
-        # instead of showing a stale redundant equip prompt!
-        if item.name == cur.name and item.item_type in ("Cloaks", "Weapons"):
-            needs_prompt, auto_logs = apply_found_item_auto(p, item)
-            if not needs_prompt:
-                body_lines = [lg.text for lg in auto_logs] or [f"{item.summary()} stowed in your pack."]
-                prompt = PendingPrompt(
-                    kind="chest_outcome",
-                    title="Gear Enhanced!" if any("+" in ln for ln in body_lines) else "Spoils Stowed",
-                    body="\n".join(body_lines),
-                    options=[PromptOption("enter", "Continue")],
-                    allow_cancel=True,
-                )
-                self._set_prompt(prompt, lambda _c: (self._clear_prompt() or []))
-                return auto_logs
+        # Re-evaluate against currently equipped gear in case an earlier queued prompt from the same
+        # battle/chest just upgraded this slot (e.g., two Elven Cloaks dropped at once: #1 equipped,
+        # #2 is now an equal-tier spare and stows neatly in your pack without a redundant prompt!).
+        still_upgrade, auto_logs = apply_found_item_auto(p, item)
+        if not still_upgrade:
+            body_lines = [lg.text for lg in auto_logs] or [f"{item.summary()} stowed in your pack."]
+            prompt = PendingPrompt(
+                kind="chest_outcome",
+                title="Spoils Stowed",
+                body="\n".join(body_lines),
+                options=[PromptOption("enter", "Continue")],
+                allow_cancel=True,
+            )
+            self._set_prompt(prompt, lambda _c: (self._clear_prompt() or []))
+            return auto_logs
 
         prompt = PendingPrompt(
             kind="equip_sub",

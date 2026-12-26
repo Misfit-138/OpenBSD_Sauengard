@@ -71,7 +71,16 @@
     "regular_chest_disarm_dc": 12,
     "quantum_chest_unlock_dc": 10,
     "quantum_chest_level_bonus": 2,
-    "ring_keep_chance": 0.35
+    "ring_keep_chance": 0.35,
+    "tiered_gear": {
+      "tier1_min_depth": 2,
+      "tier2_min_depth": 6,
+      "tier3_min_depth": 11,
+      "tier1_chance": 0.30,
+      "tier2_chance": 0.16,
+      "tier3_chance": 0.08,
+      "quantum_chest_min_tier": 1
+    }
   },
   "town": {
     "tavern_room_cost": 10

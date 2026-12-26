@@ -163,13 +163,16 @@ def test_wait_over_pit_is_safe_and_wait_over_quantum_chest_reprompts() -> None:
     assert engine.current_prompt.kind == "quantum_chest"
 
 
-def test_double_elven_cloak_stacks_stealth_and_plural_loot_grouping() -> None:
+def test_option_a_tiered_gear_upgrades_stowing_and_plural_loot() -> None:
+    from sauengard.core.combat import apply_enchantment_tier, apply_found_item_auto, equip_found_item
+
     data = load_game_data()
     engine = GameEngine(data=data, rng=DiceRoller(seed=55))
     engine.new_game("Shadow", world_seed=55, skip_intro=True)
     engine.enter_dungeon()
     engine.dismiss_cutscene()
     assert engine.player is not None
+    p = engine.player
 
     # 1. Two Potions of Healing + two Scrolls of Town Portal coalesce cleanly in BOTH Chronicle and modal bullets!
     drops = [
@@ -186,17 +189,41 @@ def test_double_elven_cloak_stacks_stealth_and_plural_loot_grouping() -> None:
     assert "2 Potions of Healing" in bullets
     assert "2 Scrolls of Town Portal" in bullets
 
-    # 2. Double Elven Cloak from same battle + hoarded chest: equip Cloak #1, Cloak #2 auto-weaves +1 Stealth!
+    # 2. Option A: Two identical Elven Cloaks dropped in same battle -> equip #1, #2 stows cleanly in pack!
     c1 = Item.from_catalog(data, "ElvenCloak")
     c2 = Item.from_catalog(data, "ElvenCloak")
-    assert engine.player.cloak.id == "CanvasCloak"
+    assert p.cloak.id == "CanvasCloak"
     engine._open_equip_prompt(c1)
     assert engine.mode == GameMode.PROMPT and engine.current_prompt is not None
     engine._post_prompt_queue.append(lambda item=c2: engine._open_equip_prompt(item))
-    engine.respond("y")  # Equip Cloak #1 -> triggers Cloak #2 callback -> auto-weaves +1 Stealth!
-    assert engine.player.cloak.id == "ElvenCloak"
-    assert engine.player.cloak.stealth == 2, f"Expected stacked +2 Stealth, got {engine.player.cloak.stealth}"
-    assert engine.player.stealth == 2
+    engine.respond("e")  # Equip Cloak #1 -> #2 re-evaluates and stows cleanly as spare in pack!
+    assert p.cloak.id == "ElvenCloak" and p.cloak.stealth == 1
+    assert any(it.id == "ElvenCloak" for it in p.pack["Cloaks"]), "Spare equal-tier cloak must stow cleanly in pack!"
+
+    # 3. Tiered +1/+2/+3 upgrades: Elven Boots +1 -> Elven Boots +2 prompts and stows old +1 in pack!
+    b1 = Item.from_catalog(data, "ElvenBoots")
+    apply_enchantment_tier(data, p, b1, DiceRoller(seed=1), forced_tier=1)
+    assert b1.name == "Elven Boots +1" and b1.ac == 2
+    needs_p, _ = apply_found_item_auto(p, b1)
+    assert needs_p is True
+    equip_found_item(p, b1, accept=True)
+    assert p.boots.name == "Elven Boots +1" and p.boots.ac == 2
+
+    b2 = Item.from_catalog(data, "ElvenBoots")
+    apply_enchantment_tier(data, p, b2, DiceRoller(seed=1), forced_tier=2)
+    assert b2.name == "Elven Boots +2" and b2.ac == 3 and b2.sell_price > b1.sell_price
+    needs_p2, _ = apply_found_item_auto(p, b2)
+    assert needs_p2 is True
+    equip_found_item(p, b2, accept=True)
+    assert p.boots.name == "Elven Boots +2" and p.boots.ac == 3
+    assert any(it.name == "Elven Boots +1" for it in p.pack["Boots"])
+
+    # 4. Quantum Chest (level_bonus=2) on Depth 2+ guarantees at least +1 on eligible equipment drops
+    p.dungeon_level = 3
+    q_sword = Item.from_catalog(data, "BroadSword")
+    tier = apply_enchantment_tier(data, p, q_sword, _ScriptedRoller([], [99, 99, 99]), level_bonus=2)
+    assert tier >= 1 and q_sword.name.endswith(f"+{tier}")
+    assert (data.root / "assets/ui/ornate_frame.png").is_file()
 
 
 def test_simplified_regular_chest_random_victory_chest_header_and_deaf_one_exit_prose() -> None:

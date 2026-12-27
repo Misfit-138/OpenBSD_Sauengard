@@ -736,8 +736,8 @@ class GameEngine:
         """Persist current player + world state cleanly to JSON."""
         if self.player is None:
             return self._finish([LogEvent("No active character to save.", "warning")])
-        path = save_game(self.player, save_dir=self.save_dir)
-        return self._finish([LogEvent(f"Character saved to {path.name}.", "system")])
+        save_game(self.player, save_dir=self.save_dir)
+        return self._finish([LogEvent(f"{self.player.name} saved to disk.", "system")])
 
     def dismiss_cutscene(self) -> StepResult:
         """Advance past the active cutscene plate."""
@@ -1498,11 +1498,11 @@ class GameEngine:
                 self.pending_ui_action = "open_bestiary"
                 return ev
             if choice in ("save", "s"):
-                path = save_game(p, save_dir=self.save_dir)
-                self._prompt_memorial_cairn(status_note=f"Chronicle inscribed safely to {path.name}.")
+                save_game(p, save_dir=self.save_dir)
+                self._prompt_memorial_cairn(status_note=f"{p.name} saved to disk.")
                 return [
                     AudioEvent("sfx", "scroll_read", loop=False),
-                    LogEvent(f"Character saved to {path.name}.", "system"),
+                    LogEvent(f"{p.name} saved to disk.", "system"),
                 ]
             if choice in ("notices", "n"):
                 notice = self._pick_fresh_line(
@@ -2168,9 +2168,9 @@ class GameEngine:
                 self._show_bar_patrons()
                 return []
             if choice == "s":
-                path = save_game(p, save_dir=self.save_dir)
-                self._show_tavern_menu(status_note=f"Character saved cleanly to {path.name}.")
-                return [LogEvent(f"Character saved cleanly to {path.name}.", "system")]
+                save_game(p, save_dir=self.save_dir)
+                self._show_tavern_menu(status_note=f"{p.name} saved to disk.")
+                return [LogEvent(f"{p.name} saved to disk.", "system")]
             return self._leave_town_building("tavern")
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
@@ -6845,8 +6845,8 @@ class GameEngine:
             p.in_town = True
             p.in_a_pit = False
             p.town_portal_exists = True
-            save_path = save_game(p, save_dir=self.save_dir)
-            events.append(LogEvent(f"Queen Jannbrielle falls! You claim the legendary Wyrd Sword! Saved to {save_path.name}.", "quantum"))
+            save_game(p, save_dir=self.save_dir)
+            events.append(LogEvent(f"Queen Jannbrielle falls! You claim the legendary Wyrd Sword! {p.name} saved to disk.", "quantum"))
             self.mode = GameMode.VICTORY
             events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_victory_mode()))
             return events

@@ -158,6 +158,7 @@
     "victory_minor": "assets/sfx/victory_minor.ogg",
     "level_up": "assets/sfx/level_up.ogg",
     "stairs_descend": "assets/sfx/stairs_descend.ogg",
+    "elevator_hoist": "assets/sfx/elevator_hoist.ogg",
     "wall_bump": "assets/sfx/wall_bump.ogg",
     "scroll_read": "assets/sfx/scroll_read.ogg",
     "equip_gear": "assets/sfx/equip_gear.ogg",

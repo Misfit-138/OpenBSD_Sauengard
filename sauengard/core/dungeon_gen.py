@@ -658,8 +658,24 @@ def _generate_procedural_floor(
             landing_room = rng.choice([r for r in rooms if r is not exit_room])
             landmarks["teleporter_landing"] = landing_room.center
     if "pit" in landmarks:
-        # Elevator returns player to a safe room near start
-        landmarks["elevator_landing"] = start_room.center
+        # Elevator returns player right in proximity to the pit entrance (never back at level start!)
+        px, py = landmarks["pit"]
+        near_pit: tuple[int, int] | None = None
+        for dist in range(1, 5):
+            for dy in range(-dist, dist + 1):
+                for dx in range(-dist, dist + 1):
+                    if abs(dx) + abs(dy) != dist:
+                        continue
+                    nx, ny = px + dx, py + dy
+                    if 0 <= nx < width and 0 <= ny < height and grid[ny][nx] != "*":
+                        if (nx, ny) not in landmarks.values():
+                            near_pit = (nx, ny)
+                            break
+                if near_pit is not None:
+                    break
+            if near_pit is not None:
+                break
+        landmarks["elevator_landing"] = near_pit if near_pit is not None else (px, py)
 
     # 5. Classic OSR 1d6 Room Stocking for all remaining chambers
     guardians: dict[tuple[int, int], dict[str, Any]] = {}

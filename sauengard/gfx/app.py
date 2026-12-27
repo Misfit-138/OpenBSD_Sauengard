@@ -473,6 +473,23 @@ class SauengardApp:
                     self._wall_bump_sfx_cd = 0.34
                 if (
                     ev.channel == "sfx"
+                    and ev.track_id == "elevator_hoist"
+                    and self.engine.mode != GameMode.CUTSCENE
+                    and self.engine.floor is not None
+                ):
+                    dur = max(1.65, min(2.45, self.audio.sfx_duration("elevator_hoist", default=2.05)))
+                    self._stairs_transition = {
+                        "age": 0.0,
+                        "duration": dur,
+                        "direction": "ascend",
+                        "transition_kind": "elevator_ascend",
+                        "depth": int(self.engine.floor.level),
+                        "floor_name": f"{self.engine.floor.name} — Near the Pit Shaft",
+                    }
+                    self._clear_held_movement()
+                    self.path_queue.clear()
+                if (
+                    ev.channel == "sfx"
                     and ev.track_id == "stairs_descend"
                     and self.engine.mode != GameMode.CUTSCENE
                 ):
@@ -1306,11 +1323,13 @@ class SauengardApp:
             "ascend_town": "cutscene.stairs_ascend_town",
             "ascend_level": "cutscene.stairs_ascend_level",
             "descend": "cutscene.stairs_descend",
+            "elevator_ascend": "cutscene.elevator_ascend",
         }
         art_key = art_map.get(t_kind, "cutscene.stairs_descend")
+        is_elevator = (t_kind == "elevator_ascend")
 
-        # Straight-ahead forward zoom (1.00 -> 1.16) with crisp rhythmic footstep bob & climb/descent pitch
-        zoom = 1.00 + 0.16 * u
+        # Straight-ahead forward zoom (1.00 -> 1.16) with either crisp footstep bob or mechanical hoist ratchet shudder
+        zoom = (1.02 + 0.14 * (u ** 1.15)) if is_elevator else (1.00 + 0.16 * u)
         base_w = max(64, int(round(viewport.width * 1.18)))
         base_h = max(64, int(round(viewport.height * 1.18)))
         art = self.assets.get_artwork(art_key, base_w, base_h)
@@ -1318,24 +1337,40 @@ class SauengardApp:
             cur_w = max(viewport.width, int(round(viewport.width * zoom)))
             cur_h = max(viewport.height, int(round(viewport.height * zoom)))
             scaled = pygame.transform.smoothscale(art, (cur_w, cur_h))
-            step_bob = int(round(abs(math.sin(u * math.pi * 4.5)) * 5.0))
-            pan_x = (viewport.width - cur_w) // 2
-            pan_y = (
-                (viewport.height - cur_h) // 2 + int(round(u * 20.0)) - step_bob
-                if is_ascend
-                else (viewport.height - cur_h) // 2 - int(round(u * 16.0)) + step_bob
-            )
+            if is_elevator:
+                # Mechanical iron-winch ascent: steady rise toward upper torchlit landing + rhythmic ratchet-pawl jolt + final landing thud!
+                hoist_ease = u * u * (3.0 - 2.0 * u)
+                ratchet_phase = (age / 0.185) % 1.0
+                ratchet_jolt = math.exp(-ratchet_phase * 10.0) * (1.0 if (0.10 < u < 0.84) else 0.0)
+                landing_thud = math.exp(-((u - 0.86) / 0.035) ** 2) * 5.5
+                jolt_x = int(round(math.sin(age * 46.0) * 1.8 * ratchet_jolt))
+                jolt_y = int(round(ratchet_jolt * 3.2 + landing_thud))
+                pan_x = (viewport.width - cur_w) // 2 + jolt_x
+                # Start lower in the deep shaft and steadily hoist upward toward the glowing upper landing!
+                pan_y = (viewport.height - cur_h) // 2 + int(round((hoist_ease - 0.45) * 44.0)) + jolt_y
+            else:
+                step_bob = int(round(abs(math.sin(u * math.pi * 4.5)) * 5.0))
+                pan_x = (viewport.width - cur_w) // 2
+                pan_y = (
+                    (viewport.height - cur_h) // 2 + int(round(u * 20.0)) - step_bob
+                    if is_ascend
+                    else (viewport.height - cur_h) // 2 - int(round(u * 16.0)) + step_bob
+                )
             if ov_alpha < 255:
                 scaled = scaled.copy()
                 scaled.set_alpha(ov_alpha)
             ov.blit(scaled, (pan_x, pan_y))
 
-        # Flickering atmospheric lighting wash tailored to destination (surface daylight vs upper dungeon torches vs deep descent)
+        # Flickering atmospheric lighting wash tailored to destination (surface daylight vs upper dungeon torches vs elevator hoist)
         flicker = int(round((14.0 + 9.0 * math.sin(age * 17.0) + 5.0 * math.cos(age * 29.0)) * alpha_f))
         if flicker > 0:
             warm = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
             if t_kind == "ascend_town":
                 wash_col = (212, 224, 234)
+            elif is_elevator:
+                # Warm amber upper-dungeon torchlight intensifies smoothly as the cage rises out of the dark pit!
+                wash_col = (238, 152, 62)
+                flicker = int(round(flicker * (0.55 + 0.85 * u)))
             elif t_kind == "ascend_level":
                 wash_col = (232, 162, 74)
             else:
@@ -1356,7 +1391,9 @@ class SauengardApp:
         )
         depth_num = int(st.get("depth", 1))
         floor_name = str(st.get("floor_name", "The Depths"))
-        if is_ascend:
+        if is_elevator:
+            t_str = f"HOISTING TO DEPTH {depth_num}"
+        elif is_ascend:
             t_str = "ASCENDING TO FIELDENBERG" if depth_num <= 0 else f"ASCENDING TO DEPTH {depth_num}"
         else:
             t_str = f"DESCENDING TO DEPTH {depth_num}"

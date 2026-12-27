@@ -5849,19 +5849,48 @@ class GameEngine:
         self._set_prompt(trap_prompt, _handle_auto, return_mode=GameMode.EXPLORING)
         return []
 
+    def _pit_proximity_exit_tile(self, main_floor: DungeonFloor) -> tuple[int, int]:
+        """Choose a safe, walkable, guardian-free tile right beside the pit entrance (never back at level start)."""
+        pit_pos = main_floor.landmarks.get("pit")
+        if pit_pos is not None:
+            px, py = pit_pos
+            # Pass 1: clean tile adjacent/near the pit with no other landmark or guardian
+            for dist in range(1, 5):
+                for dy in range(-dist, dist + 1):
+                    for dx in range(-dist, dist + 1):
+                        if abs(dx) + abs(dy) != dist:
+                            continue
+                        nx, ny = px + dx, py + dy
+                        if (
+                            main_floor.is_walkable(nx, ny)
+                            and (nx, ny) != pit_pos
+                            and (nx, ny) not in main_floor.guardians
+                            and not main_floor.landmark_at(nx, ny)
+                        ):
+                            return (nx, ny)
+            # Pass 2: any walkable non-pit tile within 4 steps (even if a benign landmark is nearby)
+            for dist in range(1, 5):
+                for dy in range(-dist, dist + 1):
+                    for dx in range(-dist, dist + 1):
+                        if abs(dx) + abs(dy) != dist:
+                            continue
+                        nx, ny = px + dx, py + dy
+                        if main_floor.is_walkable(nx, ny) and (nx, ny) != pit_pos and (nx, ny) not in main_floor.guardians:
+                            return (nx, ny)
+            return pit_pos
+        return main_floor.landmarks.get("elevator_landing", main_floor.landmarks["staircase"])
+
     def _exit_pit_now(self, *, auto: bool, via_rope: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
         p.in_a_pit = False
         main_floor = self._load_current_floor(update_fov=False)
-        if via_rope:
-            p.x, p.y = main_floor.landmarks.get("pit", main_floor.landmarks.get("elevator_landing", main_floor.landmarks["staircase"]))
-        else:
-            p.x, p.y = main_floor.landmarks.get("elevator_landing", main_floor.landmarks["staircase"])
+        p.x, p.y = self._pit_proximity_exit_tile(main_floor)
         self._update_fov()
+        self.current_location_note = describe_location(self.data, main_floor, p.x, p.y)
         if via_rope:
             msg = (
-                "Muscles burning, you haul yourself hand-over-hand out of the shaft and collapse onto the main dungeon floor "
+                "Muscles burning, you haul yourself hand-over-hand out of the shaft and collapse beside the pit rim "
                 "as the frayed rope slips into the blackness behind you!"
             )
             return [
@@ -5870,11 +5899,15 @@ class GameEngine:
                 AudioEvent("music", "dungeon", loop=True),
             ]
         msg = (
-            "The rusted cage snaps shut and winches you automatically back to the main dungeon!"
+            "The rusted iron cage slams shut and its ancient winch hoists you clanking back up beside the pit entrance!"
             if auto
-            else "You haul the iron chain and ascend safely back to the main dungeon."
+            else "Counterweights groan and iron gears clank as the cage hoists you safely back up beside the pit entrance."
         )
-        return [LogEvent(msg, "info"), AudioEvent("music", "dungeon", loop=True)]
+        return [
+            AudioEvent("sfx", "elevator_hoist", loop=False),
+            LogEvent(msg, "info"),
+            AudioEvent("music", "dungeon", loop=True),
+        ]
 
     def _prompt_town_staircase(self) -> None:
         """Offer safe ascent back to the Town of Fieldenberg via a rare ancient surface stairway."""

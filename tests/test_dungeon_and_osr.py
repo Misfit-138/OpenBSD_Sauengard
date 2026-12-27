@@ -857,6 +857,64 @@ def test_osr_fountain_depletion_and_persistence() -> None:
     assert len(set(drink_counts)) >= 2, f"Expected OSR variance in fountain dry-up counts, got {drink_counts}"
 
 
+def test_pit_cage_elevator_lands_near_pit_with_hoist_animation_and_sfx(monkeypatch) -> None:
+    """Cage elevator out of a pit lands beside the pit entrance (never at level start), plays elevator_hoist SFX, and runs the hoist transition."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+
+    from sauengard.core.events import AudioEvent
+    from sauengard.gfx.app import SauengardApp
+
+    data = load_game_data()
+    ogg_path = data.root / data.rules["audio_tracks"]["elevator_hoist"]
+    assert ogg_path.is_file() and ogg_path.stat().st_size > 2000
+
+    app = SauengardApp()
+    try:
+        eng = app.engine
+        eng.new_game("HoistDelver", world_seed=42, skip_intro=True)
+        eng.enter_dungeon()
+        eng.dismiss_cutscene()
+        app.splash_active = False
+        assert eng.player is not None
+
+        # Locate a procedural floor that contains a pit landmark away from the level start
+        pit_lvl = None
+        for lvl in range(2, 19):
+            eng.player.dungeon_level = lvl
+            fl = eng._load_current_floor()
+            if "pit" in fl.landmarks and fl.landmarks["pit"] != fl.landmarks["staircase"]:
+                pit_lvl = lvl
+                break
+        assert pit_lvl is not None
+
+        eng.player.dungeon_level = pit_lvl
+        eng.player.in_a_pit = True
+        eng.floor = eng._load_current_floor()
+        res = eng._finish(eng._exit_pit_now(auto=False))
+        app._consume_result(res)
+
+        assert not eng.player.in_a_pit
+        assert eng.floor is not None and not eng.floor.is_pit
+        pit_pos = eng.floor.landmarks["pit"]
+        start_pos = eng.floor.landmarks["staircase"]
+        landed = (eng.player.x, eng.player.y)
+        dist_to_pit = abs(landed[0] - pit_pos[0]) + abs(landed[1] - pit_pos[1])
+        assert 1 <= dist_to_pit <= 4, f"Expected landing beside pit {pit_pos}, got {landed} (dist={dist_to_pit})"
+        assert landed != pit_pos, "Elevator should land right beside the pit rim, not inside the pit tile"
+        assert landed != start_pos, "Elevator must not dump the player back at the level start!"
+        assert eng.floor.is_walkable(*landed)
+        assert any(isinstance(e, AudioEvent) and e.track_id == "elevator_hoist" for e in res.events)
+
+        assert app._stairs_transition is not None
+        assert app._stairs_transition["transition_kind"] == "elevator_ascend"
+        app._stairs_transition["age"] = 0.85
+        app.render_frame()
+    finally:
+        pygame.quit()
+
+
 
 
 

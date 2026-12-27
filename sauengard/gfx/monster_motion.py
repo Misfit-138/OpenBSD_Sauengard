@@ -398,6 +398,46 @@ def death_profile_for_monster(monster_or_key: Any) -> str:
     return "warrior_fall"
 
 
+_SHADOW_STRIP_CACHE: dict[int, tuple[pygame.Surface, pygame.Surface]] = {}
+
+
+def strip_baked_ground_shadow(surf: pygame.Surface) -> pygame.Surface:
+    """Remove the baked-in dark semi-transparent floor oval under a monster's feet.
+
+    Used during death collapses/topples so a creature's ground shadow never rotates
+    through the air in an awkward arc along with its falling body.
+    """
+    key = id(surf)
+    cached = _SHADOW_STRIP_CACHE.get(key)
+    if cached is not None and cached[0] is surf:
+        return cached[1]
+
+    out = surf.copy()
+    w, h = out.get_size()
+    if w >= 4 and h >= 4:
+        y0 = int(h * 0.66)
+        y1 = int(h * 0.72)
+        out.lock()
+        try:
+            for y in range(y0, h):
+                for x in range(w):
+                    r, g, b, a = out.get_at((x, y))
+                    if a == 0 or a >= 238:
+                        continue
+                    mx = max(r, g, b)
+                    if mx <= 18:
+                        out.set_at((x, y), (0, 0, 0, 0))
+                    elif y >= y1 and a < 230 and mx <= 32 and (mx - min(r, g, b)) <= 8:
+                        out.set_at((x, y), (0, 0, 0, 0))
+        finally:
+            out.unlock()
+
+    if len(_SHADOW_STRIP_CACHE) >= 64:
+        _SHADOW_STRIP_CACHE.clear()
+    _SHADOW_STRIP_CACHE[key] = (surf, out)
+    return out
+
+
 def render_monster_death_collapse(
     surface: pygame.Surface,
     base_tok: pygame.Surface,
@@ -420,6 +460,10 @@ def render_monster_death_collapse(
     w, h = base_tok.get_size()
     if w < 4 or h < 4:
         return
+
+    # Remove the baked ground shadow first so it never rotates/travels in an arc as the creature falls
+    if profile != "spectral_dissolve":
+        base_tok = strip_baked_ground_shadow(base_tok)
 
     # Fall direction tips AWAY from the attacking hero (`flip_x=True` means monster faces left -> falls right)
     fall_dir = 1.0 if flip_x else -1.0

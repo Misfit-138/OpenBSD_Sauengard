@@ -553,6 +553,51 @@ def test_slain_monster_hoarding_chest_displays_until_looted(monkeypatch, tmp_pat
         pygame.quit()
 
 
+def test_death_collapse_strips_baked_ground_shadow(monkeypatch) -> None:
+    """Baked floor shadows on monster sprites must be stripped before death topples so no shadow swings in an arc."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+
+    from sauengard.gfx.assets import AssetManager
+    from sauengard.gfx.monster_motion import render_monster_death_collapse, strip_baked_ground_shadow
+
+    pygame.init()
+    try:
+        pygame.display.set_mode((200, 200))
+        assets = AssetManager(load_game_data())
+        for mkey in ("goblin", "orc_warrior", "troll"):
+            raw = assets.get_monster_sprite(mkey)
+            clean = strip_baked_ground_shadow(raw)
+            w, h = raw.get_size()
+
+            def _count_shadow_and_body(s: pygame.Surface) -> tuple[int, int]:
+                sh, body = 0, 0
+                for y in range(int(h * 0.72), h):
+                    for x in range(w):
+                        r, g, b, a = s.get_at((x, y))
+                        if 5 < a < 235 and max(r, g, b) <= 18:
+                            sh += 1
+                        elif a >= 238:
+                            body += 1
+                return sh, body
+
+            raw_sh, raw_body = _count_shadow_and_body(raw)
+            clean_sh, clean_body = _count_shadow_and_body(clean)
+            assert raw_sh > 40, f"Expected {mkey} sprite to have baked floor shadow"
+            assert clean_sh == 0, f"Expected all baked floor shadow pixels stripped for {mkey}, left {clean_sh}"
+            assert clean_body == raw_body, f"Solid body/boot pixels must remain untouched for {mkey}"
+
+            # Exercise active death topple rendering cleanly
+            canvas = pygame.Surface((200, 200), pygame.SRCALPHA)
+            render_monster_death_collapse(
+                canvas, raw, profile="warrior_fall", frac=0.55, tile_x=68, tile_y=68, ts=64
+            )
+    finally:
+        pygame.quit()
+
+
+
 
 
 

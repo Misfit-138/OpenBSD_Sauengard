@@ -425,5 +425,50 @@ def test_town_interiors_npc_portraits_and_merchant_banter(tmp_path: Path) -> Non
         pygame.quit()
 
 
+def test_player_initiative_banner_renders_green_not_red(monkeypatch) -> None:
+    """Winning combat initiative should tag the log 'initiative' and style the HUD info bar green (not red)."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+
+    from sauengard.core.combat import roll_initiative
+    from sauengard.core.dice import DiceRoller
+    from sauengard.core.models import MonsterInstance
+    from sauengard.gfx.app import SauengardApp
+
+    app = SauengardApp()
+    try:
+        eng = app.engine
+        eng.new_game("InitiativeCheck")
+        gob = MonsterInstance.spawn(eng.data, "Goblin", DiceRoller(seed=1))
+        # Guarantee player wins initiative via huge stealth bonus
+        won, ev_win = roll_initiative(eng.player, gob, DiceRoller(seed=3), stealth_bonus=50)
+        assert won is True
+        assert ev_win.category == "initiative"
+        # Guarantee monster wins initiative via negative bonus
+        lost, ev_lose = roll_initiative(eng.player, gob, DiceRoller(seed=3), stealth_bonus=-50)
+        assert lost is False
+        assert ev_lose.category == "combat"
+
+        eng.mode = GameMode.COMBAT
+        vp = pygame.Rect(0, 0, 820, 120)
+
+        # Green banner when player holds initiative
+        surf_green = pygame.Surface(vp.size)
+        eng.last_combat_summary = [(ev_win.category, ev_win.text)]
+        app.hud.draw_location_banner(surf_green, vp, eng)
+        accent_green = surf_green.get_at((18 + 5, vp.bottom - 16 - 20))
+        assert accent_green.g > accent_green.r + 50, f"Expected emerald green accent, got {accent_green}"
+
+        # Crimson banner when monster strikes first / damage occurs
+        surf_red = pygame.Surface(vp.size)
+        eng.last_combat_summary = [(ev_lose.category, ev_lose.text), ("damage", "Goblin slashes you for 4 damage!")]
+        app.hud.draw_location_banner(surf_red, vp, eng)
+        accent_red = surf_red.get_at((18 + 5, vp.bottom - 16 - 20))
+        assert accent_red.r > accent_red.g + 50, f"Expected crimson red accent, got {accent_red}"
+    finally:
+        pygame.quit()
+
+
 
 

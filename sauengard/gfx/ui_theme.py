@@ -54,6 +54,7 @@ KEYCAP_BG = (16, 14, 20)
 LOG_COLORS: dict[str, tuple[int, int, int]] = {
     "info": (208, 202, 190),
     "combat": (235, 198, 138),
+    "initiative": (132, 234, 158),
     "damage": (242, 96, 96),
     "heal": (118, 228, 148),
     "quantum": (186, 154, 255),

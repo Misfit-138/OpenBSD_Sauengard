@@ -146,9 +146,14 @@ class GameHUD:
 
         # Option A Eye-Flow: during Combat, show the latest exchange right above the Melee/Quantum bar!
         if engine.mode == GameMode.COMBAT and engine.last_combat_summary:
+            recent_summary = engine.last_combat_summary[-4:]
+            has_player_initiative = any(
+                cat == "initiative" or "seize the initiative" in txt.lower()
+                for cat, txt in recent_summary
+            ) and not any(cat in ("damage", "warning") for cat, _ in recent_summary)
             wrapped_rows: list[tuple[str, tuple[int, int, int]]] = []
             max_w = viewport.width - 68
-            for cat, txt in engine.last_combat_summary[-4:]:
+            for cat, txt in recent_summary:
                 col = LOG_COLORS.get(cat, TEXT_BONE)
                 for ln in wrap_text(txt, self.fonts.body, max_w):
                     wrapped_rows.append((ln, col))
@@ -157,16 +162,18 @@ class GameHUD:
             if rows:
                 bar_h = 18 + len(rows) * 23
                 bar_rect = pygame.Rect(viewport.x + 18, viewport.bottom - bar_h - 16, viewport.width - 36, bar_h)
+                banner_bg = (11, 24, 16) if has_player_initiative else (22, 11, 15)
+                banner_accent = EMERALD_OK if has_player_initiative else BLOOD_BRIGHT
                 draw_ornate_medieval_frame(
                     surface,
                     bar_rect,
-                    bg=(22, 11, 15),
+                    bg=banner_bg,
                     alpha=236,
-                    border_gold=BLOOD_BRIGHT,
+                    border_gold=banner_accent,
                     rim=12,
                     show_crest=False,
                 )
-                pygame.draw.rect(surface, BLOOD_BRIGHT, (bar_rect.x + 4, bar_rect.y + 6, 3, bar_rect.height - 12), border_radius=1)
+                pygame.draw.rect(surface, banner_accent, (bar_rect.x + 4, bar_rect.y + 6, 3, bar_rect.height - 12), border_radius=1)
                 ly = bar_rect.y + 8
                 for ln, col in rows:
                     draw_rich_line(surface, self.fonts.body, ln, col, (bar_rect.x + 15, ly))

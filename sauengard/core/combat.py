@@ -409,7 +409,7 @@ def roll_initiative(player: PlayerState, monster: MonsterInstance, rng: DiceRoll
         f"Initiative: You {p_tot} vs {monster.display_name} {m_tot} — "
         + ("you seize the initiative!" if player_first else f"the {monster.display_name} strikes first!")
     )
-    return player_first, LogEvent(msg, "combat")
+    return player_first, LogEvent(msg, "initiative" if player_first else "combat")
 
 
 def player_melee(

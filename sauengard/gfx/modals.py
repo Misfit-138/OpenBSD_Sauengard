@@ -690,14 +690,14 @@ class ModalRenderer:
         "altar": "altar",
         "throne": "throne",
         "fountain": "fountain",
-        "treasure_chest": "chest",
-        "quantum_chest": "quantum_chest",
+        "treasure_chest": "treasure_chest",
+        "quantum_chest": "quantum_treasure_chest",
         "pit": "pit",
         "pit_rope": "pit",
         "elevator": "elevator",
         "teleporter_waypoint": "teleporter",
-        "town_staircase": "town_staircase",
-        "ascend_staircase": "stairs_up",
+        "town_staircase": "staircase",
+        "ascend_staircase": "staircase",
     }
 
     def draw_prompt(

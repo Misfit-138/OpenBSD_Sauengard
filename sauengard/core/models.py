@@ -569,13 +569,16 @@ class PlayerState:
     protection_effect_uses: int = 0
     protection_effect_value: int = 0
 
-    # Dungeon position & campaign progression
+    # Dungeon & Town position + campaign progression
     world_seed: int = 1337
     dungeon_level: int = 1
     in_town: bool = True
     in_a_pit: bool = False
     x: int = 6
     y: int = 18
+    town_id: str = "fieldenberg"
+    town_x: int = 12
+    town_y: int = 11
     town_portal_exists: bool = False
     forced_portal: bool = False
     first_descent_done: bool = False
@@ -916,6 +919,9 @@ class PlayerState:
             "in_a_pit": self.in_a_pit,
             "x": self.x,
             "y": self.y,
+            "town_id": self.town_id,
+            "town_x": self.town_x,
+            "town_y": self.town_y,
             "town_portal_exists": self.town_portal_exists,
             "forced_portal": self.forced_portal,
             "first_descent_done": self.first_descent_done,
@@ -947,6 +953,9 @@ class PlayerState:
         """Reconstruct a PlayerState from a JSON save dict."""
         d = dict(raw)
         d.pop("save_version", None)
+        d.setdefault("town_id", "fieldenberg")
+        d.setdefault("town_x", 12)
+        d.setdefault("town_y", 11)
         d.setdefault("encountered_monsters", [])
         d.setdefault("is_playtest", False)
         d.setdefault("invulnerable", False)

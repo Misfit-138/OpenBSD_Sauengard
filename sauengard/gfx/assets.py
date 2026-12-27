@@ -134,6 +134,65 @@ class AssetManager:
         return surf
 
     # -----------------------------------------------------------------------
+    # Navigable Town Assets (Extensible via manifest["town"])
+    # -----------------------------------------------------------------------
+
+    def get_town_tile(self, tile_key: str, *, tx: int = 0, ty: int = 0) -> pygame.Surface:
+        """Load a seamless town ground tile (cobblestone, moss, plaza stone) with fallback."""
+        qx = tx % 2
+        qy = ty % 2
+        cache_key = f"town_tile:{tile_key}:{qx}:{qy}"
+        if cache_key in self._surface_cache:
+            return self._surface_cache[cache_key]
+
+        ts = self.tile_size
+        rel = self.manifest.get("town", {}).get(tile_key)
+        raw = self._try_load_png(rel)
+        if raw is not None:
+            # For 128x128 seamless tiles, alternate slight flips/rotations or clean scaling
+            surf = pygame.transform.smoothscale(raw, (ts, ts)).convert()
+            if (qx + qy) % 2 == 1:
+                surf = pygame.transform.flip(surf, qx == 1, False)
+            self._surface_cache[cache_key] = surf
+            return surf
+
+        surf = pygame.Surface((ts, ts))
+        base = (52, 48, 44) if "cobble" in tile_key else (28, 36, 26)
+        surf.fill(base)
+        pygame.draw.rect(surf, _shade(base, 0.72), (0, 0, ts, ts), 1)
+        self._surface_cache[cache_key] = surf
+        return surf
+
+    def get_town_sprite(
+        self,
+        sprite_key: str,
+        target_w: int,
+        target_h: int,
+        *,
+        flip_x: bool = False,
+    ) -> pygame.Surface | None:
+        """Load and aspect-fit a town building, NPC, or exterior prop sprite by manifest key."""
+        w, h = max(1, int(target_w)), max(1, int(target_h))
+        cache_key = (f"town_sprite:{sprite_key}:{'L' if flip_x else 'R'}", w, h)
+        if cache_key in self._image_cache:
+            return self._image_cache[cache_key]
+
+        rel = self.manifest.get("town", {}).get(sprite_key)
+        raw = self._try_load_png(rel)
+        if raw is None:
+            self._image_cache[cache_key] = None
+            return None
+
+        rw, rh = raw.get_size()
+        scale = min(w / max(1, rw), h / max(1, rh))
+        nw, nh = max(1, int(round(rw * scale))), max(1, int(round(rh * scale)))
+        fitted = pygame.transform.smoothscale(raw, (nw, nh))
+        if flip_x:
+            fitted = pygame.transform.flip(fitted, True, False)
+        self._image_cache[cache_key] = fitted
+        return fitted
+
+    # -----------------------------------------------------------------------
     # 3/4 Top-Down 2.5D Tiles (Floors + Tall Extruded Masonry Walls)
     # -----------------------------------------------------------------------
 

@@ -609,13 +609,27 @@ class GameHUD:
                 ("use_c", f"Elix ({p.elixirs})", "C", p.elixirs > 0 and p.necrotic, NECRO_PURPLE, 96),
                 ("use_p", f"Portal ({p.town_portals})", "P", p.town_portals > 0, (118, 206, 238), 116),
             ]
+        elif engine.mode == GameMode.TOWN:
+            specs = [
+                ("open_equip", "Gear", "I", True, BORDER_GOLD, 96),
+                ("open_bestiary", "Bestiary", "F", True, (186, 152, 92), 124),
+            ]
+            # Draw the two global utility buttons then a clean walkable-town guidance note
+            bx = rect.x + 10
+            for aid, lbl, hk, en, acc, bw in specs:
+                btn = UIButton(pygame.Rect(bx, y, bw, 38), aid, lbl, enabled=en, hotkey=hk, accent=acc)
+                self.buttons.append(btn)
+                draw_button(surface, btn, self.fonts, mouse_pos)
+                bx += bw + 8
+            hint_txt = "WASD / Arrows or Click any Building, NPC, or Portal   •   Esc: Menu   •   M: Mute"
+            hint = self.fonts.small.render(hint_txt, True, TEXT_MUTED)
+            surface.blit(hint, (bx + 10, rect.y + 23))
+            return
         else:
-            if engine.mode == GameMode.TOWN:
-                hint_txt = "Click a destination or press its hotkey (D / T / B / C / I / F / S)   •   M = Global Instant Mute"
-            elif engine.mode == GameMode.PROMPT:
-                hint_txt = "Click an option above or press its hotkey   •   M = Global Instant Mute"
+            if engine.mode == GameMode.PROMPT:
+                hint_txt = "Click an option above   •   Esc = Back / Menu   •   M = Global Instant Mute"
             else:
-                hint_txt = "WASD / Arrows or Left-Click to explore (4-way cardinal)   •   M = Global Instant Mute"
+                hint_txt = "WASD / Arrows or Left-Click to explore   •   M = Global Instant Mute"
             hint = self.fonts.small.render(hint_txt, True, TEXT_MUTED)
             surface.blit(hint, (x, rect.y + 23))
             return

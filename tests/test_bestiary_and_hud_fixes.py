@@ -295,7 +295,10 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
         app.engine.dismiss_cutscene()
         assert app.engine.mode == GameMode.TOWN
         app.render_frame()
-        assert any(b.action_id == "open_bestiary" and b.label == "Bestiary" for b in app.modals.buttons)
+        assert any(
+            b.action_id == "open_bestiary" and b.label == "Bestiary"
+            for b in (app.hud.buttons + app.modals.buttons)
+        )
 
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_f, unicode="f", mod=0))
         assert app.modals.bestiary_open is True

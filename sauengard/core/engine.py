@@ -54,6 +54,7 @@ from sauengard.core.events import (
 from sauengard.core.models import Item, MonsterInstance, PACK_CATEGORIES, PlayerState
 from sauengard.core.save_load import load_game, save_game
 from sauengard.core.spells import cast_player_spell
+from sauengard.core.town import TownMap, find_town_path_8way
 
 # Full 8-way compass directions (cardinal N/S/E/W + diagonal NE/NW/SE/SW).
 # Keyboard/UI layers translate WASD/Arrows/Numpad/Gamepad -> compass names before calling engine.move().
@@ -116,7 +117,9 @@ class GameEngine:
         self.mode: GameMode = GameMode.TITLE
         self.player: PlayerState | None = None
         self.floor: DungeonFloor | None = None
+        self.town: TownMap = self.data.town("fieldenberg")
         self.visible_tiles: set[tuple[int, int]] = set()
+        self.pending_ui_action: str | None = None
 
         # Active encounter state
         self.active_monster: MonsterInstance | None = None
@@ -596,16 +599,35 @@ class GameEngine:
 
     def can_step_direction(self, direction: str) -> bool:
         """Return True if the player can currently step 1 tile in `direction` without hitting a wall/corner."""
-        if self.player is None or self.floor is None or self.mode != GameMode.EXPLORING:
+        if self.player is None:
             return False
         delta = DIR_DELTAS.get(direction.strip().lower())
         if delta is None:
             return False
+        if self.mode == GameMode.TOWN:
+            return self.town.can_step(self.player.town_x, self.player.town_y, delta[0], delta[1])
+        if self.floor is None or self.mode != GameMode.EXPLORING:
+            return False
         return can_step_diagonal(self.floor, self.player.x, self.player.y, delta[0], delta[1])
 
     def compute_path_to(self, goal: tuple[int, int]) -> list[tuple[int, int]]:
-        """Compute clean 8-way A* path (with no corner-cutting) for left-click movement."""
-        if self.player is None or self.floor is None or self.mode != GameMode.EXPLORING:
+        """Compute clean 8-way A* path (with no corner-cutting) for left-click movement in Town or Dungeon."""
+        if self.player is None:
+            return []
+        if self.mode == GameMode.TOWN:
+            origin = (self.player.town_x, self.player.town_y)
+            target = goal
+            if not self.town.is_walkable(target[0], target[1]):
+                b = self.town.building_at_click(target[0], target[1])
+                if b is not None:
+                    target = self.town.nearest_walkable_door(b, origin)
+                else:
+                    npc = self.town.npc_at_click(target[0], target[1])
+                    if npc is not None:
+                        target = self.town.nearest_talk_tile(npc, origin)
+            steps = find_town_path_8way(self.town, origin, target)
+            return [(tx, ty) for _, tx, ty in steps]
+        if self.floor is None or self.mode != GameMode.EXPLORING:
             return []
         return find_path_8way(
             self.floor,
@@ -659,6 +681,7 @@ class GameEngine:
         self._update_fov()
         self.player.in_town = True
         self.mode = GameMode.TOWN
+        self._place_in_town(self.data.town(self.player.town_id).spawn_tile)
 
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
             LogEvent(f"{self.player.name} of Tinbar arrives at the town of Fieldenberg.", "lore"),
@@ -693,9 +716,11 @@ class GameEngine:
         self.encounter_text.reset_history()
         self.log_history.clear()
         self._load_current_floor()
+        self.town = self.data.town(self.player.town_id)
 
         if self.player.in_town:
             self.mode = GameMode.TOWN
+            self._place_in_town()
             music = "town"
             msg = f"Loaded {self.player.name} (Lv {self.player.level}) in Fieldenberg."
         else:
@@ -748,11 +773,38 @@ class GameEngine:
         return self._finish(events)
 
     # -----------------------------------------------------------------------
-    # Town of Fieldenberg (Tavern, Blacksmith, Chemist, Enter Dungeon)
+    # Town of Fieldenberg (Navigable Tristram-Style Hub + Buildings & Landmarks)
     # -----------------------------------------------------------------------
 
+    def _place_in_town(self, tile: tuple[int, int] | None = None) -> None:
+        """Load the hero's current town map and place them on a guaranteed walkable tile."""
+        assert self.player is not None
+        p = self.player
+        self.town = self.data.town(p.town_id)
+        if tile is not None and self.town.is_walkable(tile[0], tile[1]):
+            p.town_x, p.town_y = tile
+        elif not self.town.is_walkable(p.town_x, p.town_y):
+            p.town_x, p.town_y = self.town.spawn_tile
+        self.current_location_note = self.town.describe_tile(
+            p.town_x, p.town_y, portal_active=p.town_portal_exists
+        )
+
+    def _leave_town_building(self, action: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Close a town interior/landmark prompt and step the hero cleanly onto the building's exit tile."""
+        assert self.player is not None
+        p = self.player
+        b = self.town.building_by_action(action)
+        if b is not None and (p.town_x, p.town_y) in b.door_tiles:
+            if self.town.is_walkable(b.exit_tile[0], b.exit_tile[1]):
+                p.town_x, p.town_y = b.exit_tile
+        self._clear_prompt(GameMode.TOWN)
+        self.current_location_note = self.town.describe_tile(
+            p.town_x, p.town_y, portal_active=p.town_portal_exists
+        )
+        return [AudioEvent("music", "town", loop=True)]
+
     def town_action(self, action: str) -> StepResult:
-        """Handle a high-level command while in the Town of Fieldenberg."""
+        """Dispatch an extensible town building, NPC, landmark, or service action."""
         assert self.player is not None
         act = action.strip().lower()
         if self.player.forced_portal:
@@ -761,17 +813,216 @@ class GameEngine:
 
         if act in ("d", "descend", "e", "enter", "dungeon"):
             return self.enter_dungeon()
+        if act == "crypt":
+            return self._prompt_crypt_entrance()
+        if act == "portal":
+            if self.player.town_portal_exists:
+                return self.enter_dungeon()
+            return self._finish([LogEvent("The plaza runes lie quiet — no Town Portal is open.", "info")])
         if act in ("t", "tavern"):
             return self.open_tavern()
         if act in ("b", "blacksmith"):
             return self.open_blacksmith()
         if act in ("c", "chemist"):
             return self.open_chemist()
+        if act == "well":
+            return self._prompt_village_well()
+        if act == "cairn":
+            return self._prompt_memorial_cairn()
         if act in ("s", "save"):
             return self.save_current_game()
         if act in ("i", "inventory", "m", "manage"):
             return self.open_equipment_manager()
-        return self._finish([LogEvent("Choose (D)escend Dungeon, (T)avern, (B)lacksmith, (C)hemist, (I)nventory, or (S)ave.", "info")])
+        return self._finish([LogEvent("Walk to a building doorway or click any structure in Fieldenberg.", "info")])
+
+    def _prompt_crypt_entrance(self) -> StepResult:
+        """Show the grimdark Black Mountain Crypt archway confirmation prompt before descending."""
+        assert self.player is not None
+        p = self.player
+        if p.town_portal_exists:
+            body = (
+                "Cold drafts sigh out from beneath the ancient portcullis of the Black Mountain Crypt. "
+                "Twin iron sconces flicker over worn granite steps leading down into the dark.\n\n"
+                f"Note: Your shimmering Town Portal to Depth {p.dungeon_level} still stands open in the village square "
+                "if you wish to step straight back to where you left off."
+            )
+            descend_label = f"Descend the Crypt Stairs (Depth {p.dungeon_level})"
+        else:
+            body = (
+                "The towering stone archway of the Black Mountain Crypt yawns open before you, "
+                "its rusted portcullis raised just enough for a single adventurer to slip beneath. "
+                "From below rises the scent of damp slate, tallow, and old iron."
+            )
+            descend_label = (
+                "Descend into the Black Mountain Crypt"
+                if not p.first_descent_done
+                else f"Descend into the Crypt (Depth {p.dungeon_level})"
+            )
+
+        prompt = PendingPrompt(
+            kind="town_crypt",
+            title="BLACK MOUNTAIN CRYPT",
+            body=body,
+            options=[
+                PromptOption("descend", descend_label),
+                PromptOption("leave", "Step Back into Fieldenberg"),
+            ],
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "accent": [224, 96, 84],
+                "icon_prop": "staircase",
+            },
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice in ("descend", "d", "y"):
+                self._clear_prompt(GameMode.TOWN)
+                # Entering directly via the Crypt stairs rather than the Town Portal
+                was_portal = p.town_portal_exists
+                p.town_portal_exists = False
+                res = self.enter_dungeon()
+                # Preserve portal flag only if user didn't use it? No, clean re-entry onto floor staircase.
+                _ = was_portal
+                return list(res.events)
+            return self._leave_town_building("dungeon")
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_village_well(self) -> StepResult:
+        """Fieldenberg Village Well — cold alpine spring water (free town respite & mountain lore)."""
+        assert self.player is not None
+        p = self.player
+        needs_aid = (
+            p.hit_points < p.maximum_hit_points
+            or p.quantum_units < p.maximum_quantum_units
+            or p.poisoned
+            or p.necrotic
+        )
+        body = (
+            "Moss-slicked ashlar stones ring the ancient well at the heart of Fieldenberg. "
+            "Far below, meltwater from the high peaks of the Black Mountain gleams like dark silver.\n\n"
+            + (
+                "A deep draught of the icy mountain spring will wash away venom, clear your head, "
+                "and restore your weary flesh and Quantum focus."
+                if needs_aid
+                else "Your wounds are mended and your spirit is steady, though the icy water remains crisp and clear."
+            )
+        )
+        prompt = PendingPrompt(
+            kind="town_well",
+            title="FIELDENBERG VILLAGE WELL",
+            body=body,
+            options=[
+                PromptOption("drink", "Draw & Drink Cold Spring Water"),
+                PromptOption("gaze", "Gaze Into the Dark Water"),
+                PromptOption("leave", "Step Away"),
+            ],
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "accent": [132, 198, 232],
+                "icon_prop": "fountain",
+            },
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice in ("drink", "d"):
+                p.hit_points = max(p.hit_points, p.maximum_hit_points)
+                p.quantum_units = max(p.quantum_units, p.maximum_quantum_units)
+                p.poisoned = False
+                p.poisoned_turns = 0
+                p.necrotic = False
+                p.necrotic_turns = 0
+                for ally in p.active_allies():
+                    ally.heal_full_and_rally()
+                ev = self._leave_town_building("well")
+                return [
+                    AudioEvent("sfx", "potion_drink", loop=False),
+                    LogEvent(
+                        "You draw a wooden bucket from the Fieldenberg well and drink deeply. "
+                        "HP, Quantum Units, and all afflictions are cleansed!",
+                        "heal",
+                    ),
+                    *ev,
+                ]
+            if choice in ("gaze", "g"):
+                whisper = self._pick_fresh_line(
+                    "village_well",
+                    [
+                        "Ripples cross the black mirror below. For a heartbeat you swear you see iron crowns sinking in green mist.",
+                        "A pine needle drifts across the surface. Locals say the spring taps a vein older than Tinbar itself.",
+                        "Your reflection stares back—steel-eyed and grim—before vanishing into the chill shadow of the mountain.",
+                    ],
+                )
+                ev = self._leave_town_building("well")
+                return [LogEvent(whisper, "lore"), *ev]
+            return self._leave_town_building("well")
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_memorial_cairn(self, *, status_note: str | None = None) -> StepResult:
+        """Town Notice Board & Memorial Cairn — Bestiary archive, Save Chronicle to Disk, and Fieldenberg notices."""
+        assert self.player is not None
+        p = self.player
+        seen_count = len(set(p.encountered_monsters) | set(p.slain_counts.keys()))
+        total_monsters = len(self.data.monsters)
+        body = (
+            "Weathered parchment notices flutter beneath a flickering iron lantern beside Fieldenberg's "
+            "memorial cairn—stacked with river stones for every delver who never climbed back up from the Black Mountain.\n\n"
+            f"Bestiary Field Notes: {seen_count} / {total_monsters} creatures encountered  •  "
+            f"Foes Vanquished: {p.vanquished_foes}"
+        )
+        if status_note:
+            body += f"\n\n{status_note}"
+
+        prompt = PendingPrompt(
+            kind="town_cairn",
+            title="NOTICE BOARD & MEMORIAL CAIRN",
+            body=body,
+            options=[
+                PromptOption("bestiary", "Consult Bestiary"),
+                PromptOption("save", "Save Character to Disk"),
+                PromptOption("notices", "Read Posted Notices"),
+                PromptOption("leave", "Step Away"),
+            ],
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "accent": [216, 182, 108],
+            },
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice in ("bestiary", "b"):
+                ev = self._leave_town_building("cairn")
+                self.pending_ui_action = "open_bestiary"
+                return ev
+            if choice in ("save", "s"):
+                path = save_game(p, save_dir=self.save_dir)
+                self._prompt_memorial_cairn(status_note=f"Chronicle inscribed safely to {path.name}.")
+                return [
+                    AudioEvent("sfx", "scroll_read", loop=False),
+                    LogEvent(f"Character saved to {path.name}.", "system"),
+                ]
+            if choice in ("notices", "n"):
+                notice = self._pick_fresh_line(
+                    "town_notices",
+                    [
+                        "POSTED BY ORDER OF FIELDENBERG: 'Whoever delves past the first stair—beware the Deaf One's silence and trust no shimmering cube.'",
+                        "SCRAWLED IN CHARCOAL: 'Lucino pays fair coin for dungeon iron. Jahns buys spare vials and sells Scrolls of Town Portal.'",
+                        "FADED PARCHMENT: 'Four wanderers drink at the Slumbering Bear when dusk falls—ask Jenna who lingers in the corner booths.'",
+                        "NAILED WITH AN IRON SPIKE: 'Queen Jannbrielle's Wyrdness thickens beneath Depth 10. Bring cold steel and allies.'",
+                    ],
+                )
+                self._prompt_memorial_cairn(status_note=notice)
+                return [LogEvent(notice, "lore")]
+            return self._leave_town_building("cairn")
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
 
     def enter_dungeon(self) -> StepResult:
         """Leave Fieldenberg and enter (or re-enter via portal) the current dungeon floor."""
@@ -915,8 +1166,7 @@ class GameEngine:
                 path = save_game(p, save_dir=self.save_dir)
                 self._show_tavern_menu(status_note=f"Character saved cleanly to {path.name}.")
                 return [LogEvent(f"Character saved cleanly to {path.name}.", "system")]
-            self._clear_prompt(GameMode.TOWN)
-            return [AudioEvent("music", "town", loop=True)]
+            return self._leave_town_building("tavern")
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return []
@@ -1127,8 +1377,7 @@ class GameEngine:
             if choice == "manage":
                 self._show_equipment_manager(on_close=self._show_blacksmith_root)
                 return []
-            self._clear_prompt(GameMode.TOWN)
-            return [AudioEvent("music", "town", loop=True)]
+            return self._leave_town_building("blacksmith")
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
 
@@ -1331,8 +1580,7 @@ class GameEngine:
             if choice == "sell":
                 self._show_chemist_sell()
                 return []
-            self._clear_prompt(GameMode.TOWN)
-            return [AudioEvent("music", "town", loop=True)]
+            return self._leave_town_building("chemist")
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
 
@@ -1479,19 +1727,57 @@ class GameEngine:
     # -----------------------------------------------------------------------
 
     def move(self, direction: str) -> StepResult:
-        """Move 1 tile in any 8-way compass direction (N/S/E/W or NE/NW/SE/SW)."""
-        if self.mode != GameMode.EXPLORING or self.player is None or self.floor is None:
+        """Move 1 tile in any 8-way compass direction (N/S/E/W or NE/NW/SE/SW) in Town or Dungeon."""
+        if self.player is None:
             return self._finish([])
-
         key = direction.strip().lower()
         if key not in DIR_DELTAS:
             return self._finish([LogEvent("Invalid movement direction (use N, S, E, W, NE, NW, SE, or SW).", "warning")])
 
         dx, dy = DIR_DELTAS[key]
+        if self.mode == GameMode.TOWN:
+            return self.step_to_town_tile(self.player.town_x + dx, self.player.town_y + dy)
+        if self.mode != GameMode.EXPLORING or self.floor is None:
+            return self._finish([])
         return self.step_to_tile(self.player.x + dx, self.player.y + dy)
+
+    def step_to_town_tile(self, nx: int, ny: int, *, trigger_doors: bool = True) -> StepResult:
+        """Step 1 tile (8-way, no corner-cutting) in the navigable Town of Fieldenberg."""
+        if self.mode != GameMode.TOWN or self.player is None:
+            return self._finish([])
+
+        p = self.player
+        dx = nx - p.town_x
+        dy = ny - p.town_y
+        if max(abs(dx), abs(dy)) != 1:
+            return self._finish([LogEvent("Cannot skip tiles.", "warning")])
+
+        if not self.town.can_step(p.town_x, p.town_y, dx, dy):
+            return self._finish([AudioEvent("sfx", "wall_bump")])
+
+        p.town_x, p.town_y = nx, ny
+        self.current_location_note = self.town.describe_tile(
+            nx, ny, portal_active=p.town_portal_exists
+        )
+
+        # Stepping straight into the live shimmering Town Portal in the square warps back to the dungeon
+        if p.town_portal_exists and (nx, ny) == self.town.portal_tile:
+            return self.enter_dungeon()
+
+        # Stepping onto a building doorway triggers its building interior or landmark prompt
+        if trigger_doors:
+            b = self.town.door_building_at(nx, ny)
+            if b is not None:
+                if b.action == "dungeon":
+                    return self._prompt_crypt_entrance()
+                return self.town_action(b.action)
+
+        return self._finish([])
 
     def step_to_tile(self, nx: int, ny: int) -> StepResult:
         """Attempt to step onto an adjacent cardinal or diagonal tile (nx, ny) with no corner-cutting."""
+        if self.mode == GameMode.TOWN:
+            return self.step_to_town_tile(nx, ny)
         if self.mode != GameMode.EXPLORING or self.player is None or self.floor is None:
             return self._finish([])
 
@@ -1877,6 +2163,7 @@ class GameEngine:
                     p.in_town = True
                     p.town_portal_exists = True
                     self.mode = GameMode.TOWN
+                    self._place_in_town(self.town.portal_return_tile)
                     self.pending_town_portal_fx = {
                         "direction": "to_town",
                         "level": floor.level,
@@ -4510,6 +4797,8 @@ class GameEngine:
                 p.in_a_pit = False
                 p.town_portal_exists = False
                 self.pursuer = None
+                crypt = self.town.building_by_action("dungeon")
+                self._place_in_town(crypt.exit_tile if crypt is not None else self.town.spawn_tile)
                 return [
                     AudioEvent("sfx", "stairs_descend", loop=False),
                     AudioEvent("music", "town", loop=True),
@@ -4643,6 +4932,7 @@ class GameEngine:
             p.in_town = True
             p.town_portal_exists = True
             self.mode = GameMode.TOWN
+            self._place_in_town(self.town.portal_return_tile)
             self.pending_town_portal_fx = {
                 "direction": "to_town",
                 "level": p.dungeon_level,
@@ -5887,6 +6177,7 @@ class GameEngine:
             p.in_town = True
             p.in_a_pit = False
             self.mode = GameMode.TOWN
+            self._place_in_town(self.town.spawn_tile)
             events.append(AudioEvent("sfx", "portal_warp", loop=False))
             events.append(AudioEvent("music", "town", loop=True))
             events.append(LogEvent("Playtest Warp: Returned to the town of Fieldenberg.", "system"))

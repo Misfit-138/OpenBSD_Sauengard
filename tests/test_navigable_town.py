@@ -1,0 +1,220 @@
+"""Tests for the navigable, extensible Tristram-style Town of Fieldenberg.
+
+Covers:
+- Data-driven `TownMap` loading from `data/towns/fieldenberg.json` & zero-code extensibility
+- 8-way walkable movement & strict collision around building footprints, NPCs, & props
+- 8-way A* pathfinding from spawn to every building doorway & NPC talk tile
+- Doorway triggers for Tavern, Blacksmith, Chemist, Black Mountain Crypt, Village Well, & Notice Board / Memorial Cairn
+- Live shimmering Town Portal in the village square (stepping onto `portal_tile` returns straight to dungeon)
+- Clean exit-tile placement when closing any building or landmark modal
+- Zero town hotkeys (`T`, `B`, `C`, `D`, `E`, `S`) in Fieldenberg UI (WASD walks instead!)
+- Headless `TownRenderer` rendering & click-to-building / click-to-NPC hit testing
+"""
+
+from __future__ import annotations
+
+import pygame
+import pytest
+
+from sauengard.core.data_loader import load_game_data
+from sauengard.core.dice import DiceRoller
+from sauengard.core.engine import GameEngine
+from sauengard.core.events import GameMode
+from sauengard.core.town import TownMap, find_town_path_8way
+from sauengard.gfx.app import SauengardApp
+
+
+def test_fieldenberg_data_driven_layout_and_paths() -> None:
+    data = load_game_data()
+    town = data.town("fieldenberg")
+    assert town.id == "fieldenberg"
+    assert town.name == "Town of Fieldenberg"
+    assert town.is_walkable(*town.spawn_tile)
+    assert town.is_walkable(*town.portal_tile)
+    assert town.is_walkable(*town.portal_return_tile)
+
+    # All 6 canonical buildings/landmarks are registered in data/towns/fieldenberg.json
+    actions = {b.action for b in town.buildings}
+    assert {"dungeon", "tavern", "blacksmith", "chemist", "well", "cairn"}.issubset(actions)
+
+    # Every building doorway and exit tile is reachable from spawn via 8-way A*
+    for b in town.buildings:
+        door = town.nearest_walkable_door(b, town.spawn_tile)
+        assert town.is_walkable(*door), f"Door {door} for {b.id} must be walkable"
+        assert town.is_walkable(*b.exit_tile), f"Exit {b.exit_tile} for {b.id} must be walkable"
+        path = find_town_path_8way(town, town.spawn_tile, door)
+        assert len(path) > 0, f"No 8-way A* path from spawn to {b.id} door {door}"
+        assert (path[-1][1], path[-1][2]) == door
+
+    # Both outdoor NPCs (Lucino & Jahns) have reachable talk tiles
+    npc_ids = {n.id for n in town.npcs}
+    assert {"lucino", "jahns"}.issubset(npc_ids)
+    for npc in town.npcs:
+        assert not town.is_walkable(npc.x, npc.y)  # Solid collision on NPC tile
+        talk_tile = town.nearest_talk_tile(npc, town.spawn_tile)
+        path = find_town_path_8way(town, town.spawn_tile, talk_tile)
+        assert len(path) > 0, f"No path to outdoor NPC {npc.id}"
+
+
+def test_town_extensibility_custom_building_json() -> None:
+    """Dropping a brand-new building into a TownMap dict works without any engine/renderer code edits."""
+    raw = {
+        "id": "outpost",
+        "name": "Highwatch Outpost",
+        "subtitle": "A tiny stone watchtower.",
+        "spawn_tile": [3, 4],
+        "portal_tile": [3, 3],
+        "portal_return_tile": [3, 4],
+        "terrain": [
+            "#######",
+            "#.....#",
+            "#.....#",
+            "#..s..#",
+            "#.....#",
+            "#######",
+        ],
+        "buildings": [
+            {
+                "id": "guild_hall",
+                "name": "Adventurers Guild",
+                "subtitle": "Contracts & bounties",
+                "sprite": "bldg_tavern",
+                "action": "tavern",
+                "x": 1,
+                "y": 1,
+                "w": 2,
+                "h": 1,
+                "door_tiles": [[1, 2]],
+                "exit_tile": [2, 2],
+            }
+        ],
+        "npcs": [],
+        "props": [],
+    }
+    custom = TownMap.from_dict(raw)
+    assert not custom.is_walkable(1, 1)
+    assert custom.is_walkable(1, 2)
+    b = custom.door_building_at(1, 2)
+    assert b is not None and b.id == "guild_hall"
+    path = find_town_path_8way(custom, custom.spawn_tile, (1, 2))
+    assert path and (path[-1][1], path[-1][2]) == (1, 2)
+
+
+def test_walk_to_every_building_doorway_and_live_town_portal() -> None:
+    eng = GameEngine(rng=DiceRoller(seed=42))
+    eng.new_game("Kaelen", skip_intro=True)
+    assert eng.mode == GameMode.TOWN
+    assert eng.player is not None
+    p = eng.player
+    assert (p.town_x, p.town_y) == eng.town.spawn_tile
+
+    # Walk 8-way directly into each building's doorway via A* and confirm the right prompt opens & exits cleanly
+    expected_prompts = [
+        ("tavern", "tavern"),
+        ("blacksmith", "blacksmith"),
+        ("chemist", "chemist"),
+        ("well", "town_well"),
+        ("cairn", "town_cairn"),
+        ("dungeon", "town_crypt"),
+    ]
+    for action, prompt_kind in expected_prompts:
+        b = eng.town.building_by_action(action)
+        assert b is not None
+        door = eng.town.nearest_walkable_door(b, (p.town_x, p.town_y))
+        path = eng.compute_path_to(door)
+        assert path, f"Failed to path to {b.name}"
+        for nx, ny in path:
+            eng.step_to_tile(nx, ny)
+            if eng.mode == GameMode.PROMPT:
+                break
+        assert eng.mode == GameMode.PROMPT, f"Stepping onto {b.name} door did not open prompt"
+        assert eng.current_prompt is not None and eng.current_prompt.kind == prompt_kind
+        # Leave cleanly via the last option ("Leave" / "Step Back" / "Step Away")
+        eng.respond(eng.current_prompt.options[-1].key)
+        assert eng.mode == GameMode.TOWN
+        assert (p.town_x, p.town_y) == b.exit_tile
+
+    # Test Village Well full heal & cure
+    p.hit_points = 3
+    p.quantum_units = 0
+    p.poisoned = True
+    eng.town_action("well")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_well"
+    eng.respond("drink")
+    assert eng.mode == GameMode.TOWN
+    assert p.hit_points == p.maximum_hit_points
+    assert p.quantum_units == p.maximum_quantum_units
+    assert p.poisoned is False
+
+    # Test Notice Board & Memorial Cairn -> Consult Bestiary sets pending_ui_action
+    eng.town_action("cairn")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_cairn"
+    eng.respond("bestiary")
+    assert eng.pending_ui_action == "open_bestiary"
+    eng.pending_ui_action = None
+
+    # Test Live Shimmering Town Portal in the village square
+    p.first_descent_done = True
+    p.town_portal_exists = True
+    eng._place_in_town(eng.town.portal_return_tile)
+    assert (p.town_x, p.town_y) == eng.town.portal_return_tile
+    portal_path = eng.compute_path_to(eng.town.portal_tile)
+    assert portal_path
+    for nx, ny in portal_path:
+        eng.step_to_tile(nx, ny)
+    assert eng.mode == GameMode.EXPLORING
+    assert p.in_town is False
+    assert p.town_portal_exists is False
+    assert eng.pending_town_portal_fx is not None
+    assert eng.pending_town_portal_fx["direction"] == "to_dungeon"
+
+
+def test_no_town_hotkeys_and_headless_town_rendering(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Confirm T/B/C/E do nothing in Fieldenberg, WASD walks around town, and clicking buildings A*-paths to them."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app.engine.new_game("Aldric", skip_intro=True)
+        app.splash_active = False
+        app.town_renderer.snap_to_player(app.engine)
+        app.render_frame()
+        assert app.engine.mode == GameMode.TOWN
+        p = app.engine.player
+        assert p is not None
+        start_pos = (p.town_x, p.town_y)
+
+        # Pressing T, B, C, E MUST NOT open Tavern/Blacksmith/Chemist/Dungeon (user decision: No Hotkeys!)
+        for k, ch in ((pygame.K_t, "t"), (pygame.K_b, "b"), (pygame.K_c, "c"), (pygame.K_e, "e")):
+            app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, unicode=ch, mod=0))
+            assert app.engine.mode == GameMode.TOWN
+            assert app.engine.current_prompt is None
+
+        # Pressing D walks EAST (does NOT descend to dungeon!), pressing S walks SOUTH (does NOT save!)
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d", mod=0))
+        app.handle_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_d, unicode="d", mod=0))
+        assert app.engine.mode == GameMode.TOWN
+        assert (p.town_x, p.town_y) == (start_pos[0] + 1, start_pos[1])
+
+        app.town_renderer.snap_to_player(app.engine)
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_s, unicode="s", mod=0))
+        app.handle_event(pygame.event.Event(pygame.KEYUP, key=pygame.K_s, unicode="s", mod=0))
+        assert app.engine.mode == GameMode.TOWN
+        assert (p.town_x, p.town_y) == (start_pos[0] + 1, start_pos[1] + 1)
+
+        # Clicking directly on The Slumbering Bear Inn's rendered rect queues an A* path to its doorway
+        app.town_renderer.snap_to_player(app.engine)
+        app.render_frame()
+        inn_rect = next(r for r, b in app.town_renderer._building_rects if b.action == "tavern")
+        app._handle_left_click(inn_rect.center)
+        assert len(app.path_queue) > 0
+        # Advance frames until the hero arrives at the Inn doorway and opens the Tavern
+        for _ in range(120):
+            app.update(0.10)
+            if app.engine.mode == GameMode.PROMPT:
+                break
+        assert app.engine.mode == GameMode.PROMPT
+        assert app.engine.current_prompt is not None
+        assert app.engine.current_prompt.kind == "tavern"
+    finally:
+        pygame.quit()

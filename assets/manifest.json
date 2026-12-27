@@ -170,5 +170,18 @@
     "crimson_ghost.strike": "assets/sprites/monsters/crimson_ghost_atk_strike.png",
     "queen_jannbrielle.windup": "assets/sprites/monsters/queen_jannbrielle_atk_windup.png",
     "queen_jannbrielle.strike": "assets/sprites/monsters/queen_jannbrielle_atk_strike.png"
+  },
+  "town": {
+    "bldg_tavern": "assets/town/bldg_tavern.png",
+    "bldg_blacksmith": "assets/town/bldg_blacksmith.png",
+    "bldg_chemist": "assets/town/bldg_chemist.png",
+    "bldg_crypt_entrance": "assets/town/bldg_crypt_entrance.png",
+    "prop_well": "assets/town/prop_well.png",
+    "prop_cairn_board": "assets/town/prop_cairn_board.png",
+    "prop_pine": "assets/town/prop_pine.png",
+    "npc_lucino": "assets/town/npc_lucino.png",
+    "npc_jahns": "assets/town/npc_jahns.png",
+    "tile_cobble": "assets/town/tile_cobble.png",
+    "tile_grass": "assets/town/tile_grass.png"
   }
 }

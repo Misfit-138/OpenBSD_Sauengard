@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from sauengard.core.town import TownMap
 
 
 def get_project_root() -> Path:
@@ -43,6 +45,7 @@ class GameData:
     lore_data: dict[str, Any]
     encounter_phrases: dict[str, Any]
     bestiary_notes: dict[str, Any]
+    towns_data: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def monsters(self) -> dict[str, dict[str, Any]]:
@@ -84,6 +87,14 @@ class GameData:
             return None
         return json.loads(path.read_text(encoding="utf-8"))
 
+    def town(self, town_id: str = "fieldenberg") -> TownMap:
+        """Construct a fresh TownMap instance for `town_id` (extensible via data/towns/*.json)."""
+        raw = self.towns_data.get(town_id) or self.towns_data.get("fieldenberg")
+        if raw is None:
+            path = self.root / "data" / "towns" / f"{town_id}.json"
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        return TownMap.from_dict(raw)
+
     def read_lore_file(self, filename: str) -> str:
         """Read a plain text lore/cutscene file from `text/`."""
         path = self.root / "text" / filename
@@ -124,6 +135,14 @@ def load_game_data(root: Path | None = None, *, force_reload: bool = False) -> G
             return {}
         return json.loads(path.read_text(encoding="utf-8"))
 
+    towns_data: dict[str, dict[str, Any]] = {}
+    towns_dir = data_dir / "towns"
+    if towns_dir.is_dir():
+        for p in sorted(towns_dir.glob("*.json")):
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            tid = str(raw.get("id") or p.stem)
+            towns_data[tid] = raw
+
     loaded = GameData(
         root=base,
         rules=_read_json("rules.json"),
@@ -134,6 +153,7 @@ def load_game_data(root: Path | None = None, *, force_reload: bool = False) -> G
         lore_data=_read_json("lore_events.json"),
         encounter_phrases=_read_json("encounter_phrases.json"),
         bestiary_notes=_read_json("bestiary_notes.json", optional=True),
+        towns_data=towns_data,
     )
     if root is None:
         _CACHED_DATA = loaded

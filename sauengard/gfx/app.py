@@ -28,6 +28,7 @@ from sauengard.gfx.combat_anim import CombatAnimManager
 from sauengard.gfx.hud import GameHUD
 from sauengard.gfx.modals import ModalRenderer
 from sauengard.gfx.renderer import DungeonRenderer
+from sauengard.gfx.town_renderer import TownRenderer
 
 _DIAG_COMPONENTS: dict[str, tuple[str, str]] = {
     "northeast": ("north", "east"),
@@ -72,6 +73,7 @@ class SauengardApp:
         from sauengard.gfx.ui_theme import FontSet
         self.fonts = FontSet()
         self.renderer = DungeonRenderer(self.assets)
+        self.town_renderer = TownRenderer(self.assets, self.fonts)
         self.hud = GameHUD(self.fonts, self.assets)
         self.modals = ModalRenderer(self.fonts, self.assets)
         self.splash = SplashScreen(self.data.root)
@@ -85,6 +87,7 @@ class SauengardApp:
         self.windowed_size: tuple[int, int] = (width, height)
         self.show_automap: bool = True
         self.path_queue: list[tuple[int, int]] = []
+        self._pending_town_action: str | None = None
         self.step_cooldown: float = 0.0
         # Unified 8-way hold-to-move state (WASD/Arrow chords + Numpad 1-9 + Steam Deck / gamepad D-pad & stick)
         self._key_to_dir: dict[int, str] = {
@@ -128,6 +131,12 @@ class SauengardApp:
         self._mouse_hold_moved: bool = False
         self._mouse_press_pos: tuple[int, int] | None = None
 
+    def _is_hero_gliding(self) -> bool:
+        """Return True while the active world renderer (Town or Dungeon) is gliding between tiles."""
+        if self.engine.mode == GameMode.TOWN:
+            return self.town_renderer.is_gliding(self.engine)
+        return self.renderer.is_gliding(self.engine)
+
     def _init_joysticks(self) -> None:
         """Safely initialize connected gamepads / Steam Deck controllers (no-op in headless setups)."""
         try:
@@ -153,11 +162,20 @@ class SauengardApp:
         self._mouse_press_pos = None
 
     def _mouse_hold_direction(self, mouse_pos: tuple[int, int]) -> str | None:
-        """Convert cursor offset from viewport hero center into an 8-way Diablo-1 walk direction."""
+        """Convert cursor offset from hero screen center into an 8-way Diablo-1 walk direction."""
         if not self.viewport.collidepoint(mouse_pos):
             return None
-        dx_px = float(mouse_pos[0] - self.viewport.centerx)
-        dy_px = float(mouse_pos[1] - self.viewport.centery)
+        if self.engine.mode == GameMode.TOWN:
+            hx, hy = self.town_renderer.tile_to_screen(
+                self.viewport, self.engine.town, self.town_renderer.visual_x, self.town_renderer.visual_y
+            )
+            hero_cx = hx + self.town_renderer.ts * 0.5
+            hero_cy = hy + self.town_renderer.ts * 0.5
+        else:
+            hero_cx = float(self.viewport.centerx)
+            hero_cy = float(self.viewport.centery)
+        dx_px = float(mouse_pos[0] - hero_cx)
+        dy_px = float(mouse_pos[1] - hero_cy)
         # Stop smoothly once the cursor hovers over the hero's own center tile
         if math.hypot(dx_px, dy_px) < self.renderer.ts * 0.42:
             return None
@@ -237,12 +255,25 @@ class SauengardApp:
         if is_repeat and self._blocked_hold_dir == step_dir:
             return
         self.path_queue.clear()
+        self._pending_town_action = None
         p = self.engine.player
-        before_pos = (p.x, p.y) if p is not None else None
+        in_town = (self.engine.mode == GameMode.TOWN)
+        before_pos = ((p.town_x, p.town_y) if in_town else (p.x, p.y)) if p is not None else None
         res = self.engine.move(step_dir)
         self._consume_result(res)
-        after_pos = (self.engine.player.x, self.engine.player.y) if self.engine.player is not None else None
-        if res.mode == GameMode.EXPLORING and before_pos == after_pos:
+        after_pos = (
+            ((self.engine.player.town_x, self.engine.player.town_y) if res.mode == GameMode.TOWN else (self.engine.player.x, self.engine.player.y))
+            if self.engine.player is not None
+            else None
+        )
+        if res.mode == GameMode.TOWN and before_pos == after_pos:
+            self._blocked_hold_dir = step_dir
+            dmap = {
+                "north": "n", "south": "s", "east": "e", "west": "w",
+                "northeast": "ne", "northwest": "nw", "southeast": "se", "southwest": "sw",
+            }
+            self.town_renderer.trigger_wall_bump(dmap.get(step_dir, step_dir))
+        elif res.mode == GameMode.EXPLORING and before_pos == after_pos:
             self._blocked_hold_dir = step_dir
             dx, dy = DIR_DELTAS.get(step_dir, (0, 0))
             self.renderer.trigger_wall_bump(dx, dy)
@@ -494,10 +525,20 @@ class SauengardApp:
                 )
                 fx_index += 1
 
-        # Entering combat, prompt, cutscene, town, or death immediately halts queued walking & held keys!
-        if res.mode != GameMode.EXPLORING:
+        # Handle engine-requested UI overlays (e.g. clicking 'Consult Bestiary' at Fieldenberg's Memorial Cairn)
+        if self.engine.pending_ui_action:
+            ui_act = self.engine.pending_ui_action
+            self.engine.pending_ui_action = None
+            if ui_act == "open_bestiary":
+                self._dispatch_button("open_bestiary")
+
+        # Entering combat, prompt, cutscene, or death immediately halts queued walking & held keys!
+        if res.mode not in (GameMode.EXPLORING, GameMode.TOWN):
             self.path_queue.clear()
+            self._pending_town_action = None
             self._clear_held_movement()
+        if res.mode == GameMode.TOWN and self.engine.town.id != self.town_renderer._last_town_id:
+            self.town_renderer.snap_to_player(self.engine)
         if (
             self.engine.floor is not None
             and self.engine.floor.floor_key != self.renderer._last_floor_key
@@ -546,7 +587,14 @@ class SauengardApp:
             if self._town_portal_fx["age"] >= self._town_portal_fx["duration"]:
                 self._town_portal_fx = None
         self.combat_anim.update(dt)
-        leftover_dt = self.renderer.update(self.engine, dt)
+        in_town_view = (
+            self.engine.mode == GameMode.TOWN
+            or (self.engine.player is not None and self.engine.player.in_town and self.engine.mode == GameMode.PROMPT)
+        )
+        if in_town_view:
+            leftover_dt = self.town_renderer.update(self.engine, dt)
+        else:
+            leftover_dt = self.renderer.update(self.engine, dt)
         self.hud.update(dt)
 
         # Fire staggered turn-based combat SFX cleanly in sequence
@@ -566,11 +614,12 @@ class SauengardApp:
                 fx["age"] += dt
             self.floating_fx = [fx for fx in self.floating_fx if fx["age"] < fx["ttl"]]
 
-        # Seamless tile-arrival-driven movement (WASD/Arrows, Diablo-1 LMB hold, gamepad, and A* path)
+        # Seamless tile-arrival-driven movement in BOTH Dungeon and navigable Fieldenberg!
         can_explore = (
-            self.engine.mode == GameMode.EXPLORING
+            self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN)
             and self._stairs_transition is None
             and self._teleporter_fx is None
+            and self._town_portal_fx is None
             and not self.modals.grimoire_open
             and not self.modals.system_menu_open
             and not self.modals.bestiary_open
@@ -580,6 +629,8 @@ class SauengardApp:
             self._pad_last_dir = None
             self._mouse_hold_active = False
             return
+
+        active_renderer = self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer
 
         # Advance Diablo-1 point-and-hold timer while Left Mouse Button stays pressed
         if self._mouse_hold_active:
@@ -600,9 +651,10 @@ class SauengardApp:
                 ):
                     self._mouse_hold_moved = True
                     self.path_queue.clear()
+                    self._pending_town_action = None
 
         # Step onto the next tile the exact frame the hero lands on tile center (0 ms gap, zero lilt!)
-        if not self.renderer.is_gliding(self.engine):
+        if not active_renderer.is_gliding(self.engine):
             held_dir, from_pad = self._active_held_direction()
             if held_dir is not None:
                 is_new_pad = from_pad and (held_dir != self._pad_last_dir)
@@ -611,24 +663,27 @@ class SauengardApp:
                 if is_new_pad:
                     self._blocked_hold_dir = None
                 self._step_held_direction(held_dir, is_repeat=(not is_new_pad))
-                if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
-                    self.renderer.update(self.engine, leftover_dt)
+                if leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
+                    (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
                 return
 
             # Diablo 1 continuous point-and-hold Left Mouse Button steering
             if self._mouse_hold_active and self._mouse_hold_moved:
                 cur_mpos = pygame.mouse.get_pos()
-                target_tile, target_is_monster = self.renderer.pick_world_target(self.viewport, cur_mpos, self.engine)
-                if target_is_monster and target_tile is not None:
-                    m_path = self.engine.compute_path_to(target_tile)
-                    if m_path:
-                        nx, ny = m_path[0]
-                        self._blocked_hold_dir = None
-                        res = self.engine.step_to_tile(nx, ny)
-                        self._consume_result(res)
-                        if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
-                            self.renderer.update(self.engine, leftover_dt)
-                        return
+                if self.engine.mode == GameMode.EXPLORING:
+                    target_tile, target_is_monster = self.renderer.pick_world_target(self.viewport, cur_mpos, self.engine)
+                    if target_is_monster and target_tile is not None:
+                        m_path = self.engine.compute_path_to(target_tile)
+                        if m_path:
+                            nx, ny = m_path[0]
+                            self._blocked_hold_dir = None
+                            res = self.engine.step_to_tile(nx, ny)
+                            self._consume_result(res)
+                            if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
+                                self.renderer.update(self.engine, leftover_dt)
+                            return
+                else:
+                    target_tile, _, _ = self.town_renderer.pick_town_target(self.viewport, cur_mpos, self.engine)
                 m_dir = self._mouse_hold_direction(cur_mpos)
                 if m_dir is not None:
                     can_direct = self.engine.can_step_direction(m_dir) or (
@@ -645,12 +700,12 @@ class SauengardApp:
                             self._blocked_hold_dir = None
                             res = self.engine.step_to_tile(nx, ny)
                             self._consume_result(res)
-                            if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
-                                self.renderer.update(self.engine, leftover_dt)
+                            if leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
+                                (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
                             return
                     self._step_held_direction(m_dir, is_repeat=True)
-                    if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
-                        self.renderer.update(self.engine, leftover_dt)
+                    if leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
+                        (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
                     return
 
             self._pad_last_dir = None
@@ -660,16 +715,27 @@ class SauengardApp:
                 tap_dir = self._buffered_tap_dir
                 self._buffered_tap_dir = None
                 self._step_held_direction(tap_dir, is_repeat=False)
-                if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
-                    self.renderer.update(self.engine, leftover_dt)
+                if leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
+                    (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
                 return
 
             if self.path_queue:
                 nx, ny = self.path_queue.pop(0)
-                res = self.engine.step_to_tile(nx, ny)
+                if self.engine.mode == GameMode.TOWN:
+                    res = self.engine.step_to_town_tile(nx, ny, trigger_doors=(not self.path_queue))
+                else:
+                    res = self.engine.step_to_tile(nx, ny)
                 self._consume_result(res)
-                if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
-                    self.renderer.update(self.engine, leftover_dt)
+                if (
+                    not self.path_queue
+                    and self._pending_town_action is not None
+                    and self.engine.mode == GameMode.TOWN
+                ):
+                    act = self._pending_town_action
+                    self._pending_town_action = None
+                    self._consume_result(self.engine.town_action(act))
+                elif leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
+                    (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
 
     def render_frame(self) -> None:
         """Render one complete frame for the current engine mode."""
@@ -718,7 +784,29 @@ class SauengardApp:
         )
 
         if self.engine.mode == GameMode.TOWN or (self.engine.player and self.engine.player.in_town and self.engine.mode == GameMode.PROMPT):
-            self.modals.draw_town_hub(self.screen, self.viewport, self.engine, mouse_pos)
+            self.modals.buttons.clear()
+            town_overlay_open = (
+                self.engine.mode == GameMode.PROMPT
+                or self.modals.bestiary_open
+                or self.modals.sandbox_open
+                or self.modals.system_menu_open
+                or self.modals.grimoire_open
+            )
+            hover_info = (
+                self.town_renderer.pick_town_target(self.viewport, mouse_pos, self.engine)
+                if not town_overlay_open
+                else (None, "none", None)
+            )
+            self.town_renderer.draw(
+                self.screen,
+                self.viewport,
+                self.engine,
+                mouse_pos=mouse_pos,
+                path_queue=self.path_queue if self.engine.mode == GameMode.TOWN else None,
+                hover_info=hover_info,
+            )
+            if not town_overlay_open:
+                self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
         else:
             # Clear stale buttons from prior prompts/menus so invisible ghost hitboxes NEVER swallow dungeon clicks!
             self.modals.buttons.clear()
@@ -929,31 +1017,24 @@ class SauengardApp:
         forced = bool(pt.get("forced", False))
         from_bg = pt.get("from_bg")
 
-        # Decide which live/captured backdrop sits cleanly beneath the roaring portal doorway:
-        # - Exiting Dungeon -> Town: Phase 1 shows Dungeon snapshot, Phase 2 shows pure misty Fieldenberg street (no menu clutter!).
-        # - Entering Dungeon -> Town: Phase 1 shows pure misty Fieldenberg street, Phase 2 shows live 2.5D Dungeon!
-        showing_town_street = (direction == "to_town" and u >= 0.52) or (direction == "to_dungeon" and u < 0.52)
-        if showing_town_street:
-            town_art = self.assets.get_artwork("cutscene.town_fieldenberg", viewport.width + 160, viewport.height + 160)
-            if town_art is not None:
-                # Subtle cover-crop fill of Fieldenberg cobblestone street
-                tw, th = town_art.get_size()
-                scale = max(viewport.width / max(1, tw), viewport.height / max(1, th))
-                nw, nh = max(viewport.width, int(round(tw * scale))), max(viewport.height, int(round(th * scale)))
-                scaled_t = pygame.transform.smoothscale(town_art, (nw, nh))
-                crop = pygame.Rect((nw - viewport.width) // 2, (nh - viewport.height) // 2, viewport.width, viewport.height)
-                self.screen.blit(scaled_t, viewport.topleft, crop)
-        elif u < 0.52 and isinstance(from_bg, pygame.Surface):
+        # Phase 1 shows the captured departure scene (dungeon or Fieldenberg square);
+        # Phase 2 reveals the live destination rendered beneath (live 2.5D Fieldenberg square or live 2.5D Dungeon!).
+        if u < 0.52 and isinstance(from_bg, pygame.Surface):
             if from_bg.get_size() == viewport.size:
                 self.screen.blit(from_bg, viewport.topleft)
             else:
                 self.screen.blit(pygame.transform.smoothscale(from_bg, viewport.size), viewport.topleft)
 
-        # Anchor portal over the hero when arriving in the dungeon, or centered in the street/departure scene
+        # Anchor portal over the hero in the dungeon, or right over Fieldenberg's carved plaza ring in town!
         if direction == "to_dungeon" and u >= 0.52 and self.engine.player is not None and self.engine.floor is not None:
             hx, hy = self.renderer.tile_to_screen(viewport, self.renderer.visual_x, self.renderer.visual_y)
             cx = hx + self.renderer.ts // 2
             cy = hy + self.renderer.ts // 2 - 10
+        elif direction == "to_town" and u >= 0.52 and self.engine.player is not None:
+            ptx, pty = self.engine.town.portal_tile
+            px, py = self.town_renderer.tile_to_screen(viewport, self.engine.town, ptx, pty)
+            cx = px + self.town_renderer.ts // 2
+            cy = py + self.town_renderer.ts // 2 - 14
         else:
             cx, cy = viewport.centerx, viewport.centery + 8
 
@@ -1375,7 +1456,7 @@ class SauengardApp:
             self.modals.cutscene_reached_bottom = True
 
     def _has_active_modal_buttons(self) -> bool:
-        """Return True only when a modal/title/cutscene/town/end-screen button layer is actually visible."""
+        """Return True only when a modal/title/cutscene/end-screen button layer is actually visible."""
         if (
             self.modals.bestiary_open
             or self.modals.sandbox_open
@@ -1386,7 +1467,6 @@ class SauengardApp:
         if self.engine.mode in (
             GameMode.TITLE,
             GameMode.CUTSCENE,
-            GameMode.TOWN,
             GameMode.GAME_OVER,
             GameMode.VICTORY,
         ):
@@ -1456,7 +1536,7 @@ class SauengardApp:
             self._defer_prompt_timer = 0.0
             return
 
-        # 1. Check active modal/title/cutscene/town/system-menu buttons ONLY when a modal layer is actually visible
+        # 1. Check active modal/title/cutscene/system-menu buttons ONLY when a modal layer is actually visible
         if self._has_active_modal_buttons():
             m_btn = self.modals.button_at(pos)
             if m_btn is not None:
@@ -1485,7 +1565,58 @@ class SauengardApp:
                 self._dispatch_button(h_btn.action_id)
                 return
 
-        # 4. Left-click / point-and-hold inside dungeon viewport:
+        # 4a. Navigable Fieldenberg: click any building/NPC/portal to walk there & interact, or hold LMB to stroll!
+        if self.engine.mode == GameMode.TOWN and not self.modals.grimoire_open and self.viewport.collidepoint(pos):
+            self._mouse_hold_active = True
+            self._mouse_hold_time = 0.0
+            self._mouse_hold_moved = False
+            self._mouse_press_pos = pos
+            self._blocked_hold_dir = None
+            self._pending_town_action = None
+            p = self.engine.player
+            if p is None:
+                return
+            tile, hkind, hobj = self.town_renderer.pick_town_target(self.viewport, pos, self.engine)
+            origin = (p.town_x, p.town_y)
+            if hkind == "portal" and p.town_portal_exists:
+                if origin == self.engine.town.portal_tile:
+                    self._consume_result(self.engine.enter_dungeon())
+                else:
+                    path = self.engine.compute_path_to(self.engine.town.portal_tile)
+                    if path:
+                        self.path_queue = path
+                return
+            if hkind == "building" and hobj is not None:
+                if origin in hobj.door_tiles:
+                    act = "crypt" if hobj.action == "dungeon" else hobj.action
+                    self._consume_result(self.engine.town_action(act))
+                else:
+                    door = self.engine.town.nearest_walkable_door(hobj, origin)
+                    path = self.engine.compute_path_to(door)
+                    if path:
+                        self.path_queue = path
+                return
+            if hkind == "npc" and hobj is not None:
+                talk_tile = self.engine.town.nearest_talk_tile(hobj, origin)
+                if origin == talk_tile:
+                    self._consume_result(self.engine.town_action(hobj.action))
+                else:
+                    path = self.engine.compute_path_to(talk_tile)
+                    if path:
+                        self.path_queue = path
+                        self._pending_town_action = hobj.action
+                return
+            if tile is not None:
+                path = self.engine.compute_path_to(tile)
+                if path:
+                    self.path_queue = path
+                elif not self.town_renderer.is_gliding(self.engine):
+                    m_dir = self._mouse_hold_direction(pos)
+                    if m_dir is not None:
+                        self._step_held_direction(m_dir, is_repeat=False)
+            return
+
+        # 4b. Left-click / point-and-hold inside dungeon viewport:
         #    Quick click-and-release -> 8-way A* Click-to-Move; holding LMB -> Diablo 1 continuous steering!
         if self.engine.mode == GameMode.EXPLORING and not self.modals.grimoire_open and self.viewport.collidepoint(pos):
             self._mouse_hold_active = True
@@ -1950,10 +2081,25 @@ class SauengardApp:
         if self.engine.mode == GameMode.TOWN:
             if ev.key == pygame.K_ESCAPE:
                 self._dispatch_button("toggle_system_menu")
-            elif ev.unicode and ev.unicode.lower() == "f":
+            elif ev.key in self._key_to_dir:
+                self._held_move_keys = [k for k in self._held_move_keys if k != ev.key]
+                self._held_move_keys.append(ev.key)
+                direction, _ = self._active_held_direction()
+                self._blocked_hold_dir = None
+                self.path_queue.clear()
+                self._pending_town_action = None
+                if direction is not None:
+                    if self.town_renderer.is_gliding(self.engine) and (
+                        direction in _DIAG_COMPONENTS or not self.engine.can_step_direction(direction)
+                    ):
+                        self._buffered_tap_dir = direction
+                    else:
+                        self._buffered_tap_dir = None
+                        self._step_held_direction(direction, is_repeat=False)
+            elif ev.key == pygame.K_i:
+                self._dispatch_button("open_equip")
+            elif ev.key == pygame.K_f:
                 self._dispatch_button("open_bestiary")
-            elif ev.unicode and ev.unicode.lower() in ("d", "e", "t", "b", "c", "i", "s"):
-                self._dispatch_button(f"town:{ev.unicode.lower()}")
             return
 
         if self.engine.mode == GameMode.EXPLORING:

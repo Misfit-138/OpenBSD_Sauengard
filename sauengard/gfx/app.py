@@ -522,9 +522,9 @@ class SauengardApp:
                                 if ev.track_id.endswith("_alt")
                                 else f"{ev.track_id}_alt"
                             )
-                            self._delayed_audio.append([0.10, AudioEvent("sfx", alt_step, loop=False), 0.24])
+                            self._delayed_audio.append([0.10, AudioEvent("sfx", alt_step, loop=False), 0.20])
                             if ally_count >= 3:
-                                self._delayed_audio.append([0.18, AudioEvent("sfx", ev.track_id, loop=False), 0.17])
+                                self._delayed_audio.append([0.18, AudioEvent("sfx", ev.track_id, loop=False), 0.14])
                     continue
                 if ev.channel == "sfx" and sfx_index > 0:
                     # Stagger subsequent combat SFX (e.g. enemy counterattack / victory stinger) cleanly

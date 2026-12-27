@@ -1947,3 +1947,47 @@ def test_dungeon_interactive_separation_bottom_dock_camera_lift_and_reveal_beat(
     for b in app.modals.buttons:
         assert b.rect.top > app.viewport.centery, "Bottom-docked buttons must stay cleanly below viewport center!"
 
+
+def test_town_portal_animation_exiting_and_reentering_dungeon() -> None:
+    """Verify 2-phase Town Portal animation & SFX when exiting dungeon via scroll and re-entering from Fieldenberg."""
+    from sauengard.core.events import AudioEvent
+
+    app = SauengardApp(width=1280, height=760)
+    eng = GameEngine(data=app.data, rng=DiceRoller(seed=42))
+    eng.new_game("Kael", world_seed=42, skip_intro=True)
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    app.engine = eng
+    app.splash_active = False
+    app.renderer.snap_to_player(eng)
+    app.render_frame()
+    assert eng.player is not None
+
+    # 1. Exiting dungeon via Scroll of Town Portal -> plays portal_warp & 2-phase to_town animation!
+    res_exit = eng.use_consumable("p")
+    assert eng.mode == GameMode.TOWN and eng.player.town_portal_exists is True
+    assert any(isinstance(e, AudioEvent) and e.track_id == "portal_warp" for e in res_exit.events)
+    app._consume_result(res_exit)
+    assert app._town_portal_fx is not None
+    assert app._town_portal_fx["direction"] == "to_town"
+    app.update(0.35)  # Phase 1: portal tears open inside dungeon
+    app.render_frame()
+    app.update(0.65)  # Phase 2: portal closes on Fieldenberg cobblestone street
+    app.render_frame()
+    app.update(1.0)   # Finishes cleanly
+    assert app._town_portal_fx is None
+
+    # 2. Re-entering dungeon through the active Town Portal -> plays portal_warp & 2-phase to_dungeon animation!
+    res_enter = eng.enter_dungeon()
+    assert eng.mode == GameMode.EXPLORING and eng.player.town_portal_exists is False
+    assert any(isinstance(e, AudioEvent) and e.track_id == "portal_warp" for e in res_enter.events)
+    app._consume_result(res_enter)
+    assert app._town_portal_fx is not None
+    assert app._town_portal_fx["direction"] == "to_dungeon"
+    app.update(0.35)  # Phase 1: stepping into portal in Fieldenberg
+    app.render_frame()
+    app.update(0.60)  # Phase 2: materializing in 2.5D dungeon as portal seals behind hero
+    app.render_frame()
+    # Pressing Space skips cleanly
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode=" "))
+    assert app._town_portal_fx is None

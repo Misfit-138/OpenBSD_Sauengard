@@ -119,6 +119,7 @@ class SauengardApp:
         self._defer_prompt_timer: float = 0.0
         self._stairs_transition: dict[str, Any] | None = None
         self._teleporter_fx: dict[str, Any] | None = None
+        self._town_portal_fx: dict[str, Any] | None = None
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
         self._wall_bump_sfx_cd: float = 0.0  # Smooth rate-limit so rapid wall taps never machine-gun thuds
         # Diablo 1 style point-and-hold Left Mouse Button steering state
@@ -304,7 +305,9 @@ class SauengardApp:
         self._defer_prompt_timer = 0.0
         self._stairs_transition = None
         self._teleporter_fx = None
+        self._town_portal_fx = None
         self.engine.pending_teleporter_fx = None
+        self.engine.pending_town_portal_fx = None
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
@@ -396,6 +399,25 @@ class SauengardApp:
             tp_fx["duration"] = dur
             self._teleporter_fx = tp_fx
             self._defer_prompt_timer = max(self._defer_prompt_timer, dur * 0.84)
+            self._clear_held_movement()
+            self.path_queue.clear()
+
+        if self.engine.pending_town_portal_fx is not None:
+            pt_fx = dict(self.engine.pending_town_portal_fx)
+            self.engine.pending_town_portal_fx = None
+            dur = max(1.25, min(1.65, self.audio.sfx_duration("portal_warp", default=1.45)))
+            from_bg = None
+            try:
+                vp = self.viewport
+                sw, sh = self.screen.get_size()
+                if vp.width > 16 and vp.height > 16 and vp.right <= sw and vp.bottom <= sh:
+                    from_bg = self.screen.subsurface(vp).copy()
+            except pygame.error:
+                from_bg = None
+            pt_fx["age"] = 0.0
+            pt_fx["duration"] = dur
+            pt_fx["from_bg"] = from_bg
+            self._town_portal_fx = pt_fx
             self._clear_held_movement()
             self.path_queue.clear()
 
@@ -519,6 +541,10 @@ class SauengardApp:
             self._teleporter_fx["age"] += dt
             if self._teleporter_fx["age"] >= self._teleporter_fx["duration"]:
                 self._teleporter_fx = None
+        if self._town_portal_fx is not None:
+            self._town_portal_fx["age"] += dt
+            if self._town_portal_fx["age"] >= self._town_portal_fx["duration"]:
+                self._town_portal_fx = None
         self.combat_anim.update(dt)
         leftover_dt = self.renderer.update(self.engine, dt)
         self.hud.update(dt)
@@ -755,6 +781,8 @@ class SauengardApp:
             and self._defer_prompt_timer <= 0.0
         ):
             self.modals.draw_prompt(self.screen, self.viewport, self.engine.current_prompt, mouse_pos)
+        elif self._town_portal_fx is not None:
+            self._draw_town_portal_fx(self.viewport)
         elif self._teleporter_fx is not None:
             self._draw_teleporter_fx(self.viewport)
         elif self._stairs_transition is not None:
@@ -882,6 +910,222 @@ class SauengardApp:
                 self.fonts.heading,
                 banner_txt,
                 banner_col if delta != 0 else TEXT_GOLD,
+                (bar_r.centerx - bw_surf.get_width() // 2, bar_r.centery - bw_surf.get_height() // 2),
+            )
+
+    def _draw_town_portal_fx(self, viewport: pygame.Rect) -> None:
+        """Render a towering 2-phase Diablo-inspired volumetric Town Portal for exiting to & returning from Fieldenberg."""
+        from sauengard.gfx.ui_theme import BORDER_GOLD, QUANTUM_BRIGHT, TEXT_GOLD, draw_ornate_medieval_frame, draw_text_shadow
+
+        pt = self._town_portal_fx
+        if pt is None:
+            return
+        age = float(pt.get("age", 0.0))
+        dur = max(0.45, float(pt.get("duration", 1.45)))
+        u = max(0.0, min(1.0, age / dur))
+        direction = str(pt.get("direction", "to_town"))
+        level = int(pt.get("level", 1))
+        in_pit = bool(pt.get("in_pit", False))
+        forced = bool(pt.get("forced", False))
+        from_bg = pt.get("from_bg")
+
+        # Decide which live/captured backdrop sits cleanly beneath the roaring portal doorway:
+        # - Exiting Dungeon -> Town: Phase 1 shows Dungeon snapshot, Phase 2 shows pure misty Fieldenberg street (no menu clutter!).
+        # - Entering Dungeon -> Town: Phase 1 shows pure misty Fieldenberg street, Phase 2 shows live 2.5D Dungeon!
+        showing_town_street = (direction == "to_town" and u >= 0.52) or (direction == "to_dungeon" and u < 0.52)
+        if showing_town_street:
+            town_art = self.assets.get_artwork("cutscene.town_fieldenberg", viewport.width + 160, viewport.height + 160)
+            if town_art is not None:
+                # Subtle cover-crop fill of Fieldenberg cobblestone street
+                tw, th = town_art.get_size()
+                scale = max(viewport.width / max(1, tw), viewport.height / max(1, th))
+                nw, nh = max(viewport.width, int(round(tw * scale))), max(viewport.height, int(round(th * scale)))
+                scaled_t = pygame.transform.smoothscale(town_art, (nw, nh))
+                crop = pygame.Rect((nw - viewport.width) // 2, (nh - viewport.height) // 2, viewport.width, viewport.height)
+                self.screen.blit(scaled_t, viewport.topleft, crop)
+        elif u < 0.52 and isinstance(from_bg, pygame.Surface):
+            if from_bg.get_size() == viewport.size:
+                self.screen.blit(from_bg, viewport.topleft)
+            else:
+                self.screen.blit(pygame.transform.smoothscale(from_bg, viewport.size), viewport.topleft)
+
+        # Anchor portal over the hero when arriving in the dungeon, or centered in the street/departure scene
+        if direction == "to_dungeon" and u >= 0.52 and self.engine.player is not None and self.engine.floor is not None:
+            hx, hy = self.renderer.tile_to_screen(viewport, self.renderer.visual_x, self.renderer.visual_y)
+            cx = hx + self.renderer.ts // 2
+            cy = hy + self.renderer.ts // 2 - 10
+        else:
+            cx, cy = viewport.centerx, viewport.centery + 8
+
+        ov = pygame.Surface(viewport.size, pygame.SRCALPHA)
+        lcx, lcy = cx - viewport.x, cy - viewport.y
+
+        # Palette: Diablo sapphire-cyan & scroll-gold for Town Portal; violet-sapphire for forced Quantum Portal
+        if forced:
+            halo_col = (128, 62, 232)
+            rim_col = (186, 132, 255)
+            vortex_col = (152, 218, 255)
+            core_col = (18, 8, 38)
+            flash_col = (224, 196, 255)
+            banner_txt = "QUANTUM PORTAL — PULLED TO FIELDENBERG"
+            banner_col = QUANTUM_BRIGHT
+        elif direction == "to_town":
+            halo_col = (28, 108, 238)
+            rim_col = (96, 206, 255)
+            vortex_col = (192, 244, 255)
+            core_col = (6, 18, 44)
+            flash_col = (206, 242, 255)
+            banner_txt = "TOWN PORTAL — RETURNING TO FIELDENBERG"
+            banner_col = (156, 232, 255)
+        else:
+            halo_col = (44, 124, 246)
+            rim_col = (128, 208, 255)
+            vortex_col = (204, 186, 255)
+            core_col = (8, 16, 42)
+            flash_col = (212, 232, 255)
+            dest_lbl = f"THE PIT (BELOW DEPTH {level})" if in_pit else f"DEPTH {level}"
+            banner_txt = f"TOWN PORTAL — RE-ENTERING {dest_lbl}"
+            banner_col = (168, 230, 255)
+
+        # Moody atmospheric dim so the volumetric portal doorway glows dramatically
+        dim_a = int(125 * math.sin(u * math.pi))
+        ov.fill((4, 8, 18, max(0, min(160, dim_a))))
+
+        # Towering elliptical doorway dimensions: tears open in Phase 1, narrows closed in Phase 2
+        if u < 0.52:
+            p_open = u / 0.52
+            ease = 1.0 - (1.0 - p_open) ** 2.3
+            rx = int(8 + 76 * ease)
+            ry = int(42 + 114 * ease)
+            intensity = min(1.0, 0.28 + 0.92 * p_open)
+            spin = age * 6.8
+        else:
+            p_close = (u - 0.52) / 0.48
+            ease = max(0.0, 1.0 - (p_close ** 1.65))
+            rx = max(3, int(84 * ease))
+            ry = max(14, int(156 * ease))
+            intensity = max(0.0, 1.0 - p_close * 0.90)
+            spin = age * 9.2
+
+        # Additive RGB light-bloom surface (blitted directly onto screen with BLEND_RGB_ADD -> zero hard halo edge!)
+        bloom = pygame.Surface(viewport.size)
+        bloom.fill((0, 0, 0))
+
+        def _scale_rgb(col: tuple[int, int, int], f: float) -> tuple[int, int, int]:
+            k = max(0.0, min(1.0, f))
+            return (int(col[0] * k), int(col[1] * k), int(col[2] * k))
+
+        if intensity > 0.02:
+            # 1. Ground sapphire light pool cast beneath the roaring doorway
+            foot_y = lcy + ry + 10
+            for gi in range(5, 0, -1):
+                grx = max(14, int(rx * (0.85 + gi * 0.28)))
+                gry = max(6, int(8 + gi * 6))
+                f_g = ((6 - gi) / 14.0) * intensity
+                pygame.draw.ellipse(bloom, _scale_rgb(halo_col, f_g), (lcx - grx, foot_y - gry, grx * 2, gry * 2))
+
+            # 2. Deep astral void core inside the tall doorway
+            pygame.draw.ellipse(ov, (*core_col, max(0, min(255, int(226 * intensity)))), (lcx - rx, lcy - ry, rx * 2, ry * 2))
+
+            # 3. Seamless smooth radial outer sapphire bloom (10 feathered steps fading cleanly to black!)
+            for i_h in range(10, 0, -1):
+                hrx = rx + i_h * 11
+                hry = ry + i_h * 13
+                f_h = ((11 - i_h) / 48.0) * intensity
+                pygame.draw.ellipse(bloom, _scale_rgb(halo_col, f_h), (lcx - hrx, lcy - hry, hrx * 2, hry * 2))
+
+            # Glowing inner mist layers
+            for layer_k, lcol, f_in in ((0.90, halo_col, 0.24), (0.68, rim_col, 0.28), (0.42, vortex_col, 0.34)):
+                lrx = max(2, int(rx * layer_k))
+                lry = max(6, int(ry * layer_k))
+                pygame.draw.ellipse(bloom, _scale_rgb(lcol, f_in * intensity), (lcx - lrx, lcy - lry, lrx * 2, lry * 2))
+
+            # Multi-pass glowing spiral vortex ribbons swirling inward
+            for rib in range(6):
+                a0 = spin * (1.0 if rib % 2 == 0 else -0.78) + rib * (math.tau / 6.0)
+                pts: list[tuple[int, int]] = []
+                for step in range(16):
+                    tf = step / 15.0
+                    rad_scale = 0.96 - 0.82 * tf
+                    ang = a0 + tf * 4.8
+                    px = int(lcx + math.cos(ang) * rx * rad_scale)
+                    py = int(lcy + math.sin(ang) * ry * rad_scale)
+                    pts.append((px, py))
+                col_r = vortex_col if rib % 2 == 0 else rim_col
+                pygame.draw.lines(bloom, _scale_rgb(halo_col, 0.32 * intensity), False, pts, 9 if rx > 22 else 5)
+                pygame.draw.lines(bloom, _scale_rgb(col_r, 0.72 * intensity), False, pts, 3 if rx > 18 else 2)
+                pygame.draw.lines(bloom, _scale_rgb((240, 252, 255), 0.65 * intensity), False, pts, 1)
+
+            # Luminous flickering flame-whisp arcs licking upward around the oval rim (Diablo-1 arcane fire!)
+            for fi in range(24):
+                ang = fi * (math.tau / 24.0) + spin * 0.18
+                fl_pts: list[tuple[int, int]] = []
+                wob_phase = age * 14.0 + fi * 1.9
+                for s in range(6):
+                    sf = s / 5.0
+                    a_s = ang + sf * 0.24 * (1.0 if fi % 2 == 0 else -1.0)
+                    rad_w = 0.98 + sf * (0.14 + 0.08 * math.sin(wob_phase))
+                    fx = int(lcx + math.cos(a_s) * rx * rad_w)
+                    fy = int(lcy + math.sin(a_s) * ry * rad_w - sf * 18.0)
+                    fl_pts.append((fx, fy))
+                pygame.draw.lines(bloom, _scale_rgb(halo_col, 0.30 * intensity), False, fl_pts, 6)
+                pygame.draw.lines(bloom, _scale_rgb(rim_col, 0.68 * intensity), False, fl_pts, 2)
+                pygame.draw.lines(bloom, _scale_rgb((242, 252, 255), 0.58 * intensity), False, fl_pts[:4], 1)
+
+            # Bright feathered rim corona
+            pygame.draw.ellipse(bloom, _scale_rgb(rim_col, 0.66 * intensity), (lcx - rx, lcy - ry, rx * 2, ry * 2), 4)
+            pygame.draw.ellipse(bloom, _scale_rgb((238, 252, 255), 0.65 * intensity), (lcx - rx, lcy - ry, rx * 2, ry * 2), 1)
+
+            # Fine scroll-gold stardust motes orbiting the outer perimeter
+            for ri in range(12):
+                ang = ri * (math.tau / 12.0) - spin * 0.45
+                ex = int(lcx + math.cos(ang) * (rx + 18))
+                ey = int(lcy + math.sin(ang) * (ry + 16))
+                pygame.draw.circle(bloom, _scale_rgb((248, 212, 122), 0.85 * intensity), (ex, ey), 2)
+
+        # Scattering sapphire-gold ember sparks during Phase 2 closure
+        if u >= 0.52:
+            p2 = (u - 0.52) / 0.48
+            fade = max(0.0, 1.0 - p2)
+            for si in range(20):
+                ang = si * (math.tau / 20.0) - p2 * 2.4
+                dist = 24 + p2 * (128 + (si % 4) * 26)
+                sx_m = int(lcx + math.cos(ang) * dist * 0.84)
+                sy_m = int(lcy + math.sin(ang) * dist * 1.06)
+                col_s = (248, 214, 132) if si % 4 == 0 else vortex_col
+                pygame.draw.circle(ov, (*col_s, max(0, min(255, int(220 * fade)))), (sx_m, sy_m), 3 if si % 3 == 0 else 2)
+
+        # Peak luminous sapphire-white threshold flash bridging Departure -> Destination
+        flash_dist = abs(u - 0.52)
+        if flash_dist < 0.16:
+            fu = 1.0 - (flash_dist / 0.16)
+            fa = max(0, min(230, int(225 * (fu ** 1.45))))
+            flash_s = pygame.Surface(viewport.size, pygame.SRCALPHA)
+            flash_s.fill((*flash_col, fa))
+            ov.blit(flash_s, (0, 0))
+
+        self.screen.blit(ov, viewport.topleft)
+        self.screen.blit(bloom, viewport.topleft, special_flags=pygame.BLEND_RGB_ADD)
+
+        # Crisp ornate medieval banner across upper viewport
+        if 0.08 <= u <= 0.94:
+            bw_surf = self.fonts.heading.render(banner_txt, True, banner_col)
+            pad_w = min(viewport.width - 40, bw_surf.get_width() + 48)
+            bar_r = pygame.Rect(viewport.centerx - pad_w // 2, viewport.y + 34, pad_w, 44)
+            draw_ornate_medieval_frame(
+                self.screen,
+                bar_r,
+                bg=(10, 14, 26),
+                alpha=226,
+                border_gold=BORDER_GOLD,
+                rim=10,
+                show_crest=False,
+            )
+            draw_text_shadow(
+                self.screen,
+                self.fonts.heading,
+                banner_txt,
+                banner_col if direction == "to_town" or forced else TEXT_GOLD,
                 (bar_r.centerx - bw_surf.get_width() // 2, bar_r.centery - bw_surf.get_height() // 2),
             )
 
@@ -1166,6 +1410,13 @@ class SauengardApp:
             self._stairs_transition = None
             self.audio.stop_sfx("stairs_descend")
             if u < 0.78:
+                return
+
+        if self._town_portal_fx is not None:
+            pt = self._town_portal_fx
+            u = float(pt.get("age", 0.0)) / max(0.25, float(pt.get("duration", 1.45)))
+            self._town_portal_fx = None
+            if u < 0.72:
                 return
 
         # 0. When the full-screen Bestiary is open, only its own buttons are clickable
@@ -1461,6 +1712,11 @@ class SauengardApp:
             if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_ESCAPE):
                 self._stairs_transition = None
                 self.audio.stop_sfx("stairs_descend")
+            return
+
+        if self._town_portal_fx is not None:
+            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_ESCAPE):
+                self._town_portal_fx = None
             return
 
         # Playtest Sandbox hotkey (F9 — ONLY active for playtest heroes!)

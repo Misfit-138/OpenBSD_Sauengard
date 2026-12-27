@@ -164,8 +164,9 @@ class GameEngine:
         self._bar_chat_turns: dict[str, int] = {}
         self._last_bar_line: dict[str, str] = {}
 
-        # 2-phase Teleporter animation payload & Multicolored Cube per-floor resonance/study memory
+        # 2-phase Teleporter & Town Portal animation payloads + Multicolored Cube per-floor resonance/study memory
         self.pending_teleporter_fx: dict[str, Any] | None = None
+        self.pending_town_portal_fx: dict[str, Any] | None = None
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
 
@@ -791,6 +792,14 @@ class GameEngine:
             self._queue_cutscene("first_descent", after=lambda: [AudioEvent("music", music, loop=True)])
             events.append(LogEvent(floor.intro, "lore"))
         elif reentering:
+            self.pending_town_portal_fx = {
+                "direction": "to_dungeon",
+                "level": p.dungeon_level,
+                "in_pit": p.in_a_pit,
+                "floor_name": floor.name,
+                "forced": False,
+            }
+            events.append(AudioEvent("sfx", "portal_warp", loop=False))
             events.append(LogEvent("You step back through the shimmering Town Portal into the gloom.", "quantum"))
         else:
             events.append(LogEvent(floor.intro, "lore"))
@@ -1868,6 +1877,14 @@ class GameEngine:
                     p.in_town = True
                     p.town_portal_exists = True
                     self.mode = GameMode.TOWN
+                    self.pending_town_portal_fx = {
+                        "direction": "to_town",
+                        "level": floor.level,
+                        "in_pit": p.in_a_pit,
+                        "floor_name": floor.name,
+                        "forced": True,
+                    }
+                    events.append(AudioEvent("sfx", "portal_warp", loop=False))
                     events.append(
                         LogEvent(
                             "A crackling Quantum Portal tears open before you, pulling you back to the Slumbering Bear Inn!",
@@ -4626,6 +4643,13 @@ class GameEngine:
             p.in_town = True
             p.town_portal_exists = True
             self.mode = GameMode.TOWN
+            self.pending_town_portal_fx = {
+                "direction": "to_town",
+                "level": p.dungeon_level,
+                "in_pit": p.in_a_pit,
+                "floor_name": self.floor.name if self.floor is not None else f"Depth {p.dungeon_level}",
+                "forced": False,
+            }
             events.append(AudioEvent("sfx", "scroll_read", loop=False))
             events.append(AudioEvent("sfx", "portal_warp", loop=False))
             events.append(LogEvent("You read a Scroll of Town Portal and step back into Fieldenberg!", "quantum"))

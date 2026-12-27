@@ -88,6 +88,9 @@ class TownRenderer:
         self._last_bark_text: dict[str, str] = {}
         self._critter_sfx_cooldowns: dict[str, float] = {}
         self._critter_react_timers: dict[str, float] = {}
+        self._critter_react_durations: dict[str, float] = {}
+        self._critter_flutter_cooldowns: dict[str, float] = {}
+        self._critter_nearby: set[str] = set()
         self._ambient_timer: float = 3.2
         self._pending_ambient_sfx: list[tuple[str, float]] = []
         self._bell_ring_timer: float = 0.0
@@ -334,7 +337,9 @@ class TownRenderer:
 
     def trigger_critter_reaction(self, critter: TownCritter) -> None:
         """Animate a critter happily and float its whisper bark when petted/greeted."""
-        self._critter_react_timers[critter.id] = 2.6
+        dur = 1.55 if critter.kind == "raven" else 2.4
+        self._critter_react_timers[critter.id] = dur
+        self._critter_react_durations[critter.id] = dur
         if critter.bark_lines:
             line = self._pick_bark_line(f"critter:{critter.id}", critter.bark_lines)
             self._active_barks[f"critter:{critter.id}"] = {
@@ -354,6 +359,7 @@ class TownRenderer:
         for cr in town.critters:
             if cr.kind == "raven":
                 self._critter_react_timers[cr.id] = max(self._critter_react_timers.get(cr.id, 0.0), 2.6)
+                self._critter_react_durations[cr.id] = 2.6
                 startled_any = True
         if startled_any:
             self._pending_ambient_sfx.append(("raven_caw", 0.44))
@@ -407,10 +413,13 @@ class TownRenderer:
             self._bark_cooldowns[cid] = max(0.0, self._bark_cooldowns[cid] - dt)
         for cid in list(self._critter_sfx_cooldowns):
             self._critter_sfx_cooldowns[cid] = max(0.0, self._critter_sfx_cooldowns[cid] - dt)
+        for cid in list(self._critter_flutter_cooldowns):
+            self._critter_flutter_cooldowns[cid] = max(0.0, self._critter_flutter_cooldowns[cid] - dt)
         for cid in list(self._critter_react_timers):
             rem = self._critter_react_timers[cid] - dt
             if rem <= 0.0:
                 self._critter_react_timers.pop(cid, None)
+                self._critter_react_durations.pop(cid, None)
             else:
                 self._critter_react_timers[cid] = rem
 
@@ -457,11 +466,18 @@ class TownRenderer:
                         self._bark_cooldowns[bkey] = self._rng.uniform(18.0, 26.0)
                         break
 
-        # 3. Wildlife proximity reactions (Barnaby tail-thump & whisper, ravens flutter & quiet caw)
+        # 3. Wildlife proximity reactions (Barnaby tail-thump & whisper, ravens flutter briefly then relax back on perch)
         for cr in town.active_critters(p.dungeon_level):
             dist = math.hypot(self.visual_x - cr.x, self.visual_y - cr.y)
             if dist <= 2.6:
-                self._critter_react_timers[cr.id] = max(self._critter_react_timers.get(cr.id, 0.0), 1.4)
+                first_approach = cr.id not in self._critter_nearby
+                self._critter_nearby.add(cr.id)
+                if first_approach and self._critter_flutter_cooldowns.get(cr.id, 0.0) <= 0.0:
+                    dur = 1.15 if cr.kind == "raven" else 1.4
+                    if self._critter_react_timers.get(cr.id, 0.0) < dur:
+                        self._critter_react_timers[cr.id] = dur
+                        self._critter_react_durations[cr.id] = dur
+                    self._critter_flutter_cooldowns[cr.id] = self._rng.uniform(12.0, 18.0)
                 if self._critter_sfx_cooldowns.get(cr.id, 0.0) <= 0.0:
                     if cr.react_sfx:
                         self._pending_ambient_sfx.append((cr.react_sfx, 0.44))
@@ -477,6 +493,8 @@ class TownRenderer:
                             "y_offset_px": -14,
                         }
                     self._critter_sfx_cooldowns[cr.id] = self._rng.uniform(18.0, 28.0)
+            elif dist > 3.2:
+                self._critter_nearby.discard(cr.id)
 
         # 4. Subtle positional building ambient soundscape (hearth crackle, forge clink, alembic bubbles, crypt draft)
         self._ambient_timer -= dt
@@ -1279,13 +1297,19 @@ class TownRenderer:
                         # Native raven sprite faces LEFT -> flip_x=True when banking RIGHT (bank_vel > 0)
                         flip_cr = (bank_vel > 0.0)
                     elif reacting:
-                        # Quick startled wing-flap flutter in place when hero brushes right past its perch
+                        # Brief startled hop-flutter that rises cleanly and glides smoothly back down onto the perch
                         raven_flying = True
-                        flap_step = int(self._time * 10.5 + cr.x) % 4
+                        rem = self._critter_react_timers.get(cr.id, 0.0)
+                        dur = max(0.4, self._critter_react_durations.get(cr.id, 1.15))
+                        u = max(0.0, min(1.0, 1.0 - (rem / dur)))
+                        arc = math.sin(u * math.pi)
                         wing_cycle = ("critter_raven_fly_up", "critter_raven_fly_mid", "critter_raven_fly_down", "critter_raven_fly_mid")
-                        sprite_key = wing_cycle[flap_step]
-                        hop_wave = abs(math.sin(self._time * 5.2 + cr.x))
-                        anim_dy = -int(round(4.0 + hop_wave * 10.0))
+                        if u > 0.78:
+                            sprite_key = "critter_raven_fly_mid"
+                        else:
+                            flap_step = int(self._time * 10.5 + cr.x) % 4
+                            sprite_key = wing_cycle[flap_step]
+                        anim_dy = -int(round(arc * 16.0))
                     # Flying wingspan is wider & taller than folded perched silhouette, centered on the bird's body
                     if raven_flying:
                         tw = int(round(ts * 1.48 * cr.scale))

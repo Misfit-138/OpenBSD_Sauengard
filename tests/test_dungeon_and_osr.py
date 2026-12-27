@@ -643,13 +643,20 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     assert verify_connectivity(pit2, pit2.landmarks["pit_landing"], pit2.landmarks["elevator"])
 
     found_town_stairs = False
-    for lvl in range(2, 20):
-        fl = build_floor(data, level=lvl, world_seed=138)
-        if "town_staircase" in fl.landmarks:
-            found_town_stairs = True
-            assert verify_connectivity(fl, fl.landmarks["staircase"], fl.landmarks["town_staircase"])
+    for seed in range(130, 160):
+        for lvl in (1, 2):
+            fl = build_floor(data, level=lvl, world_seed=seed)
+            if "town_staircase" in fl.landmarks:
+                found_town_stairs = True
+                assert verify_connectivity(fl, fl.landmarks["staircase"], fl.landmarks["town_staircase"])
+                break
+        if found_town_stairs:
             break
-    assert found_town_stairs, "Expected at least one rare town_staircase across Levels 2-19!"
+    assert found_town_stairs, "Expected random town_staircase discovery on Levels 1-2!"
+
+    for lvl in range(3, 20):
+        fl = build_floor(data, level=lvl, world_seed=138)
+        assert "town_staircase" not in fl.landmarks, f"town_staircase must not appear beyond Depth 2 (found on Depth {lvl})"
 
     # 4. Ascending town_staircase returns safely to Town, and 'd' descends back into dungeon
     eng = GameEngine(data=data, rng=DiceRoller(seed=42))

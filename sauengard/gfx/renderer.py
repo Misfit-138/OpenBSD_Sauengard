@@ -765,10 +765,26 @@ class DungeonRenderer:
                     pygame.draw.circle(glow, (105, 230, 245, int(60 + 55 * pulse)), (ts // 2, ts // 2), ts // 2 - 4, 2)
                     surface.blit(glow, (sx, sy))
                 elif is_town_stairs:
-                    pulse = 0.55 + 0.45 * math.sin(self._time * 3.0)
-                    glow = pygame.Surface((ts, ts), pygame.SRCALPHA)
-                    pygame.draw.circle(glow, (238, 198, 96, int(55 + 50 * pulse)), (ts // 2, ts // 2), ts // 2 - 3, 2)
-                    surface.blit(glow, (sx, sy))
+                    # Smooth flickering warm amber torchlight emanating from the arched stone entrance
+                    pulse = 0.74 + 0.16 * math.sin(self._time * 6.4) + 0.10 * math.cos(self._time * 11.3)
+                    glow_s = ts + 28
+                    glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                    gc = glow_s // 2
+                    for ring_i in range(6, 0, -1):
+                        rf = ring_i / 6.0
+                        a = int(round((14.0 * ((1.0 - rf) ** 1.5) + 4.0) * pulse))
+                        pygame.draw.circle(glow, (248, 154, 48, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
+                    surface.blit(glow, (sx - 14, sy - 14))
+                elif lkey == "staircase":
+                    pulse = 0.78 + 0.14 * math.sin(self._time * 5.2) + 0.08 * math.cos(self._time * 9.8)
+                    glow_s = ts + 18
+                    glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                    gc = glow_s // 2
+                    for ring_i in range(5, 0, -1):
+                        rf = ring_i / 5.0
+                        a = int(round((10.0 * ((1.0 - rf) ** 1.5) + 3.0) * pulse))
+                        pygame.draw.circle(glow, (236, 138, 40, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
+                    surface.blit(glow, (sx - 9, sy - 9))
                 prop_surf = self.assets.get_prop("staircase" if is_town_stairs else lkey)
                 surface.blit(prop_surf, (sx, sy))
             else:

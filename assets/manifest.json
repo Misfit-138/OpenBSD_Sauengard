@@ -133,7 +133,8 @@
     "cutscene.town_fieldenberg": "assets/cutscenes/town_fieldenberg.png",
     "cutscene.gnarled_oaks": "assets/cutscenes/gnarled_oaks_forest.png",
     "cutscene.stairs_spiral_descend": "assets/cutscenes/stairs_spiral_descend.png",
-    "cutscene.stairs_spiral_ascend": "assets/cutscenes/stairs_spiral_ascend.png"
+    "cutscene.stairs_spiral_ascend": "assets/cutscenes/stairs_spiral_ascend.png",
+    "cutscene.splash_bg": "assets/splash_bg.png"
   },
   "backdrops": {
     "catacombs": "assets/backdrops/catacombs.png",

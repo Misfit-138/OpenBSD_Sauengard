@@ -964,6 +964,44 @@ def test_troglodyte_facing_and_spiral_stairs_descent_transition() -> None:
     assert red_px == 0, f"Expected all-green Ghoul slime, found {red_px} red pixels"
 
 
+def test_ssi_splash_screen_forged_iron_and_level12_town_stairs() -> None:
+    """Verify SSI Gold Box splash screen, forged iron Gothica-Book title, resize scaling, press-any-key, & torchlit staircase."""
+    from sauengard.core.dungeon_gen import build_floor
+    from sauengard.gfx.splash import render_forged_iron_title
+
+    app = SauengardApp(width=1280, height=760)
+    assert app.splash_active is True
+    assert (app.data.root / "assets" / "splash_bg.png").is_file()
+    assert (app.data.root / "assets" / "fonts" / "Gothica-Book.ttf").is_file()
+
+    # Forged iron title renders crisply with metallic alpha
+    title_surf = render_forged_iron_title("SAUENGARD", app.data.root / "assets" / "fonts" / "Gothica-Book.ttf", 88)
+    assert title_surf.get_width() > 200 and title_surf.get_height() > 50
+
+    # Splash advances fade-in, drifting mist, & handles arbitrary window resizes cleanly
+    app.update(0.8)
+    app.render_frame()
+    app.screen = pygame.display.set_mode((1600, 900), pygame.RESIZABLE)
+    app.update(1.2)
+    app.render_frame()
+    assert app.splash_active is True
+
+    # Modifier-only keys do not dismiss; pressing any regular key transitions to main Title screen
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LSHIFT, mod=0, unicode=""))
+    assert app.splash_active is True
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode=" "))
+    assert app.splash_active is False
+    assert app.engine.mode == GameMode.TITLE
+    app.render_frame()
+
+    # Town staircases never spawn past Depth 2 across multiple seeds
+    for seed in (11, 42, 138, 777):
+        for lvl in range(3, 10):
+            fl = build_floor(app.data, level=lvl, world_seed=seed)
+            assert "town_staircase" not in fl.landmarks
+
+
+
 
 
 

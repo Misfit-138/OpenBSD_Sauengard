@@ -68,11 +68,14 @@ class SauengardApp:
         self.audio = AudioManager(self.data)
         self.fonts = None  # Initialized after pygame.font.init()
 
+        from sauengard.gfx.splash import SplashScreen
         from sauengard.gfx.ui_theme import FontSet
         self.fonts = FontSet()
         self.renderer = DungeonRenderer(self.assets)
         self.hud = GameHUD(self.fonts, self.assets)
         self.modals = ModalRenderer(self.fonts, self.assets)
+        self.splash = SplashScreen(self.data.root)
+        self.splash_active: bool = (self.engine.mode == GameMode.TITLE)
 
         # Navigation, window, & animation state
         self.running: bool = True
@@ -427,6 +430,10 @@ class SauengardApp:
 
     def update(self, dt: float) -> None:
         """Advance constant-velocity glide, combat animations, Chronicle scroll, held/mouse/gamepad/A* movement, and VFX."""
+        if self.splash_active and self.engine.mode == GameMode.TITLE:
+            self.splash.update(dt)
+            return
+
         if self._wall_bump_sfx_cd > 0.0:
             self._wall_bump_sfx_cd = max(0.0, self._wall_bump_sfx_cd - dt)
         if self._defer_prompt_timer > 0.0:
@@ -541,6 +548,10 @@ class SauengardApp:
         mouse_pos = pygame.mouse.get_pos()
 
         if self.engine.mode == GameMode.TITLE:
+            if self.splash_active:
+                self.splash.draw(self.screen)
+                pygame.display.flip()
+                return
             self.modals.draw_title_screen(
                 self.screen,
                 self.engine,
@@ -846,6 +857,10 @@ class SauengardApp:
             self.modals.cutscene_reached_bottom = True
 
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
+        if self.splash_active and self.engine.mode == GameMode.TITLE:
+            self.splash_active = False
+            return
+
         if self._stairs_transition is not None:
             self._stairs_transition = None
             self.audio.stop_sfx("stairs_descend")
@@ -924,6 +939,8 @@ class SauengardApp:
                         self._step_held_direction(m_dir, is_repeat=False)
 
     def _dispatch_button(self, action_id: str) -> None:
+        if action_id not in ("toggle_mute", "toggle_fullscreen"):
+            self.splash_active = False
         if action_id == "toggle_mute":
             self.audio.toggle_mute()
         elif action_id == "toggle_fullscreen":
@@ -1099,6 +1116,25 @@ class SauengardApp:
         mods = getattr(ev, "mod", 0)
         if ev.key == pygame.K_F11 or (ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and (mods & pygame.KMOD_ALT)):
             self.toggle_fullscreen()
+            return
+
+        # Classic "PRESS ANY KEY TO START" transition from SSI Gold Box splash screen into the main menu
+        if self.splash_active and self.engine.mode == GameMode.TITLE:
+            modifier_keys = {
+                pygame.K_LSHIFT,
+                pygame.K_RSHIFT,
+                pygame.K_LCTRL,
+                pygame.K_RCTRL,
+                pygame.K_LALT,
+                pygame.K_RALT,
+                pygame.K_LMETA,
+                pygame.K_RMETA,
+                pygame.K_CAPSLOCK,
+                pygame.K_NUMLOCK,
+                pygame.K_SCROLLOCK,
+            }
+            if ev.key not in modifier_keys:
+                self.splash_active = False
             return
 
         # Allow skipping the Eye of the Beholder spiral staircase descent transition cleanly

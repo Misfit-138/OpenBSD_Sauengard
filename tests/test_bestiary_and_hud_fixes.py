@@ -270,7 +270,8 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     app = SauengardApp(width=1280, height=760)
     try:
-        # 1) Title Screen: BESTIARY button exists & opens cleanly; typing in Bestiary doesn't pollute name_input
+        # 1) Title Screen: dismiss splash screen, then BESTIARY button exists & opens cleanly; typing in Bestiary doesn't pollute name_input
+        app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode="\r"))
         app.render_frame()
         assert any(b.action_id == "open_bestiary" and b.label == "BESTIARY" for b in app.modals.buttons)
         app._dispatch_button("open_bestiary")

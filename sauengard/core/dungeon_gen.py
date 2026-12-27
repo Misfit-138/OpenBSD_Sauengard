@@ -430,8 +430,8 @@ def _generate_procedural_floor(
         landmarks[key] = _claim_tile(rm, marker)
 
     # Rare & random ancient escape staircase leading back up to the Town of Fieldenberg!
-    # Gives explorers a coveted non-scroll route back to the surface (~30% of procedural floors).
-    if level >= 2 and len(free_rooms) > 3 and rng.chance(0.30):
+    # Restricted strictly to Levels 1 and 2 (classic Telengard escalation — deeper levels demand Scrolls of Town Portal).
+    if level in (1, 2) and len(free_rooms) > 3 and rng.chance(0.45):
         esc_rm = free_rooms.pop()
         esc_rm.stock_type = "special"
         landmarks["town_staircase"] = _claim_tile(esc_rm, "U")

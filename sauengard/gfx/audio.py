@@ -150,9 +150,9 @@ class AudioManager:
         except pygame.error:
             pass
 
-    def play_sfx(self, track_id: str) -> None:
-        """Play a one-shot sound effect if not muted (supports assets/audio, assets/sfx, and sound/ paths)."""
-        if not self._ready or self.muted or self.sfx_volume <= 0.0:
+    def play_sfx(self, track_id: str, *, volume_scale: float = 1.0) -> None:
+        """Play a one-shot sound effect if not muted (supports optional distance/ambient attenuation)."""
+        if not self._ready or self.muted or self.sfx_volume <= 0.0 or volume_scale <= 0.0:
             return
         path = self._resolve_track_path(track_id)
         if not _is_valid_audio_file(path):
@@ -164,8 +164,12 @@ class AudioManager:
                 self._sfx_cache[track_id] = snd
             except pygame.error:
                 return
-        snd.set_volume(self.sfx_volume)
-        snd.play()
+        vol = max(0.0, min(1.0, self.sfx_volume * float(volume_scale)))
+        ch = snd.play()
+        if ch is not None:
+            ch.set_volume(vol)
+        else:
+            snd.set_volume(vol)
 
     def sfx_duration(self, track_id: str, default: float = 1.35) -> float:
         """Return exact duration in seconds of an SFX track (or default if mixer unavailable)."""

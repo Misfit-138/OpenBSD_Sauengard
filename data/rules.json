@@ -206,6 +206,19 @@
     "enc_giant": "assets/sfx/enc_giant.ogg",
     "enc_cultist": "assets/sfx/enc_cultist.ogg",
     "enc_arcane": "assets/sfx/enc_arcane.ogg",
-    "enc_queen": "assets/sfx/enc_queen.ogg"
+    "enc_queen": "assets/sfx/enc_queen.ogg",
+    "footstep_cobble": "assets/sfx/footstep_cobble.ogg",
+    "footstep_cobble_alt": "assets/sfx/footstep_cobble_alt.ogg",
+    "footstep_grass": "assets/sfx/footstep_grass.ogg",
+    "door_tavern": "assets/sfx/door_tavern.ogg",
+    "door_blacksmith": "assets/sfx/door_blacksmith.ogg",
+    "door_chemist": "assets/sfx/door_chemist.ogg",
+    "door_crypt": "assets/sfx/door_crypt.ogg",
+    "raven_caw": "assets/sfx/raven_caw.ogg",
+    "hound_happy": "assets/sfx/hound_happy.ogg",
+    "ambient_forge_clink": "assets/sfx/ambient_forge_clink.ogg",
+    "ambient_hearth": "assets/sfx/ambient_hearth.ogg",
+    "ambient_alembic": "assets/sfx/ambient_alembic.ogg",
+    "ambient_crypt_draft": "assets/sfx/ambient_crypt_draft.ogg"
   }
 }

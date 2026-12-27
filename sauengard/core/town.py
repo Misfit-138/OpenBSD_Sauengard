@@ -57,6 +57,8 @@ class TownBuilding:
     render_scale: float = 1.0
     render_offset_y_px: int = 0
     chimney_offset_tiles: tuple[float, float] | None = None
+    enter_sfx: str = ""
+    ambient_sfx: str = ""
 
     def contains_footprint(self, tx: int, ty: int) -> bool:
         return self.x <= tx < self.x + self.w and self.y <= ty < self.y + self.h
@@ -100,6 +102,8 @@ class TownBuilding:
             render_scale=float(raw.get("render_scale", 1.0)),
             render_offset_y_px=int(raw.get("render_offset_y_px", 0)),
             chimney_offset_tiles=(float(chim_raw[0]), float(chim_raw[1])) if chim_raw else None,
+            enter_sfx=str(raw.get("enter_sfx", "")),
+            ambient_sfx=str(raw.get("ambient_sfx", "")),
         )
 
 
@@ -117,10 +121,17 @@ class TownNPC:
     talk_tiles: tuple[tuple[int, int], ...]
     facing_left: bool = False
     accent_rgb: tuple[int, int, int] = (212, 174, 96)
+    barks: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TownNPC":
         tt = tuple((int(pt[0]), int(pt[1])) for pt in raw.get("talk_tiles", []))
+        raw_barks = raw.get("barks", {})
+        parsed_barks: dict[str, tuple[str, ...]] = {}
+        if isinstance(raw_barks, dict):
+            for cat, lines in raw_barks.items():
+                if isinstance(lines, list) and lines:
+                    parsed_barks[str(cat)] = tuple(str(s) for s in lines)
         return cls(
             id=str(raw["id"]),
             name=str(raw["name"]),
@@ -132,6 +143,51 @@ class TownNPC:
             talk_tiles=tt,
             facing_left=bool(raw.get("facing_left", False)),
             accent_rgb=tuple(int(c) for c in raw.get("accent_rgb", [212, 174, 96])),  # type: ignore[arg-type]
+            barks=parsed_barks,
+        )
+
+
+@dataclass(frozen=True)
+class TownCritter:
+    """Ambient living wildlife in town (tavern hound, perched ravens, etc.) — 100% data-driven."""
+
+    id: str
+    kind: str  # "hound", "raven", etc.
+    name: str
+    subtitle: str
+    sprite: str
+    x: int
+    y: int
+    min_depth: int = 1
+    blocking: bool = False
+    facing_left: bool = False
+    scale: float = 1.0
+    offset_px: tuple[int, int] = (0, 0)
+    react_sfx: str = ""
+    interact_sfx: str = ""
+    interact_lines: tuple[str, ...] = ()
+    bark_lines: tuple[str, ...] = ()
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "TownCritter":
+        off = raw.get("offset_px", [0, 0])
+        return cls(
+            id=str(raw["id"]),
+            kind=str(raw.get("kind", "critter")),
+            name=str(raw["name"]),
+            subtitle=str(raw.get("subtitle", "")),
+            sprite=str(raw["sprite"]),
+            x=int(raw["x"]),
+            y=int(raw["y"]),
+            min_depth=int(raw.get("min_depth", 1)),
+            blocking=bool(raw.get("blocking", False)),
+            facing_left=bool(raw.get("facing_left", False)),
+            scale=float(raw.get("scale", 1.0)),
+            offset_px=(int(off[0]), int(off[1])),
+            react_sfx=str(raw.get("react_sfx", "")),
+            interact_sfx=str(raw.get("interact_sfx", "")),
+            interact_lines=tuple(str(s) for s in raw.get("interact_lines", [])),
+            bark_lines=tuple(str(s) for s in raw.get("bark_lines", [])),
         )
 
 
@@ -172,6 +228,7 @@ class TownMap:
     buildings: list[TownBuilding] = field(default_factory=list)
     npcs: list[TownNPC] = field(default_factory=list)
     props: list[TownProp] = field(default_factory=list)
+    critters: list[TownCritter] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self._blocked: set[tuple[int, int]] = set()
@@ -190,6 +247,9 @@ class TownMap:
         for pr in self.props:
             if pr.blocking:
                 self._blocked.add((pr.x, pr.y))
+        for cr in self.critters:
+            if cr.blocking:
+                self._blocked.add((cr.x, cr.y))
         # Door tiles, spawn tile, and portal tiles are ALWAYS guaranteed walkable
         self._blocked.discard(self.spawn_tile)
         self._blocked.discard(self.portal_tile)
@@ -220,7 +280,30 @@ class TownMap:
             buildings=[TownBuilding.from_dict(b) for b in raw.get("buildings", [])],
             npcs=[TownNPC.from_dict(n) for n in raw.get("npcs", [])],
             props=[TownProp.from_dict(p) for p in raw.get("props", [])],
+            critters=[TownCritter.from_dict(c) for c in raw.get("critters", [])],
         )
+
+    def active_critters(self, depth: int = 1) -> list[TownCritter]:
+        """Return wildlife present in town at the hero's current deepest/active dungeon level."""
+        return [c for c in self.critters if depth >= c.min_depth]
+
+    def critter_by_id(self, cid: str) -> TownCritter | None:
+        for c in self.critters:
+            if c.id == cid:
+                return c
+        return None
+
+    def nearest_critter_tile(self, critter: TownCritter, origin: tuple[int, int]) -> tuple[int, int]:
+        if self.is_walkable(critter.x, critter.y):
+            return (critter.x, critter.y)
+        valid = []
+        for _, dx, dy in ALL_DIRS:
+            cand = (critter.x + dx, critter.y + dy)
+            if self.is_walkable(cand[0], cand[1]):
+                valid.append(cand)
+        if not valid:
+            return self.spawn_tile
+        return min(valid, key=lambda t: abs(t[0] - origin[0]) + abs(t[1] - origin[1]))
 
     def in_bounds(self, x: int, y: int) -> bool:
         return 0 <= x < self.width and 0 <= y < self.height

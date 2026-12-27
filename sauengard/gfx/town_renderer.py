@@ -15,12 +15,13 @@ Design principles:
 from __future__ import annotations
 
 import math
+import random
 from typing import Any
 
 import pygame
 
 from sauengard.core.engine import GameEngine
-from sauengard.core.town import TownBuilding, TownMap, TownNPC
+from sauengard.core.town import TownBuilding, TownCritter, TownMap, TownNPC
 from sauengard.gfx.assets import AssetManager
 from sauengard.gfx.ui_theme import BORDER_GOLD, TEXT_BONE, TEXT_GOLD, TEXT_MUTED, FontSet
 
@@ -38,7 +39,7 @@ _DIR_VECTORS: dict[str, tuple[float, float]] = {
 
 
 class TownRenderer:
-    """Renders any navigable data-driven TownMap with 2.5D Y-sorted buildings, NPCs, & hero."""
+    """Renders any navigable data-driven TownMap with 2.5D Y-sorted buildings, NPCs, wildlife, weather, & barks."""
 
     GLIDE_SPEED: float = 3.6  # Tiles/sec — identical to DungeonRenderer
 
@@ -75,16 +76,44 @@ class TownRenderer:
         # Cached screen hit-boxes from the last rendered frame for pixel-accurate clicking/hovering
         self._building_rects: list[tuple[pygame.Rect, TownBuilding]] = []
         self._npc_rects: list[tuple[pygame.Rect, TownNPC]] = []
+        self._critter_rects: list[tuple[pygame.Rect, TownCritter]] = []
         self._portal_rect: pygame.Rect | None = None
+
+        # Wave 1 Sensory Life: overhead barks, critter reactions, positional ambient audio, & alpine flurries
+        self._rng = random.Random(4919)
+        self._active_barks: dict[str, dict[str, Any]] = {}
+        self._bark_cooldowns: dict[str, float] = {}
+        self._last_bark_text: dict[str, str] = {}
+        self._critter_sfx_cooldowns: dict[str, float] = {}
+        self._critter_react_timers: dict[str, float] = {}
+        self._ambient_timer: float = 3.2
+        self._pending_ambient_sfx: list[tuple[str, float]] = []
+        self._snow_flakes: list[tuple[float, float, float, float, int, int]] = [
+            (
+                self._rng.random(),             # u_x in [0, 1)
+                self._rng.random(),             # u_y in [0, 1)
+                self._rng.uniform(14.0, 32.0),  # fall speed px/s
+                self._rng.uniform(-16.0, -5.0), # gentle alpine cross-breeze px/s
+                self._rng.choice((1, 1, 2)),    # radius px
+                self._rng.randint(52, 118),     # soft alpha
+            )
+            for _ in range(42)
+        ]
 
         # Pre-baked radial light sprite cache: (rgb, radius) -> Surface
         self._light_cache: dict[tuple[tuple[int, int, int], int], pygame.Surface] = {}
         self._tiny_font: pygame.font.Font | None = None
+        self._bark_font: pygame.font.Font | None = None
 
     def _get_tiny_font(self) -> pygame.font.Font:
         if self._tiny_font is None:
             self._tiny_font = pygame.font.SysFont("georgia,dejavuserif,serif", 12, bold=True)
         return self._tiny_font
+
+    def _get_bark_font(self) -> pygame.font.Font:
+        if self._bark_font is None:
+            self._bark_font = pygame.font.SysFont("georgia,dejavuserif,serif", 13, italic=True)
+        return self._bark_font
 
     @staticmethod
     def _delta_to_dir8(dx: float, dy: float) -> str | None:
@@ -265,7 +294,150 @@ class TownRenderer:
             else:
                 self._ally_walk_phase[ally.id] = 0.0
 
+        self._update_sensory_life(engine, dt)
         return leftover_dt
+
+    def pop_ambient_sfx(self) -> list[tuple[str, float]]:
+        """Drain any queued positional town ambient SFX `(track_id, volume_scale)` for AudioManager."""
+        if not self._pending_ambient_sfx:
+            return []
+        out = list(self._pending_ambient_sfx)
+        self._pending_ambient_sfx.clear()
+        return out
+
+    def trigger_critter_reaction(self, critter: TownCritter) -> None:
+        """Animate a critter happily and float its whisper bark when petted/greeted."""
+        self._critter_react_timers[critter.id] = 2.6
+        if critter.bark_lines:
+            line = self._pick_bark_line(f"critter:{critter.id}", critter.bark_lines)
+            self._active_barks[f"critter:{critter.id}"] = {
+                "text": line,
+                "age": 0.05,
+                "ttl": 3.0,
+                "accent": (218, 184, 114),
+                "world_x": float(critter.x),
+                "world_y": float(critter.y),
+                "y_offset_px": -14,
+            }
+
+    def _pick_bark_line(self, key: str, pool: tuple[str, ...]) -> str:
+        if not pool:
+            return ""
+        last = self._last_bark_text.get(key)
+        cands = [s for s in pool if s != last] if len(pool) > 1 else list(pool)
+        chosen = self._rng.choice(cands or list(pool))
+        self._last_bark_text[key] = chosen
+        return chosen
+
+    def _select_npc_bark(self, npc: TownNPC, engine: GameEngine) -> str:
+        """Choose a context-reactive overhead bark based on HP, active Town Portal, or dungeon depth."""
+        if not npc.barks or engine.player is None:
+            return ""
+        p = engine.player
+        hurt = (
+            p.hit_points < max(1, int(p.maximum_hit_points * 0.55))
+            or p.poisoned
+            or p.necrotic
+        )
+        if hurt and npc.barks.get("low_hp"):
+            return self._pick_bark_line(npc.id, npc.barks["low_hp"])
+        if p.town_portal_exists and npc.barks.get("portal") and self._rng.random() < 0.55:
+            return self._pick_bark_line(npc.id, npc.barks["portal"])
+        if p.dungeon_level >= 5 and npc.barks.get("deep") and self._rng.random() < 0.60:
+            return self._pick_bark_line(npc.id, npc.barks["deep"])
+        if npc.barks.get("idle"):
+            return self._pick_bark_line(npc.id, npc.barks["idle"])
+        return ""
+
+    def _update_sensory_life(self, engine: GameEngine, dt: float) -> None:
+        """Tick overhead barks, living wildlife reactions, and positional building ambient foley."""
+        if engine.player is None:
+            return
+        p = engine.player
+        town = engine.town
+
+        # 1. Age active overhead barks & cooldowns
+        expired = []
+        for bid, bdata in self._active_barks.items():
+            bdata["age"] += dt
+            if bdata["age"] >= bdata["ttl"]:
+                expired.append(bid)
+        for bid in expired:
+            self._active_barks.pop(bid, None)
+
+        for cid in list(self._bark_cooldowns):
+            self._bark_cooldowns[cid] = max(0.0, self._bark_cooldowns[cid] - dt)
+        for cid in list(self._critter_sfx_cooldowns):
+            self._critter_sfx_cooldowns[cid] = max(0.0, self._critter_sfx_cooldowns[cid] - dt)
+        for cid in list(self._critter_react_timers):
+            rem = self._critter_react_timers[cid] - dt
+            if rem <= 0.0:
+                self._critter_react_timers.pop(cid, None)
+            else:
+                self._critter_react_timers[cid] = rem
+
+        # 2. Quiet Tristram-style proximity barks when walking near Lucino / Jahns
+        if len(self._active_barks) < 2:
+            for npc in town.npcs:
+                if not npc.barks or npc.id in self._active_barks or self._bark_cooldowns.get(npc.id, 0.0) > 0.0:
+                    continue
+                dist = math.hypot(self.visual_x - npc.x, self.visual_y - npc.y)
+                if dist <= 3.7:
+                    line = self._select_npc_bark(npc, engine)
+                    if line:
+                        self._active_barks[npc.id] = {
+                            "text": line,
+                            "age": 0.05,
+                            "ttl": 4.4,
+                            "accent": npc.accent_rgb,
+                            "world_x": float(npc.x),
+                            "world_y": float(npc.y),
+                            "y_offset_px": -88,
+                        }
+                        self._bark_cooldowns[npc.id] = self._rng.uniform(16.0, 24.0)
+                        break
+
+        # 3. Wildlife proximity reactions (Barnaby tail-thump & whisper, ravens flutter & quiet caw)
+        for cr in town.active_critters(p.dungeon_level):
+            dist = math.hypot(self.visual_x - cr.x, self.visual_y - cr.y)
+            if dist <= 2.6:
+                self._critter_react_timers[cr.id] = max(self._critter_react_timers.get(cr.id, 0.0), 1.4)
+                if self._critter_sfx_cooldowns.get(cr.id, 0.0) <= 0.0:
+                    if cr.react_sfx:
+                        self._pending_ambient_sfx.append((cr.react_sfx, 0.44))
+                    if cr.bark_lines and f"critter:{cr.id}" not in self._active_barks:
+                        line = self._pick_bark_line(f"critter:{cr.id}", cr.bark_lines)
+                        self._active_barks[f"critter:{cr.id}"] = {
+                            "text": line,
+                            "age": 0.05,
+                            "ttl": 2.6,
+                            "accent": (208, 178, 118),
+                            "world_x": float(cr.x),
+                            "world_y": float(cr.y),
+                            "y_offset_px": -14,
+                        }
+                    self._critter_sfx_cooldowns[cr.id] = self._rng.uniform(18.0, 28.0)
+
+        # 4. Subtle positional building ambient soundscape (hearth crackle, forge clink, alembic bubbles, crypt draft)
+        self._ambient_timer -= dt
+        if self._ambient_timer <= 0.0:
+            self._ambient_timer = self._rng.uniform(4.8, 7.6)
+            best_bldg: TownBuilding | None = None
+            best_dist = 5.4
+            for b in town.buildings:
+                if not b.ambient_sfx:
+                    continue
+                bx = b.x + b.w * 0.5
+                by = b.y + b.h * 0.5
+                d = math.hypot(self.visual_x - bx, self.visual_y - by)
+                if d < best_dist:
+                    best_dist = d
+                    best_bldg = b
+            if best_bldg is not None:
+                # Smooth distance attenuation from 0.48 up close to 0.16 at edge of hearing
+                falloff = max(0.0, 1.0 - (best_dist / 5.6))
+                vol = 0.16 + 0.32 * (falloff ** 1.1)
+                self._pending_ambient_sfx.append((best_bldg.ambient_sfx, vol))
 
     def _clamped_camera(self, viewport: pygame.Rect, town: TownMap) -> tuple[float, float]:
         """Keep the camera cleanly centered on the hero while clamping smoothly to town margins."""
@@ -307,7 +479,7 @@ class TownRenderer:
         pos: tuple[int, int],
         engine: GameEngine,
     ) -> tuple[tuple[int, int] | None, str, Any]:
-        """Pixel-accurate hit-testing for Town Portal, NPCs, Buildings, or walkable tiles."""
+        """Pixel-accurate hit-testing for Town Portal, NPCs, Wildlife Critters, Buildings, or walkable tiles."""
         if not viewport.collidepoint(pos) or engine.player is None:
             return None, "none", None
         town = engine.town
@@ -322,12 +494,17 @@ class TownRenderer:
             if rect.collidepoint(pos):
                 return (npc.x, npc.y), "npc", npc
 
-        # 3. Interactive buildings & landmarks (front-to-back order)
+        # 3. Interactive town wildlife (e.g. Barnaby the Tavern Hound, perched ravens)
+        for rect, cr in reversed(self._critter_rects):
+            if rect.collidepoint(pos):
+                return (cr.x, cr.y), "critter", cr
+
+        # 4. Interactive buildings & landmarks (front-to-back order)
         for rect, bldg in reversed(self._building_rects):
             if rect.collidepoint(pos):
                 return town.nearest_walkable_door(bldg, (p.town_x, p.town_y)), "building", bldg
 
-        # 4. Tile fallback (including doorway thresholds & building footprints)
+        # 5. Tile fallback (including doorway thresholds & building footprints)
         tile = self.screen_to_tile(viewport, town, pos)
         if tile is None:
             return None, "none", None
@@ -614,7 +791,7 @@ class TownRenderer:
             light = self._get_radial_light(b.light_rgb, rad)
             surface.blit(light, (lsx - rad, lsy - rad), special_flags=pygame.BLEND_RGB_ADD)
 
-        # 5. Y-depth-sorted render queue: Buildings, Props (Pines & Lanterns), Portal, NPCs, Allies, Hero
+        # 5. Y-depth-sorted render queue: Buildings, Props (Pines & Lanterns), Portal, NPCs, Wildlife, Allies, Hero
         hover_tile, hover_kind, hover_obj = hover_info if hover_info is not None else (None, "none", None)
         draw_queue: list[tuple[float, int, str, Any]] = []
 
@@ -624,6 +801,11 @@ class TownRenderer:
             draw_queue.append((float(pr.y) + 0.08, 3, "prop", pr))
         for npc in town.npcs:
             draw_queue.append((float(npc.y) + 0.18, 8, "npc", npc))
+        for cr in town.active_critters(p.dungeon_level):
+            # Perched ravens sort slightly above the landmark they perch upon
+            tie = 18 if cr.kind == "raven" else 7
+            sort_y = float(cr.y) + (0.28 if cr.kind == "raven" else 0.14)
+            draw_queue.append((sort_y, tie, "critter", cr))
         if p.town_portal_exists:
             draw_queue.append((float(pty) + 0.12, 6, "portal", None))
         for idx, ally in enumerate(p.active_allies()):
@@ -635,6 +817,7 @@ class TownRenderer:
 
         self._building_rects = []
         self._npc_rects = []
+        self._critter_rects = []
         self._portal_rect = None
         nameplate_queue: list[tuple[int, int, str, str, tuple[int, int, int], bool]] = []
 
@@ -679,6 +862,27 @@ class TownRenderer:
                                 ex = ch_x + int(math.cos(self._time * 4.5 + puff) * 14 * phase)
                                 ey = ch_y - int(phase * 38)
                                 pygame.draw.circle(surface, (255, 178, 72), (ex, ey), 2)
+                    # Depth-reactive Wyrd mist curling softly out from beneath the Black Mountain Crypt (Depth 5+ / 10+)
+                    if b.action == "dungeon" and p.dungeon_level >= 5:
+                        wyrd_tier = 2 if p.dungeon_level >= 10 else 1
+                        wisp_count = 6 if wyrd_tier == 2 else 4
+                        for wi in range(wisp_count):
+                            ph = (self._time * 0.30 + wi / float(wisp_count)) % 1.0
+                            wx_p = foot_cx + int(math.sin(self._time * 1.3 + wi * 1.9) * (20 + ph * 26))
+                            wy_p = foot_bottom - 18 + int(ph * 46)
+                            wrad = int(18 + ph * (24 if wyrd_tier == 2 else 16))
+                            base_a = math.sin(ph * math.pi) * (28 if wyrd_tier == 2 else 18)
+                            rgb = (112, 214, 168) if (wi % 2 == 0) else (146, 98, 224)
+                            ws = pygame.Surface((wrad * 2 + 4, wrad + 6), pygame.SRCALPHA)
+                            for layer in range(4, 0, -1):
+                                lf = layer / 4.0
+                                lw = max(4, int(wrad * 2 * lf))
+                                lh = max(3, int(wrad * lf))
+                                la = max(1, int(base_a * (1.15 - lf * 0.72)))
+                                pygame.draw.ellipse(
+                                    ws, (*rgb, la), ((ws.get_width() - lw) // 2, (ws.get_height() - lh) // 2, lw, lh)
+                                )
+                            surface.blit(ws, (wx_p - ws.get_width() // 2, wy_p - ws.get_height() // 2))
                 else:
                     rect = pygame.Rect(fx0, fy0, b.w * ts, b.h * ts)
                     pygame.draw.rect(surface, (52, 42, 36), rect, border_radius=6)
@@ -763,6 +967,50 @@ class TownRenderer:
                         True,
                     ))
 
+            elif kind == "critter":
+                cr: TownCritter = obj
+                csx, csy = self.tile_to_screen(viewport, town, cr.x, cr.y)
+                is_hov = (hover_kind == "critter" and hover_obj is cr)
+                reacting = self._critter_react_timers.get(cr.id, 0.0) > 0.0
+                tw = int(round(ts * (1.42 if cr.kind == "hound" else 0.88) * cr.scale))
+                th = int(round(ts * (0.92 if cr.kind == "hound" else 0.88) * cr.scale))
+                spr = self.assets.get_town_sprite(cr.sprite, tw, th, flip_x=cr.facing_left)
+                anim_dx = 0
+                anim_dy = 0
+                if cr.kind == "hound":
+                    # Gentle sleepy breathing; happy tail-wiggle when hero walks near or pets Barnaby
+                    anim_dy = int(round(math.sin(self._time * (7.5 if reacting else 1.8)) * (1.8 if reacting else 0.9)))
+                    anim_dx = int(round(math.sin(self._time * 13.0) * 1.4)) if reacting else 0
+                elif cr.kind == "raven":
+                    # Occasional tiny alert hop or proximity flutter
+                    hop_wave = max(0.0, math.sin(self._time * (10.0 if reacting else 2.2) + cr.x))
+                    anim_dy = -int(round((hop_wave ** 6) * (6.0 if reacting else 3.0)))
+                ox, oy = cr.offset_px
+                if spr is not None:
+                    dx = csx + (ts - spr.get_width()) // 2 + ox + anim_dx
+                    dy = csy + ts - spr.get_height() + oy + anim_dy
+                    if cr.kind == "hound":
+                        sh = pygame.Surface((int(spr.get_width() * 0.92), 14), pygame.SRCALPHA)
+                        pygame.draw.ellipse(sh, (5, 4, 8, 130), (0, 0, sh.get_width(), sh.get_height()))
+                        surface.blit(sh, (dx + (spr.get_width() - sh.get_width()) // 2, dy + spr.get_height() - 10))
+                    surface.blit(spr, (dx, dy))
+                    crect = pygame.Rect(dx - 4, dy - 4, spr.get_width() + 8, spr.get_height() + 8)
+                else:
+                    crect = pygame.Rect(csx + 12 + ox, csy + 12 + oy, ts - 24, ts - 24)
+                    pygame.draw.ellipse(surface, (82, 72, 64), crect)
+                vis_cr = crect.clip(viewport)
+                if vis_cr.width > 0 and vis_cr.height > 0:
+                    self._critter_rects.append((vis_cr, cr))
+                if is_hov:
+                    nameplate_queue.append((
+                        crect.centerx,
+                        crect.y - 4,
+                        cr.name,
+                        cr.subtitle,
+                        (212, 182, 118),
+                        True,
+                    ))
+
             elif kind == "ally":
                 ally, ax, ay = obj
                 asx, asy = self.tile_to_screen(viewport, town, ax, ay)
@@ -790,18 +1038,102 @@ class TownRenderer:
                     (hsx + (ts - p_tok.get_width()) // 2 + bx, hsy + ts - p_tok.get_height() + by),
                 )
 
-        # 6. Subtle drifting alpine mountain mist wisps across viewport
-        for idx in range(5):
+        # 6. Depth-reactive Fieldenberg twilight mood veil + drifting alpine mist & cold flurries
+        depth = p.dungeon_level
+        if depth >= 5:
+            mood_veil = pygame.Surface(viewport.size, pygame.SRCALPHA)
+            if depth >= 10:
+                mood_veil.fill((22, 12, 34, 34))
+            else:
+                mood_veil.fill((14, 18, 30, 20))
+            surface.blit(mood_veil, viewport.topleft)
+
+        mist_count = 7 if depth >= 10 else (6 if depth >= 5 else 5)
+        mist_col = (144, 178, 172, 22) if depth >= 10 else (165, 185, 196, 16)
+        for idx in range(mist_count):
             mx = viewport.x + int(((self._time * (9 + idx * 3) + idx * 240) % (viewport.width + 260)) - 130)
-            my = viewport.y + 38 + idx * int(viewport.height * 0.19)
-            mw, mh = 220 + idx * 25, 34
+            my = viewport.y + 34 + idx * int(viewport.height / max(1, mist_count))
+            mw, mh = 220 + idx * 24, 36
             mist = pygame.Surface((mw, mh), pygame.SRCALPHA)
-            pygame.draw.ellipse(mist, (165, 185, 196, 16), (0, 0, mw, mh))
+            pygame.draw.ellipse(mist, mist_col, (0, 0, mw, mh))
             surface.blit(mist, (mx, my))
 
-        # 7. Subtle town vignette framing edges + top-priority crisp nameplates
-        # Draw non-prominent tags first, then prominent hovered tag on top so nothing obscures hover info
+        # Fine drifting alpine snow flurries / cold mountain dust motes
+        snow_surf = pygame.Surface(viewport.size, pygame.SRCALPHA)
+        vw, vh = max(1, viewport.width), max(1, viewport.height)
+        for ux, uy, vy, vx, rad, alpha in self._snow_flakes:
+            fx = int((ux * vw + self._time * vx + math.sin(self._time * 1.1 + uy * 9.0) * 14.0) % vw)
+            fy = int((uy * vh + self._time * vy) % vh)
+            scol = (196, 232, 224, alpha) if (depth >= 10 and rad == 2) else (218, 226, 236, alpha)
+            pygame.draw.circle(snow_surf, scol, (fx, fy), rad)
+        surface.blit(snow_surf, viewport.topleft)
+
+        # 7. Crisp landmark nameplates (subtle persistent tags first, hovered tags on top)
         for cx_n, ty_n, ttl, sub, acc, prom in sorted(nameplate_queue, key=lambda n: int(n[5])):
             self._draw_nameplate(surface, viewport, cx_n, ty_n, ttl, sub, accent=acc, prominent=prom)
 
+        # 8. Quiet Tristram-style overhead NPC & wildlife barks floating gently above heads
+        for bdata in self._active_barks.values():
+            age = float(bdata["age"])
+            ttl = float(bdata["ttl"])
+            if age < 0.25:
+                fade = age / 0.25
+            elif age > ttl - 0.70:
+                fade = max(0.0, (ttl - age) / 0.70)
+            else:
+                fade = 1.0
+            if fade <= 0.04:
+                continue
+            bsx, bsy = self.tile_to_screen(viewport, town, bdata["world_x"], bdata["world_y"])
+            self._draw_overhead_bark(
+                surface,
+                viewport,
+                bsx + ts // 2,
+                bsy + int(bdata.get("y_offset_px", -82)),
+                str(bdata["text"]),
+                accent=tuple(bdata.get("accent", BORDER_GOLD)),  # type: ignore[arg-type]
+                alpha_scale=fade,
+            )
+
         surface.set_clip(prev_clip)
+
+    def _draw_overhead_bark(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        cx: int,
+        anchor_y: int,
+        text: str,
+        *,
+        accent: tuple[int, int, int] = BORDER_GOLD,
+        alpha_scale: float = 1.0,
+    ) -> None:
+        """Render a quiet, aged-parchment Tristram-style speech whisper above an NPC or critter."""
+        font = self._get_bark_font()
+        txt_s = font.render(f"\"{text}\"" if not text.startswith("*") else text, True, (238, 228, 204))
+        pad_x, pad_y = 10, 5
+        bw = txt_s.get_width() + pad_x * 2
+        bh = txt_s.get_height() + pad_y * 2
+        bx = max(viewport.x + 10, min(viewport.right - bw - 10, cx - bw // 2))
+        by = max(viewport.y + 10, min(viewport.bottom - bh - 16, anchor_y - bh))
+
+        bubble = pygame.Surface((bw, bh + 7), pygame.SRCALPHA)
+        bg_a = int(218 * alpha_scale)
+        br_a = int(210 * alpha_scale)
+        pygame.draw.rect(bubble, (16, 13, 19, bg_a), (0, 0, bw, bh), border_radius=5)
+        pygame.draw.rect(bubble, (*accent, br_a), (0, 0, bw, bh), 1, border_radius=5)
+        # Subtle downward pointer tail aimed toward speaker
+        tail_x = max(12, min(bw - 12, cx - bx))
+        pygame.draw.polygon(
+            bubble,
+            (16, 13, 19, bg_a),
+            [(tail_x - 5, bh - 1), (tail_x + 5, bh - 1), (tail_x, bh + 6)],
+        )
+        pygame.draw.line(bubble, (*accent, br_a), (tail_x - 5, bh - 1), (tail_x, bh + 6), 1)
+        pygame.draw.line(bubble, (*accent, br_a), (tail_x + 5, bh - 1), (tail_x, bh + 6), 1)
+
+        if alpha_scale < 0.99:
+            txt_s = txt_s.copy()
+            txt_s.set_alpha(int(255 * alpha_scale))
+        bubble.blit(txt_s, (pad_x, pad_y))
+        surface.blit(bubble, (bx, by))

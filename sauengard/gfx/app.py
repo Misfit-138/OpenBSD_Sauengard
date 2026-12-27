@@ -593,6 +593,18 @@ class SauengardApp:
         )
         if in_town_view:
             leftover_dt = self.town_renderer.update(self.engine, dt)
+            # Play subtle positional ambient foley (hearth, forge clink, alembic, crypt draft, raven) only while outdoors
+            ambient_cues = self.town_renderer.pop_ambient_sfx()
+            if (
+                ambient_cues
+                and self.engine.mode == GameMode.TOWN
+                and not self.modals.bestiary_open
+                and not self.modals.system_menu_open
+                and not self.modals.sandbox_open
+                and not self.modals.grimoire_open
+            ):
+                for sfx_id, vol_scale in ambient_cues:
+                    self.audio.play_sfx(sfx_id, volume_scale=vol_scale)
         else:
             leftover_dt = self.renderer.update(self.engine, dt)
         self.hud.update(dt)
@@ -733,6 +745,10 @@ class SauengardApp:
                 ):
                     act = self._pending_town_action
                     self._pending_town_action = None
+                    if act.startswith("critter:"):
+                        cr = self.engine.town.critter_by_id(act.split(":", 1)[1])
+                        if cr is not None:
+                            self.town_renderer.trigger_critter_reaction(cr)
                     self._consume_result(self.engine.town_action(act))
                 elif leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
                     (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
@@ -1605,6 +1621,17 @@ class SauengardApp:
                     if path:
                         self.path_queue = path
                         self._pending_town_action = hobj.action
+                return
+            if hkind == "critter" and hobj is not None:
+                c_tile = self.engine.town.nearest_critter_tile(hobj, origin)
+                if origin == c_tile or max(abs(origin[0] - hobj.x), abs(origin[1] - hobj.y)) <= 1:
+                    self.town_renderer.trigger_critter_reaction(hobj)
+                    self._consume_result(self.engine.town_action(f"critter:{hobj.id}"))
+                else:
+                    path = self.engine.compute_path_to(c_tile)
+                    if path:
+                        self.path_queue = path
+                        self._pending_town_action = f"critter:{hobj.id}"
                 return
             if tile is not None:
                 path = self.engine.compute_path_to(tile)

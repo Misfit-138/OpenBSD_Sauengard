@@ -218,3 +218,82 @@ def test_no_town_hotkeys_and_headless_town_rendering(monkeypatch: pytest.MonkeyP
         assert app.engine.current_prompt.kind == "tavern"
     finally:
         pygame.quit()
+
+
+def test_wave1_sensory_footsteps_door_foley_wildlife_barks_and_depth_mood(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Wave 1 sensory life: terrain footsteps, doorway foley, Barnaby/ravens, reactive barks, & positional SFX."""
+    from sauengard.core.events import AudioEvent
+
+    eng = GameEngine(rng=DiceRoller(seed=77))
+    eng.new_game("Aldric", skip_intro=True)
+    p = eng.player
+    assert p is not None
+
+    # 1. Cobble vs grass footsteps
+    p.town_x, p.town_y = 12, 11
+    res_cobble = eng.step_to_town_tile(12, 10)
+    sfx_cobble = [e.track_id for e in res_cobble.events if isinstance(e, AudioEvent) and e.channel == "sfx"]
+    assert any(s in ("footstep_cobble", "footstep_cobble_alt") for s in sfx_cobble)
+
+    # Step onto alpine grass (tile (4, 5) is ',' walkable grass)
+    p.town_x, p.town_y = 5, 5
+    res_grass = eng.step_to_town_tile(4, 5)
+    sfx_grass = [e.track_id for e in res_grass.events if isinstance(e, AudioEvent) and e.channel == "sfx"]
+    assert "footstep_grass" in sfx_grass
+
+    # 2. Building doorway foley SFX
+    for act, expected_sfx in (
+        ("tavern", "door_tavern"),
+        ("blacksmith", "door_blacksmith"),
+        ("chemist", "door_chemist"),
+        ("crypt", "door_crypt"),
+    ):
+        res = eng.town_action(act)
+        door_sfx = [e.track_id for e in res.events if isinstance(e, AudioEvent) and e.channel == "sfx"]
+        assert expected_sfx in door_sfx, f"Missing {expected_sfx} for {act}"
+        assert eng.current_prompt is not None
+        eng.respond(eng.current_prompt.options[-1].key)
+
+    # 3. Wildlife critters: Barnaby & Cairn Raven at Depth 1, plus Black Mountain Crypt Raven at Depth 5+
+    depth1_ids = {c.id for c in eng.town.active_critters(depth=1)}
+    assert {"barnaby_hound", "cairn_raven"}.issubset(depth1_ids)
+    assert "crypt_raven" not in depth1_ids
+    depth5_ids = {c.id for c in eng.town.active_critters(depth=5)}
+    assert "crypt_raven" in depth5_ids
+
+    # Petting Barnaby emits hound_happy SFX + warm Chronicle prose
+    pet_res = eng.town_action("critter:barnaby_hound")
+    assert any(isinstance(e, AudioEvent) and e.track_id == "hound_happy" for e in pet_res.events)
+    assert any("barnaby" in getattr(e, "text", "").lower() or "hound" in getattr(e, "text", "").lower() for e in pet_res.events)
+
+    # 4. Headless TownRenderer: overhead reactive barks, positional ambient SFX, and Depth 11 Wyrd mood render cleanly
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app.engine.new_game("Aldric", skip_intro=True)
+        app.splash_active = False
+        ap = app.engine.player
+        assert ap is not None
+        # Walk right outside Lucino's forge while injured -> triggers low_hp overhead bark & forge clink!
+        ap.hit_points = 3
+        ap.town_x, ap.town_y = 16, 10
+        app.town_renderer.snap_to_player(app.engine)
+        app.town_renderer._ambient_timer = 0.05
+        app.town_renderer.update(app.engine, 0.25)
+        assert "lucino" in app.town_renderer._active_barks
+        lucino_npc = next(n for n in app.engine.town.npcs if n.id == "lucino")
+        assert app.town_renderer._active_barks["lucino"]["text"] in lucino_npc.barks["low_hp"]
+
+        # Positional ambient audio queue emitted forge clink near Lucino's Blacksmith
+        cues = app.town_renderer.pop_ambient_sfx()
+        assert any(track == "ambient_forge_clink" and 0.1 <= vol <= 0.6 for track, vol in cues)
+
+        # Render Depth 11 haunted Wyrd-mist mood + Crypt Raven without errors
+        ap.dungeon_level = 11
+        app.render_frame()
+        assert any(cr.id == "crypt_raven" for _, cr in app.town_renderer._critter_rects)
+    finally:
+        pygame.quit()

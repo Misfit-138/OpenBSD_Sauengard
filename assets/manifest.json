@@ -181,6 +181,8 @@
     "prop_pine": "assets/town/prop_pine.png",
     "npc_lucino": "assets/town/npc_lucino.png",
     "npc_jahns": "assets/town/npc_jahns.png",
+    "critter_hound": "assets/town/critter_hound.png",
+    "critter_raven": "assets/town/critter_raven.png",
     "tile_cobble": "assets/town/tile_cobble.png",
     "tile_grass": "assets/town/tile_grass.png"
   }

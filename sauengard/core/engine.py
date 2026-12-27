@@ -803,28 +803,62 @@ class GameEngine:
         )
         return [AudioEvent("music", "town", loop=True)]
 
+    def _building_enter_sfx(self, action: str) -> list[AudioEvent]:
+        b = self.town.building_by_action(action)
+        if b is not None and b.enter_sfx:
+            return [AudioEvent("sfx", b.enter_sfx, loop=False)]
+        return []
+
+    def interact_town_critter(self, critter_id: str) -> StepResult:
+        """Interact with an outdoor town critter (e.g. pet Barnaby the tavern hound or greet a perched raven)."""
+        if self.player is None:
+            return self._finish([])
+        cr = self.town.critter_by_id(critter_id)
+        if cr is None:
+            return self._finish([])
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+        if cr.interact_sfx:
+            events.append(AudioEvent("sfx", cr.interact_sfx, loop=False))
+        line = self._pick_fresh_line(
+            f"critter:{cr.id}",
+            list(cr.interact_lines),
+            fallback=f"You pause quietly beside {cr.name}.",
+        )
+        events.append(LogEvent(line, "lore"))
+        return self._finish(events)
+
     def town_action(self, action: str) -> StepResult:
-        """Dispatch an extensible town building, NPC, landmark, or service action."""
+        """Dispatch an extensible town building, NPC, landmark, critter, or service action."""
         assert self.player is not None
         act = action.strip().lower()
         if self.player.forced_portal:
             self.player.forced_portal = False
             return self.open_tavern()
 
+        if act.startswith("critter:"):
+            return self.interact_town_critter(act.split(":", 1)[1])
         if act in ("d", "descend", "e", "enter", "dungeon"):
             return self.enter_dungeon()
         if act == "crypt":
-            return self._prompt_crypt_entrance()
+            res = self._prompt_crypt_entrance()
+            res.events.extend(self._building_enter_sfx("dungeon"))
+            return res
         if act == "portal":
             if self.player.town_portal_exists:
                 return self.enter_dungeon()
             return self._finish([LogEvent("The plaza runes lie quiet — no Town Portal is open.", "info")])
         if act in ("t", "tavern"):
-            return self.open_tavern()
+            res = self.open_tavern()
+            res.events.extend(self._building_enter_sfx("tavern"))
+            return res
         if act in ("b", "blacksmith"):
-            return self.open_blacksmith()
+            res = self.open_blacksmith()
+            res.events.extend(self._building_enter_sfx("blacksmith"))
+            return res
         if act in ("c", "chemist"):
-            return self.open_chemist()
+            res = self.open_chemist()
+            res.events.extend(self._building_enter_sfx("chemist"))
+            return res
         if act == "well":
             return self._prompt_village_well()
         if act == "cairn":
@@ -1759,20 +1793,25 @@ class GameEngine:
         self.current_location_note = self.town.describe_tile(
             nx, ny, portal_active=p.town_portal_exists
         )
+        ch = self.town.terrain_at(nx, ny)
+        if ch in (".", "s"):
+            step_sfx = "footstep_cobble" if ((nx + ny) % 2 == 0) else "footstep_cobble_alt"
+        else:
+            step_sfx = "footstep_grass"
 
         # Stepping straight into the live shimmering Town Portal in the square warps back to the dungeon
         if p.town_portal_exists and (nx, ny) == self.town.portal_tile:
             return self.enter_dungeon()
 
-        # Stepping onto a building doorway triggers its building interior or landmark prompt
+        # Stepping onto a building doorway triggers its building interior or landmark prompt (with doorway foley!)
         if trigger_doors:
             b = self.town.door_building_at(nx, ny)
             if b is not None:
                 if b.action == "dungeon":
-                    return self._prompt_crypt_entrance()
+                    return self.town_action("crypt")
                 return self.town_action(b.action)
 
-        return self._finish([])
+        return self._finish([AudioEvent("sfx", step_sfx, loop=False)])
 
     def step_to_tile(self, nx: int, ny: int) -> StepResult:
         """Attempt to step onto an adjacent cardinal or diagonal tile (nx, ny) with no corner-cutting."""

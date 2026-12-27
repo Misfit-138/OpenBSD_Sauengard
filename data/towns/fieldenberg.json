@@ -44,7 +44,9 @@
       "light_rgb": [245, 140, 62],
       "light_offset_tiles": [0.5, 0.72],
       "render_scale": 1.18,
-      "render_offset_y_px": 12
+      "render_offset_y_px": 12,
+      "enter_sfx": "door_crypt",
+      "ambient_sfx": "ambient_crypt_draft"
     },
     {
       "id": "slumbering_bear_inn",
@@ -63,7 +65,9 @@
       "light_offset_tiles": [0.55, 0.80],
       "render_scale": 1.18,
       "render_offset_y_px": 14,
-      "chimney_offset_tiles": [0.35, 0.08]
+      "chimney_offset_tiles": [0.35, 0.08],
+      "enter_sfx": "door_tavern",
+      "ambient_sfx": "ambient_hearth"
     },
     {
       "id": "lucinos_blacksmith",
@@ -82,7 +86,9 @@
       "light_offset_tiles": [0.55, 0.65],
       "render_scale": 1.18,
       "render_offset_y_px": 14,
-      "chimney_offset_tiles": [0.68, 0.12]
+      "chimney_offset_tiles": [0.68, 0.12],
+      "enter_sfx": "door_blacksmith",
+      "ambient_sfx": "ambient_forge_clink"
     },
     {
       "id": "jahns_chemist",
@@ -101,7 +107,9 @@
       "light_offset_tiles": [0.64, 0.72],
       "render_scale": 1.16,
       "render_offset_y_px": 14,
-      "chimney_offset_tiles": [0.60, 0.08]
+      "chimney_offset_tiles": [0.60, 0.08],
+      "enter_sfx": "door_chemist",
+      "ambient_sfx": "ambient_alembic"
     },
     {
       "id": "village_well",
@@ -149,7 +157,27 @@
       "action": "blacksmith",
       "talk_tiles": [[15, 9], [16, 10], [15, 10]],
       "facing_left": true,
-      "accent_rgb": [236, 146, 76]
+      "accent_rgb": [236, 146, 76],
+      "barks": {
+        "idle": [
+          "Steel's still warm if ye need an edge.",
+          "Hear that ring? Good Tinbar iron, that.",
+          "Brought up any dwarf-forged scrap from below?",
+          "A thick shield's cheaper than a headstone."
+        ],
+        "low_hp": [
+          "Gods, you're bleeding—get to the well or Jenna's hearth!",
+          "Rough crawl down there? Patch yourself up before stepping back in."
+        ],
+        "portal": [
+          "Don't leave that blue rift gaping too long—things listen below.",
+          "Portal's humming loud today. Ready to dive back in?"
+        ],
+        "deep": [
+          "The Black Mountain's groaning louder tonight. Keep your blade sharp.",
+          "Even my anvil feels cold with that Wyrd mist creeping up the valley."
+        ]
+      }
     },
     {
       "id": "jahns",
@@ -161,7 +189,93 @@
       "action": "chemist",
       "talk_tiles": [[9, 14], [8, 15], [9, 15]],
       "facing_left": false,
-      "accent_rgb": [178, 118, 242]
+      "accent_rgb": [178, 118, 242],
+      "barks": {
+        "idle": [
+          "Careful—that violet flask's humming again.",
+          "A Scroll of Town Portal's worth ten times its weight in gold.",
+          "Never drink anything glowing green without asking me first.",
+          "Fresh healing draughts—still warm from the alembic!"
+        ],
+        "low_hp": [
+          "You look half-dissolved! Step inside—I've fresh healing draughts.",
+          "Venom or steel? Either way, let's get a vial into you."
+        ],
+        "portal": [
+          "That blue rift in the square makes my fillings hum...",
+          "Fascinating Wyrd resonance off your Town Portal!"
+        ],
+        "deep": [
+          "Wyrd mist is seeping up the well-shafts. Queen Jannbrielle stirs.",
+          "My glassware's been rattling since dusk—something ancient's awake down there."
+        ]
+      }
+    }
+  ],
+  "critters": [
+    {
+      "id": "barnaby_hound",
+      "kind": "hound",
+      "name": "Barnaby",
+      "subtitle": "Old Tavern Hound of the Slumbering Bear — Click to pet",
+      "sprite": "critter_hound",
+      "x": 7,
+      "y": 10,
+      "min_depth": 1,
+      "blocking": true,
+      "facing_left": false,
+      "scale": 0.92,
+      "offset_px": [0, 4],
+      "react_sfx": "hound_happy",
+      "interact_sfx": "hound_happy",
+      "interact_lines": [
+        "You crouch beside the Inn steps and scratch Barnaby behind his shaggy ears. His tail thumps warmly against the wool mat.",
+        "Barnaby lets out a low, contented huff and leans his greying muzzle into your gauntlet.",
+        "The old tavern hound blinks drowsily up at you—smelling faintly of hearth-smoke and Jenna's stew."
+      ],
+      "bark_lines": [
+        "*thump-thump*",
+        "*soft contented huff*"
+      ]
+    },
+    {
+      "id": "cairn_raven",
+      "kind": "raven",
+      "name": "Cairn Raven",
+      "subtitle": "A glossy black mountain raven watching the square",
+      "sprite": "critter_raven",
+      "x": 15,
+      "y": 13,
+      "min_depth": 1,
+      "blocking": false,
+      "facing_left": false,
+      "scale": 0.64,
+      "offset_px": [18, -56],
+      "react_sfx": "raven_caw",
+      "interact_sfx": "raven_caw",
+      "interact_lines": [
+        "The black raven tilts its head, fixes you with one bead-bright eye, and lets out a dry mountain croak.",
+        "Feathers rustle in the cold breeze as the raven hops along the top of the weathered notice board."
+      ]
+    },
+    {
+      "id": "crypt_raven",
+      "kind": "raven",
+      "name": "Black Mountain Raven",
+      "subtitle": "Drawn from the high crags by the stirring Wyrdness below",
+      "sprite": "critter_raven",
+      "x": 13,
+      "y": 5,
+      "min_depth": 5,
+      "blocking": false,
+      "facing_left": true,
+      "scale": 0.68,
+      "offset_px": [14, -42],
+      "react_sfx": "raven_caw",
+      "interact_sfx": "raven_caw",
+      "interact_lines": [
+        "The crypt raven stares down into the dark portcullis, ruffling its glossy wings against the chill draft."
+      ]
     }
   ],
   "props": [

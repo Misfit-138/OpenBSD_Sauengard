@@ -619,7 +619,9 @@ class GameEngine:
             origin = (self.player.town_x, self.player.town_y)
             target = goal
             if not self.town.is_walkable(target[0], target[1]):
-                b = self.town.building_at_click(target[0], target[1])
+                b = self.town.building_at_click(
+                    target[0], target[1], unlocked_stairways=self.player.unlocked_town_stairways
+                )
                 if b is not None:
                     target = self.town.nearest_walkable_door(b, origin)
                 else:
@@ -787,7 +789,7 @@ class GameEngine:
         elif not self.town.is_walkable(p.town_x, p.town_y):
             p.town_x, p.town_y = self.town.spawn_tile
         self.current_location_note = self.town.describe_tile(
-            p.town_x, p.town_y, portal_active=p.town_portal_exists
+            p.town_x, p.town_y, portal_active=p.town_portal_exists, unlocked_stairways=p.unlocked_town_stairways
         )
 
     def _leave_town_building(self, action: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
@@ -800,7 +802,7 @@ class GameEngine:
                 p.town_x, p.town_y = b.exit_tile
         self._clear_prompt(GameMode.TOWN)
         self.current_location_note = self.town.describe_tile(
-            p.town_x, p.town_y, portal_active=p.town_portal_exists
+            p.town_x, p.town_y, portal_active=p.town_portal_exists, unlocked_stairways=p.unlocked_town_stairways
         )
         return [AudioEvent("music", "town", loop=True)]
 
@@ -842,6 +844,16 @@ class GameEngine:
             return self.talk_to_town_npc(act.split(":", 1)[1])
         if act.startswith("ally:"):
             return self.talk_to_town_ally(act.split(":", 1)[1])
+        if act.startswith("side_stairway:"):
+            try:
+                lvl = int(act.split(":", 1)[1])
+            except ValueError:
+                return self._finish([])
+            if lvl not in self.player.unlocked_town_stairways:
+                return self._finish([])
+            res = self._prompt_side_stairway(lvl)
+            res.events.extend(self._building_enter_sfx(act))
+            return res
         if act in ("d", "descend", "e", "enter", "dungeon"):
             return self.enter_dungeon()
         if act == "crypt":
@@ -1161,6 +1173,51 @@ class GameEngine:
                 _ = was_portal
                 return list(res.events)
             return self._leave_town_building("dungeon")
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_side_stairway(self, level: int) -> StepResult:
+        """Revealed hidden cliffside stairway beside the Black Mountain Crypt (2-way shortcut to Level 1/2)."""
+        assert self.player is not None
+        p = self.player
+        side_action = f"side_stairway:{level}"
+        b = self.town.building_by_action(side_action)
+        title = (b.name if b is not None else f"ANCIENT CLIFFSIDE STAIRWAY (LV {level})").upper()
+        flank = "west" if level == 1 else "east"
+        body = (
+            f"Tucked into the dark granite {flank} of the Black Mountain Crypt, the moss-draped stone stairway "
+            f"you uncovered from below yawns open into the rock.\n\n"
+            f"Worn steps plunge straight down to the ancient landing on Depth {level}."
+        )
+        if p.town_portal_exists:
+            body += (
+                f"\n\nNote: Descending these stairs will close your active Town Portal in the village square "
+                f"(currently anchored on Depth {p.dungeon_level})."
+            )
+
+        prompt = PendingPrompt(
+            kind="town_side_stairway",
+            title=title,
+            body=body,
+            options=[
+                PromptOption("descend", f"Descend the Cliffside Stairway (Depth {level})"),
+                PromptOption("leave", "Step Back into Fieldenberg"),
+            ],
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "accent": [224, 178, 96],
+                "icon_prop": "staircase",
+            },
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice in ("descend", "d", "y"):
+                self._clear_prompt(GameMode.TOWN)
+                res = self.enter_side_stairway(level)
+                return list(res.events)
+            return self._leave_town_building(side_action)
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return self._finish([])
@@ -1866,7 +1923,7 @@ class GameEngine:
         bell_label = (
             f"Strike the Cracked Tinbar Bell (Free — Rally {allies_count} {'Ally' if allies_count == 1 else 'Allies'})"
             if allies_count > 0
-            else "Strike the Cracked Tinbar Bell (Free — Send Resonance Across the Valley)"
+            else "Strike the Cracked Tinbar Bell (Free)"
         )
 
         def _tune_label(key: str, stat_txt: str) -> str:
@@ -1928,16 +1985,14 @@ class GameEngine:
                 if rallied > 0:
                     note = (
                         "A deep, resonant bronze tone rolls through the pines of Fieldenberg! "
-                        f"Ravens wheel upward from the rooftops as the Wyrd harmonic steadies your {rallied} "
+                        f"The Wyrd harmonic steadies your {rallied} "
                         f"{'companion' if rallied == 1 else 'companions'} back to full strength."
                     )
                 else:
-                    note = (
-                        "The cracked bronze bell rings once across the cold valley—a hollow harmonic of Fallen Tinbar "
-                        "that startles the mountain ravens into flight."
-                    )
-                self._prompt_tinbar_shrine(status_note=note)
+                    note = "A deep, hollow bronze tone rolls across the cold valley from the cracked bell of Fallen Tinbar."
+                leave_evs = self._leave_town_building("shrine")
                 return [
+                    *leave_evs,
                     AudioEvent("sfx", "bell_toll", loop=False),
                     LogEvent(note, "lore"),
                 ]
@@ -1954,6 +2009,9 @@ class GameEngine:
         reentering = p.town_portal_exists
         p.town_portal_exists = False
         floor = self._load_current_floor()
+        if not reentering and not p.in_a_pit and (p.x, p.y) == floor.landmarks.get("town_staircase"):
+            p.x, p.y = floor.landmarks["staircase"]
+            self._update_fov()
         self.mode = GameMode.EXPLORING
 
         events: list[LogEvent | AudioEvent | CombatFxEvent] = []
@@ -1978,6 +2036,31 @@ class GameEngine:
             events.append(LogEvent(floor.intro, "lore"))
 
         self.current_location_note = describe_location(self.data, floor, p.x, p.y)
+        return self._finish(events)
+
+    def enter_side_stairway(self, level: int) -> StepResult:
+        """Descend from a revealed cliffside stairway beside the Black Mountain Crypt straight to that floor's ancient stairway."""
+        assert self.player is not None
+        p = self.player
+        p.in_town = False
+        p.in_a_pit = False
+        p.town_portal_exists = False
+        p.first_descent_done = True
+        p.dungeon_level = max(1, int(level))
+        floor = self._load_current_floor()
+        landing = floor.landmarks.get("town_staircase", floor.landmarks["staircase"])
+        p.x, p.y = landing
+        self._update_fov()
+        self.mode = GameMode.EXPLORING
+        self.current_location_note = describe_location(self.data, floor, p.x, p.y)
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            AudioEvent("sfx", "stairs_descend", loop=False),
+            AudioEvent("music", "dungeon", loop=True),
+            LogEvent(
+                f"You descend the hidden cliffside stairway back into {floor.name} (Depth {floor.level}).",
+                "lore",
+            ),
+        ]
         return self._finish(events)
 
     def open_tavern(self) -> StepResult:
@@ -2679,7 +2762,7 @@ class GameEngine:
 
         p.town_x, p.town_y = nx, ny
         self.current_location_note = self.town.describe_tile(
-            nx, ny, portal_active=p.town_portal_exists
+            nx, ny, portal_active=p.town_portal_exists, unlocked_stairways=p.unlocked_town_stairways
         )
         ch = self.town.terrain_at(nx, ny)
         if ch in (".", "s"):
@@ -2693,7 +2776,7 @@ class GameEngine:
 
         # Stepping onto a building doorway triggers its building interior or landmark prompt (with doorway foley!)
         if trigger_doors:
-            b = self.town.door_building_at(nx, ny)
+            b = self.town.door_building_at(nx, ny, unlocked_stairways=p.unlocked_town_stairways)
             if b is not None:
                 if b.action == "dungeon":
                     return self.town_action("crypt")
@@ -5814,20 +5897,36 @@ class GameEngine:
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             if choice in ("a", "y"):
+                from_level = self.floor.level if self.floor is not None else p.dungeon_level
+                newly_opened = from_level not in p.unlocked_town_stairways
+                if newly_opened:
+                    p.unlocked_town_stairways.append(from_level)
                 self._clear_prompt(GameMode.TOWN)
                 p.in_town = True
                 p.in_a_pit = False
                 p.town_portal_exists = False
                 self.pursuer = None
-                crypt = self.town.building_by_action("dungeon")
-                self._place_in_town(crypt.exit_tile if crypt is not None else self.town.spawn_tile)
+                side_bldg = self.town.building_by_action(f"side_stairway:{from_level}")
+                if side_bldg is not None:
+                    self._place_in_town(side_bldg.exit_tile)
+                else:
+                    crypt = self.town.building_by_action("dungeon")
+                    self._place_in_town(crypt.exit_tile if crypt is not None else self.town.spawn_tile)
+                flank = "west" if from_level == 1 else "east"
+                if newly_opened and side_bldg is not None:
+                    msg = (
+                        "Pushing aside moss and loose shale at the top of the stairs, you emerge through a formerly hidden "
+                        f"stone stairway {flank} of the Black Mountain Crypt! This passage to Depth {from_level} now stands open from Fieldenberg."
+                    )
+                else:
+                    msg = (
+                        f"You climb the narrow ancient stairway and emerge {flank} of the Black Mountain Crypt "
+                        "into the chill mountain air of Fieldenberg!"
+                    )
                 return [
                     AudioEvent("sfx", "stairs_descend", loop=False),
                     AudioEvent("music", "town", loop=True),
-                    LogEvent(
-                        "You climb the long, forgotten stairway and emerge into the chill mountain air of Fieldenberg!",
-                        "lore",
-                    ),
+                    LogEvent(msg, "lore"),
                     *self._expire_shrine_blessing_on_town_return(),
                 ]
             self._clear_prompt(GameMode.EXPLORING)

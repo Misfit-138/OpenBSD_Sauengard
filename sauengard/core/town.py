@@ -59,6 +59,15 @@ class TownBuilding:
     chimney_offset_tiles: tuple[float, float] | None = None
     enter_sfx: str = ""
     ambient_sfx: str = ""
+    unlock_stairway_level: int = 0  # 0 = always visible; >0 = hidden until that floor's town_staircase is used
+
+    def is_unlocked(self, unlocked_stairways: Any = None) -> bool:
+        """Return True when this structure is visible & interactive in town."""
+        if self.unlock_stairway_level <= 0:
+            return True
+        if not unlocked_stairways:
+            return False
+        return self.unlock_stairway_level in unlocked_stairways
 
     def contains_footprint(self, tx: int, ty: int) -> bool:
         return self.x <= tx < self.x + self.w and self.y <= ty < self.y + self.h
@@ -104,6 +113,7 @@ class TownBuilding:
             chimney_offset_tiles=(float(chim_raw[0]), float(chim_raw[1])) if chim_raw else None,
             enter_sfx=str(raw.get("enter_sfx", "")),
             ambient_sfx=str(raw.get("ambient_sfx", "")),
+            unlock_stairway_level=int(raw.get("unlock_stairway_level", 0)),
         )
 
 
@@ -382,16 +392,20 @@ class TownMap:
                 return b
         return None
 
-    def door_building_at(self, x: int, y: int) -> TownBuilding | None:
+    def door_building_at(self, x: int, y: int, *, unlocked_stairways: Any = None) -> TownBuilding | None:
         """Return the building whose interactive door threshold includes `(x, y)`."""
         for b in self.buildings:
+            if not b.is_unlocked(unlocked_stairways):
+                continue
             if (x, y) in b.door_tiles:
                 return b
         return None
 
-    def building_at_click(self, x: int, y: int) -> TownBuilding | None:
+    def building_at_click(self, x: int, y: int, *, unlocked_stairways: Any = None) -> TownBuilding | None:
         """Return a building if `(x, y)` hits its door, footprint, or overhanging roof."""
         for b in self.buildings:
+            if not b.is_unlocked(unlocked_stairways):
+                continue
             if (x, y) in b.door_tiles or b.contains_visual_bounds(x, y):
                 return b
         return None
@@ -420,14 +434,23 @@ class TownMap:
             return self.spawn_tile
         return min(valid, key=lambda t: abs(t[0] - origin[0]) + abs(t[1] - origin[1]))
 
-    def describe_tile(self, x: int, y: int, *, portal_active: bool = False) -> str:
+    def describe_tile(
+        self,
+        x: int,
+        y: int,
+        *,
+        portal_active: bool = False,
+        unlocked_stairways: Any = None,
+    ) -> str:
         """Generate atmospheric prose for the hero's current spot in Fieldenberg."""
-        b = self.door_building_at(x, y)
+        b = self.door_building_at(x, y, unlocked_stairways=unlocked_stairways)
         if b is not None:
             return f"[{self.name}] Standing before {b.name} — {b.subtitle}."
         if portal_active and abs(x - self.portal_tile[0]) <= 1 and abs(y - self.portal_tile[1]) <= 1:
             return f"[{self.name}] A roaring blue Town Portal shimmers over the ancient plaza stones, waiting to carry you back below."
         for bld in self.buildings:
+            if not bld.is_unlocked(unlocked_stairways):
+                continue
             cx = bld.x + bld.w / 2.0
             cy = bld.y + bld.h / 2.0
             if math.hypot(x - cx, y - cy) <= 3.3:

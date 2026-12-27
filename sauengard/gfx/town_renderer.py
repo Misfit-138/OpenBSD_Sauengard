@@ -348,11 +348,15 @@ class TownRenderer:
             }
 
     def trigger_bell_ring(self, town: TownMap) -> None:
-        """Emit expanding bronze sound-wave rings from the Tinbar Bell Shrine and startle nearby ravens."""
+        """Emit expanding bronze sound-wave rings from the Tinbar Wyrd-Bell Pillar and startle nearby ravens."""
         self._bell_ring_timer = 2.6
+        startled_any = False
         for cr in town.critters:
             if cr.kind == "raven":
                 self._critter_react_timers[cr.id] = max(self._critter_react_timers.get(cr.id, 0.0), 2.6)
+                startled_any = True
+        if startled_any:
+            self._pending_ambient_sfx.append(("raven_caw", 0.44))
 
     def _pick_bark_line(self, key: str, pool: tuple[str, ...]) -> str:
         if not pool:
@@ -481,7 +485,7 @@ class TownRenderer:
             best_bldg: TownBuilding | None = None
             best_dist = 5.4
             for b in town.buildings:
-                if not b.ambient_sfx:
+                if not b.ambient_sfx or not b.is_unlocked(p.unlocked_town_stairways):
                     continue
                 bx = b.x + b.w * 0.5
                 by = b.y + b.h * 0.5
@@ -583,7 +587,7 @@ class TownRenderer:
         npc = town.npc_at_click(tile[0], tile[1])
         if npc is not None:
             return tile, "npc", npc
-        bldg = town.building_at_click(tile[0], tile[1])
+        bldg = town.building_at_click(tile[0], tile[1], unlocked_stairways=p.unlocked_town_stairways)
         if bldg is not None:
             return town.nearest_walkable_door(bldg, (p.town_x, p.town_y)), "building", bldg
         return tile, "tile", None
@@ -918,7 +922,7 @@ class TownRenderer:
 
         # 4. Warm building light pools on cobblestones (additive ground spill)
         for b in town.buildings:
-            if b.light_rgb is None:
+            if b.light_rgb is None or not b.is_unlocked(p.unlocked_town_stairways):
                 continue
             lx = b.x + b.w * b.light_offset_tiles[0]
             ly = b.y + b.h * b.light_offset_tiles[1]
@@ -933,6 +937,8 @@ class TownRenderer:
         draw_queue: list[tuple[float, int, str, Any]] = []
 
         for b in town.buildings:
+            if not b.is_unlocked(p.unlocked_town_stairways):
+                continue
             draw_queue.append((b.sort_y + 0.15, 5, "building", b))
         for pr in town.props:
             if pr.kind == "mountain_peak":
@@ -1233,13 +1239,24 @@ class TownRenderer:
                 reacting = self._critter_react_timers.get(cr.id, 0.0) > 0.0
                 tw = int(round(ts * (1.16 if cr.kind == "hound" else 0.84) * cr.scale))
                 th = int(round(ts * (0.76 if cr.kind == "hound" else 0.84) * cr.scale))
-                spr = self.assets.get_town_sprite(cr.sprite, tw, th, flip_x=cr.facing_left)
+                flip_cr = cr.facing_left
                 anim_dx = 0
                 anim_dy = 0
                 if cr.kind == "raven":
-                    # Occasional tiny alert hop or proximity flutter for perched ravens
-                    hop_wave = max(0.0, math.sin(self._time * (10.0 if reacting else 2.2) + cr.x))
-                    anim_dy = -int(round((hop_wave ** 6) * (6.0 if reacting else 3.0)))
+                    if self._bell_ring_timer > 0.0 and reacting:
+                        # Startled wheeling flight off the perch as the bronze bell tone rolls across Fieldenberg!
+                        u = max(0.0, min(1.0, 1.0 - (self._bell_ring_timer / 2.6)))
+                        arc = math.sin(u * math.pi)
+                        flap = math.sin(u * math.pi * 14.0) * 5.0 * arc
+                        anim_dy = -int(round(arc * 54.0 + flap))
+                        anim_dx = int(round(math.sin(u * math.pi * 2.0) * 28.0 * (1.0 if cr.x % 2 == 1 else -1.0)))
+                        if 0.25 < u < 0.75:
+                            flip_cr = not flip_cr
+                    else:
+                        # Occasional tiny alert hop or proximity flutter for perched ravens
+                        hop_wave = max(0.0, math.sin(self._time * (10.0 if reacting else 2.2) + cr.x))
+                        anim_dy = -int(round((hop_wave ** 6) * (6.0 if reacting else 3.0)))
+                spr = self.assets.get_town_sprite(cr.sprite, tw, th, flip_x=flip_cr)
                 ox, oy = cr.offset_px
                 if spr is not None:
                     # Hounds rest flat on their woven mat — zero vertical float or flying-carpet drop shadow!

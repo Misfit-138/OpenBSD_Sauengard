@@ -529,12 +529,15 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
     assert p.armor_class == base_ac + 1
     assert p.stealth == base_stealth
 
-    # Free Cracked Bell Strike -> bell_toll SFX, rallies injured allies, sets pending_town_bell_ring
+    # Free Cracked Bell Strike -> closes modal so player sees ravens take flight, zero raven spoiler text!
+    bell_opt = next(o for o in eng.current_prompt.options if o.key == "ring_bell")
+    assert "raven" not in bell_opt.label.lower()
     res_bell = eng.respond("ring_bell")
+    assert eng.current_prompt is None and eng.mode == GameMode.TOWN
     assert any(isinstance(e, AudioEvent) and e.track_id == "bell_toll" for e in res_bell.events)
+    assert not any("raven" in getattr(e, "text", "").lower() for e in res_bell.events)
     assert p.allies["sikira"].hit_points == p.allies["sikira"].maximum_hit_points
     assert eng.pending_town_bell_ring is True
-    eng.respond("leave")
 
     # Wyrd tuning dissipates cleanly upon returning from a dungeon delve via Scroll of Town Portal
     p.first_descent_done = True
@@ -565,7 +568,7 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
     assert melee_ev
     eng.respond("leave")
 
-    # 6. Headless rendering smoke test for Cairn embers, Bounty ready beacon, & Bell Shrine ripple
+    # 6. Headless rendering smoke test for Cairn embers, Bounty ready beacon, & Bell ripple + startled ravens
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     app = SauengardApp(width=1366, height=768)
@@ -586,4 +589,96 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
         app.render_frame()
     finally:
         pygame.quit()
+
+
+def test_hidden_cliffside_side_stairways_unlock_and_two_way_travel(monkeypatch) -> None:
+    """Ancient stairways to Fieldenberg reveal formerly invisible cliffside stairways beside the Crypt (2-way)."""
+    from sauengard.core.events import AudioEvent
+    from sauengard.core.models import PlayerState
+    from sauengard.gfx.app import SauengardApp
+
+    data = load_game_data()
+    eng = GameEngine(data=data, rng=DiceRoller(seed=42))
+    eng.new_game("Delver", world_seed=138, skip_intro=True)
+    assert eng.player is not None
+    p = eng.player
+    town = eng.town
+    crypt = town.building_by_action("dungeon")
+    west_stairs = town.building_by_action("side_stairway:1")
+    east_stairs = town.building_by_action("side_stairway:2")
+    assert crypt is not None and west_stairs is not None and east_stairs is not None
+
+    # 1. Initially BOTH side stairways are completely invisible & non-interactive in Fieldenberg
+    assert p.unlocked_town_stairways == []
+    assert town.door_building_at(*west_stairs.door_tiles[0], unlocked_stairways=p.unlocked_town_stairways) is None
+    assert town.building_at_click(west_stairs.x, west_stairs.y, unlocked_stairways=p.unlocked_town_stairways) is None
+    assert town.door_building_at(*east_stairs.door_tiles[0], unlocked_stairways=p.unlocked_town_stairways) is None
+    assert eng.town_action("side_stairway:1").prompt is None
+
+    # 2. Ascending Level 1's town_staircase unlocks West Cliffside Stairway and emerges THERE (NOT at the Crypt!)
+    p.first_descent_done = True
+    eng.enter_dungeon()
+    assert eng.floor is not None and eng.floor.level == 1
+    eng._prompt_town_staircase()
+    res_up1 = eng.respond("a")
+    assert eng.mode == GameMode.TOWN and p.in_town is True
+    assert 1 in p.unlocked_town_stairways and 2 not in p.unlocked_town_stairways
+    assert (p.town_x, p.town_y) == west_stairs.exit_tile
+    assert (p.town_x, p.town_y) != crypt.exit_tile
+    assert any("formerly hidden" in getattr(e, "text", "").lower() for e in res_up1.events)
+    assert town.door_building_at(*west_stairs.door_tiles[0], unlocked_stairways=p.unlocked_town_stairways) == west_stairs
+    assert town.door_building_at(*east_stairs.door_tiles[0], unlocked_stairways=p.unlocked_town_stairways) is None
+
+    # 3. Using the revealed West Cliffside Stairway descends straight back to Level 1's town_staircase!
+    res_p1 = eng.town_action("side_stairway:1")
+    assert res_p1.prompt is not None and res_p1.prompt.kind == "town_side_stairway"
+    res_down1 = eng.respond("descend")
+    assert eng.mode == GameMode.EXPLORING and not p.in_town
+    assert eng.floor is not None and eng.floor.level == 1
+    assert any(isinstance(e, AudioEvent) and e.track_id == "stairs_descend" for e in res_down1.events)
+    if "town_staircase" in eng.floor.landmarks:
+        assert (p.x, p.y) == eng.floor.landmarks["town_staircase"]
+
+    # 4. Ascending Level 2's town_staircase unlocks East Cliffside Stairway and emerges on the East flank!
+    p.dungeon_level = 2
+    eng.floor = eng._load_current_floor()
+    eng._prompt_town_staircase()
+    eng.respond("a")
+    assert eng.mode == GameMode.TOWN and p.in_town is True
+    assert set(p.unlocked_town_stairways) == {1, 2}
+    assert (p.town_x, p.town_y) == east_stairs.exit_tile
+    assert (p.town_x, p.town_y) != crypt.exit_tile
+
+    # Save / load round-trip preserves unlocked_town_stairways (and old saves default cleanly to [])
+    saved = p.to_dict()
+    assert set(saved["unlocked_town_stairways"]) == {1, 2}
+    assert set(PlayerState.from_dict(saved).unlocked_town_stairways) == {1, 2}
+    legacy = dict(saved)
+    legacy.pop("unlocked_town_stairways", None)
+    assert PlayerState.from_dict(legacy).unlocked_town_stairways == []
+
+    # 5. Headless TownRenderer renders neither side stairway before unlock, and both after unlock!
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1366, height=768)
+    try:
+        app.engine.new_game("RenderStairs", skip_intro=True)
+        app.splash_active = False
+        ap = app.engine.player
+        assert ap is not None
+        ap.town_x, ap.town_y = 12, 7
+        app.town_renderer.snap_to_player(app.engine)
+        app.render_frame()
+        ids_before = {b.id for _, _, _, b in app.town_renderer._building_hit_targets}
+        assert "ancient_stairway_lvl1" not in ids_before
+        assert "ancient_stairway_lvl2" not in ids_before
+
+        ap.unlocked_town_stairways = [1, 2]
+        app.render_frame()
+        ids_after = {b.id for _, _, _, b in app.town_renderer._building_hit_targets}
+        assert "ancient_stairway_lvl1" in ids_after
+        assert "ancient_stairway_lvl2" in ids_after
+    finally:
+        pygame.quit()
+
 

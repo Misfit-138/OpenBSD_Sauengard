@@ -193,6 +193,7 @@
     "prop_stash_chest": "assets/town/prop_stash_chest.png",
     "prop_tinbar_shrine": "assets/town/prop_tinbar_shrine.png",
     "prop_mountain_peak": "assets/town/prop_mountain_peak.png",
-    "prop_cliff_flank": "assets/town/prop_cliff_flank.png"
+    "prop_cliff_flank": "assets/town/prop_cliff_flank.png",
+    "prop_side_stairway": "assets/town/prop_side_stairway.png"
   }
 }

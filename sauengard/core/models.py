@@ -604,6 +604,7 @@ class PlayerState:
     active_bounty: dict[str, Any] | None = None
     completed_bounties: list[str] = field(default_factory=list)
     shrine_blessing: dict[str, Any] | None = None
+    unlocked_town_stairways: list[int] = field(default_factory=list)  # Dungeon levels whose hidden town side-stairway is open
 
     # Allies (Bug 5 fixed: all 4 flags are independent, queried via active_allies())
     sikira_ally: bool = False
@@ -959,6 +960,7 @@ class PlayerState:
             "active_bounty": dict(self.active_bounty) if isinstance(self.active_bounty, dict) else None,
             "completed_bounties": list(self.completed_bounties),
             "shrine_blessing": dict(self.shrine_blessing) if isinstance(self.shrine_blessing, dict) else None,
+            "unlocked_town_stairways": [int(lvl) for lvl in self.unlocked_town_stairways],
             "sikira_ally": self.sikira_ally,
             "torbron_ally": self.torbron_ally,
             "magnus_ally": self.magnus_ally,
@@ -1000,6 +1002,10 @@ class PlayerState:
         )
         raw_blessing = d.get("shrine_blessing")
         d["shrine_blessing"] = dict(raw_blessing) if isinstance(raw_blessing, dict) else None
+        raw_stairs = d.get("unlocked_town_stairways")
+        d["unlocked_town_stairways"] = (
+            [int(lvl) for lvl in raw_stairs] if isinstance(raw_stairs, list) else []
+        )
         raw_slain = d.get("slain_counts")
         d["slain_counts"] = (
             {str(k): int(v) for k, v in raw_slain.items()}

@@ -941,7 +941,7 @@ class DungeonRenderer:
                 mx, my = self.tile_to_screen(viewport, ex, ey)
                 # Subtle crimson engagement ring beneath the active enemy
                 pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
-                mon_flip = (p.x < ex)
+                mon_flip = (p.x < ex) if p.x != ex else (self.facing_dir in ("e", "ne", "se"))
                 m_pose = ""
                 m_rx = m_ry = 0
                 if combat_anim is not None:

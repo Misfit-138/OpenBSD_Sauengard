@@ -112,6 +112,7 @@ class SauengardApp:
         self.combat_anim = CombatAnimManager()
         self._dying_monster_ghost: dict[str, Any] | None = None
         self._defer_prompt_timer: float = 0.0
+        self._stairs_transition: dict[str, Any] | None = None
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
         self._wall_bump_sfx_cd: float = 0.0  # Smooth rate-limit so rapid wall taps never machine-gun thuds
         # Diablo 1 style point-and-hold Left Mouse Button steering state
@@ -296,6 +297,7 @@ class SauengardApp:
         self.combat_anim.clear()
         self._dying_monster_ghost = None
         self._defer_prompt_timer = 0.0
+        self._stairs_transition = None
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
@@ -355,6 +357,21 @@ class SauengardApp:
                     if self._wall_bump_sfx_cd > 0.0:
                         continue
                     self._wall_bump_sfx_cd = 0.34
+                if (
+                    ev.channel == "sfx"
+                    and ev.track_id == "stairs_descend"
+                    and self.engine.mode != GameMode.CUTSCENE
+                    and self.engine.floor is not None
+                ):
+                    dur = max(1.15, min(2.20, self.audio.sfx_duration("stairs_descend", default=1.35)))
+                    self._stairs_transition = {
+                        "age": 0.0,
+                        "duration": dur,
+                        "depth": int(self.engine.floor.level),
+                        "floor_name": str(self.engine.floor.name),
+                    }
+                    self._clear_held_movement()
+                    self.path_queue.clear()
                 if ev.channel == "sfx" and sfx_index > 0:
                     # Stagger subsequent combat SFX (e.g. enemy counterattack / victory stinger) cleanly
                     self._delayed_audio.append([max(0.38, impact_beat + 0.06) * sfx_index if sfx_index == 1 else 0.38 * sfx_index, ev])
@@ -409,6 +426,10 @@ class SauengardApp:
             self._dying_monster_ghost["age"] += dt
             if self._dying_monster_ghost["age"] >= self._dying_monster_ghost["duration"]:
                 self._dying_monster_ghost = None
+        if self._stairs_transition is not None:
+            self._stairs_transition["age"] += dt
+            if self._stairs_transition["age"] >= self._stairs_transition["duration"]:
+                self._stairs_transition = None
         self.combat_anim.update(dt)
         leftover_dt = self.renderer.update(self.engine, dt)
         self.hud.update(dt)
@@ -433,6 +454,7 @@ class SauengardApp:
         # Seamless tile-arrival-driven movement (WASD/Arrows, Diablo-1 LMB hold, gamepad, and A* path)
         can_explore = (
             self.engine.mode == GameMode.EXPLORING
+            and self._stairs_transition is None
             and not self.modals.grimoire_open
             and not self.modals.system_menu_open
             and not self.modals.bestiary_open
@@ -586,8 +608,87 @@ class SauengardApp:
             and self._defer_prompt_timer <= 0.0
         ):
             self.modals.draw_prompt(self.screen, self.viewport, self.engine.current_prompt, mouse_pos)
+        elif self._stairs_transition is not None:
+            self._draw_stairs_transition(self.viewport)
 
         pygame.display.flip()
+
+    def _draw_stairs_transition(self, viewport: pygame.Rect) -> None:
+        """Render an Eye of the Beholder-style animated spiral staircase descent synced to stairs_descend.ogg."""
+        from sauengard.gfx.ui_theme import BORDER_GOLD, TEXT_BONE, TEXT_GOLD, TEXT_MUTED, draw_ornate_medieval_frame, draw_text_shadow
+
+        st = self._stairs_transition
+        if st is None:
+            return
+        age = float(st.get("age", 0.0))
+        dur = max(0.25, float(st.get("duration", 1.35)))
+        u = max(0.0, min(1.0, age / dur))
+
+        # Smooth fade-in (0..0.14) and seamless fade-out onto the new dungeon floor (0.80..1.00)
+        if u < 0.14:
+            alpha_f = u / 0.14
+        elif u > 0.80:
+            alpha_f = max(0.0, (1.0 - u) / 0.20)
+        else:
+            alpha_f = 1.0
+        ov_alpha = max(0, min(255, int(round(255 * alpha_f))))
+        if ov_alpha <= 2:
+            return
+
+        # Render inside an Eye-of-the-Beholder viewport panel (keeping Hero Sheet & Chronicle Log visible!)
+        ov = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
+        ov.fill((8, 6, 10, ov_alpha))
+
+        # Gentle downward descending zoom (1.00 -> 1.15) & spiral depth pan into the torchlit abyss
+        zoom = 1.00 + 0.15 * u
+        base_w = max(64, int(round(viewport.width * 1.18)))
+        base_h = max(64, int(round(viewport.height * 1.18)))
+        art = self.assets.get_artwork("cutscene.stairs_spiral_descend", base_w, base_h)
+        if art is not None:
+            cur_w = max(viewport.width, int(round(viewport.width * zoom)))
+            cur_h = max(viewport.height, int(round(viewport.height * zoom)))
+            scaled = pygame.transform.smoothscale(art, (cur_w, cur_h))
+            # Subtle footstep bob & downward plunge into the spiral center
+            step_bob = int(round(abs(math.sin(u * math.pi * 4.0)) * 5.0))
+            pan_x = (viewport.width - cur_w) // 2 + int(round(math.sin(u * math.pi) * 8.0))
+            pan_y = (viewport.height - cur_h) // 2 - int(round(u * 14.0)) + step_bob
+            if ov_alpha < 255:
+                scaled = scaled.copy()
+                scaled.set_alpha(ov_alpha)
+            ov.blit(scaled, (pan_x, pan_y))
+
+        # Warm flickering amber torchlight wash + deep chiaroscuro edges
+        flicker = int(round((14.0 + 9.0 * math.sin(age * 17.0) + 5.0 * math.cos(age * 29.0)) * alpha_f))
+        if flicker > 0:
+            warm = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
+            warm.fill((215, 118, 36, max(0, min(42, flicker))))
+            ov.blit(warm, (0, 0))
+
+        # Crisp Eye-of-the-Beholder bottom title strip announcing target depth & biome
+        band_h = 84
+        band_rect = pygame.Rect(24, viewport.height - band_h - 18, viewport.width - 48, band_h)
+        draw_ornate_medieval_frame(
+            ov,
+            band_rect,
+            bg=(14, 11, 18),
+            alpha=max(0, min(238, int(round(238 * alpha_f)))),
+            border_gold=BORDER_GOLD,
+            rim=18,
+        )
+        depth_num = int(st.get("depth", 1))
+        floor_name = str(st.get("floor_name", "The Depths"))
+        t_str = f"DESCENDING TO DEPTH {depth_num}"
+        t_w = self.fonts.title.size(t_str)[0]
+        draw_text_shadow(ov, self.fonts.title, t_str, TEXT_GOLD, (band_rect.centerx - t_w // 2, band_rect.y + 12))
+        s_w = self.fonts.body.size(floor_name)[0]
+        draw_text_shadow(ov, self.fonts.body, floor_name, TEXT_BONE, (band_rect.centerx - s_w // 2, band_rect.y + 46))
+        hint = "[ENTER / Click to skip]"
+        h_surf = self.fonts.small.render(hint, True, TEXT_MUTED)
+        ov.blit(h_surf, (band_rect.right - h_surf.get_width() - 16, band_rect.bottom - h_surf.get_height() - 8))
+
+        # Outer medieval gold border around the descending viewport
+        pygame.draw.rect(ov, (*BORDER_GOLD, ov_alpha), (0, 0, viewport.width, viewport.height), 3)
+        self.screen.blit(ov, viewport.topleft)
 
     def _draw_end_screen(self, mouse_pos: tuple[int, int]) -> None:
         from sauengard.gfx.ui_theme import BLOOD_BRIGHT, BORDER_GOLD, TEXT_BONE, TEXT_GOLD, UIButton, draw_button, draw_ornate_medieval_frame
@@ -728,6 +829,11 @@ class SauengardApp:
             self.modals.cutscene_reached_bottom = True
 
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
+        if self._stairs_transition is not None:
+            self._stairs_transition = None
+            self.audio.stop_sfx("stairs_descend")
+            return
+
         # 0. When the full-screen Bestiary is open, only its own buttons are clickable
         if self.modals.bestiary_open:
             m_btn = self.modals.button_at(pos)
@@ -976,6 +1082,13 @@ class SauengardApp:
         mods = getattr(ev, "mod", 0)
         if ev.key == pygame.K_F11 or (ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and (mods & pygame.KMOD_ALT)):
             self.toggle_fullscreen()
+            return
+
+        # Allow skipping the Eye of the Beholder spiral staircase descent transition cleanly
+        if self._stairs_transition is not None:
+            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_ESCAPE):
+                self._stairs_transition = None
+                self.audio.stop_sfx("stairs_descend")
             return
 
         # Playtest Sandbox hotkey (F9 — ONLY active for playtest heroes!)

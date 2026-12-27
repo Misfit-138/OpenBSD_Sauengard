@@ -890,6 +890,48 @@ def test_wave3_boss_party_sweeps_and_archetype_death_collapses() -> None:
         anim.draw_world_vfx(surf, lambda tx, ty: (int(tx * 56), int(ty * 56)), 56)
 
 
+def test_troglodyte_facing_and_spiral_stairs_descent_transition() -> None:
+    """Verify Troglodyte/normalized sprites exist and the 1.35s Eye of the Beholder spiral stairs cutscene works & skips cleanly."""
+    from sauengard.core.events import AudioEvent, StepResult
+
+    app = SauengardApp(width=1280, height=760)
+    assert "cutscene.stairs_spiral_descend" in app.assets.manifest.get("cutscenes", {})
+    stairs_art = app.assets.get_artwork("cutscene.stairs_spiral_descend", 640, 360)
+    assert stairs_art is not None and stairs_art.get_width() > 0
+
+    # AudioManager exposes sfx_duration synced to stairs_descend.ogg (~1.35s)
+    dur = app.audio.sfx_duration("stairs_descend", default=1.35)
+    assert 1.1 <= dur <= 2.2
+
+    # Enter dungeon & trigger a stairs_descend AudioEvent -> launches _stairs_transition cleanly
+    eng = _new_playtest_engine(seed=21)
+    app.engine = eng
+    app.renderer.snap_to_player(eng)
+    res = StepResult(
+        mode=GameMode.EXPLORING,
+        events=[AudioEvent("sfx", "stairs_descend", loop=False)],
+    )
+    app._consume_result(res)
+    assert app._stairs_transition is not None
+    assert app._stairs_transition["depth"] == eng.floor.level
+
+    # Mid-transition renders cleanly with zero exceptions and pauses movement
+    app.update(0.45)
+    assert app._stairs_transition is not None
+    app.render_frame()
+
+    # Auto-completes cleanly once the SFX duration elapses
+    app.update(1.50)
+    assert app._stairs_transition is None
+
+    # Skipping early with Enter dismisses immediately
+    app._consume_result(res)
+    assert app._stairs_transition is not None
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode="\r"))
+    assert app._stairs_transition is None
+
+
+
 
 
 

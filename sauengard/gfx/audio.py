@@ -167,6 +167,37 @@ class AudioManager:
         snd.set_volume(self.sfx_volume)
         snd.play()
 
+    def sfx_duration(self, track_id: str, default: float = 1.35) -> float:
+        """Return exact duration in seconds of an SFX track (or default if mixer unavailable)."""
+        if not self._ready:
+            return default
+        snd = self._sfx_cache.get(track_id)
+        if snd is None:
+            path = self._resolve_track_path(track_id)
+            if not _is_valid_audio_file(path):
+                return default
+            try:
+                snd = pygame.mixer.Sound(str(path))
+                self._sfx_cache[track_id] = snd
+            except pygame.error:
+                return default
+        try:
+            length = float(snd.get_length())
+            return length if length > 0.05 else default
+        except pygame.error:
+            return default
+
+    def stop_sfx(self, track_id: str) -> None:
+        """Immediately stop any active playback of a cached SFX track (e.g. skipped stairs transition)."""
+        if not self._ready:
+            return
+        snd = self._sfx_cache.get(track_id)
+        if snd is not None:
+            try:
+                snd.stop()
+            except pygame.error:
+                pass
+
     def play_voice(self, voice_id: str) -> None:
         """Play an optional voice-acted line (.ogg, .wav, or .mp3) if present."""
         if not self._ready or self.muted or self._voice_channel is None:

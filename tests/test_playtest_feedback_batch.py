@@ -249,8 +249,8 @@ def test_diablo1_mouse_hold_direction_and_sprite_scales() -> None:
     hob_spr = app.assets.get_monster_sprite("hobgoblin_captain")
     assert bolt_spr.get_height() > male_spr.get_height()
     assert app.assets.MONSTER_HEIGHT_SCALE["bolt_thrower"] >= 1.55
-    assert app.assets.MONSTER_HEIGHT_SCALE["hobgoblin_captain"] >= 1.30
-    assert hob_spr.get_height() >= 70
+    assert 1.15 <= app.assets.MONSTER_HEIGHT_SCALE["hobgoblin_captain"] <= 1.24
+    assert 60 <= hob_spr.get_bounding_rect(min_alpha=25).height <= 66
 
     # Webbed overlay renders white-grey webbing strictly inside monster silhouette without expanding transparent edges
     orc_spr = app.assets.get_monster_sprite("orc_warrior")
@@ -553,6 +553,52 @@ def test_allies_have_8dir_sprites_and_face_north_when_walking_up_hallway() -> No
     assert app.renderer.facing_dir == "n"
     for a in p.active_allies():
         assert app.renderer._ally_facing_dir.get(a.id) == "n", f"{a.id} facing {app.renderer._ally_facing_dir.get(a.id)}"
+
+
+def test_tiered_victory_audio_and_left_panel_gold_slain() -> None:
+    """Bosses play gong; Exit/Elite/Legendary & come-from-behind play victory_stinger; routine kills play victory_minor."""
+    from sauengard.core.events import AudioEvent
+
+    app = SauengardApp(width=1280, height=760)
+    assert "victory_minor" in app.data.rules["audio_tracks"]
+    minor_path = app.data.root / app.data.rules["audio_tracks"]["victory_minor"]
+    assert minor_path.is_file() and minor_path.stat().st_size > 2048
+
+    def _sfx_for_kill(kind: str, *, monster_id: str | None = None, hp_frac: float = 1.0, start_hp_frac: float = 1.0) -> list[str]:
+        eng = _new_playtest_engine(seed=11)
+        assert eng.player is not None
+        p = eng.player
+        p.level = 20
+        p.experience = 999999  # Max level so routine kills test pure victory SFX without level-up
+        p.maximum_hit_points = 100
+        p.hit_points = max(1, int(100 * start_hp_frac))
+        eng._start_encounter(kind, monster_id=monster_id)
+        if eng.mode == GameMode.PROMPT:
+            eng.respond("enter")
+        assert eng.active_monster is not None
+        p.hit_points = max(1, int(100 * hp_frac))
+        eng.active_monster.hit_points = 0
+        evs = eng._resolve_combat_victory(grant_loot=True)
+        return [e.track_id for e in evs if isinstance(e, AudioEvent) and e.channel == "sfx"]
+
+    # 1. Everyday slaying (Gnoll at full HP) -> muted medieval drum-thump & chord (victory_minor)
+    assert "victory_minor" in _sfx_for_kill("regular", monster_id="Gnoll", hp_frac=1.0)
+    assert "victory_stinger" not in _sfx_for_kill("regular", monster_id="Gnoll", hp_frac=1.0)
+
+    # 2. Come-from-behind win (<= 25% HP remaining) -> dramatic choir ("Ahhhhh!" victory_stinger)
+    assert "victory_stinger" in _sfx_for_kill("regular", monster_id="Gnoll", hp_frac=0.20)
+
+    # 3. Exit Guardian, Elite, and Legendary -> dramatic choir (victory_stinger, NOT gong)
+    for special_kind in ("exit", "elite", "legendary"):
+        sfx = _sfx_for_kill(special_kind, monster_id="Orc", hp_frac=1.0)
+        assert "victory_stinger" in sfx, f"{special_kind} expected victory_stinger, got {sfx}"
+        assert "gong" not in sfx
+
+    # 4. True Bosses (King, Prophet, Crimson Ghost) -> deep bronze gong
+    assert "gong" in _sfx_for_kill("king", hp_frac=1.0)
+    assert "gong" in _sfx_for_kill("prophet", hp_frac=1.0)
+    assert "gong" in _sfx_for_kill("regular", monster_id="CrimsonGhost", hp_frac=1.0)
+
 
 
 

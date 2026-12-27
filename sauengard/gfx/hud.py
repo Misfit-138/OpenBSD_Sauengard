@@ -275,15 +275,7 @@ class GameHUD:
 
             brand_surf = draw_text_shadow(surface, self.fonts.heading, "SAUENGARD", TEXT_GOLD, (16, rect.y + 9))
             loc_x = 16 + brand_surf.get_width() + 14
-            loc_surf = draw_text_shadow(surface, self.fonts.body_bold, f"•   {loc}", TEXT_BONE, (loc_x, rect.y + 12))
-            title_right = loc_x + loc_surf.get_width()
-
-            # Right-aligned gold & kills summary positioned cleanly clear of utility buttons & title
-            stats_txt = f"Gold: {p.gold} GP   |   Foes Slain: {p.vanquished_foes}"
-            st_surf = self.fonts.small_bold.render(stats_txt, True, TEXT_GOLD)
-            stats_x = cursor_x - 16 - st_surf.get_width()
-            if stats_x > title_right + 16:
-                surface.blit(st_surf, (stats_x, rect.y + 13))
+            draw_text_shadow(surface, self.fonts.body_bold, f"•   {loc}", TEXT_BONE, (loc_x, rect.y + 12))
 
     def _draw_sidebar(self, surface: pygame.Surface, rect: pygame.Rect, engine: GameEngine) -> None:
         draw_stone_panel(surface, rect, bg=PANEL_DARK, border=BORDER_IRON, ornate=True)
@@ -335,7 +327,23 @@ class GameHUD:
             label=f"Quantum Units   {p.quantum_units} / {p.maximum_quantum_units}",
             font=self.fonts.small_bold,
         )
-        y += 28
+        y += 27
+
+        # Gold Pieces & Foes Slain 2-Card Summary Row (lives cleanly in the left Hero Sheet!)
+        summary_h = 22
+        sum_half = (w - 6) // 2
+        gold_r = pygame.Rect(x, y, sum_half, summary_h)
+        slain_r = pygame.Rect(x + sum_half + 6, y, w - sum_half - 6, summary_h)
+        for card_r, lbl, val_str, val_col, bdr in (
+            (gold_r, "GOLD", f"{p.gold:,} GP", TEXT_GOLD, (76, 62, 42)),
+            (slain_r, "FOES SLAIN", f"{p.vanquished_foes}", TEXT_BONE, (66, 44, 48)),
+        ):
+            pygame.draw.rect(surface, PANEL_INNER, card_r, border_radius=3)
+            pygame.draw.rect(surface, bdr, card_r, 1, border_radius=3)
+            surface.blit(self.fonts.micro.render(lbl, True, TEXT_MUTED), (card_r.x + 7, card_r.y + 4))
+            vs = self.fonts.micro.render(val_str, True, val_col)
+            surface.blit(vs, (card_r.right - vs.get_width() - 7, card_r.y + 4))
+        y += summary_h + 6
 
         # Clean 2x3 Stat Card Grid
         stat_pairs = (

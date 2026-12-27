@@ -612,7 +612,7 @@ class AssetManager:
         "diamond_king_patrician": 1.38,
         "diamond_king_initiate": 1.34,
         "corpsegrinder": 1.32,
-        "hobgoblin_captain": 1.32,
+        "hobgoblin_captain": 1.19,
         "wyvern": 1.32,
         "zombie_ogre": 1.32,
         "specter_king": 1.30,

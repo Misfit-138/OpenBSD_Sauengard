@@ -121,6 +121,7 @@ class GameEngine:
         self.active_guardian_pos: tuple[int, int] | None = None
         self.active_guardian_bonus_chest: bool = False
         self.last_combat_tile: tuple[int, int] | None = None
+        self._combat_start_hp: int = 0
 
         # Non-blocking prompt & cutscene queues
         self.current_prompt: PendingPrompt | None = None
@@ -1739,6 +1740,7 @@ class GameEngine:
         self.active_guardian_pos = None
         self.active_guardian_bonus_chest = bonus_chest
         self.last_combat_tile = m_pos if m_pos != (p.x, p.y) else self._pick_combat_tile(None)
+        self._combat_start_hp = p.hit_points
         self.last_combat_summary.clear()
 
         ambush_line = f"The pursuing {m.display_name} catches up to you out of the darkness!"
@@ -3494,6 +3496,7 @@ class GameEngine:
         self.active_guardian_pos = guardian_pos
         self.active_guardian_bonus_chest = bonus_chest
         self.last_combat_tile = self._pick_combat_tile(guardian_pos)
+        self._combat_start_hp = p.hit_points
         self.last_combat_summary.clear()
 
         # Pre-combat OSR reaction checks (friendly gift or pickpocket escape)
@@ -3733,6 +3736,9 @@ class GameEngine:
 
         # Clear encounter state & capture victory metadata for the segmented Victory pause
         was_boss = m.is_boss
+        boss_kind = (m.boss_kind or "").lower()
+        slain_id = m.id
+        slain_level = m.level
         slain_name = m.display_name
         slain_ref = m.named_ref
         xp_award = m.experience_award
@@ -3763,16 +3769,33 @@ class GameEngine:
             if not lg.text.startswith("Looted ") and not lg.text.startswith("Gained ")
         ]
 
-        # Play distinct victory stinger (or gong for bosses, or level_up chime on level gain!)
-        if was_boss:
+        # 3-Tier Victory Audio:
+        # 1. Deep bronze gong for true bosses (Kings, Prophets, Crimson Ghost, Queen)
+        # 2. Dramatic choir ("Ahhhhh!" — victory_stinger) saved for Exit Guardians, Elites, Legendaries,
+        #    come-from-behind survivals (<=25% HP or >=50% HP lost), and over-leveled tough foes
+        # 3. Muted medieval drum-thump & chord (victory_minor) for everyday dungeon slayings
+        is_choir_tier = boss_kind in ("exit", "elite", "legendary")
+        is_true_boss = (was_boss and not is_choir_tier) or (slain_id == "CrimsonGhost")
+        max_hp = max(1, p.maximum_hit_points)
+        hp_lost = max(0, self._combat_start_hp - p.hit_points)
+        is_come_from_behind = (p.hit_points / float(max_hp) <= 0.25) or (hp_lost >= max(1, int(max_hp * 0.50)))
+        is_tough_foe = (slain_level >= p.level + 2)
+
+        if is_true_boss:
             events.append(AudioEvent("sfx", "gong", loop=False))
             if level_up_lines:
                 events.append(AudioEvent("sfx", "level_up", loop=False))
             events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
+        elif is_choir_tier or is_come_from_behind or is_tough_foe:
+            events.append(AudioEvent("sfx", "victory_stinger", loop=False))
+            if level_up_lines:
+                events.append(AudioEvent("sfx", "level_up", loop=False))
+            if was_boss:
+                events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
         elif level_up_lines:
             events.append(AudioEvent("sfx", "level_up", loop=False))
         else:
-            events.append(AudioEvent("sfx", "victory_stinger", loop=False))
+            events.append(AudioEvent("sfx", "victory_minor", loop=False))
 
         # Segmented Turn-Based Pacing: show a clean Victory pause BEFORE spoils/level-up/landmarks pop up!
         summary_lines = [

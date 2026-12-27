@@ -920,7 +920,7 @@ def classify_monster_attack_anim(phrase: str, *, is_quantum: bool = False) -> st
         "lightning" in p and "lightning speed" not in p
     ):
         return "mon_lightning"
-    if re.search(r"\b(?:phase-?shift\w*|drain\w*|spectral|ghostly|cold,\s*dreadful|dark energies|nightmarish|wither\w*|soul)\b", p):
+    if re.search(r"\b(?:phase-?shift\w*|drain\w*|spectral|ghostly|immaterial|wicked energies|cold,\s*dreadful|dark energies|nightmarish|wither\w*|soul)\b", p):
         return "mon_spectral"
     if is_quantum or re.search(r"\b(?:quantum|maelstrom)\b", p):
         return "mon_quantum"

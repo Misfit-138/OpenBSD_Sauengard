@@ -1149,7 +1149,24 @@ class DungeonRenderer:
         )
         pose_dx = pose_dy = 0
         if combat_pose:
-            tok, pose_dx, pose_dy = apply_monster_combat_pose(tok, combat_pose, flip_x=flip_x)
+            atk_phase = (
+                "windup"
+                if combat_pose in ("windup", "slam_up", "breath_rear", "cast_windup")
+                else ("strike" if combat_pose in ("lunge", "bite", "tail_whip", "slam_down", "breath_blast", "cast_arcane") else "")
+            )
+            atk_tok = (
+                self.assets.get_monster_attack_sprite(monster_or_key, atk_phase, flip_x=flip_x)
+                if (atk_phase and hasattr(self.assets, "get_monster_attack_sprite"))
+                else None
+            )
+            if atk_tok is not None:
+                # True multi-frame attack pose! Keep arcane glow on spell casts without artificial whole-body tilt
+                if combat_pose in ("cast_windup", "cast_arcane"):
+                    tok, pose_dx, pose_dy = apply_monster_combat_pose(atk_tok, combat_pose, flip_x=flip_x)
+                else:
+                    tok = atk_tok
+            else:
+                tok, pose_dx, pose_dy = apply_monster_combat_pose(tok, combat_pose, flip_x=flip_x)
         is_webbed = bool(getattr(monster_or_key, "webbed_turns", 0) > 0)
         if is_webbed:
             tok = self._apply_webbed_overlay(tok)

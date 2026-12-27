@@ -723,6 +723,69 @@ class AssetManager:
         self._surface_cache[cache_key] = animated
         return animated
 
+    def get_monster_attack_sprite(
+        self,
+        monster_or_key: Any,
+        phase: str,
+        *,
+        size: int | None = None,
+        flip_x: bool = False,
+    ) -> pygame.Surface | None:
+        """Return a dedicated multi-frame monster attack sprite (`windup` or `strike`) if registered in manifest.
+
+        Scales the attack PNG by the exact same pixel-per-unit ratio as the monster's base idle sprite so
+        the body never shrinks when a sword, greatsword, or staff is raised high overhead.
+        """
+        ph_tag = (phase or "").strip().lower()
+        if ph_tag not in ("windup", "strike"):
+            return None
+
+        target = int(size or self.tile_size)
+        mid_hint = ""
+        if isinstance(monster_or_key, str):
+            if monster_or_key in self.manifest.get("monsters", {}) or monster_or_key in self.manifest.get("entities", {}):
+                mkey = monster_or_key
+            else:
+                mid_hint = monster_or_key
+                mkey = pick_monster_sprite_key(monster_or_key)
+        else:
+            mid = getattr(monster_or_key, "id", "")
+            mid_hint = str(mid or "")
+            mname = getattr(monster_or_key, "name", "")
+            is_boss = bool(getattr(monster_or_key, "is_boss", False))
+            boss_kind = str(getattr(monster_or_key, "boss_kind", "") or "")
+            mkey = pick_monster_sprite_key(mid, mname, is_boss=is_boss, boss_kind=boss_kind)
+
+        atk_map = self.manifest.get("monster_attacks", {})
+        rel = atk_map.get(f"{mkey}.{ph_tag}")
+        if not rel:
+            return None
+
+        h_scale = self.MONSTER_ID_HEIGHT_SCALE.get(mid_hint, self.MONSTER_HEIGHT_SCALE.get(mkey, 1.0))
+        scale_tag = int(round(h_scale * 100))
+        cache_key = f"monster_atk:{mkey}:{ph_tag}:s{scale_tag}:{target}:{int(flip_x)}"
+        if cache_key in self._surface_cache:
+            return self._surface_cache[cache_key]
+
+        atk_png = self._try_load_png(rel)
+        if atk_png is None:
+            return None
+
+        # Anchor scale to the base idle PNG height so raised weapons extend naturally above the head!
+        base_rel = self.manifest.get("monsters", {}).get(mkey) or self.manifest.get("entities", {}).get(mkey)
+        base_png = self._try_load_png(base_rel) if base_rel else None
+        base_h = base_png.get_height() if base_png is not None else atk_png.get_height()
+        px_scale = (target * h_scale) / max(1.0, float(base_h))
+
+        aw, ah = atk_png.get_size()
+        out_w = max(1, int(round(aw * px_scale)))
+        out_h = max(1, int(round(ah * px_scale)))
+        surf = pygame.transform.smoothscale(atk_png, (out_w, out_h))
+        if flip_x:
+            surf = pygame.transform.flip(surf, True, False)
+        self._surface_cache[cache_key] = surf
+        return surf
+
 
 def pick_monster_sprite_key(
     monster_id: str,

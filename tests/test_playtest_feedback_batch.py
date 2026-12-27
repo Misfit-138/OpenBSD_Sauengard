@@ -736,7 +736,7 @@ def test_wave2_monster_ranged_breath_quantum_and_status_animations() -> None:
         elif eff == "mon_ranged":
             assert p_early == "windup"
         else:
-            assert p_early == "cast_arcane"
+            assert p_early == "cast_windup"
 
         anim.update(0.22)
         p_peak, _, _ = anim.monster_pose_and_offset()
@@ -769,11 +769,43 @@ def test_wave2_monster_ranged_breath_quantum_and_status_animations() -> None:
     assert any(b.kind == "monster_attack" and b.effect_id == "mon_claw" for b in anim_para.beats)
     assert any(b.kind == "monster_attack" and b.effect_id == "mon_paralyze" for b in anim_para.beats)
 
-    # 5. All 3 new Wave-2 poses transform sprites cleanly with zero exceptions
+    # 5. All new Wave-2 poses transform sprites cleanly with zero exceptions
     dragon = app.assets.get_monster_sprite("AdultRedDragon", flip_x=True)
-    for pose_name in ("cast_arcane", "breath_rear", "breath_blast"):
+    for pose_name in ("cast_windup", "cast_arcane", "breath_rear", "breath_blast"):
         posed, _, _ = apply_monster_combat_pose(dragon, pose_name, flip_x=True)
         assert posed.get_width() > 0 and posed.get_height() > 0
+
+
+def test_option_c_multiframe_boss_swings_and_specter_king_fixes() -> None:
+    """Option C: True multi-frame Windup/Strike sprites for marquee bosses & Skeleton + SpecterKing spectral phrases."""
+    from sauengard.core.combat import classify_monster_attack_anim
+
+    app = SauengardApp(width=1280, height=760)
+
+    # SpecterKing's immaterial hand & wicked energies classify cleanly as mon_spectral (never mon_slash)
+    assert classify_monster_attack_anim("He places a cold, yet immaterial hand upon you for just a moment..") == "mon_spectral"
+    assert classify_monster_attack_anim("He silently raises his hands, releasing dreadfully wicked energies!!") == "mon_spectral"
+
+    # All 6 multi-frame characters load distinct Idle, Windup, and Strike sprites with height >= base height (no body shrink)
+    for mid in ("SkeletonKing", "SpecterKing", "MorbidKing", "CrimsonGhost", "WickedQueenJannbrielle", "Skeleton"):
+        idle = app.assets.get_monster_sprite(mid, flip_x=True)
+        wind = app.assets.get_monster_attack_sprite(mid, "windup", flip_x=True)
+        strike = app.assets.get_monster_attack_sprite(mid, "strike", flip_x=True)
+        assert wind is not None and strike is not None, f"Missing multi-frame attack sprites for {mid}"
+        assert wind.get_height() >= idle.get_height()
+        assert strike.get_height() >= idle.get_height()
+        assert pygame.image.tobytes(idle, "RGBA") != pygame.image.tobytes(wind, "RGBA")
+        assert pygame.image.tobytes(wind, "RGBA") != pygame.image.tobytes(strike, "RGBA")
+
+    # Single-frame monsters cleanly return None from get_monster_attack_sprite and fall back to pose + Option A blade VFX
+    assert app.assets.get_monster_attack_sprite("Gnoll", "windup", flip_x=True) is None
+
+    # Renderer draws both multi-frame boss poses and single-frame fallback poses with zero errors
+    surf = pygame.Surface((240, 200), pygame.SRCALPHA)
+    for mid in ("SkeletonKing", "SpecterKing", "Orc"):
+        for pose in ("", "windup", "lunge", "cast_windup", "cast_arcane"):
+            app.renderer._draw_monster_token(surf, 80, 90, mid, flip_x=True, in_combat=True, combat_pose=pose)
+
 
 
 

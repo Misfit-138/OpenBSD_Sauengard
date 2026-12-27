@@ -337,11 +337,11 @@ class CombatAnimManager:
 
                 beat_delay = max(0.0, max(player_beat_dur, ally_delay) + 0.06) if (saw_player_action or ally_delay > 0.0) else 0.0
                 if mon_anim in ("mon_breath_fire", "mon_breath_frost", "mon_breath_acid", "mon_quantum", "mon_spectral", "mon_poison", "mon_necrotic"):
-                    mon_dur = 0.50
-                elif mon_anim in ("mon_lightning", "mon_ranged", "mon_slam", "mon_tail"):
-                    mon_dur = 0.42
+                    mon_dur = 0.52
+                elif mon_anim in ("mon_lightning", "mon_ranged", "mon_slam", "mon_tail", "mon_chop"):
+                    mon_dur = 0.46
                 else:
-                    mon_dur = 0.35
+                    mon_dur = 0.42
 
                 # Always animate the monster's windup, lunge/breath/cast, and bespoke VFX (even on blocks/resists!)
                 if mon_anim in _MONSTER_ALL_FAMILIES:
@@ -568,8 +568,10 @@ class CombatAnimManager:
                 return ("", 0, 0)
 
             if eff in ("mon_lightning", "mon_quantum", "mon_spectral", "mon_poison", "mon_necrotic", "mon_paralyze"):
-                if p < 0.78:
-                    lift = int(round(-math.sin((p / 0.78) * math.pi) * 4.0))
+                if p < 0.28:
+                    return ("cast_windup", 0, -2)
+                if p < 0.80:
+                    lift = int(round(-math.sin(((p - 0.28) / 0.52) * math.pi) * 4.0))
                     return ("cast_arcane", 0, lift)
                 return ("", 0, 0)
 
@@ -675,16 +677,20 @@ class CombatAnimManager:
             self._draw_monster_wave2_vfx(surface, b, p0, p1, ts=ts)
             return
 
-        if p < 0.24 or p > 0.90:
+        if p < 0.20 or p > 0.92:
             return
-        u = (p - 0.24) / 0.66  # 0..1 across active monster strike
+        u = (p - 0.20) / 0.72  # 0..1 across active monster strike
         is_miss = (b.outcome == "miss")
         is_crit = (b.outcome == "crit")
         fade = math.sin(u * math.pi)
+        # Lift upper-body melee strikes to torso/weapon height (keep mon_slam grounded on the floor)
+        if eff != "mon_slam":
+            p0 = (p0[0], p0[1] - int(round(ts * 0.48)))
+            p1 = (p1[0], p1[1] - int(round(ts * 0.44)))
         ang = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
 
-        ov = pygame.Surface((156, 156), pygame.SRCALPHA)
-        cx, cy = 78, 78
+        ov = pygame.Surface((164, 164), pygame.SRCALPHA)
+        cx, cy = 82, 82
 
         if eff == "mon_claw":
             # 3 jagged parallel diagonal claw-rake gashes tearing across the target!
@@ -814,51 +820,108 @@ class CombatAnimManager:
             return
 
         if eff == "mon_thrust":
-            # Razor-sharp piercing steel spear/dagger thrust line + puncture ring!
-            alpha = int(round((125 if is_miss else (248 if is_crit else 225)) * fade))
-            steel = (178, 184, 195) if is_miss else ((255, 224, 138) if is_crit else (238, 225, 210))
-            edge = (130, 136, 148) if is_miss else (220, 58, 52)
-            mid_x = int(round(p0[0] * 0.25 + p1[0] * 0.75))
-            mid_y = int(round(p0[1] * 0.25 + p1[1] * 0.75))
-            len_f = 14.0 + min(1.0, u * 1.45) * 34.0
-            sx_t = cx - math.cos(ang) * 22.0
-            sy_t = cy - math.sin(ang) * 22.0
+            # Razor-sharp piercing steel spear/dagger lunge with visible forged spearhead + puncture burst!
+            alpha = int(round((140 if is_miss else (255 if is_crit else 240)) * fade))
+            steel = (188, 196, 210) if is_miss else ((255, 232, 152) if is_crit else (242, 234, 224))
+            edge = (130, 138, 154) if is_miss else (228, 62, 54)
+            mid_x = int(round(p0[0] * 0.30 + p1[0] * 0.70))
+            mid_y = int(round(p0[1] * 0.30 + p1[1] * 0.70))
+            perp = ang + math.pi * 0.5
+            len_f = 16.0 + min(1.0, u * 1.45) * 40.0
+            sx_t = cx - math.cos(ang) * 24.0
+            sy_t = cy - math.sin(ang) * 24.0
             ex_t = sx_t + math.cos(ang) * len_f
             ey_t = sy_t + math.sin(ang) * len_f
-            pygame.draw.line(ov, (*edge, max(0, int(alpha * 0.7))), (sx_t, sy_t), (ex_t, ey_t), 6 if is_crit else 5)
-            pygame.draw.line(ov, (*steel, alpha), (sx_t, sy_t), (ex_t, ey_t), 2)
-            if not is_miss and u >= 0.30:
-                pu = (u - 0.30) / 0.70
-                pygame.draw.circle(ov, (*steel, int(220 * (1.0 - pu))), (int(ex_t), int(ey_t)), int(6 + pu * 14), 2)
+            pygame.draw.line(ov, (*edge, max(0, int(alpha * 0.72))), (sx_t, sy_t), (ex_t, ey_t), 7 if is_crit else 6)
+            pygame.draw.line(ov, (112, 86, 62, alpha), (sx_t, sy_t), (ex_t - math.cos(ang) * 12.0, ey_t - math.sin(ang) * 12.0), 3)
+            tip_pt = (ex_t + math.cos(ang) * 7.0, ey_t + math.sin(ang) * 7.0)
+            base_c = (ex_t - math.cos(ang) * 10.0, ey_t - math.sin(ang) * 10.0)
+            wing_l = (base_c[0] + math.cos(perp) * 5.5, base_c[1] + math.sin(perp) * 5.5)
+            wing_r = (base_c[0] - math.cos(perp) * 5.5, base_c[1] - math.sin(perp) * 5.5)
+            pygame.draw.polygon(ov, (*steel, alpha), [tip_pt, wing_l, wing_r])
+            pygame.draw.line(ov, (255, 255, 255, alpha), base_c, tip_pt, 2)
+            if not is_miss and u >= 0.28:
+                pu = (u - 0.28) / 0.72
+                pygame.draw.circle(ov, (*steel, int(230 * (1.0 - pu))), (int(ex_t), int(ey_t)), int(7 + pu * 16), 2)
             surface.blit(ov, (mid_x - cx, mid_y - cy))
             return
 
-        # Default monster melee weapon (`mon_slash` & `mon_chop`): dark-iron crimson crescent sweep!
+        # Monster melee weapons (`mon_slash` & `mon_chop`): bold sweeping steel-and-crimson arc + animated blade/axe!
         is_chop = (eff == "mon_chop")
-        alpha = int(round((120 if is_miss else (248 if is_crit else 220)) * fade))
-        trail_col = (176, 184, 196) if is_miss else ((255, 222, 132) if is_crit else (236, 206, 196))
-        glow_col = (132, 140, 155) if is_miss else ((248, 86, 58) if is_crit else (196, 48, 52))
-        mid_x = int(round(p0[0] * 0.35 + p1[0] * 0.65))
-        mid_y = int(round(p0[1] * 0.35 + p1[1] * 0.65))
-        rad = (38.0 if is_chop else 34.0) * (1.15 if is_crit else 1.0)
-        sweep = 1.95 if is_chop else 1.60
-        start_a = ang - sweep * 0.55
-        cur_a = start_a + sweep * min(1.0, u * 1.25)
-        tail_a = max(start_a, cur_a - sweep * 0.65)
+        alpha = int(round((140 if is_miss else (255 if is_crit else 242)) * fade))
+        trail_col = (184, 192, 206) if is_miss else ((255, 232, 148) if is_crit else (248, 226, 214))
+        glow_col = (132, 140, 155) if is_miss else ((252, 92, 58) if is_crit else (214, 52, 56))
+        mid_x = int(round(p0[0] * 0.38 + p1[0] * 0.62))
+        mid_y = int(round(p0[1] * 0.38 + p1[1] * 0.62))
+        rad = (38.0 if is_chop else 34.0) * (1.12 if is_crit else 1.0)
+        sweep = 2.05 if is_chop else 1.78
+        start_a = ang - sweep * 0.56
+        cur_a = start_a + sweep * min(1.0, u * 1.28)
+        tail_a = max(start_a, cur_a - sweep * 0.66)
         pts_outer = []
         pts_inner = []
-        for i in range(13):
-            t = i / 12.0
+        for i in range(15):
+            t = i / 14.0
             a = tail_a + (cur_a - tail_a) * t
-            rx = rad * (0.85 if is_chop else 1.05)
-            ry = rad * (1.15 if is_chop else 0.85)
-            thick = (3.5 + 8.0 * t) * (1.2 if is_crit else 1.0)
+            rx = rad * (0.90 if is_chop else 1.05)
+            ry = rad * (1.12 if is_chop else 0.88)
+            thick = (4.5 + 10.5 * t) * (1.18 if is_crit else 1.0)
             pts_outer.append((cx + math.cos(a) * rx, cy + math.sin(a) * ry))
             pts_inner.append((cx + math.cos(a) * max(4.0, rx - thick), cy + math.sin(a) * max(4.0, ry - thick)))
         poly = pts_outer + list(reversed(pts_inner))
         if len(poly) >= 3:
-            pygame.draw.polygon(ov, (*glow_col, max(0, int(alpha * 0.52))), poly)
-            pygame.draw.lines(ov, (*trail_col, alpha), False, pts_outer, 3 if is_crit else 2)
+            pygame.draw.polygon(ov, (*glow_col, max(0, int(alpha * 0.58))), poly)
+            pygame.draw.lines(ov, (*trail_col, alpha), False, pts_outer, 4 if is_crit else 3)
+
+        # Animated gleaming steel sword edge / heavy battleaxe head slicing along the leading arc!
+        lead_a = cur_a
+        rx_l = rad * (0.90 if is_chop else 1.05)
+        ry_l = rad * (1.12 if is_chop else 0.88)
+        tip_x = cx + math.cos(lead_a) * (rx_l + 2.0)
+        tip_y = cy + math.sin(lead_a) * (ry_l + 2.0)
+        hilt_x = cx + math.cos(lead_a) * max(4.0, rx_l - 23.0)
+        hilt_y = cy + math.sin(lead_a) * max(4.0, ry_l - 23.0)
+        b_ang = math.atan2(tip_y - hilt_y, tip_x - hilt_x)
+        b_perp = b_ang + math.pi * 0.5
+        if is_chop:
+            pygame.draw.line(ov, (108, 82, 56, alpha), (hilt_x, hilt_y), (tip_x, tip_y), 3)
+            head_c = (hilt_x + math.cos(b_ang) * 18.0, hilt_y + math.sin(b_ang) * 18.0)
+            axe_poly = [
+                (head_c[0] - math.cos(b_ang) * 3.0, head_c[1] - math.sin(b_ang) * 3.0),
+                (head_c[0] + math.cos(b_ang) * 6.5 + math.cos(b_perp) * 9.5, head_c[1] + math.sin(b_ang) * 6.5 + math.sin(b_perp) * 9.5),
+                (head_c[0] + math.cos(b_ang) * 1.5 + math.cos(b_perp) * 12.0, head_c[1] + math.sin(b_ang) * 1.5 + math.sin(b_perp) * 12.0),
+                (head_c[0] - math.cos(b_ang) * 5.5 + math.cos(b_perp) * 8.0, head_c[1] - math.sin(b_ang) * 5.5 + math.sin(b_perp) * 8.0),
+            ]
+            pygame.draw.polygon(ov, (196, 204, 216, alpha), axe_poly)
+            pygame.draw.polygon(ov, (255, 245, 232, alpha), axe_poly, 2)
+        else:
+            blade_poly = [
+                (hilt_x + math.cos(b_perp) * 2.5, hilt_y + math.sin(b_perp) * 2.5),
+                (tip_x, tip_y),
+                (hilt_x - math.cos(b_perp) * 2.5, hilt_y - math.sin(b_perp) * 2.5),
+            ]
+            pygame.draw.polygon(ov, (214, 224, 236, int(alpha * 0.90)), blade_poly)
+            pygame.draw.line(ov, (255, 255, 255, alpha), (hilt_x, hilt_y), (tip_x, tip_y), 2)
+            cg_a = (hilt_x + math.cos(b_perp) * 5.5, hilt_y + math.sin(b_perp) * 5.5)
+            cg_b = (hilt_x - math.cos(b_perp) * 5.5, hilt_y - math.sin(b_perp) * 5.5)
+            pygame.draw.line(ov, (152, 134, 108, alpha), cg_a, cg_b, 2)
+
+        if not is_miss and 0.22 <= u <= 0.80:
+            su = (u - 0.22) / 0.58
+            sp_alpha = int(round(240 * (1.0 - su)))
+            sp_count = 9 if is_crit else 6
+            for k in range(sp_count):
+                sa = ang + (k / sp_count) * math.tau + 0.25
+                d1 = 7 + su * 9
+                d2 = 14 + su * (24 if is_crit else 17)
+                pygame.draw.line(
+                    ov,
+                    (*trail_col, sp_alpha),
+                    (cx + int(math.cos(sa) * d1), cy + int(math.sin(sa) * d1)),
+                    (cx + int(math.cos(sa) * d2), cy + int(math.sin(sa) * d2)),
+                    2,
+                )
+
         surface.blit(ov, (mid_x - cx, mid_y - cy))
 
     def _draw_monster_wave2_vfx(
@@ -1232,7 +1295,7 @@ class CombatAnimManager:
         peak = 65 if b.effect_id in _MONSTER_ALL_FAMILIES else 135
         alpha = int(round(peak * math.sin(u * math.pi)))
         pygame.draw.circle(ov, (*b.color, alpha), (cx, cy), int(18 + u * 14), 2 if peak < 100 else 3)
-        y_lift = 18 if b.effect_id in _MONSTER_WAVE2_FAMILIES else 0
+        y_lift = 18 if b.effect_id in _MONSTER_ALL_FAMILIES else 0
         surface.blit(ov, (p_pos[0] - cx, p_pos[1] - cy - y_lift))
 
     # -----------------------------------------------------------------------

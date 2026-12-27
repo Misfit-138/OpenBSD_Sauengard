@@ -257,17 +257,17 @@ def apply_monster_combat_pose(
         rot = pygame.transform.rotozoom(squashed, -6.0 * sign, 1.0)
         return rot, int(round(3.0 * sign)), 3
 
-    if pose == "cast_arcane":
+    if pose in ("cast_windup", "cast_arcane"):
         # Arcane / quantum / status channeling: subtle levitation lift + eerie violet-cyan silhouette aura
         out = pygame.Surface((w + 8, h + 8), pygame.SRCALPHA)
         halo = surf.copy()
         halo.fill((0, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
         halo.fill((175, 115, 255, 0), special_flags=pygame.BLEND_RGBA_ADD)
-        halo.set_alpha(95)
+        halo.set_alpha(75 if pose == "cast_windup" else 98)
         for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
             out.blit(halo, (4 + ox, 4 + oy))
         out.blit(surf, (4, 4))
-        return out, 0, -4
+        return out, int(round(-2.0 * sign)) if pose == "cast_windup" else 0, -2 if pose == "cast_windup" else -4
 
     if pose == "breath_rear":
         # Dragon / elemental beast rearing up & drawing breath back before unleashing cone

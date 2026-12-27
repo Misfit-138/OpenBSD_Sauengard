@@ -1,5 +1,5 @@
 {
-  "_notes": "Extensible asset manifest for Sauengard. Drop PNG tiles, sprites, portraits, or cutscenes into assets/ and update paths here — zero rendering code changes required. Missing files cleanly fall back to procedural grimdark 2.5D art.",
+  "_notes": "Extensible asset manifest for Sauengard. Drop PNG tiles, sprites, portraits, or cutscenes into assets/ and update paths here \u2014 zero rendering code changes required. Missing files cleanly fall back to procedural grimdark 2.5D art.",
   "tile_size": 56,
   "wall_height": 22,
   "tiles": {
@@ -144,5 +144,19 @@
     "blacksmith": "assets/backdrops/blacksmith.png",
     "chemist": "assets/backdrops/chemist.png"
   },
-  "voice_dir": "assets/voice"
+  "voice_dir": "assets/voice",
+  "monster_attacks": {
+    "skeleton.windup": "assets/sprites/monsters/skeleton_atk_windup.png",
+    "skeleton.strike": "assets/sprites/monsters/skeleton_atk_strike.png",
+    "skeleton_king.windup": "assets/sprites/monsters/skeleton_king_atk_windup.png",
+    "skeleton_king.strike": "assets/sprites/monsters/skeleton_king_atk_strike.png",
+    "specter_king.windup": "assets/sprites/monsters/specter_king_atk_windup.png",
+    "specter_king.strike": "assets/sprites/monsters/specter_king_atk_strike.png",
+    "morbid_king.windup": "assets/sprites/monsters/morbid_king_atk_windup.png",
+    "morbid_king.strike": "assets/sprites/monsters/morbid_king_atk_strike.png",
+    "crimson_ghost.windup": "assets/sprites/monsters/crimson_ghost_atk_windup.png",
+    "crimson_ghost.strike": "assets/sprites/monsters/crimson_ghost_atk_strike.png",
+    "queen_jannbrielle.windup": "assets/sprites/monsters/queen_jannbrielle_atk_windup.png",
+    "queen_jannbrielle.strike": "assets/sprites/monsters/queen_jannbrielle_atk_strike.png"
+  }
 }

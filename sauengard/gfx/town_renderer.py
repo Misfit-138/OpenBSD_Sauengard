@@ -971,7 +971,7 @@ class TownRenderer:
         self._critter_rects = []
         self._ally_rects = []
         self._portal_rect = None
-        nameplate_queue: list[tuple[int, int, str, str, tuple[int, int, int], bool]] = []
+        nameplate_queue: list[tuple[int, int, str, str, tuple[int, int, int], bool, str | None]] = []
         speaker_anchors: dict[str, tuple[int, int, int, int]] = {}  # bark_key -> (mouth_x, mouth_y, head_top_y, facing_sign)
 
         for _, _, kind, obj in draw_queue:
@@ -1118,6 +1118,7 @@ class TownRenderer:
                         b.subtitle if is_hov else "",
                         b.accent_rgb,
                         is_hov,
+                        None,
                     ))
 
             elif kind == "prop":
@@ -1186,6 +1187,7 @@ class TownRenderer:
                     "Walk through or click to return to the dungeon" if is_hov else "",
                     (118, 214, 255),
                     is_hov,
+                    None,
                 ))
 
             elif kind == "npc":
@@ -1237,6 +1239,7 @@ class TownRenderer:
                         npc.title,
                         npc.accent_rgb,
                         True,
+                        npc.id,
                     ))
 
             elif kind == "critter":
@@ -1337,6 +1340,7 @@ class TownRenderer:
                         cr.subtitle,
                         (212, 182, 118),
                         True,
+                        f"critter:{cr.id}",
                     ))
 
             elif kind == "ally":
@@ -1372,6 +1376,7 @@ class TownRenderer:
                         spot.subtitle if spot is not None else f"Lv {ally.level} Companion",
                         spot.accent_rgb if spot is not None else BORDER_GOLD,
                         True,
+                        f"ally:{ally.id}",
                     ))
 
             elif kind == "player":
@@ -1417,12 +1422,14 @@ class TownRenderer:
             pygame.draw.circle(snow_surf, scol, (fx, fy), rad)
         surface.blit(snow_surf, viewport.topleft)
 
-        # 7. Crisp landmark nameplates (subtle persistent tags first, hovered tags on top)
-        for cx_n, ty_n, ttl, sub, acc, prom in sorted(nameplate_queue, key=lambda n: int(n[5])):
-            self._draw_nameplate(surface, viewport, cx_n, ty_n, ttl, sub, accent=acc, prominent=prom)
+        # 7a. Subtle persistent building/portal tags first (behind speech bubbles)
+        for cx_n, ty_n, ttl, sub, acc, prom, _bkey in nameplate_queue:
+            if not prom:
+                self._draw_nameplate(surface, viewport, cx_n, ty_n, ttl, sub, accent=acc, prominent=False)
 
-        # 8. Quiet Tristram-style proximal speech bubbles with spiked tails aimed at each speaker's mouth
+        # 7b. Quiet Tristram-style proximal speech bubbles with spiked tails aimed at each speaker's mouth
         from sauengard.core.events import GameMode
+        active_bark_rects: dict[str, pygame.Rect] = {}
         if engine.mode == GameMode.TOWN:
             for bkey, bdata in self._active_barks.items():
                 age = float(bdata["age"])
@@ -1443,7 +1450,7 @@ class TownRenderer:
                     head_top_y = bsy - 12
                     mouth_y = bsy + 2
                     facing_sign = 1
-                self._draw_overhead_bark(
+                brect = self._draw_overhead_bark(
                     surface,
                     viewport,
                     mouth_x,
@@ -1454,6 +1461,21 @@ class TownRenderer:
                     accent=tuple(bdata.get("accent", BORDER_GOLD)),  # type: ignore[arg-type]
                     alpha_scale=fade,
                 )
+                active_bark_rects[bkey] = brect
+
+        # 8. Hovered/prominent identification tags ALWAYS render on top and stack cleanly clear of speech bubbles
+        for cx_n, ty_n, ttl, sub, acc, prom, bkey in nameplate_queue:
+            if not prom:
+                continue
+            adj_y = ty_n
+            if bkey and bkey in active_bark_rects:
+                brect = active_bark_rects[bkey]
+                if brect.y - 6 >= viewport.y + 48:
+                    adj_y = min(adj_y, brect.y - 6)
+                else:
+                    # Near the top edge of the viewport: place tag neatly beneath the speaker's boots
+                    adj_y = min(viewport.bottom - 10, ty_n + ts + 56)
+            self._draw_nameplate(surface, viewport, cx_n, adj_y, ttl, sub, accent=acc, prominent=True)
 
         surface.set_clip(prev_clip)
 
@@ -1469,7 +1491,7 @@ class TownRenderer:
         facing_sign: int = 1,
         accent: tuple[int, int, int] = BORDER_GOLD,
         alpha_scale: float = 1.0,
-    ) -> None:
+    ) -> pygame.Rect:
         """Render a compact, proximal speech bubble with a sharp spiked tail pointing toward the speaker's mouth."""
         font = self._get_bark_font()
         quoted = f"\"{text}\"" if not text.startswith("*") else text
@@ -1557,3 +1579,4 @@ class TownRenderer:
             ty_cur += line_h
 
         surface.blit(bubble, (min_x, min_y))
+        return pygame.Rect(bx, by, bw, bh)

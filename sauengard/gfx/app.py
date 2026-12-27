@@ -643,6 +643,15 @@ class SauengardApp:
             # Clear stale buttons from prior prompts/menus so invisible ghost hitboxes NEVER swallow dungeon clicks!
             self.modals.buttons.clear()
             hover_tile, hover_is_monster = self.renderer.pick_world_target(self.viewport, mouse_pos, self.engine)
+            # Only show the yellow floor-tile target square from a standstill (hide while holding LMB or moving!)
+            lmb_held = self._mouse_hold_active or bool(pygame.mouse.get_pressed(3)[0])
+            is_moving = (
+                self.renderer.is_gliding(self.engine)
+                or bool(self.path_queue)
+                or bool(self._held_move_keys)
+            )
+            if not hover_is_monster and (lmb_held or is_moving):
+                hover_tile = None
             self.renderer.draw(
                 self.screen,
                 self.viewport,

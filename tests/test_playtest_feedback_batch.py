@@ -1288,6 +1288,57 @@ def test_no_ghost_modal_buttons_swallow_clicks_after_stairs_or_battle() -> None:
     assert app.modals.button_at(victory_btn_center) is None
 
 
+def test_floor_hover_reticle_only_shown_at_standstill(monkeypatch) -> None:
+    """Yellow floor target square appears only from a standstill; hidden while holding LMB or moving."""
+    eng = _new_playtest_engine(seed=73)
+    assert eng.player is not None and eng.floor is not None
+    app = SauengardApp(width=1280, height=760, engine=eng)
+    app.splash_active = False
+    app.renderer.snap_to_player(eng)
+    app.render_frame()
+
+    px, py = eng.player.x, eng.player.y
+    adj_tile = next(
+        (px + dx, py + dy)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+        if eng.floor.is_walkable(px + dx, py + dy)
+    )
+    ax, ay = app.renderer.tile_to_screen(app.viewport, adj_tile[0], adj_tile[1])
+    hover_pos = (ax + app.renderer.ts // 2, ay + app.renderer.ts // 2)
+
+    captured_hovers: list[tuple[tuple[int, int] | None, bool]] = []
+    orig_draw = app.renderer.draw
+
+    def spy_draw(*args, **kwargs):
+        captured_hovers.append((kwargs.get("hover_tile"), bool(kwargs.get("hover_is_monster", False))))
+        return orig_draw(*args, **kwargs)
+
+    monkeypatch.setattr(app.renderer, "draw", spy_draw)
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: hover_pos)
+
+    # 1. At standstill with LMB released -> yellow floor hover tile IS shown
+    monkeypatch.setattr(pygame.mouse, "get_pressed", lambda _n=3: (False, False, False))
+    app._mouse_hold_active = False
+    app.path_queue.clear()
+    app._held_move_keys.clear()
+    app.render_frame()
+    assert captured_hovers[-1] == (adj_tile, False)
+
+    # 2. Holding Left Mouse Button -> yellow floor hover tile is suppressed (None)
+    monkeypatch.setattr(pygame.mouse, "get_pressed", lambda _n=3: (True, False, False))
+    app._mouse_hold_active = True
+    app.render_frame()
+    assert captured_hovers[-1] == (None, False)
+
+    # 3. Moving along path_queue with LMB released -> yellow floor hover tile stays hidden until standstill
+    monkeypatch.setattr(pygame.mouse, "get_pressed", lambda _n=3: (False, False, False))
+    app._mouse_hold_active = False
+    app.path_queue = [adj_tile]
+    app.render_frame()
+    assert captured_hovers[-1] == (None, False)
+
+
+
 
 
 

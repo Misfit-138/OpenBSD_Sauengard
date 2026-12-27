@@ -670,6 +670,8 @@ class AssetManager:
         "quantum_master": 1.38,
         "diamond_king_patrician": 1.38,
         "diamond_king_initiate": 1.34,
+        "cultist": 1.33,
+        "cult_fanatic": 1.24,
         "corpsegrinder": 1.32,
         "hobgoblin_captain": 1.19,
         "wyvern": 1.32,

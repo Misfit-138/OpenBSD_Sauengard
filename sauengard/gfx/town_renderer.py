@@ -75,6 +75,7 @@ class TownRenderer:
 
         # Cached screen hit-boxes from the last rendered frame for pixel-accurate clicking/hovering
         self._building_rects: list[tuple[pygame.Rect, TownBuilding]] = []
+        self._building_hit_targets: list[tuple[pygame.Rect, pygame.Rect, pygame.Surface | None, TownBuilding]] = []
         self._npc_rects: list[tuple[pygame.Rect, TownNPC]] = []
         self._critter_rects: list[tuple[pygame.Rect, TownCritter]] = []
         self._ally_rects: list[tuple[pygame.Rect, Any]] = []
@@ -425,7 +426,7 @@ class TownRenderer:
                             "accent": npc.accent_rgb,
                             "world_x": float(npc.x),
                             "world_y": float(npc.y),
-                            "y_offset_px": -88,
+                            "y_offset_px": -68,
                         }
                         self._bark_cooldowns[npc.id] = self._rng.uniform(16.0, 24.0)
                         break
@@ -561,10 +562,17 @@ class TownRenderer:
             if rect.collidepoint(pos):
                 return (cr.x, cr.y), "critter", cr
 
-        # 5. Interactive buildings & landmarks (front-to-back order)
-        for rect, bldg in reversed(self._building_rects):
-            if rect.collidepoint(pos):
-                return town.nearest_walkable_door(bldg, (p.town_x, p.town_y)), "building", bldg
+        # 5. Interactive buildings & landmarks (front-to-back order, alpha-accurate on sprites!)
+        for vis_rect, full_rect, spr, bldg in reversed(self._building_hit_targets):
+            if not vis_rect.collidepoint(pos):
+                continue
+            if spr is not None:
+                lx = pos[0] - full_rect.x
+                ly = pos[1] - full_rect.y
+                if 0 <= lx < spr.get_width() and 0 <= ly < spr.get_height():
+                    if spr.get_at((lx, ly)).a < 24:
+                        continue
+            return town.nearest_walkable_door(bldg, (p.town_x, p.town_y)), "building", bldg
 
         # 5. Tile fallback (including doorway thresholds & building footprints)
         tile = self.screen_to_tile(viewport, town, pos)
@@ -767,28 +775,52 @@ class TownRenderer:
         accent: tuple[int, int, int] = BORDER_GOLD,
         prominent: bool = False,
     ) -> None:
-        """Render a crisp, unobtrusive carved-brass medieval town nameplate."""
-        font = self.fonts.small if prominent else self._get_tiny_font()
-        t_surf = font.render(title, True, TEXT_BONE if prominent else (228, 214, 184))
-        sub_surf = self._get_tiny_font().render(subtitle, True, TEXT_MUTED) if (prominent and subtitle) else None
+        """Render a crisp, compact carved-brass medieval town nameplate (never ballooning over neighbors)."""
+        tiny = self._get_tiny_font()
+        title_font = self.fonts.small if prominent else tiny
+        t_surf = title_font.render(title, True, TEXT_BONE if prominent else (228, 214, 184))
 
-        pad_x = 10 if prominent else 7
+        sub_surfs: list[pygame.Surface] = []
+        if prominent and subtitle:
+            # Wrap long hover subtitles to <= 225px so no sign ever balloons across neighboring characters/critters
+            max_sub_w = max(210, t_surf.get_width() + 24)
+            words = subtitle.split()
+            cur = ""
+            lines: list[str] = []
+            for w in words:
+                cand = f"{cur} {w}".strip()
+                if cur and tiny.size(cand)[0] > max_sub_w:
+                    lines.append(cur)
+                    cur = w
+                else:
+                    cur = cand
+            if cur:
+                lines.append(cur)
+            for ln in lines[:2]:
+                sub_surfs.append(tiny.render(ln, True, TEXT_MUTED))
+
+        pad_x = 8 if prominent else 7
         pad_y = 4 if prominent else 2
-        bw = max(t_surf.get_width(), sub_surf.get_width() if sub_surf else 0) + pad_x * 2
-        bh = t_surf.get_height() + (sub_surf.get_height() + 2 if sub_surf else 0) + pad_y * 2
+        content_w = max([t_surf.get_width()] + [s.get_width() for s in sub_surfs])
+        sub_h = sum(s.get_height() + 1 for s in sub_surfs)
+        bw = content_w + pad_x * 2
+        bh = t_surf.get_height() + (sub_h + 2 if sub_surfs else 0) + pad_y * 2
 
         bx = max(viewport.x + 6, min(viewport.right - bw - 6, cx - bw // 2))
         by = max(viewport.y + 8, min(viewport.bottom - bh - 8, top_y - bh))
 
         plate = pygame.Surface((bw, bh), pygame.SRCALPHA)
-        bg_alpha = 228 if prominent else 156
-        border_alpha = 235 if prominent else 145
+        bg_alpha = 228 if prominent else 160
+        border_alpha = 235 if prominent else 148
         pygame.draw.rect(plate, (14, 12, 16, bg_alpha), (0, 0, bw, bh), border_radius=4)
         pygame.draw.rect(plate, (*accent, border_alpha), (0, 0, bw, bh), 2 if prominent else 1, border_radius=4)
         surface.blit(plate, (bx, by))
         surface.blit(t_surf, (bx + (bw - t_surf.get_width()) // 2, by + pad_y))
-        if sub_surf is not None:
-            surface.blit(sub_surf, (bx + (bw - sub_surf.get_width()) // 2, by + pad_y + t_surf.get_height() + 2))
+        if sub_surfs:
+            sy_off = by + pad_y + t_surf.get_height() + 2
+            for s_surf in sub_surfs:
+                surface.blit(s_surf, (bx + (bw - s_surf.get_width()) // 2, sy_off))
+                sy_off += s_surf.get_height() + 1
 
     def draw(
         self,
@@ -938,6 +970,7 @@ class TownRenderer:
         draw_queue.sort(key=lambda item: (item[0], item[1]))
 
         self._building_rects = []
+        self._building_hit_targets = []
         self._npc_rects = []
         self._critter_rects = []
         self._ally_rects = []
@@ -1066,18 +1099,24 @@ class TownRenderer:
                     pygame.draw.rect(surface, (52, 42, 36), rect, border_radius=6)
                     pygame.draw.rect(surface, b.accent_rgb, rect, 2, border_radius=6)
 
-                if is_hov:
-                    # Subtle golden focus bracket beneath building doorway
-                    pygame.draw.rect(surface, (*b.accent_rgb, 180), rect.inflate(4, 4), 1, border_radius=6)
-
                 vis_rect = rect.clip(viewport)
                 if vis_rect.width > 0 and vis_rect.height > 0:
                     self._building_rects.append((vis_rect, b))
-                # Always show subtle landmark tags on primary buildings (or prominent full subtitle on hover!)
-                if is_hov or b.w >= 3:
+                    self._building_hit_targets.append((vis_rect, rect, spr, b))
+                # Anchor building sign neatly across the upper gable so tall chimneys never push signs over neighbors,
+                # and skip persistent tags when the building has scrolled mostly off-screen.
+                if b.w >= 3:
+                    tag_y = rect.y + int(rect.height * 0.28)
+                else:
+                    tag_y = rect.y + 4
+                tag_visible = (
+                    viewport.x + 24 <= foot_cx <= viewport.right - 24
+                    and viewport.y + 18 <= tag_y <= viewport.bottom - 10
+                )
+                if is_hov or (b.w >= 3 and tag_visible):
                     nameplate_queue.append((
                         foot_cx,
-                        rect.y + 8,
+                        tag_y,
                         b.name,
                         b.subtitle if is_hov else "",
                         b.accent_rgb,
@@ -1121,23 +1160,29 @@ class TownRenderer:
                 npc: TownNPC = obj
                 nsx, nsy = self.tile_to_screen(viewport, town, npc.x, npc.y)
                 is_hov = (hover_kind == "npc" and hover_obj is npc)
-                bob = int(round(math.sin(self._time * 2.5 + npc.x) * 1.2))
+                # Realistic heights proportioned directly to the 69px hero token (grounded firmly on cobbles!)
+                npc_height_scale = {
+                    "lucino": 1.25,          # ~70px burly blacksmith
+                    "crypt_watchman": 1.29,  # ~72px including raised lantern-staff (~66px body)
+                    "jahns": 1.20,           # ~67px lean alchemist
+                    "tinbar_refugee": 1.14,  # ~64px cloaked refugee woman
+                }.get(npc.id, 1.22)
                 if npc.id == "crypt_watchman":
                     # Warm flickering halo from Bramwell's raised iron lantern-staff
                     flick = 0.88 + 0.12 * math.sin(self._time * 8.6 + 1.4)
-                    lrad = int(ts * 1.45 * flick)
+                    lrad = int(ts * 1.35 * flick)
                     light = self._get_radial_light((255, 174, 78), lrad)
-                    lx_off = int(ts * (0.78 if npc.facing_left else 0.22))
-                    surface.blit(light, (nsx + lx_off - lrad, nsy - 14 - lrad), special_flags=pygame.BLEND_RGB_ADD)
+                    lx_off = int(ts * (0.74 if npc.facing_left else 0.26))
+                    surface.blit(light, (nsx + lx_off - lrad, nsy - 4 - lrad), special_flags=pygame.BLEND_RGB_ADD)
                 spr = self.assets.get_town_sprite(
-                    npc.sprite, int(ts * 1.35), int(ts * 1.68), flip_x=npc.facing_left
+                    npc.sprite, int(ts * 1.10), int(round(ts * npc_height_scale)), flip_x=npc.facing_left
                 )
-                sh = pygame.Surface((int(ts * 0.62), int(ts * 0.22)), pygame.SRCALPHA)
-                pygame.draw.ellipse(sh, (6, 4, 10, 140), (0, 0, sh.get_width(), sh.get_height()))
-                surface.blit(sh, (nsx + (ts - sh.get_width()) // 2, nsy + ts - sh.get_height() - 2))
+                sh = pygame.Surface((int(ts * 0.56), int(ts * 0.19)), pygame.SRCALPHA)
+                pygame.draw.ellipse(sh, (6, 4, 10, 134), (0, 0, sh.get_width(), sh.get_height()))
+                surface.blit(sh, (nsx + (ts - sh.get_width()) // 2, nsy + ts - sh.get_height() - 3))
                 if spr is not None:
                     dx = nsx + (ts - spr.get_width()) // 2
-                    dy = nsy + ts - spr.get_height() + 6 + bob
+                    dy = nsy + ts - spr.get_height() + 2
                     surface.blit(spr, (dx, dy))
                     nrect = pygame.Rect(dx - 4, dy - 4, spr.get_width() + 8, spr.get_height() + 8)
                 else:
@@ -1161,28 +1206,27 @@ class TownRenderer:
                 csx, csy = self.tile_to_screen(viewport, town, cr.x, cr.y)
                 is_hov = (hover_kind == "critter" and hover_obj is cr)
                 reacting = self._critter_react_timers.get(cr.id, 0.0) > 0.0
-                tw = int(round(ts * (1.42 if cr.kind == "hound" else 0.88) * cr.scale))
-                th = int(round(ts * (0.92 if cr.kind == "hound" else 0.88) * cr.scale))
+                tw = int(round(ts * (1.16 if cr.kind == "hound" else 0.84) * cr.scale))
+                th = int(round(ts * (0.76 if cr.kind == "hound" else 0.84) * cr.scale))
                 spr = self.assets.get_town_sprite(cr.sprite, tw, th, flip_x=cr.facing_left)
                 anim_dx = 0
                 anim_dy = 0
-                if cr.kind == "hound":
-                    # Gentle sleepy breathing; happy tail-wiggle when hero walks near or pets Barnaby
-                    anim_dy = int(round(math.sin(self._time * (7.5 if reacting else 1.8)) * (1.8 if reacting else 0.9)))
-                    anim_dx = int(round(math.sin(self._time * 13.0) * 1.4)) if reacting else 0
-                elif cr.kind == "raven":
-                    # Occasional tiny alert hop or proximity flutter
+                if cr.kind == "raven":
+                    # Occasional tiny alert hop or proximity flutter for perched ravens
                     hop_wave = max(0.0, math.sin(self._time * (10.0 if reacting else 2.2) + cr.x))
                     anim_dy = -int(round((hop_wave ** 6) * (6.0 if reacting else 3.0)))
                 ox, oy = cr.offset_px
                 if spr is not None:
+                    # Hounds rest flat on their woven mat — zero vertical float or flying-carpet drop shadow!
                     dx = csx + (ts - spr.get_width()) // 2 + ox + anim_dx
                     dy = csy + ts - spr.get_height() + oy + anim_dy
-                    if cr.kind == "hound":
-                        sh = pygame.Surface((int(spr.get_width() * 0.92), 14), pygame.SRCALPHA)
-                        pygame.draw.ellipse(sh, (5, 4, 8, 130), (0, 0, sh.get_width(), sh.get_height()))
-                        surface.blit(sh, (dx + (spr.get_width() - sh.get_width()) // 2, dy + spr.get_height() - 10))
                     surface.blit(spr, (dx, dy))
+                    if cr.kind == "hound" and reacting:
+                        # Subtle warm pet-affection shimmer above Barnaby while his mat stays firmly grounded
+                        rpulse = 0.55 + 0.45 * math.sin(self._time * 8.0)
+                        glow = pygame.Surface((26, 26), pygame.SRCALPHA)
+                        pygame.draw.circle(glow, (242, 198, 118, int(62 * rpulse)), (13, 13), 11)
+                        surface.blit(glow, (dx + spr.get_width() // 2 - 13, dy + 2))
                     crect = pygame.Rect(dx - 4, dy - 4, spr.get_width() + 8, spr.get_height() + 8)
                 else:
                     crect = pygame.Rect(csx + 12 + ox, csy + 12 + oy, ts - 24, ts - 24)

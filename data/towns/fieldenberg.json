@@ -402,7 +402,7 @@
       "blocking": true,
       "facing_left": false,
       "scale": 0.92,
-      "offset_px": [0, 4],
+      "offset_px": [-12, -14],
       "react_sfx": "hound_happy",
       "interact_sfx": "hound_happy",
       "interact_lines": [

@@ -1165,7 +1165,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return self._finish([])
 
-    def _prompt_village_well(self) -> StepResult:
+    def _prompt_village_well(self, *, status_note: str | None = None) -> StepResult:
         """Fieldenberg Village Well — cold alpine spring water (free town respite & mountain lore)."""
         assert self.player is not None
         p = self.player
@@ -1185,6 +1185,9 @@ class GameEngine:
                 else "Your wounds are mended and your spirit is steady, though the icy water remains crisp and clear."
             )
         )
+        if status_note:
+            body += f"\n\n{status_note}"
+
         prompt = PendingPrompt(
             kind="town_well",
             title="FIELDENBERG VILLAGE WELL",
@@ -1223,16 +1226,20 @@ class GameEngine:
                     *ev,
                 ]
             if choice in ("gaze", "g"):
-                whisper = self._pick_fresh_line(
-                    "village_well",
-                    [
-                        "Ripples cross the black mirror below. For a heartbeat you swear you see iron crowns sinking in green mist.",
-                        "A pine needle drifts across the surface. Locals say the spring taps a vein older than Tinbar itself.",
-                        "Your reflection stares back—steel-eyed and grim—before vanishing into the chill shadow of the mountain.",
-                    ],
-                )
-                ev = self._leave_town_building("well")
-                return [LogEvent(whisper, "lore"), *ev]
+                visions = [
+                    "Ripples cross the black mirror below. For a heartbeat you swear you see iron crowns sinking in green mist.",
+                    "A pine needle drifts across the surface. Locals say the spring taps a vein older than Tinbar itself.",
+                    "Your reflection stares back—steel-eyed and grim—before vanishing into the chill shadow of the mountain.",
+                    "Far down the shaft, a pale blue spark flickers once against wet granite, like a lantern carried through flooded catacombs.",
+                    "Cold air rises off the dark water, carrying the faint metallic tang of ancient dwarven stonework miles below.",
+                ]
+                if p.dungeon_level >= 5:
+                    visions.append(
+                        "Beneath your reflection, ghostly pale eyes open briefly in the emerald-black depths—and then the water stills."
+                    )
+                whisper = self._pick_fresh_line("village_well", visions)
+                self._prompt_village_well(status_note=whisper)
+                return [LogEvent(whisper, "lore")]
             return self._leave_town_building("well")
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)

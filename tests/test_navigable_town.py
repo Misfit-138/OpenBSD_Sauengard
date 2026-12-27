@@ -134,12 +134,17 @@ def test_walk_to_every_building_doorway_and_live_town_portal() -> None:
         assert eng.mode == GameMode.TOWN
         assert (p.town_x, p.town_y) == b.exit_tile
 
-    # Test Village Well full heal & cure
+    # Test Village Well -> Gaze stays in modal with reflection, Drink restores HP/QU/poison & exits
     p.hit_points = 3
     p.quantum_units = 0
     p.poisoned = True
     eng.town_action("well")
     assert eng.current_prompt is not None and eng.current_prompt.kind == "town_well"
+    gaze_res = eng.respond("gaze")
+    assert eng.mode == GameMode.PROMPT
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_well"
+    gaze_logs = [e.text for e in gaze_res.events if hasattr(e, "text") and e.text]
+    assert gaze_logs and gaze_logs[0] in eng.current_prompt.body
     eng.respond("drink")
     assert eng.mode == GameMode.TOWN
     assert p.hit_points == p.maximum_hit_points

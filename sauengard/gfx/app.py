@@ -88,6 +88,8 @@ class SauengardApp:
         self.show_automap: bool = True
         self.path_queue: list[tuple[int, int]] = []
         self._pending_town_action: str | None = None
+        self._town_hover_armed: bool = False
+        self._was_in_town_view: bool = False
         self.step_cooldown: float = 0.0
         # Unified 8-way hold-to-move state (WASD/Arrow chords + Numpad 1-9 + Steam Deck / gamepad D-pad & stick)
         self._key_to_dir: dict[int, str] = {
@@ -812,9 +814,14 @@ class SauengardApp:
                 or self.modals.system_menu_open
                 or self.modals.grimoire_open
             )
+            active_town_view = (self.engine.mode == GameMode.TOWN and not town_overlay_open)
+            if active_town_view and not self._was_in_town_view:
+                # Never auto-expand a building sign on the first frame entering Town until the mouse moves
+                self._town_hover_armed = False
+            self._was_in_town_view = active_town_view
             hover_info = (
                 self.town_renderer.pick_town_target(self.viewport, mouse_pos, self.engine)
-                if not town_overlay_open
+                if (active_town_view and self._town_hover_armed)
                 else (None, "none", None)
             )
             self.town_renderer.draw(
@@ -828,6 +835,7 @@ class SauengardApp:
             if not town_overlay_open:
                 self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
         else:
+            self._was_in_town_view = False
             # Clear stale buttons from prior prompts/menus so invisible ghost hitboxes NEVER swallow dungeon clicks!
             self.modals.buttons.clear()
             hover_tile, hover_is_monster = self.renderer.pick_world_target(self.viewport, mouse_pos, self.engine)
@@ -1405,6 +1413,8 @@ class SauengardApp:
             return
 
         if ev.type == pygame.MOUSEMOTION:
+            if self.engine.mode == GameMode.TOWN:
+                self._town_hover_armed = True
             dragging = getattr(self.modals, "dragging_slider", None)
             if dragging and self.modals.system_menu_open and not self.modals.bestiary_open:
                 val = self.modals.slider_value_for_x(dragging, ev.pos[0])

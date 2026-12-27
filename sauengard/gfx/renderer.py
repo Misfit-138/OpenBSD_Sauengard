@@ -992,6 +992,20 @@ class DungeonRenderer:
                 continue
 
             sx, sy = self.tile_to_screen(viewport, lx, ly)
+            # Hide the staircase archway art during the Stairway Guardian battle (or if a combat monster stands on it)
+            # so earthy/dark guardians like the Troglodyte stand out crisply against the dungeon floor!
+            if lkey in ("exit", "staircase", "town_staircase"):
+                active_m = engine.active_monster if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) else None
+                m_pos_now = self._resolve_combat_monster_tile(engine) if active_m is not None else None
+                dying_m = dying_monster.get("monster") if isinstance(dying_monster, dict) else None
+                dying_pos = dying_monster.get("tile") if isinstance(dying_monster, dict) else None
+                if (
+                    (lkey == "exit" and active_m is not None and active_m.boss_kind == "exit")
+                    or (lkey == "exit" and dying_m is not None and getattr(dying_m, "boss_kind", "") == "exit")
+                    or (m_pos_now == (lx, ly))
+                    or (dying_pos == (lx, ly))
+                ):
+                    continue
             is_open_exit = (lkey == "exit" and engine.is_exit_cleared(floor.level))
             is_town_stairs = (lkey == "town_staircase")
             is_revealed_tp = (lkey == "teleporter")

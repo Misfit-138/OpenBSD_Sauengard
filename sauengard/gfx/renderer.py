@@ -787,8 +787,9 @@ class DungeonRenderer:
         min_ty = max(0, int((self.cam_y - half_h) // ts))
         max_ty = min(floor.height - 1, int((self.cam_y + half_h) // ts) + 1)
 
-        # Torchlight flicker parameters
-        torch_radius = float(bcfg["torch_radius"]) + 0.12 * math.sin(self._time * 7.3) + 0.08 * math.cos(self._time * 13.1)
+        # Wyrd-Sight torchlight radius + natural organic flame flicker
+        base_sight = engine.effective_wyrd_sight(floor)
+        torch_radius = base_sight + 0.11 * math.sin(self._time * 7.3) + 0.07 * math.cos(self._time * 13.1)
         dim_overlay = self._dim_overlay
         trim_col = tuple(pal["wall_trim"])
         dark_edge = (8, 7, 10)

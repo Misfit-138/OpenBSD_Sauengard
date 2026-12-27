@@ -915,6 +915,58 @@ def test_pit_cage_elevator_lands_near_pit_with_hoist_animation_and_sfx(monkeypat
         pygame.quit()
 
 
+def test_wyrd_sight_scales_torchlight_and_fov() -> None:
+    """Wyrd-Sight compresses Lv1 torchlight (~2.4-2.9) and expands with Level, WIS, INT, and active allies."""
+    data = load_game_data()
+    eng = GameEngine(data=data, rng=DiceRoller(seed=42))
+    eng.new_game(
+        "Seer",
+        stats={"strength": 10, "dexterity": 10, "constitution": 10, "intelligence": 8, "wisdom": 8, "charisma": 10},
+        world_seed=42,
+        skip_intro=True,
+    )
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    assert eng.player is not None and eng.floor is not None
+    p = eng.player
+
+    # Stand in an open chamber so FOV expansion is unobstructed by tight corridor walls
+    big_rm = max(eng.floor.rooms, key=lambda r: r.w * r.h)
+    p.x, p.y = big_rm.center
+    eng._update_fov()
+
+    ws_low = p.wyrd_sight
+    vis_low = len(eng.visible_tiles)
+    assert 2.35 <= ws_low <= 2.90, f"Expected tight Lv1 low-ability Wyrd-Sight, got {ws_low}"
+
+    # Advancing Level + WIS + INT significantly expands Wyrd-Sight and visible tile count
+    p.level = 8
+    p.wisdom = 16
+    p.intelligence = 14
+    eng._update_fov()
+    ws_mid = p.wyrd_sight
+    vis_mid = len(eng.visible_tiles)
+    assert ws_mid > ws_low + 1.5
+    assert vis_mid > vis_low
+
+    # Recruited active allies boost Wyrd-Sight (+0.25 standard, +0.50 Vozzbozz), retreating allies do not
+    p.sikira_ally = True
+    assert p.wyrd_sight == round(min(6.25, ws_mid + 0.25), 2)
+    p.allies["sikira"].retreating = True
+    assert p.wyrd_sight == ws_mid
+    p.allies["sikira"].retreating = False
+    p.vozzbozz_ally = True
+    assert p.wyrd_sight == round(min(6.25, ws_mid + 0.75), 2)
+
+    # Biome gloom modifiers darken Deep Realms (-0.45) and Putrid Pits (-0.85), always clamped >= 2.15
+    ws_catacombs = eng.effective_wyrd_sight(build_floor(data, level=1, world_seed=42))
+    ws_deep = eng.effective_wyrd_sight(build_floor(data, level=12, world_seed=42))
+    ws_pit = eng.effective_wyrd_sight(build_floor(data, level=1, world_seed=42, in_pit=True))
+    assert ws_deep < ws_catacombs
+    assert ws_pit < ws_deep
+    assert ws_pit >= 2.15
+
+
 
 
 

@@ -678,6 +678,24 @@ class PlayerState:
         return self.cloak.stealth + shrine_st
 
     @property
+    def wyrd_sight(self) -> float:
+        """Derived Wyrd-Sight torchlight radius in tiles (Level + WIS/INT + active companions).
+
+        Compresses early-level dungeon vision to a tight, tense ~2.5-3.0 tile pool and
+        steadily pushes back the darkness as the hero levels up, sharpens Wisdom/Intelligence,
+        and gathers companions (each ally adds +0.25, Vozzbozz adds +0.50).
+        """
+        base = 2.75
+        lvl_bonus = min(1.80, max(0, self.level - 1) * 0.16)
+        wis_bonus = self.wisdom_modifier * 0.22
+        int_bonus = self.intelligence_modifier * 0.12
+        ally_bonus = 0.0
+        for ally in self.active_allies():
+            if not ally.retreating:
+                ally_bonus += 0.50 if ally.id == "vozzbozz" else 0.25
+        return round(max(2.35, min(6.25, base + lvl_bonus + wis_bonus + int_bonus + ally_bonus)), 2)
+
+    @property
     def max_protection_effect_uses(self) -> int:
         return max(1, self.quantum_level + self.constitution_modifier)
 

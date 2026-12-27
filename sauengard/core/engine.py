@@ -340,14 +340,32 @@ class GameEngine:
             self._update_fov()
         return self.floor
 
+    def effective_wyrd_sight(self, floor: DungeonFloor | None = None) -> float:
+        """Compute active Wyrd-Sight torchlight radius (tiles) after biome gloom modifiers."""
+        if self.player is None:
+            return 2.75
+        base_sight = self.player.wyrd_sight
+        fl = floor if floor is not None else self.floor
+        if fl is None:
+            return base_sight
+        biome_id, _ = self.data.biome_for_floor(fl.level, in_pit=fl.is_pit)
+        gloom = 0.0
+        if fl.is_pit or biome_id == "pit":
+            gloom = -0.85
+        elif biome_id in ("deep_realms", "granite_sanctums"):
+            gloom = -0.45
+        return round(max(2.15, min(6.25, base_sight + gloom)), 2)
+
     def _update_fov(self) -> None:
         if self.player is None or self.floor is None:
             return
         p = self.player
         floor = self.floor
-        _, biome_cfg = self.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
-        radius = int(biome_cfg["torch_radius"])
-        self.visible_tiles = compute_fov(floor, (p.x, p.y), radius)
+        sight = self.effective_wyrd_sight(floor)
+        # Keep the 3-tile dim shadow-fringe rim visible on regular dungeon floors so low-level
+        # heroes with compressed torchlight still catch eerie misty shadows lurking in the gloom.
+        fov_radius = sight if floor.is_pit else max(3.05, sight)
+        self.visible_tiles = compute_fov(floor, (p.x, p.y), fov_radius)
 
         # Persist explored tiles (remembered fog-of-war) except in uncharted pits
         fkey = floor.floor_key
@@ -3404,6 +3422,7 @@ class GameEngine:
                 if tag not in p.discovered_interactives:
                     p.discovered_interactives.append(tag)
                     p.sikira_ally = True
+                    self._update_fov()
                     tier = str(min(20, max(1, p.level + 1)))
                     foe_id = self.rng.choice(self.data.monsters_data["challenge_table"][tier])
                     foe_name = self.data.monsters[foe_id]["name"]
@@ -3432,6 +3451,7 @@ class GameEngine:
                     p.torbron_ally = True
                     p.magnus_ally = True
                     p.vozzbozz_ally = True
+                    self._update_fov()
                     # Bug 5 dialogue polish: only greet Si'Kira if she actually joined!
                     sikira_line = (
                         " 'And I speak for us all when I say you are a welcome ally, Si'Kira!'"
@@ -7116,6 +7136,8 @@ class GameEngine:
                         old_v, new_v, con_b = p.apply_ability_delta(stat, 1)
                         self._pending_augment_points = max(0, self._pending_augment_points - 1)
                         self._clear_prompt()
+                        if not p.in_town:
+                            self._update_fov()
                         logs = [LogEvent(f"Augmented {stat.capitalize()}: {old_v} -> {new_v}!", "quantum")]
                         if con_b:
                             logs.append(LogEvent("Increased Constitution raised your Max HP and restored you to full health!", "heal"))

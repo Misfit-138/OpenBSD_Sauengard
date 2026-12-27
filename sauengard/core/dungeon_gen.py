@@ -1116,21 +1116,23 @@ def find_path_4way(
 def compute_fov(
     floor: DungeonFloor,
     origin: tuple[int, int],
-    radius: int,
+    radius: float,
 ) -> set[tuple[int, int]]:
-    """Compute visible tiles (including blocking wall faces) within torch radius.
+    """Compute visible tiles (including blocking wall faces) within Wyrd-Sight / torch radius.
 
     Uses crisp Bresenham line-of-sight rays from `origin` to every tile inside
     the bounding circle so walls cast deep claustrophobic shadows.
     """
     ox, oy = origin
     visible: set[tuple[int, int]] = {(ox, oy)}
-    r_sq = radius * radius
+    rad_f = max(1.0, float(radius))
+    r_ceil = max(1, int(math.ceil(rad_f)))
+    r_sq = rad_f * rad_f
 
-    min_x = max(0, ox - radius)
-    max_x = min(floor.width - 1, ox + radius)
-    min_y = max(0, oy - radius)
-    max_y = min(floor.height - 1, oy + radius)
+    min_x = max(0, ox - r_ceil)
+    max_x = min(floor.width - 1, ox + r_ceil)
+    min_y = max(0, oy - r_ceil)
+    max_y = min(floor.height - 1, oy + r_ceil)
 
     for ty in range(min_y, max_y + 1):
         for tx in range(min_x, max_x + 1):

@@ -376,7 +376,26 @@ class GameHUD:
             v_col = TEXT_GOLD if mod > 0 else (BLOOD_BRIGHT if mod < 0 else TEXT_BONE)
             v_surf = self.fonts.micro.render(v_str, True, v_col)
             surface.blit(v_surf, (card_r.right - v_surf.get_width() - 6, cy + 5))
-        y += card_h * 2 + 12
+        y += card_h * 2 + 10
+
+        # Derived Senses Row: Wyrd-Sight (scales torchlight from Lv + WIS/INT + Allies) & Stealth
+        sense_h = 21
+        sense_half = (w - 6) // 2
+        ws_val = engine.effective_wyrd_sight() if engine.mode != GameMode.TOWN else p.wyrd_sight
+        ws_r = pygame.Rect(x, y, sense_half, sense_h)
+        st_r = pygame.Rect(x + sense_half + 6, y, w - sense_half - 6, sense_h)
+        ws_col = QUANTUM_BRIGHT if ws_val >= 4.0 else (TEXT_GOLD if ws_val >= 3.1 else TEXT_SOFT)
+        st_col = EMERALD_OK if p.stealth > 0 else TEXT_SOFT
+        for card_r, lbl, val_str, val_col, bdr in (
+            (ws_r, "WYRD-SIGHT", f"{ws_val:.1f}", ws_col, (76, 56, 98)),
+            (st_r, "STEALTH", f"{p.stealth:+d}" if p.stealth != 0 else "0", st_col, (52, 68, 58)),
+        ):
+            pygame.draw.rect(surface, PANEL_INNER, card_r, border_radius=3)
+            pygame.draw.rect(surface, bdr, card_r, 1, border_radius=3)
+            surface.blit(self.fonts.micro.render(lbl, True, TEXT_MUTED), (card_r.x + 6, card_r.y + 4))
+            vs = self.fonts.micro.render(val_str, True, val_col)
+            surface.blit(vs, (card_r.right - vs.get_width() - 6, card_r.y + 4))
+        y += sense_h + 6
 
         # Equipped Gear Mini-Grid (Weapon, Armor, Shield, Boots, Cloak — every slot with live stats!)
         gear_h = 22

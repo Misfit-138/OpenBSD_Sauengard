@@ -135,11 +135,14 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         app.update(0.05)
         app.render_frame()
 
-        # 6. Open Quantum Wyrdness Grimoire modal and render
-        app._dispatch_button("open_grimoire")
+        # 6. Open Quantum Wyrdness Grimoire modal via HUD Quantum button, then click it again to close!
+        q_btn = next(b for b in app.hud.buttons if b.action_id == "open_grimoire")
+        app._handle_left_click(q_btn.rect.center)
         assert app.modals.grimoire_open is True
         app.render_frame()
-        app._dispatch_button("close_grimoire")
+        q_btn_open = next(b for b in app.hud.buttons if b.action_id == "open_grimoire")
+        app._handle_left_click(q_btn_open.rect.center)
+        assert app.modals.grimoire_open is False
 
         # 7. Trigger turn-based combat -> Option A Encounter Intro Card -> Engage -> Combat Ticker & killing-blow FX
         engine._start_encounter("regular")

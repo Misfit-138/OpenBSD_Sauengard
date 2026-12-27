@@ -1651,6 +1651,13 @@ class SauengardApp:
         if self.modals.system_menu_open:
             return
 
+        # Allow clicking the Quantum HUD button a second time to toggle the Grimoire closed (same as Esc/Q)
+        if self.modals.grimoire_open:
+            for btn in self.hud.buttons:
+                if btn.action_id == "open_grimoire" and btn.rect.collidepoint(pos):
+                    self._dispatch_button("open_grimoire")
+                    return
+
         # 3. Check remaining HUD buttons (automap & bottom action bar)
         if (
             self.engine.mode not in (GameMode.TITLE, GameMode.CUTSCENE, GameMode.GAME_OVER, GameMode.VICTORY)
@@ -1892,6 +1899,9 @@ class SauengardApp:
                 self.modals.sandbox_open = False
                 self.renderer.snap_to_player(self.engine)
         elif action_id == "open_grimoire":
+            if self.modals.grimoire_open:
+                self.modals.grimoire_open = False
+                return
             if self.engine.mode == GameMode.COMBAT and self.combat_anim.is_blocking_input():
                 return
             self._clear_held_movement()

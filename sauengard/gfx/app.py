@@ -433,6 +433,13 @@ class SauengardApp:
         if res.mode != GameMode.EXPLORING:
             self.path_queue.clear()
             self._clear_held_movement()
+        if (
+            self.engine.floor is not None
+            and self.engine.floor.floor_key != self.renderer._last_floor_key
+        ):
+            self.renderer.snap_to_player(self.engine)
+        if not self._has_active_modal_buttons():
+            self.modals.buttons.clear()
         if res.mode == GameMode.CUTSCENE:
             self.modals.cutscene_id_active = ""
             self.modals.cutscene_scroll = 0
@@ -591,6 +598,7 @@ class SauengardApp:
 
         if self.engine.mode == GameMode.TITLE:
             if self.splash_active:
+                self.modals.buttons.clear()
                 self.splash.draw(self.screen)
                 pygame.display.flip()
                 return
@@ -632,6 +640,8 @@ class SauengardApp:
         if self.engine.mode == GameMode.TOWN or (self.engine.player and self.engine.player.in_town and self.engine.mode == GameMode.PROMPT):
             self.modals.draw_town_hub(self.screen, self.viewport, self.engine, mouse_pos)
         else:
+            # Clear stale buttons from prior prompts/menus so invisible ghost hitboxes NEVER swallow dungeon clicks!
+            self.modals.buttons.clear()
             hover_tile, hover_is_monster = self.renderer.pick_world_target(self.viewport, mouse_pos, self.engine)
             self.renderer.draw(
                 self.screen,
@@ -918,15 +928,43 @@ class SauengardApp:
         if new_scroll >= self.modals.cutscene_max_scroll:
             self.modals.cutscene_reached_bottom = True
 
+    def _has_active_modal_buttons(self) -> bool:
+        """Return True only when a modal/title/cutscene/town/end-screen button layer is actually visible."""
+        if (
+            self.modals.bestiary_open
+            or self.modals.sandbox_open
+            or self.modals.system_menu_open
+            or self.modals.grimoire_open
+        ):
+            return True
+        if self.engine.mode in (
+            GameMode.TITLE,
+            GameMode.CUTSCENE,
+            GameMode.TOWN,
+            GameMode.GAME_OVER,
+            GameMode.VICTORY,
+        ):
+            return True
+        if (
+            self.engine.mode == GameMode.PROMPT
+            and self.engine.current_prompt is not None
+            and self._defer_prompt_timer <= 0.0
+        ):
+            return True
+        return False
+
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
         if self.splash_active and self.engine.mode == GameMode.TITLE:
             self.splash_active = False
             return
 
         if self._stairs_transition is not None:
+            st = self._stairs_transition
+            u = float(st.get("age", 0.0)) / max(0.25, float(st.get("duration", 1.35)))
             self._stairs_transition = None
             self.audio.stop_sfx("stairs_descend")
-            return
+            if u < 0.78:
+                return
 
         # 0. When the full-screen Bestiary is open, only its own buttons are clickable
         if self.modals.bestiary_open:
@@ -953,8 +991,8 @@ class SauengardApp:
                     self.audio.set_sfx_volume(sval, persist=False)
                 return
 
-        # 1. Check active modal/title/cutscene/town/system-menu buttons first (skip while killing-blow prompt is deferred)
-        if not (self.engine.mode == GameMode.PROMPT and self._defer_prompt_timer > 0.0):
+        # 1. Check active modal/title/cutscene/town/system-menu buttons ONLY when a modal layer is actually visible
+        if self._has_active_modal_buttons():
             m_btn = self.modals.button_at(pos)
             if m_btn is not None:
                 self._dispatch_button(m_btn.action_id)

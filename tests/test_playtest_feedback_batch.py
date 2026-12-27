@@ -1214,6 +1214,81 @@ def test_mouse_navigation_targets_and_moves_to_monsters(monkeypatch) -> None:
     assert is_mon_unid is False
 
 
+def test_no_ghost_modal_buttons_swallow_clicks_after_stairs_or_battle() -> None:
+    """First mouse click immediately navigates after descending a staircase or dismissing a post-battle modal."""
+    eng = _new_playtest_engine(seed=71)
+    assert eng.player is not None and eng.floor is not None
+    app = SauengardApp(width=1280, height=760, engine=eng)
+    app.splash_active = False
+
+    # 1. Trigger exit-descend prompt, render it (creating modal buttons right in the middle of the viewport), then descend!
+    eng._prompt_descend_exit(1)
+    assert eng.mode == GameMode.PROMPT
+    app.render_frame()
+    assert len(app.modals.buttons) >= 2
+    old_btn_rects = [b.rect.copy() for b in app.modals.buttons]
+
+    res = eng.respond("d")
+    app._consume_result(res)
+    assert eng.mode == GameMode.EXPLORING
+    assert eng.floor.level == 2
+    # Stale modal buttons must be cleared immediately and camera already snapped to Depth 2 staircase!
+    assert app.modals.buttons == []
+    assert app.renderer.is_gliding(eng) is False
+
+    # During the fade-out tail (u >= 0.78) of the staircase cutscene, the VERY FIRST click both clears the overlay AND moves!
+    assert app._stairs_transition is not None
+    app._stairs_transition["age"] = app._stairs_transition["duration"] * 0.85
+    app.render_frame()
+    assert app.modals.buttons == []
+
+    # Pick an adjacent walkable tile on Depth 2 and click it — even if its screen position overlaps old prompt rects!
+    px, py = eng.player.x, eng.player.y
+    adj_tile = next(
+        (px + dx, py + dy)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+        if eng.floor.is_walkable(px + dx, py + dy)
+    )
+    ax, ay = app.renderer.tile_to_screen(app.viewport, adj_tile[0], adj_tile[1])
+    click_pos = (ax + app.renderer.ts // 2, ay + app.renderer.ts // 2)
+    app._handle_left_click(click_pos)
+    assert app._stairs_transition is None
+    assert app.path_queue == [adj_tile]
+
+    # 2. Simulate post-battle victory prompt modal dismissed -> stale ghost rect in viewport must NEVER eat first click!
+    from sauengard.core.events import PendingPrompt, PromptOption
+
+    eng._set_prompt(
+        PendingPrompt(
+            kind="combat_victory",
+            title="Victory!",
+            body="You vanquished the Goblin!",
+            options=[PromptOption("continue", "Continue")],
+        ),
+        lambda _c: (eng._clear_prompt(GameMode.EXPLORING) or []),
+        return_mode=GameMode.EXPLORING,
+    )
+    app.render_frame()
+    assert app.modals.buttons, "Victory prompt should populate Continue button"
+    victory_btn_center = app.modals.buttons[0].rect.center
+
+    # Dismiss victory prompt and immediately verify modals.buttons is empty and first click works!
+    app._consume_result(eng.respond("continue"))
+    assert eng.mode == GameMode.EXPLORING
+    assert app.modals.buttons == []
+    app.render_frame()
+    assert app.modals.buttons == []
+
+    # Even clicking directly on the exact pixel where the old Continue button sat (if walkable) routes to dungeon navigation!
+    app.path_queue.clear()
+    app._handle_left_click(click_pos)
+    assert app.path_queue == [adj_tile]
+    # Also verify old button rects don't hijack clicks even before render_frame runs
+    assert all(app.modals.button_at(r.center) is None for r in old_btn_rects)
+    assert app.modals.button_at(victory_btn_center) is None
+
+
+
 
 
 

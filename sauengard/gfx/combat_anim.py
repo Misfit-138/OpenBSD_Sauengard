@@ -135,18 +135,35 @@ _MONSTER_PHYSICAL_FAMILIES: frozenset[str] = frozenset(
     {"mon_slash", "mon_chop", "mon_thrust", "mon_claw", "mon_bite", "mon_tail", "mon_slam"}
 )
 
+_MONSTER_WAVE2_FAMILIES: frozenset[str] = frozenset(
+    {
+        "mon_ranged",
+        "mon_breath_fire",
+        "mon_breath_frost",
+        "mon_breath_acid",
+        "mon_lightning",
+        "mon_quantum",
+        "mon_spectral",
+        "mon_poison",
+        "mon_necrotic",
+        "mon_paralyze",
+    }
+)
+
+_MONSTER_ALL_FAMILIES: frozenset[str] = _MONSTER_PHYSICAL_FAMILIES | _MONSTER_WAVE2_FAMILIES
+
 
 def _parse_monster_effect(eff: str) -> tuple[str, str]:
     """Split a monster `CombatFxEvent.effect_id` into `(defense_or_miss_kind, monster_anim_family)`."""
     raw = (eff or "").strip()
     if ":" in raw:
         head, tail = raw.split(":", 1)
-        return head, (tail if tail in _MONSTER_PHYSICAL_FAMILIES else "mon_slash")
+        return head, (tail if tail in _MONSTER_ALL_FAMILIES else "mon_slash")
     if raw in ("shield_block", "parry", "armor_absorb", "melee_miss"):
         return raw, "mon_slash"
-    if raw in _MONSTER_PHYSICAL_FAMILIES:
+    if raw in _MONSTER_ALL_FAMILIES:
         return "", raw
-    if raw in ("quantum_hit", "mon_quantum"):
+    if raw == "quantum_hit":
         return "", "mon_quantum"
     return "", "mon_slash"
 
@@ -198,8 +215,10 @@ class CombatAnimManager:
         player_beat_dur = 0.0
         saw_player_action = False
         saw_monster_action = False
+        saw_paralyze_fx = False
         ally_delay = 0.0
         ally_hit_delay = 0.0
+        last_monster_delay = 0.0
 
         for ev in events:
             if not isinstance(ev, CombatFxEvent):
@@ -288,13 +307,44 @@ class CombatAnimManager:
                     self._lock_timer = max(self._lock_timer, min(0.75, ally_delay + beat_dur * 0.65))
                     ally_delay += 0.22
 
-            elif src == "monster" and ev.target == "player" and not saw_monster_action:
+            elif src == "monster" and ev.target == "player":
                 def_kind, mon_anim = _parse_monster_effect(eff)
-                beat_delay = max(0.0, max(player_beat_dur, ally_delay) + 0.06) if (saw_player_action or ally_delay > 0.0) else 0.0
-                mon_dur = 0.40 if mon_anim in ("mon_slam", "mon_tail") else 0.35
 
-                # Always animate the monster's windup, lunge, and bespoke physical attack VFX (even on blocks/misses!)
-                if mon_anim in _MONSTER_PHYSICAL_FAMILIES:
+                # Follow-up paralysis lock shimmer can fire AFTER the main monster attack in the same turn!
+                if mon_anim == "mon_paralyze" and not saw_paralyze_fx:
+                    p_delay = (last_monster_delay + 0.28) if saw_monster_action else (
+                        max(0.0, max(player_beat_dur, ally_delay) + 0.06) if (saw_player_action or ally_delay > 0.0) else 0.0
+                    )
+                    self.beats.append(
+                        CombatAnimBeat(
+                            kind="monster_attack",
+                            effect_id="mon_paralyze",
+                            outcome="status",
+                            src_tile=monster_tile,
+                            dst_tile=player_tile,
+                            delay=p_delay,
+                            duration=0.52,
+                            color=ev.color,
+                        )
+                    )
+                    if not saw_player_action:
+                        self._lock_timer = max(self._lock_timer, min(0.46, p_delay + 0.42))
+                    saw_paralyze_fx = True
+                    continue
+
+                if saw_monster_action:
+                    continue
+
+                beat_delay = max(0.0, max(player_beat_dur, ally_delay) + 0.06) if (saw_player_action or ally_delay > 0.0) else 0.0
+                if mon_anim in ("mon_breath_fire", "mon_breath_frost", "mon_breath_acid", "mon_quantum", "mon_spectral", "mon_poison", "mon_necrotic"):
+                    mon_dur = 0.50
+                elif mon_anim in ("mon_lightning", "mon_ranged", "mon_slam", "mon_tail"):
+                    mon_dur = 0.42
+                else:
+                    mon_dur = 0.35
+
+                # Always animate the monster's windup, lunge/breath/cast, and bespoke VFX (even on blocks/resists!)
+                if mon_anim in _MONSTER_ALL_FAMILIES:
                     self.beats.append(
                         CombatAnimBeat(
                             kind="monster_attack",
@@ -307,10 +357,11 @@ class CombatAnimManager:
                             color=ev.color,
                         )
                     )
+                    last_monster_delay = beat_delay
                     if not saw_player_action:
-                        self._lock_timer = max(self._lock_timer, min(0.40, mon_dur * 0.85))
+                        self._lock_timer = max(self._lock_timer, min(0.46, mon_dur * 0.85))
 
-                impact_delay = beat_delay + (0.11 if mon_anim in _MONSTER_PHYSICAL_FAMILIES else 0.0)
+                impact_delay = beat_delay + (0.14 if mon_anim in _MONSTER_WAVE2_FAMILIES else 0.11)
                 if def_kind in ("shield_block", "parry", "armor_absorb"):
                     self.beats.append(
                         CombatAnimBeat(
@@ -339,7 +390,7 @@ class CombatAnimManager:
                         )
                     )
                     saw_monster_action = True
-                elif def_kind == "melee_miss":
+                elif def_kind in ("melee_miss", "resist") or ev.kind == "status":
                     saw_monster_action = True
 
             elif src == "monster" and ev.target.startswith("ally:") and ev.kind in ("damage", "crit"):
@@ -348,7 +399,8 @@ class CombatAnimManager:
                 _, mon_anim = _parse_monster_effect(eff)
                 base_delay = max(0.0, max(player_beat_dur, ally_delay) + 0.06) if (saw_player_action or ally_delay > 0.0) else 0.0
                 hit_delay = base_delay + ally_hit_delay
-                if mon_anim in _MONSTER_PHYSICAL_FAMILIES:
+                if mon_anim in _MONSTER_ALL_FAMILIES:
+                    a_dur = 0.44 if mon_anim in _MONSTER_WAVE2_FAMILIES else 0.34
                     self.beats.append(
                         CombatAnimBeat(
                             kind="monster_attack",
@@ -357,7 +409,7 @@ class CombatAnimManager:
                             src_tile=monster_tile,
                             dst_tile=a_dst,
                             delay=hit_delay,
-                            duration=0.34,
+                            duration=a_dur,
                             color=ev.color,
                         )
                     )
@@ -368,7 +420,7 @@ class CombatAnimManager:
                         outcome=ev.kind,
                         src_tile=monster_tile,
                         dst_tile=a_dst,
-                        delay=hit_delay + (0.10 if mon_anim in _MONSTER_PHYSICAL_FAMILIES else 0.0),
+                        delay=hit_delay + (0.12 if mon_anim in _MONSTER_ALL_FAMILIES else 0.0),
                         duration=0.28,
                         color=ev.color,
                         actor_id=ally_id,
@@ -492,7 +544,7 @@ class CombatAnimManager:
     def monster_pose_and_offset(self) -> tuple[str, int, int]:
         """Return active `(monster_combat_pose, dx_px, dy_px)` for the combat monster.
 
-        Prioritizes active monster offensive beats (windup -> lunge/bite/tail_whip/slam -> return),
+        Prioritizes active monster offensive beats (Wave 1 physical + Wave 2 ranged/breath/arcane/status),
         falling back to hit-impact recoil & flash when struck by the player or an ally.
         """
         for b in self.beats:
@@ -504,6 +556,32 @@ class CombatAnimManager:
             mag = math.hypot(dx, dy) or 1.0
             ux, uy = dx / mag, dy / mag
             eff = b.effect_id
+
+            if eff in ("mon_breath_fire", "mon_breath_frost", "mon_breath_acid"):
+                if p < 0.34:
+                    k = -(p / 0.34) * 5.0
+                    return ("breath_rear", int(round(ux * k)), int(round(uy * k)))
+                if p < 0.84:
+                    u = (p - 0.34) / 0.50
+                    k = math.sin(u * math.pi) * 9.0
+                    return ("breath_blast", int(round(ux * k)), int(round(uy * k)))
+                return ("", 0, 0)
+
+            if eff in ("mon_lightning", "mon_quantum", "mon_spectral", "mon_poison", "mon_necrotic", "mon_paralyze"):
+                if p < 0.78:
+                    lift = int(round(-math.sin((p / 0.78) * math.pi) * 4.0))
+                    return ("cast_arcane", 0, lift)
+                return ("", 0, 0)
+
+            if eff == "mon_ranged":
+                if p < 0.28:
+                    k = -(p / 0.28) * 5.0
+                    return ("windup", int(round(ux * k)), int(round(uy * k)))
+                if p < 0.68:
+                    u = (p - 0.28) / 0.40
+                    k = math.sin(u * math.pi) * 8.0
+                    return ("lunge", int(round(ux * k)), int(round(uy * k)))
+                return ("", 0, 0)
 
             if eff == "mon_slam":
                 if p < 0.34:
@@ -556,7 +634,7 @@ class CombatAnimManager:
         tile_to_screen: Callable[[float, float], tuple[int, int]],
         ts: int,
     ) -> None:
-        """Render active weapon slash arcs, monster physical attacks, shield sparks, and all 29 Quantum Spell VFX."""
+        """Render active weapon slash arcs, monster physical/arcane/breath attacks, shield sparks, & Quantum Spells."""
         for b in self.beats:
             if not b.active:
                 continue
@@ -577,7 +655,7 @@ class CombatAnimManager:
                 self._draw_hit_flash(surface, b, p1)
 
     # -----------------------------------------------------------------------
-    # Wave-1 Monster Physical Attack VFX (Weapons, Claws, Bites, Tails, Slams)
+    # Monster Attack VFX: Wave 1 (Physical) + Wave 2 (Ranged, Breath, Quantum, Status)
     # -----------------------------------------------------------------------
 
     def _draw_monster_attack_vfx(
@@ -590,10 +668,16 @@ class CombatAnimManager:
         ts: int = 56,
     ) -> None:
         p = b.progress
+        eff = b.effect_id
+
+        # Wave 2 — Ranged, Elemental Breath Cones, Lightning, Quantum, Spectral & Status VFX
+        if eff in _MONSTER_WAVE2_FAMILIES:
+            self._draw_monster_wave2_vfx(surface, b, p0, p1, ts=ts)
+            return
+
         if p < 0.24 or p > 0.90:
             return
         u = (p - 0.24) / 0.66  # 0..1 across active monster strike
-        eff = b.effect_id
         is_miss = (b.outcome == "miss")
         is_crit = (b.outcome == "crit")
         fade = math.sin(u * math.pi)
@@ -777,6 +861,255 @@ class CombatAnimManager:
             pygame.draw.lines(ov, (*trail_col, alpha), False, pts_outer, 3 if is_crit else 2)
         surface.blit(ov, (mid_x - cx, mid_y - cy))
 
+    def _draw_monster_wave2_vfx(
+        self,
+        surface: pygame.Surface,
+        b: CombatAnimBeat,
+        p0: tuple[int, int],
+        p1: tuple[int, int],
+        *,
+        ts: int = 56,
+    ) -> None:
+        """Render Wave-2 Monster VFX: Ranged projectiles, Fire/Frost/Acid breath cones, Lightning, Quantum, Spectral, Poison, Necrotic, & Paralysis."""
+        p = b.progress
+        if p < 0.14 or p > 0.96:
+            return
+        u = (p - 0.14) / 0.82
+        eff = b.effect_id
+        is_miss = (b.outcome == "miss")
+        is_crit = (b.outcome == "crit")
+        fade = math.sin(u * math.pi)
+        # Lift origin (mouth/caster hands) and target (hero torso) above tile center to match 2.5D standing sprites
+        p0 = (p0[0], p0[1] - int(round(ts * 0.42)))
+        p1 = (p1[0], p1[1] - int(round(ts * 0.36)))
+
+        ang = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
+        perp = ang + math.pi * 0.5
+        dist = max(24.0, math.hypot(p1[0] - p0[0], p1[1] - p0[1]))
+
+        # Use a clean local bounding overlay spanning p0 and p1 with generous padding
+        min_x = min(p0[0], p1[0]) - 64
+        min_y = min(p0[1], p1[1]) - 64
+        max_x = max(p0[0], p1[0]) + 64
+        max_y = max(p0[1], p1[1]) + 64
+        ov = pygame.Surface((max(16, max_x - min_x), max(16, max_y - min_y)), pygame.SRCALPHA)
+        s0 = (p0[0] - min_x, p0[1] - min_y)
+        s1 = (p1[0] - min_x, p1[1] - min_y)
+
+        if eff == "mon_ranged":
+            # Spinning hurled rock/iron projectile flying along a slight arc + impact burst!
+            alpha = int(round((145 if is_miss else 245) * min(1.0, fade * 1.4)))
+            fly_u = min(1.0, u / 0.68)
+            arc_h = math.sin(fly_u * math.pi) * 14.0
+            px = s0[0] + (s1[0] - s0[0]) * fly_u
+            py = s0[1] + (s1[1] - s0[1]) * fly_u - arc_h
+            # Streaked wind trail behind projectile
+            for k in range(1, 5):
+                tu = max(0.0, fly_u - k * 0.08)
+                tx = s0[0] + (s1[0] - s0[0]) * tu
+                ty = s0[1] + (s1[1] - s0[1]) * tu - math.sin(tu * math.pi) * 14.0
+                pygame.draw.circle(ov, (195, 185, 165, max(0, int(alpha * (0.45 - k * 0.09)))), (int(tx), int(ty)), max(2, 6 - k))
+            # Jagged spinning stone/iron bolt body
+            spin = u * 11.0
+            poly = []
+            for k in range(6):
+                a = spin + k * (math.tau / 6.0)
+                r = 7.0 if k % 2 == 0 else 4.5
+                poly.append((px + math.cos(a) * r, py + math.sin(a) * r))
+            pygame.draw.polygon(ov, (158, 146, 134, alpha), poly)
+            pygame.draw.polygon(ov, (238, 224, 198, alpha), poly, 2)
+            if u >= 0.58:
+                iu = (u - 0.58) / 0.42
+                ia = int(round((110 if is_miss else 225) * (1.0 - iu)))
+                pygame.draw.circle(ov, (232, 204, 152, ia), (int(s1[0]), int(s1[1])), int(8 + iu * 18), 2)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        if eff in ("mon_breath_fire", "mon_breath_frost", "mon_breath_acid"):
+            # Billowing triangular elemental breath cone erupting from monster mouth across target!
+            if eff == "mon_breath_fire":
+                outer_c, mid_c, core_c = (218, 48, 22), (255, 134, 34), (255, 232, 138)
+            elif eff == "mon_breath_frost":
+                outer_c, mid_c, core_c = (62, 148, 228), (146, 224, 255), (242, 252, 255)
+            else:  # acid
+                outer_c, mid_c, core_c = (48, 142, 34), (134, 226, 56), (222, 255, 138)
+
+            alpha = int(round((130 if is_miss else (245 if is_crit else 225)) * fade))
+            reach = min(1.0, u / 0.48) * (dist + 18.0)
+            half_spread = 28.0 if is_crit else 23.0
+            tip_x = s0[0] + math.cos(ang) * reach
+            tip_y = s0[1] + math.sin(ang) * reach
+
+            for spread_m, col, a_m in ((1.0, outer_c, 0.55), (0.68, mid_c, 0.72), (0.36, core_c, 0.90)):
+                hs = half_spread * spread_m * (0.55 + 0.45 * min(1.0, u * 1.4))
+                wobble = math.sin(u * 18.0 + spread_m * 4.0) * 3.0
+                cone = [
+                    (s0[0] + math.cos(ang) * 6.0, s0[1] + math.sin(ang) * 6.0),
+                    (tip_x + math.cos(perp) * (hs + wobble), tip_y + math.sin(perp) * (hs + wobble)),
+                    (tip_x + math.cos(ang) * 8.0, tip_y + math.sin(ang) * 8.0),
+                    (tip_x - math.cos(perp) * (hs - wobble), tip_y - math.sin(perp) * (hs - wobble)),
+                ]
+                pygame.draw.polygon(ov, (*col, max(0, int(alpha * a_m))), cone)
+
+            # Swirling elemental particles (embers / icicle shards / acid bubbles) along the cone
+            for k in range(9):
+                t = ((u * 1.5 + k * 0.13) % 1.0)
+                spread = ((k % 5) - 2) * 0.42 * half_spread * t
+                px = s0[0] + math.cos(ang) * (reach * t) + math.cos(perp) * spread
+                py = s0[1] + math.sin(ang) * (reach * t) + math.sin(perp) * spread
+                if eff == "mon_breath_frost":
+                    # Jagged diamond icicle shard
+                    p_ic = [
+                        (px + math.cos(ang) * 6, py + math.sin(ang) * 6),
+                        (px + math.cos(perp) * 3, py + math.sin(perp) * 3),
+                        (px - math.cos(ang) * 5, py - math.sin(ang) * 5),
+                        (px - math.cos(perp) * 3, py - math.sin(perp) * 3),
+                    ]
+                    pygame.draw.polygon(ov, (*core_c, alpha), p_ic)
+                else:
+                    r = 4 if eff == "mon_breath_acid" else 3
+                    pygame.draw.circle(ov, (*core_c, alpha), (int(px), int(py)), r)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        if eff == "mon_lightning":
+            # Jagged forked cyan-white electric arc crackling directly from monster to target!
+            alpha = int(round((135 if is_miss else 250) * fade))
+            segs = 8
+            pts = [s0]
+            for i in range(1, segs):
+                t = i / float(segs)
+                jitter = math.sin(i * 4.7 + u * 26.0) * (13.0 if is_crit else 10.0)
+                bx = s0[0] + (s1[0] - s0[0]) * t + math.cos(perp) * jitter
+                by = s0[1] + (s1[1] - s0[1]) * t + math.sin(perp) * jitter
+                pts.append((bx, by))
+            pts.append(s1)
+            # Outer electric violet-blue glow + bright cyan bolt + hot white core
+            pygame.draw.lines(ov, (95, 165, 255, max(0, int(alpha * 0.45))), False, pts, 9 if is_crit else 7)
+            pygame.draw.lines(ov, (155, 232, 255, max(0, int(alpha * 0.85))), False, pts, 4)
+            pygame.draw.lines(ov, (245, 252, 255, alpha), False, pts, 2)
+            # Forked side arcs branching off mid-bolt
+            for b_idx in (2, 4, 6):
+                bp = pts[b_idx]
+                f_ang = ang + (0.65 if b_idx % 4 == 0 else -0.65)
+                fp = (bp[0] + math.cos(f_ang) * 18.0, bp[1] + math.sin(f_ang) * 18.0)
+                pygame.draw.line(ov, (165, 236, 255, max(0, int(alpha * 0.8))), bp, fp, 2)
+            # Crackling impact flash at target
+            pygame.draw.circle(ov, (175, 238, 255, max(0, int(alpha * 0.75))), (int(s1[0]), int(s1[1])), int(10 + u * 14), 2)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        if eff == "mon_quantum":
+            # Swirling violet-magenta Quantum Wyrdness bolt & dual energy ribbons + arcane shockwave!
+            alpha = int(round((140 if is_miss else (250 if is_crit else 235)) * fade))
+            fly_u = min(1.0, u / 0.58)
+            qx = s0[0] + (s1[0] - s0[0]) * fly_u
+            qy = s0[1] + (s1[1] - s0[1]) * fly_u
+            # Twin spiraling Quantum ribbons trailing from monster to bolt head
+            for sign in (-1, 1):
+                r_pts = []
+                for i in range(11):
+                    t = (i / 10.0) * fly_u
+                    wave = math.sin(t * 10.0 + u * 12.0) * 9.0 * sign
+                    rx = s0[0] + (s1[0] - s0[0]) * t + math.cos(perp) * wave
+                    ry = s0[1] + (s1[1] - s0[1]) * t + math.sin(perp) * wave
+                    r_pts.append((rx, ry))
+                if len(r_pts) >= 2:
+                    col = (195, 95, 255) if sign > 0 else (125, 215, 255)
+                    pygame.draw.lines(ov, (*col, max(0, int(alpha * 0.8))), False, r_pts, 3)
+            # Glowing Quantum bolt core
+            pygame.draw.circle(ov, (175, 78, 245, max(0, int(alpha * 0.55))), (int(qx), int(qy)), 12)
+            pygame.draw.circle(ov, (240, 215, 255, alpha), (int(qx), int(qy)), 5)
+            # Expanding dark-violet Quantum shockwave ring on impact
+            if u >= 0.45:
+                iu = (u - 0.45) / 0.55
+                ia = int(round((120 if is_miss else 235) * (1.0 - iu)))
+                pygame.draw.circle(ov, (195, 110, 255, ia), (int(s1[0]), int(s1[1])), int(10 + iu * 26), 3)
+                pygame.draw.circle(ov, (130, 232, 255, max(0, ia // 2)), (int(s1[0]), int(s1[1])), int(6 + iu * 18), 2)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        if eff == "mon_spectral":
+            # 3 undulating dark-indigo & ghostly pale-cyan siphon tendrils wrapping around target!
+            alpha = int(round((130 if is_miss else 235) * fade))
+            for idx, spread in enumerate((-1.0, 0.0, 1.0)):
+                pts = []
+                reach = min(1.0, u / 0.62)
+                for i in range(11):
+                    t = (i / 10.0) * reach
+                    swirl = math.sin(t * 7.5 - u * 10.0 + idx * 1.4) * (10.0 + 4.0 * abs(spread)) + spread * 8.0 * math.sin(t * math.pi)
+                    tx = s0[0] + (s1[0] - s0[0]) * t + math.cos(perp) * swirl
+                    ty = s0[1] + (s1[1] - s0[1]) * t + math.sin(perp) * swirl
+                    pts.append((tx, ty))
+                if len(pts) >= 2:
+                    pygame.draw.lines(ov, (34, 24, 62, max(0, int(alpha * 0.78))), False, pts, 6)
+                    pygame.draw.lines(ov, (132, 212, 232, alpha), False, pts, 2)
+            # Eerie chill halo tightening around target
+            pygame.draw.circle(ov, (145, 224, 240, max(0, int(alpha * 0.75))), (int(s1[0]), int(s1[1])), int(26 - u * 10), 2)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        if eff == "mon_poison":
+            # Billowing sickly emerald-chartreuse venom cloud rolling over target + dripping toxin droplets!
+            alpha = int(round((125 if is_miss else 230) * fade))
+            cloud_u = min(1.0, u / 0.55)
+            cx_p = s0[0] + (s1[0] - s0[0]) * (0.35 + 0.65 * cloud_u)
+            cy_p = s0[1] + (s1[1] - s0[1]) * (0.35 + 0.65 * cloud_u)
+            puffs = ((-14, -6, 15), (12, -8, 14), (0, 2, 18), (-10, 10, 13), (14, 8, 12))
+            for ox, oy, rad in puffs:
+                r_cur = int(rad * (0.55 + 0.55 * u))
+                px = int(cx_p + ox * (0.6 + 0.5 * u))
+                py = int(cy_p + oy * (0.6 + 0.5 * u) - u * 5.0)
+                pygame.draw.circle(ov, (64, 168, 42, max(0, int(alpha * 0.45))), (px, py), r_cur)
+                pygame.draw.circle(ov, (152, 236, 78, max(0, int(alpha * 0.65))), (px, py), max(3, r_cur // 2), 2)
+            # Bright toxic venom droplets
+            for k in range(6):
+                dx_d = int(s1[0] + math.cos(k * 1.1 + u * 4.0) * (14 + u * 10))
+                dy_d = int(s1[1] - 10 + (k % 3) * 8 + u * 16)
+                pygame.draw.circle(ov, (195, 252, 108, alpha), (dx_d, dy_d), 3)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        if eff == "mon_necrotic":
+            # Curling black-violet necrotic rot tendrils coiling upward around target!
+            alpha = int(round((125 if is_miss else 235) * fade))
+            for k in range(4):
+                pts = []
+                base_a = k * (math.tau / 4.0) + u * 2.2
+                for step in range(9):
+                    t = step / 8.0
+                    rad = 22.0 * (1.0 - t * 0.45)
+                    a = base_a + t * 2.4
+                    nx = s1[0] + math.cos(a) * rad
+                    ny = s1[1] + 18.0 - t * (34.0 * min(1.0, u * 1.4)) + math.sin(a) * 5.0
+                    pts.append((nx, ny))
+                if len(pts) >= 2:
+                    pygame.draw.lines(ov, (32, 12, 46, max(0, int(alpha * 0.85))), False, pts, 6)
+                    pygame.draw.lines(ov, (175, 86, 224, alpha), False, pts, 2)
+            pygame.draw.ellipse(ov, (148, 62, 204, max(0, int(alpha * 0.7))), (int(s1[0]) - 22, int(s1[1]) + 6, 44, 14), 2)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        if eff == "mon_paralyze":
+            # Crystalline pale-gold / cold-violet paralysis rune cage & snapping binding chains!
+            alpha = int(round(245 * fade))
+            snap = min(1.0, u / 0.40)
+            rad = int(round(32.0 - snap * 8.0))
+            cx_p, cy_p = int(s1[0]), int(s1[1])
+            # Concentric locking octagon rune cage
+            oct_pts = [
+                (cx_p + math.cos(k * math.tau / 8.0 + 0.39) * rad, cy_p + math.sin(k * math.tau / 8.0 + 0.39) * rad)
+                for k in range(8)
+            ]
+            pygame.draw.polygon(ov, (180, 125, 255, max(0, int(alpha * 0.28))), oct_pts)
+            pygame.draw.polygon(ov, (242, 218, 148, alpha), oct_pts, 3)
+            # Crisscrossing paralysis binding arcs
+            for off_y in (-10, 0, 10):
+                pygame.draw.line(ov, (220, 192, 255, alpha), (cx_p - rad + 3, cy_p + off_y), (cx_p + rad - 3, cy_p - off_y), 2)
+            pygame.draw.circle(ov, (255, 240, 195, max(0, int(alpha * 0.85))), (cx_p, cy_p), max(6, rad - 8), 2)
+            surface.blit(ov, (min_x, min_y))
+            return
+
     # -----------------------------------------------------------------------
     # Melee Slash Arcs, Axe Cleaves, Crit Bursts & Shield Block Sparks
     # -----------------------------------------------------------------------
@@ -895,11 +1228,12 @@ class CombatAnimManager:
         u = b.progress
         ov = pygame.Surface((96, 96), pygame.SRCALPHA)
         cx, cy = 48, 48
-        # Keep the hit ring subtle when a bespoke monster claw/bite/tail/slam/weapon VFX is already active
-        peak = 65 if b.effect_id in _MONSTER_PHYSICAL_FAMILIES else 135
+        # Keep the hit ring subtle when any bespoke Wave 1/2 monster VFX is already active
+        peak = 65 if b.effect_id in _MONSTER_ALL_FAMILIES else 135
         alpha = int(round(peak * math.sin(u * math.pi)))
         pygame.draw.circle(ov, (*b.color, alpha), (cx, cy), int(18 + u * 14), 2 if peak < 100 else 3)
-        surface.blit(ov, (p_pos[0] - cx, p_pos[1] - cy))
+        y_lift = 18 if b.effect_id in _MONSTER_WAVE2_FAMILIES else 0
+        surface.blit(ov, (p_pos[0] - cx, p_pos[1] - cy - y_lift))
 
     # -----------------------------------------------------------------------
     # All 29 Quantum Spell Visual Effects

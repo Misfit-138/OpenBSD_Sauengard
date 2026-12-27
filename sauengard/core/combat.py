@@ -896,14 +896,43 @@ def classify_monster_attack_anim(phrase: str, *, is_quantum: bool = False) -> st
       - `mon_thrust` : spears, javelins, pikes, daggers, stabs, thrusts
       - `mon_chop`   : axes, cleavers, halberds, scythes, heavy cleaves
       - `mon_slash`  : swords, blades, scimitars, glaives, generic physical strikes
-    Forward-compatible Wave 2 tag:
-      - `mon_quantum`: arcane / breath / lightning / void quantum attacks
+    Wave 2 ranged, elemental breath, arcane & spectral families:
+      - `mon_breath_fire`  : fire cones, columns of flames, wyrd flames, scorching blasts
+      - `mon_breath_frost` : ice storms, frigid wind, hail, frost breath
+      - `mon_breath_acid`  : acid blasts, caustic sprays
+      - `mon_lightning`    : electrical breath, arcing lightning, arcflash chains/bolts
+      - `mon_spectral`     : phase-shifts, cold ghostly embraces, draining energies, nightmares
+      - `mon_quantum`      : dark Quantum torrents, walls, blasts, maelstroms
+      - `mon_ranged`       : hurled rocks/boulders, thrown projectiles, acrid powder, arrows/bolts
     """
-    if is_quantum:
-        return "mon_quantum"
     import re
 
     p = (phrase or "").lower()
+
+    # 1. Elemental breath, lightning & arcane/spectral assaults (can appear in both `quantum_attacks` and dragon/boss `attacks`)
+    if re.search(r"\b(?:cone of fire|column of hot flames|flames?|fire|scorch\w*|smoulder\w*|inferno)\b", p):
+        return "mon_breath_fire"
+    if re.search(r"\b(?:ice|frost|frigid|hail|blizzard)\b", p):
+        return "mon_breath_frost"
+    if re.search(r"\b(?:acid|foul innards|corrosive|caustic)\b", p):
+        return "mon_breath_acid"
+    if re.search(r"\b(?:electrical|electric\w*|arcflash|thunder\w*|shock\w*)\b", p) or (
+        "lightning" in p and "lightning speed" not in p
+    ):
+        return "mon_lightning"
+    if re.search(r"\b(?:phase-?shift\w*|drain\w*|spectral|ghostly|cold,\s*dreadful|dark energies|nightmarish|wither\w*|soul)\b", p):
+        return "mon_spectral"
+    if is_quantum or re.search(r"\b(?:quantum|maelstrom)\b", p):
+        return "mon_quantum"
+
+    # 2. Ranged & thrown projectiles (excluding melee 'sling to bludgeon' and 'darts forward')
+    if "bludgeon" not in p and re.search(
+        r"\b(?:hurl\w*|throws?\s+(?:a|an)\b|projectile\w*|acrid powder|arrow\w*|crossbow\w*|bow)\b",
+        p,
+    ):
+        return "mon_ranged"
+
+    # 3. Physical melee families (Wave 1)
     if re.search(r"\b(?:tail\w*|whip\w*|tentacle\w*|lash(?:es|ed|ing)?|stinger\w*)\b", p):
         return "mon_tail"
     if re.search(r"\b(?:bit(?:e|es|ing|ten)|fang\w*|teeth|tooth|jaw\w*|gnaw\w*|chomp\w*|maw\w*|beak\w*|sting(?:s|ing)?|mandible\w*|sink(?:s|ing)?)\b", p):
@@ -912,7 +941,7 @@ def classify_monster_attack_anim(phrase: str, *, is_quantum: bool = False) -> st
         return "mon_claw"
     if re.search(r"\b(?:slam\w*|bash\w*|crush\w*|stomp\w*|fist\w*|punch\w*|gor(?:e|es|ing)|horn\w*|charg(?:e|es|ing)|ram(?:s|ming)?|trampl\w*|smash\w*|pound\w*|kick\w*|headbutt\w*|bludgeon\w*|club\w*|mace\w*|hammer\w*|boulder\w*)\b", p):
         return "mon_slam"
-    if re.search(r"\b(?:spear\w*|javelin\w*|pike\w*|stab\w*|thrust\w*|pierc\w*|dagger\w*|lance\w*|dart\w*|impal\w*)\b", p):
+    if re.search(r"\b(?:spear\w*|javelin\w*|pike\w*|stab\w*|thrust\w*|pierc\w*|dagger\w*|lance\w*|impal\w*)\b", p):
         return "mon_thrust"
     if re.search(r"\b(?:axe\w*|battleaxe\w*|greataxe\w*|cleaver\w*|halberd\w*|scythe\w*|chop\w*|cleav\w*)\b", p):
         return "mon_chop"
@@ -972,9 +1001,11 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
 def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     atk_bonus, phrase = _pick_attack_slot(monster.quantum_attacks or monster.attacks, rng)
+    anim_id = classify_monster_attack_anim(phrase, is_quantum=True)
     roll = rng.d20()
     if roll == 1:
         events.append(LogEvent(f"The {monster.display_name}'s Quantum assault fails miserably (nat 1)!", "quantum"))
+        events.append(CombatFxEvent("miss", "player", 0, (175, 145, 225), "FIZZLED", source="monster", effect_id=f"resist:{anim_id}"))
         return events
 
     crit = 2 if roll == 20 else 1
@@ -991,11 +1022,13 @@ def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: 
                 events.append(LogEvent(phrase, "quantum"))
             crit_txt = "CRITICAL! " if crit == 2 else ""
             events.append(LogEvent(f"{crit_txt}Quantum Energy tears into you ({m_total} vs {p_total}) for {dmg} damage!", "damage"))
-            events.append(CombatFxEvent("damage", "player", dmg, (180, 70, 230), f"-{dmg}", source="monster", effect_id="quantum_hit"))
+            events.append(CombatFxEvent("crit" if crit == 2 else "damage", "player", dmg, (180, 70, 230), f"-{dmg}", source="monster", effect_id=anim_id))
         else:
             events.append(LogEvent(f"You dodge the {monster.display_name}'s Quantum assault!", "combat"))
+            events.append(CombatFxEvent("miss", "player", 0, (180, 155, 230), "DODGED", source="monster", effect_id=f"resist:{anim_id}"))
     else:
         events.append(LogEvent(f"You resist the {monster.display_name}'s Quantum Energy ({p_total} vs {m_total}).", "quantum"))
+        events.append(CombatFxEvent("miss", "player", 0, (185, 155, 235), "RESISTED", source="monster", effect_id=f"resist:{anim_id}"))
     return events
 
 
@@ -1006,6 +1039,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
     roll = rng.d20()
     if roll == 1:
         events.append(LogEvent(f"You easily dodge the {monster.display_name}'s poison!", "combat"))
+        events.append(CombatFxEvent("miss", "player", 0, (130, 200, 110), "DODGED", source="monster", effect_id="resist:mon_poison"))
         return events
 
     crit = 2 if roll == 20 else 1
@@ -1018,9 +1052,10 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
         player.poisoned_turns = 0
         events.append(AudioEvent("sfx", "status_poison", loop=False))
         events.append(LogEvent("Venom bites deep — you have been POISONED!", "status"))
-        events.append(CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED"))
+        events.append(CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED", source="monster", effect_id="mon_poison"))
     else:
         events.append(LogEvent(f"You resist the {monster.display_name}'s poison ({p_total} vs {m_total})!", "combat"))
+        events.append(CombatFxEvent("miss", "player", 0, (130, 200, 110), "RESISTED", source="monster", effect_id="resist:mon_poison"))
     return events
 
 
@@ -1031,6 +1066,7 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
     roll = rng.d20()
     if roll == 1:
         events.append(LogEvent(f"You evade the {monster.display_name}'s necrotic mist!", "combat"))
+        events.append(CombatFxEvent("miss", "player", 0, (165, 115, 205), "EVADED", source="monster", effect_id="resist:mon_necrotic"))
         return events
 
     crit = 2 if roll == 20 else 1
@@ -1043,9 +1079,10 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
         player.necrotic_turns = 0
         events.append(AudioEvent("sfx", "status_necrotic", loop=False))
         events.append(LogEvent("NECROTIC rot seeps into your flesh!", "status"))
-        events.append(CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC"))
+        events.append(CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC", source="monster", effect_id="mon_necrotic"))
     else:
         events.append(LogEvent(f"You ward off the {monster.display_name}'s necrotic rot ({p_total} vs {m_total})!", "combat"))
+        events.append(CombatFxEvent("miss", "player", 0, (165, 115, 205), "WARDED", source="monster", effect_id="resist:mon_necrotic"))
     return events
 
 
@@ -1060,8 +1097,10 @@ def _monster_paralyze(monster: MonsterInstance, player: PlayerState, rng: DiceRo
     if m_total >= p_total:
         events.append(AudioEvent("sfx", "status_paralyze", loop=False))
         events.append(LogEvent("YOU ARE PARALYZED!", "warning"))
+        events.append(CombatFxEvent("status", "player", 0, (225, 198, 255), "PARALYZED!", source="monster", effect_id="mon_paralyze"))
         if monster.paralyze_free_attack_phrase:
             events.append(LogEvent(monster.paralyze_free_attack_phrase, "combat"))
+        free_anim = classify_monster_attack_anim(monster.paralyze_free_attack_phrase, is_quantum=False)
         for _ in range(monster.paralyze_turns):
             dmg = rng.roll(monster.number_of_hd * 2, monster.hit_dice) - (player.ring_of_prot.protect + player.protection_effect_value)
             if dmg < 1:
@@ -1069,7 +1108,7 @@ def _monster_paralyze(monster: MonsterInstance, player: PlayerState, rng: DiceRo
             player.hit_points -= dmg
             events.append(AudioEvent("sfx", pick_monster_attack_sfx(monster.paralyze_free_attack_phrase, is_quantum=False), loop=False))
             events.append(LogEvent(f"While paralyzed, you suffer {dmg} brutal damage!", "damage"))
-            events.append(CombatFxEvent("crit", "player", dmg, (220, 45, 75), f"PARALYZED -{dmg}"))
+            events.append(CombatFxEvent("crit", "player", dmg, (220, 45, 75), f"PARALYZED -{dmg}", source="monster", effect_id=free_anim))
         if player.hit_points > 0:
             events.append(LogEvent("You fight through the numbness and regain your faculties.", "info"))
     else:
@@ -1115,7 +1154,7 @@ def monster_turn_vs_allies(
                         (210, 125, 255),
                         f"-{dmg}",
                         source="monster",
-                        effect_id="quantum_hit",
+                        effect_id=classify_monster_attack_anim(phrase, is_quantum=True),
                     )
                 )
         else:

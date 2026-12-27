@@ -257,5 +257,31 @@ def apply_monster_combat_pose(
         rot = pygame.transform.rotozoom(squashed, -6.0 * sign, 1.0)
         return rot, int(round(3.0 * sign)), 3
 
+    if pose == "cast_arcane":
+        # Arcane / quantum / status channeling: subtle levitation lift + eerie violet-cyan silhouette aura
+        out = pygame.Surface((w + 8, h + 8), pygame.SRCALPHA)
+        halo = surf.copy()
+        halo.fill((0, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        halo.fill((175, 115, 255, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        halo.set_alpha(95)
+        for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+            out.blit(halo, (4 + ox, 4 + oy))
+        out.blit(surf, (4, 4))
+        return out, 0, -4
+
+    if pose == "breath_rear":
+        # Dragon / elemental beast rearing up & drawing breath back before unleashing cone
+        tall_h = max(8, int(round(h * 1.05)))
+        lifted = pygame.transform.smoothscale(surf, (w, tall_h))
+        rot = pygame.transform.rotozoom(lifted, 7.5 * sign, 1.0)
+        return rot, int(round(-3.0 * sign)), -5
+
+    if pose == "breath_blast":
+        # Dragon / elemental beast lunging head forward while roaring out breath weapon
+        wide_w = max(8, int(round(w * 1.05)))
+        stretched = pygame.transform.smoothscale(surf, (wide_w, h))
+        rot = pygame.transform.rotozoom(stretched, -8.5 * sign, 1.02)
+        return rot, int(round(4.0 * sign)), 0
+
     return surf, 0, 0
 

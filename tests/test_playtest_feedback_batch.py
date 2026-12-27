@@ -616,16 +616,18 @@ def test_wave1_monster_combat_animations_and_all_physical_families() -> None:
     assert classify_monster_attack_anim("He thrusts mightily forward with its javelin!..") == "mon_thrust"
     assert classify_monster_attack_anim("It cleaves downward with its battleaxe!") == "mon_chop"
     assert classify_monster_attack_anim("It slashes cleanly with a rusted sword!") == "mon_slash"
-    assert classify_monster_attack_anim("Arcane lightning", is_quantum=True) == "mon_quantum"
+    assert classify_monster_attack_anim("Arcane lightning", is_quantum=True) == "mon_lightning"
+    assert classify_monster_attack_anim("Quantum Storm", is_quantum=True) == "mon_quantum"
 
-    # Every physical attack phrase across all 87 monsters maps cleanly into a valid Wave-1 family
+    # Every physical attack phrase across all 87 monsters maps cleanly into a valid monster VFX family
+    from sauengard.gfx.combat_anim import _MONSTER_ALL_FAMILIES
     seen_families: set[str] = set()
     for m in app.data.monsters_data["monsters"].values():
         for slot in m.get("attacks", []):
             fam = classify_monster_attack_anim(slot.get("phrase", ""), is_quantum=False)
-            assert fam in _MONSTER_PHYSICAL_FAMILIES
+            assert fam in _MONSTER_ALL_FAMILIES
             seen_families.add(fam)
-    assert seen_families == _MONSTER_PHYSICAL_FAMILIES
+    assert _MONSTER_PHYSICAL_FAMILIES.issubset(seen_families)
 
     # Each family queues a monster_attack beat, drives windup -> strike poses, and renders VFX with zero errors
     surf = pygame.Surface((240, 180), pygame.SRCALPHA)
@@ -662,6 +664,117 @@ def test_wave1_monster_combat_animations_and_all_physical_families() -> None:
     for pose_name in ("windup", "lunge", "bite", "tail_whip", "slam_up", "slam_down", "hit_flash"):
         posed, _, _ = apply_monster_combat_pose(gnoll, pose_name, flip_x=True)
         assert posed.get_width() > 0 and posed.get_height() > 0
+
+
+def test_wave2_monster_ranged_breath_quantum_and_status_animations() -> None:
+    """Wave 2: All 10 ranged, elemental breath, lightning, Quantum, spectral & status VFX families + 3 poses."""
+    from sauengard.core.combat import classify_monster_attack_anim
+    from sauengard.core.events import CombatFxEvent
+    from sauengard.gfx.combat_anim import (
+        CombatAnimManager,
+        _MONSTER_ALL_FAMILIES,
+        _MONSTER_WAVE2_FAMILIES,
+    )
+    from sauengard.gfx.monster_motion import apply_monster_combat_pose
+
+    app = SauengardApp(width=1280, height=760)
+
+    # 1. Classification across all Wave-2 families + false-positive guards
+    assert classify_monster_attack_anim("It breathes forth a torrent of roaring fire!") == "mon_breath_fire"
+    assert classify_monster_attack_anim("A frigid blast of ice and hail tears through the air!", is_quantum=True) == "mon_breath_frost"
+    assert classify_monster_attack_anim("It spews a gout of corrosive green acid!") == "mon_breath_acid"
+    assert classify_monster_attack_anim("Forked lightning crackles from its claws!") == "mon_lightning"
+    assert classify_monster_attack_anim("It unleashes a devastating Quantum Torrent!", is_quantum=True) == "mon_quantum"
+    assert classify_monster_attack_anim("Its cold spectral embrace drains your warmth!") == "mon_spectral"
+    assert classify_monster_attack_anim("It hurls a massive jagged boulder at you!") == "mon_ranged"
+
+    # False-positive guards: melee phrases containing misleading words stay physical!
+    assert classify_monster_attack_anim("It strikes with lightning speed and iron claws!") == "mon_claw"
+    assert classify_monster_attack_anim("It swings its sling to bludgeon your helm!") == "mon_slam"
+    assert classify_monster_attack_anim("It darts forward and hacks with a rusted blade!") == "mon_slash"
+
+    # 2. Every single attack + quantum_attack across all 87 monsters maps cleanly into _MONSTER_ALL_FAMILIES
+    seen_all: set[str] = set()
+    for m in app.data.monsters_data["monsters"].values():
+        for slot in m.get("attacks", []):
+            fam = classify_monster_attack_anim(slot.get("phrase", ""), is_quantum=False)
+            assert fam in _MONSTER_ALL_FAMILIES
+            seen_all.add(fam)
+        for q_slot in m.get("quantum_attacks", []):
+            q_phrase = q_slot.get("phrase", "") if isinstance(q_slot, dict) else str(q_slot)
+            fam = classify_monster_attack_anim(q_phrase, is_quantum=True)
+            assert fam in _MONSTER_ALL_FAMILIES
+            seen_all.add(fam)
+    # All non-status Wave-2 families must be hit across the 87-monster catalog
+    expected_catalog_w2 = {
+        "mon_breath_fire",
+        "mon_breath_frost",
+        "mon_breath_acid",
+        "mon_lightning",
+        "mon_quantum",
+        "mon_spectral",
+        "mon_ranged",
+    }
+    assert expected_catalog_w2.issubset(seen_all), f"Missing families: {expected_catalog_w2 - seen_all}"
+
+    # 3. Every Wave-2 family sequences cleanly in CombatAnimManager, drives proper poses, and renders without error
+    surf = pygame.Surface((280, 200), pygame.SRCALPHA)
+    for eff in sorted(_MONSTER_WAVE2_FAMILIES):
+        anim = CombatAnimManager()
+        kind = "status" if eff == "mon_paralyze" else "damage"
+        anim.enqueue_from_events(
+            [CombatFxEvent(kind, "player", 18, (220, 90, 220), "-18", source="monster", effect_id=eff)],
+            player_tile=(1, 1),
+            monster_tile=(3, 1),
+        )
+        assert any(b.kind == "monster_attack" and b.effect_id == eff for b in anim.beats), f"No beat for {eff}"
+        assert anim.is_blocking_input()
+        anim.update(0.06)
+        p_early, _, _ = anim.monster_pose_and_offset()
+        if eff in ("mon_breath_fire", "mon_breath_frost", "mon_breath_acid"):
+            assert p_early == "breath_rear"
+        elif eff == "mon_ranged":
+            assert p_early == "windup"
+        else:
+            assert p_early == "cast_arcane"
+
+        anim.update(0.22)
+        p_peak, _, _ = anim.monster_pose_and_offset()
+        if eff in ("mon_breath_fire", "mon_breath_frost", "mon_breath_acid"):
+            assert p_peak == "breath_blast"
+        elif eff == "mon_ranged":
+            assert p_peak == "lunge"
+        else:
+            assert p_peak == "cast_arcane"
+        anim.draw_world_vfx(surf, lambda tx, ty: (int(tx * 56), int(ty * 56)), 56)
+
+    # 4. Resisted Wave-2 spells and follow-up paralysis cues both queue cleanly
+    anim_res = CombatAnimManager()
+    anim_res.enqueue_from_events(
+        [CombatFxEvent("miss", "player", 0, (165, 215, 255), "RESISTED", source="monster", effect_id="resist:mon_quantum")],
+        player_tile=(1, 1),
+        monster_tile=(2, 1),
+    )
+    assert any(b.kind == "monster_attack" and b.effect_id == "mon_quantum" and b.outcome == "miss" for b in anim_res.beats)
+
+    anim_para = CombatAnimManager()
+    anim_para.enqueue_from_events(
+        [
+            CombatFxEvent("damage", "player", 9, (220, 50, 50), "-9", source="monster", effect_id="mon_claw"),
+            CombatFxEvent("status", "player", 0, (240, 215, 145), "PARALYZED!", source="monster", effect_id="mon_paralyze"),
+        ],
+        player_tile=(1, 1),
+        monster_tile=(2, 1),
+    )
+    assert any(b.kind == "monster_attack" and b.effect_id == "mon_claw" for b in anim_para.beats)
+    assert any(b.kind == "monster_attack" and b.effect_id == "mon_paralyze" for b in anim_para.beats)
+
+    # 5. All 3 new Wave-2 poses transform sprites cleanly with zero exceptions
+    dragon = app.assets.get_monster_sprite("AdultRedDragon", flip_x=True)
+    for pose_name in ("cast_arcane", "breath_rear", "breath_blast"):
+        posed, _, _ = apply_monster_combat_pose(dragon, pose_name, flip_x=True)
+        assert posed.get_width() > 0 and posed.get_height() > 0
+
 
 
 

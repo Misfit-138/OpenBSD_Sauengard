@@ -257,3 +257,82 @@ def test_diablo1_mouse_hold_direction_and_sprite_scales() -> None:
     webbed = app.renderer._apply_webbed_overlay(orc_spr)
     assert webbed.get_size() == orc_spr.get_size()
     assert webbed.get_at((0, 0)).a == 0
+
+
+def test_elite_and_legendary_landmarks_are_wysiwyg_and_never_morph() -> None:
+    """Pre-rolled landmark_monsters guarantee map sprite and combat monster match 100% (no fake Skeleton King)."""
+    eng = _new_playtest_engine(seed=99)
+    eng.playtest_action("warp_depth", "8")
+    assert eng.floor is not None
+    assert "elite_monster" in eng.floor.landmarks
+    assert "legendary_monster" in eng.floor.landmarks
+    elite_id = eng.floor.landmark_monsters.get("elite_monster")
+    leg_id = eng.floor.landmark_monsters.get("legendary_monster")
+    assert elite_id in eng.data.monsters
+    assert leg_id in eng.data.monsters
+
+    # Stepping onto elite_monster landmark spawns the EXACT pre-rolled monster_id (never morphs!)
+    ex, ey = eng.floor.landmarks["elite_monster"]
+    eng._handle_landmarks(eng.floor, ex, ey)
+    assert eng.active_monster is not None
+    assert eng.active_monster.id == elite_id
+    assert eng.active_monster.boss_kind == "elite"
+
+
+def test_teleporter_shows_main_screen_pause_modal_and_safe_landing() -> None:
+    """Stepping on a teleporter warps player to a guardian-free landing room and pauses on a main-screen modal."""
+    eng = _new_playtest_engine(seed=17)
+    eng.playtest_action("warp_depth", "3")
+    assert eng.floor is not None and eng.player is not None
+    tp_pos = eng.floor.landmarks["teleporter"]
+    landing = eng.floor.landmarks["teleporter_landing"]
+    assert landing not in eng.floor.guardians
+
+    eng._handle_landmarks(eng.floor, tp_pos[0], tp_pos[1])
+    assert (eng.player.x, eng.player.y) == landing
+    assert eng.mode == GameMode.PROMPT
+    assert eng.current_prompt is not None
+    assert eng.current_prompt.kind == "teleporter_warp"
+    assert eng.current_prompt.title == "Quantum Teleporter!"
+    eng.respond("enter")
+    assert eng.mode == GameMode.EXPLORING
+
+
+def test_dragon_vastator_initiate_scales_and_verbose_theft_no_cutoff() -> None:
+    """Adult Green Dragon towers over giants, Morbid Vastator > male hero, Diamond Initiate ~male hero, theft never clips."""
+    app = SauengardApp(width=1280, height=760)
+    eng = _new_playtest_engine(seed=42)
+    assert eng.player is not None
+    male_h = app.assets.get_player_sprite(eng.player, direction="e", walk_frame=0).get_height()
+    init_h = app.assets.get_monster_sprite("DiamondKingInitiate").get_height()
+    vast_h = app.assets.get_monster_sprite("MorbidVastator").get_height()
+    frost_h = app.assets.get_monster_sprite("FrostGiant").get_height()
+    crimson_h = app.assets.get_monster_sprite("CrimsonGhost").get_height()
+    adult_green_h = app.assets.get_monster_sprite("AdultGreenDragon").get_height()
+    ancient_h = app.assets.get_monster_sprite("AncientDragon").get_height()
+
+    # Diamond King Initiate is close to male hero height (slightly shorter)
+    assert male_h - 10 <= init_h <= male_h
+    # Morbid Vastator is taller than male hero
+    assert vast_h > male_h
+    # Adult Green Dragon is ENORMOUS — bigger than Frost Giant AND bigger than Crimson Ghost!
+    assert adult_green_h > frost_h * 1.4
+    assert adult_green_h > crimson_h
+    assert ancient_h > adult_green_h
+
+    # Verbose Absconditus Manipulator thief ambush fits completely without clipping its final lunge line
+    from sauengard.core.events import LogEvent
+    m = MonsterInstance.spawn(app.data, "AbsconditusManipulator", DiceRoller(seed=10))
+    app.engine = eng
+    eng.active_monster = m
+    eng.last_combat_tile = eng._pick_combat_tile(None)
+    eng._present_theft_sequence(
+        m,
+        m.introduction,
+        LogEvent("The Absconditus Manipulator makes a quick move...", "warning"),
+        [LogEvent("...he steals your Short Sword from your pack!", "warning")],
+    )
+    app.render_frame()
+    assert app.modals.buttons
+    assert app.modals.buttons[0].rect.top > app.viewport.centery
+

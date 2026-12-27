@@ -723,7 +723,8 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
         mkey = pick_monster_sprite_key(m.id, m.name, is_boss=m.is_boss, boss_kind=m.boss_kind)
         assert mkey in assets.manifest["monsters"], f"Monster {mid} mapped to unknown sprite key {mkey}"
         ms = assets.get_monster_sprite(m)
-        expected_h = int(round(assets.tile_size * assets.MONSTER_HEIGHT_SCALE.get(mkey, 1.0)))
+        h_scale = assets.MONSTER_ID_HEIGHT_SCALE.get(m.id, assets.MONSTER_HEIGHT_SCALE.get(mkey, 1.0))
+        expected_h = int(round(assets.tile_size * h_scale))
         assert ms.get_height() == expected_h
 
     # 9. Verify specific monster sprite fixes (WhiteDragonWyrmling, Shadow vs Cultist, WingedKobold, Ghoul, Gargoyle, HalfOgre)

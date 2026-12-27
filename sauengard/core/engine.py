@@ -520,6 +520,24 @@ class GameEngine:
             a_an = str(mdata.get("a_an") or ("an" if m_name[:1].lower() in "aeiou" else "a"))
             spotted.append((gx, gy, a_an, m_name))
 
+        discovered = set(p.discovered_interactives)
+        for lkey in ("elite_monster", "legendary_monster", "wicked_queen"):
+            pos = floor.landmarks.get(lkey)
+            if pos is None or pos not in visible or not self.is_tile_identified(pos[0], pos[1]):
+                continue
+            tag = "wicked_queen" if lkey == "wicked_queen" else f"level {floor.level} {'elite' if lkey == 'elite_monster' else 'legendary'}"
+            if tag in discovered or (fkey, pos[0], pos[1]) in self._announced_monsters:
+                continue
+            if lkey == "wicked_queen":
+                spotted.append((pos[0], pos[1], "", "Queen Jannbrielle the Wicked"))
+            else:
+                mid = floor.landmark_monsters.get(lkey, "")
+                mdata = self.data.monsters.get(mid, {})
+                base_name = str(mdata.get("name") or mid or "monster")
+                prefix = "Elite" if lkey == "elite_monster" else "Legendary"
+                a_an = "an" if prefix == "Elite" else "a"
+                spotted.append((pos[0], pos[1], a_an, f"{prefix} {base_name}"))
+
         if self.pursuer is not None and self.mode != GameMode.COMBAT:
             px_m, py_m = self.pursuer["pos"]
             if (px_m, py_m) in visible and self.is_tile_identified(px_m, py_m) and (fkey, px_m, py_m) not in self._announced_monsters:
@@ -536,7 +554,8 @@ class GameEngine:
         for tx, ty, a_an, m_name in spotted:
             self._announced_monsters.add((fkey, tx, ty))
             direction = self._compass_direction(tx - p.x, ty - p.y)
-            logs.append(LogEvent(f"To the {direction} you see {a_an} {m_name}.", "lore"))
+            noun = f"{a_an} {m_name}".strip()
+            logs.append(LogEvent(f"To the {direction} you see {noun}.", "lore"))
         return logs
 
     def _guardian_approach_log(self, ginfo: dict[str, Any], *, was_seen_clearly: bool) -> LogEvent:
@@ -1469,7 +1488,13 @@ class GameEngine:
                 tag = f"level {floor.level} {bkind}"
                 if tag not in p.discovered_interactives:
                     p.discovered_interactives.append(tag)
-                    events.extend(self._start_encounter(bkind, guardian_pos=(nx, ny)))
+                    events.extend(
+                        self._start_encounter(
+                            bkind,
+                            guardian_pos=(nx, ny),
+                            monster_id=floor.landmark_monsters.get(bkey),
+                        )
+                    )
                     return self._finish(events)
         if floor.landmarks.get("wicked_queen") == (nx, ny) and "wicked_queen" not in p.discovered_interactives:
             p.discovered_interactives.append("wicked_queen")
@@ -1833,7 +1858,19 @@ class GameEngine:
                 p.x, p.y = landing
                 self._update_fov()
                 events.append(AudioEvent("sfx", "portal_warp", loop=False))
-                events.append(LogEvent("A flash of Quantum Wyrdness hurls you across the dungeon!", "quantum"))
+                warp_msg = "A blinding flash of Quantum Wyrdness tears space apart and hurls you across the dungeon!"
+                events.append(LogEvent(warp_msg, "quantum"))
+                loc_summary = describe_location(self.data, floor, p.x, p.y)
+                tp_body = f"{warp_msg}\n\nWhen the violet afterimage clears, you find yourself in a distant chamber.\n{loc_summary}"
+                tp_prompt = PendingPrompt(
+                    kind="teleporter_warp",
+                    title="Quantum Teleporter!",
+                    body=tp_body,
+                    options=[PromptOption("enter", "Continue")],
+                    allow_cancel=True,
+                    context={"dock": "bottom"},
+                )
+                self._set_prompt(tp_prompt, lambda _c: (self._clear_prompt(GameMode.EXPLORING) or []), return_mode=GameMode.EXPLORING)
                 triggered = True
 
             elif key == "pit" and not floor.is_pit:
@@ -1936,14 +1973,14 @@ class GameEngine:
                 tag = f"level {floor.level} elite"
                 if tag not in p.discovered_interactives:
                     p.discovered_interactives.append(tag)
-                    events.extend(self._start_encounter("elite"))
+                    events.extend(self._start_encounter("elite", monster_id=floor.landmark_monsters.get("elite_monster")))
                     triggered = True
 
             elif key == "legendary_monster":
                 tag = f"level {floor.level} legendary"
                 if tag not in p.discovered_interactives:
                     p.discovered_interactives.append(tag)
-                    events.extend(self._start_encounter("legendary"))
+                    events.extend(self._start_encounter("legendary", monster_id=floor.landmark_monsters.get("legendary_monster")))
                     triggered = True
 
             elif key == "wicked_queen":

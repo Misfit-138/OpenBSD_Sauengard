@@ -544,11 +544,12 @@ class AssetManager:
         self._image_cache[cache_key] = scaled
         return scaled
 
-    # Towering monsters scaled taller than the 6-foot hero (e.g. Crimson Ghost ~11 ft tall = 1.85x tile height!)
+    # Towering & relative monster scales (male hero sprite = 81px at 1.45 * 56px tile)
     MONSTER_HEIGHT_SCALE: dict[str, float] = {
+        "ancient_dragon": 2.75,
         "crimson_ghost": 1.85,
-        "ancient_dragon": 1.62,
         "bolt_thrower": 1.60,
+        "morbid_knight": 1.58,
         "morbid_behemoth": 1.50,
         "fire_giant": 1.48,
         "frost_giant": 1.46,
@@ -559,6 +560,8 @@ class AssetManager:
         "chaos_monster": 1.38,
         "cyclops": 1.38,
         "quantum_master": 1.38,
+        "diamond_king_patrician": 1.38,
+        "diamond_king_initiate": 1.34,
         "corpsegrinder": 1.32,
         "hobgoblin_captain": 1.32,
         "wyvern": 1.32,
@@ -573,19 +576,35 @@ class AssetManager:
         "widow": 1.24,
         "reptoranicus": 1.22,
         "mentor": 1.18,
-        "morbid_knight": 1.18,
         "necrophagist": 1.18,
         "apocryphage": 1.16,
-        "diamond_king_patrician": 1.16,
         "harpy": 1.14,
         "wrathful_avenger": 1.14,
         "bugbear": 1.12,
-        "diamond_king_initiate": 1.12,
         "dark_elf_manipulator": 1.10,
         "assassin": 1.04,
         "mummy": 1.04,
         "dark_dwarf": 0.94,
         "gnoll": 0.84,
+    }
+
+    # Per-monster_id scale overrides so Wyrmlings, Young Dragons, and ENORMOUS Adult Dragons
+    # scale dramatically by age even when sharing a color dragon sprite!
+    MONSTER_ID_HEIGHT_SCALE: dict[str, float] = {
+        "AncientDragon": 2.75,
+        "AdultBlackDragon": 2.40,
+        "AdultGreenDragon": 2.40,
+        "AdultBlueDragon": 2.40,
+        "AdultRedDragon": 2.40,
+        "YoungBlackDragon": 1.72,
+        "YoungGreenDragon": 1.72,
+        "YoungBlueDragon": 1.72,
+        "YoungRedDragon": 1.72,
+        "GreenDragonWyrmling": 1.12,
+        "WhiteDragonWyrmling": 1.12,
+        "MorbidVastator": 1.58,
+        "DiamondKingInitiate": 1.34,
+        "DiamondKingPatrician": 1.38,
     }
 
     def get_monster_sprite(
@@ -598,35 +617,39 @@ class AssetManager:
     ) -> pygame.Surface:
         """Return the pre-rendered 3D Diablo-1 sprite for any Sauengard monster or sprite key."""
         target = int(size or self.tile_size)
+        mid_hint = ""
         if isinstance(monster_or_key, str):
-            # Allow passing either a manifest sprite key ('gnoll') OR a catalog monster_id ('WhiteDragonWyrmling')!
+            # Allow passing either a manifest sprite key ('gnoll') OR a catalog monster_id ('AdultGreenDragon')!
             if monster_or_key in self.manifest.get("monsters", {}) or monster_or_key in self.manifest.get("entities", {}):
                 mkey = monster_or_key
             else:
+                mid_hint = monster_or_key
                 mkey = pick_monster_sprite_key(monster_or_key)
             fallback_ent = "queen_jannbrielle" if mkey == "queen_jannbrielle" else "guardian"
         else:
             mid = getattr(monster_or_key, "id", "")
+            mid_hint = str(mid or "")
             mname = getattr(monster_or_key, "name", "")
             is_boss = bool(getattr(monster_or_key, "is_boss", False))
             boss_kind = str(getattr(monster_or_key, "boss_kind", "") or "")
             mkey = pick_monster_sprite_key(mid, mname, is_boss=is_boss, boss_kind=boss_kind)
             fallback_ent = "queen_jannbrielle" if mkey == "queen_jannbrielle" else ("boss" if is_boss else "guardian")
 
+        h_scale = self.MONSTER_ID_HEIGHT_SCALE.get(mid_hint, self.MONSTER_HEIGHT_SCALE.get(mkey, 1.0))
+        scale_tag = int(round(h_scale * 100))
         bpx = max(0, int(breath_px))
-        cache_key = f"monster:{mkey}:{target}:{int(flip_x)}:b{bpx}"
+        cache_key = f"monster:{mkey}:s{scale_tag}:{target}:{int(flip_x)}:b{bpx}"
         cached = self._surface_cache.get(cache_key)
         if cached is not None:
             return cached
 
         # Load/build base neutral sprite (b0) first so breathing variants share the exact base pixels
-        base_key = f"monster:{mkey}:{target}:{int(flip_x)}:b0"
+        base_key = f"monster:{mkey}:s{scale_tag}:{target}:{int(flip_x)}:b0"
         base_surf = self._surface_cache.get(base_key)
         if base_surf is None:
             rel = self.manifest.get("monsters", {}).get(mkey) or self.manifest.get("entities", {}).get(mkey)
             png = self._try_load_png(rel)
             if png is not None:
-                h_scale = self.MONSTER_HEIGHT_SCALE.get(mkey, 1.0)
                 pw, ph = png.get_size()
                 if h_scale != 1.0 or (ph > 0 and pw != ph):
                     out_h = max(1, int(round(target * h_scale)))

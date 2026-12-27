@@ -646,15 +646,30 @@ class ModalRenderer:
         enc_traits = str(ctx.get("traits_line", "")) if is_encounter else ""
         enc_extra_h = (34 if enc_stats else 0) + (22 if enc_traits else 0)
 
+        body_font = self.fonts.body
         if is_bottom_dock:
-            # Dynamically fit as many lines as cleanly clear the bottom Continue button (zero overlap!)
-            avail_text_h = max(body_line_h * 2, max_box_h - 58 - options_block - 26)
-            max_body = max(3, avail_text_h // body_line_h)
+            # Dynamically fit verbose first-encounter descriptions (e.g., Thief Ambush) without ever cutting off text!
+            avail_text_h = max(body_line_h * 2, max_box_h - 58 - options_block - 24)
+            wrapped_regular = wrap_text(prompt.body, self.fonts.body, text_w)
+            if len(wrapped_regular) * body_line_h > avail_text_h:
+                body_font = self.fonts.small
+                body_line_h = 17
+                wrapped_small = wrap_text(prompt.body, body_font, text_w)
+                if len(wrapped_small) * body_line_h > avail_text_h:
+                    # Expand bottom dock slightly (still leaving top half clear for hero & monster!)
+                    max_box_h = min(viewport.height - 140, max(max_box_h, 58 + options_block + 26 + len(wrapped_small) * body_line_h))
+                    avail_text_h = max(body_line_h * 2, max_box_h - 58 - options_block - 24)
+                max_body = max(3, avail_text_h // body_line_h)
+                body_lines = wrapped_small[:max_body]
+            else:
+                max_body = max(3, avail_text_h // body_line_h)
+                body_lines = wrapped_regular[:max_body]
         elif is_scrollable:
             max_body = 9
+            body_lines = wrap_text(prompt.body, body_font, text_w)[:max_body]
         else:
             max_body = 12 if n_opts <= 3 else (9 if n_opts <= 6 else 6)
-        body_lines = wrap_text(prompt.body, self.fonts.body, text_w)[:max_body]
+            body_lines = wrap_text(prompt.body, body_font, text_w)[:max_body]
 
         header_block = max(
             (art.get_height() + 8) if art is not None else 0,
@@ -739,7 +754,7 @@ class ModalRenderer:
         for ln in body_lines:
             if by + body_line_h > text_bottom_limit and not is_death:
                 break
-            draw_rich_line(surface, self.fonts.body, ln, TEXT_BONE, (text_x, by))
+            draw_rich_line(surface, body_font, ln, TEXT_BONE, (text_x, by))
             by += body_line_h
 
         # Dedicated Death Save Pips & Live Roll Readout right inside the modal!

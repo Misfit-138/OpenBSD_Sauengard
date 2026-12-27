@@ -626,13 +626,13 @@ class DungeonRenderer:
                 sx, sy = self.tile_to_screen(viewport, lx, ly)
                 if engine.is_tile_identified(lx, ly):
                     if lkey == "wicked_queen":
-                        boss_key = "queen_jannbrielle"
-                    elif lkey == "legendary_monster":
-                        boss_key = "wyvern_black"
+                        boss_mid = "WickedQueenJannbrielle"
                     else:
-                        boss_key = "skeleton_king"
-                    btok = self.assets.get_monster_sprite(boss_key)
-                    surface.blit(btok, (sx + (ts - btok.get_width()) // 2, sy + ts - btok.get_height()))
+                        boss_mid = floor.landmark_monsters.get(lkey) or ("AdultBlackDragon" if lkey == "legendary_monster" else "OrcWarrior")
+                    b_flip = (p.x < lx)
+                    self._draw_monster_token(
+                        surface, sx, sy, boss_mid, flip_x=b_flip, phase_seed=(lx * 1.1 + ly * 0.9), in_combat=False
+                    )
                 else:
                     shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                     surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))

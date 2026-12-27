@@ -89,6 +89,7 @@ class DungeonFloor:
     height: int
     grid: list[list[str]]  # "*" = wall, anything else = walkable
     landmarks: dict[str, tuple[int, int]] = field(default_factory=dict)
+    landmark_monsters: dict[str, str] = field(default_factory=dict)
     rooms: list[Room] = field(default_factory=list)
     guardians: dict[tuple[int, int], dict[str, Any]] = field(default_factory=dict)
     is_pit: bool = False
@@ -226,7 +227,20 @@ def _load_handcrafted_floor(
                         "bonus_chest": rng.chance(0.5),
                     }
             floor.rooms.append(rm)
+    # Deterministic pre-rolled elite & legendary monster_ids so map sprite ALWAYS matches the combat foe!
+    boss_rng = DiceRoller(seed=world_seed * 97 + floor.level * 13 + 7)
+    for bkey in ("elite_monster", "legendary_monster"):
+        if bkey in landmarks:
+            floor.landmark_monsters[bkey] = _pick_boss_landmark_monster_id(data, floor.level, boss_rng)
     return floor
+
+
+def _pick_boss_landmark_monster_id(data: GameData, level: int, rng: DiceRoller) -> str:
+    """Choose a real monster_id from the floor's elite/legendary tier so map & combat match 100%."""
+    table = data.monsters_data["challenge_table"]
+    tier = min(20, max(1, int(level) + 1))
+    pool = table.get(str(tier)) or table["1"]
+    return str(rng.choice(pool))
 
 
 def _pick_guardian_monster_id(data: GameData, level: int, rng: DiceRoller) -> str:
@@ -422,10 +436,27 @@ def _generate_procedural_floor(
         esc_rm.stock_type = "special"
         landmarks["town_staircase"] = _claim_tile(esc_rm, "U")
 
-    # Teleporter landing & elevator return landing
+    landmark_monsters: dict[str, str] = {}
+    for bkey in ("elite_monster", "legendary_monster"):
+        if bkey in landmarks:
+            landmark_monsters[bkey] = _pick_boss_landmark_monster_id(data, level, rng)
+
+    # Teleporter landing & elevator return landing (keep teleporter landing clear of guardians & bosses!)
+    teleporter_landing_room: Room | None = None
     if "teleporter" in landmarks:
-        landing_room = rng.choice([r for r in rooms if r is not exit_room])
-        landmarks["teleporter_landing"] = landing_room.center
+        tp_pos = landmarks["teleporter"]
+        safe_landing_candidates = [
+            r for r in free_rooms
+            if r is not exit_room and r.center != tp_pos
+        ]
+        if safe_landing_candidates:
+            teleporter_landing_room = rng.choice(safe_landing_candidates)
+            free_rooms.remove(teleporter_landing_room)
+            teleporter_landing_room.stock_type = "empty"
+            landmarks["teleporter_landing"] = teleporter_landing_room.center
+        else:
+            landing_room = rng.choice([r for r in rooms if r is not exit_room])
+            landmarks["teleporter_landing"] = landing_room.center
     if "pit" in landmarks:
         # Elevator returns player to a safe room near start
         landmarks["elevator_landing"] = start_room.center
@@ -509,6 +540,7 @@ def _generate_procedural_floor(
         height=height,
         grid=grid,
         landmarks=landmarks,
+        landmark_monsters=landmark_monsters,
         rooms=rooms,
         guardians=guardians,
         is_pit=False,

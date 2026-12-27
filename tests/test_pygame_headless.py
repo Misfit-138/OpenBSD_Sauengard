@@ -664,6 +664,78 @@ def test_paralyzed_requires_continue_then_replaces_banner_with_recovery(monkeypa
         pygame.quit()
 
 
+def test_gear_menu_keeps_greyed_action_strip_and_toggles_closed_on_second_click(monkeypatch, tmp_path: Path) -> None:
+    """Opening Gear keeps the bottom action strip with non-Gear buttons greyed out, and clicking Gear again closes it."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=23), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+    try:
+        engine.new_game("GearToggle", skip_intro=True)
+        # 1. In Dungeon Exploration
+        engine.player.in_town = False
+        engine.player.potions_of_healing = 2
+        engine.player.potions_of_strength = 1
+        engine.player.town_portals = 1
+        engine.mode = GameMode.EXPLORING
+        engine._load_current_floor()
+        app.render_frame()
+
+        def _click(pt: tuple[int, int]) -> None:
+            app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pt))
+
+        gear_btn = next(b for b in app.hud.buttons if b.action_id == "open_equip")
+        _click(gear_btn.rect.center)
+        assert engine.mode == GameMode.PROMPT
+        assert engine.current_prompt is not None and engine.current_prompt.kind == "equipment"
+        app.render_frame()
+
+        # Full strip stays visible: Gear enabled; Quantum, Wait, Heal, Str, Anti, Elix, Portal all greyed out
+        strip_by_id = {b.action_id: b for b in app.hud.buttons}
+        for aid in ("open_grimoire", "open_equip", "wait_turn", "use_h", "use_g", "use_v", "use_c", "use_p"):
+            assert aid in strip_by_id, f"Expected {aid} button to stay visible in Gear menu"
+        assert strip_by_id["open_equip"].enabled is True
+        for aid in ("open_grimoire", "wait_turn", "use_h", "use_g", "use_v", "use_c", "use_p"):
+            assert strip_by_id[aid].enabled is False, f"Expected {aid} to be greyed out in Gear menu"
+
+        # Clicking a greyed-out button (e.g. Wait or Heal) does nothing while in Gear menu
+        hp_before = engine.player.potions_of_healing
+        _click(strip_by_id["use_h"].rect.center)
+        assert engine.player.potions_of_healing == hp_before
+        assert engine.current_prompt is not None and engine.current_prompt.kind == "equipment"
+
+        # Clicking Gear a second time returns directly to Exploration
+        _click(strip_by_id["open_equip"].rect.center)
+        assert engine.mode == GameMode.EXPLORING
+        assert engine.current_prompt is None
+
+        # Pressing I opens Gear and pressing I again closes it
+        app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_i, unicode="i", mod=0))
+        assert engine.mode == GameMode.PROMPT and engine.current_prompt.kind == "equipment"
+        app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_i, unicode="i", mod=0))
+        assert engine.mode == GameMode.EXPLORING and engine.current_prompt is None
+
+        # 2. In Town of Fieldenberg: Gear stays enabled, Bestiary greyed out, second click returns to Town
+        engine.player.in_town = True
+        engine.mode = GameMode.TOWN
+        app.render_frame()
+        town_gear = next(b for b in app.hud.buttons if b.action_id == "open_equip")
+        _click(town_gear.rect.center)
+        assert engine.mode == GameMode.PROMPT and engine.current_prompt.kind == "equipment"
+        app.render_frame()
+        town_strip = {b.action_id: b for b in app.hud.buttons}
+        assert town_strip["open_equip"].enabled is True
+        assert town_strip["open_bestiary"].enabled is False
+        _click(town_strip["open_equip"].rect.center)
+        assert engine.mode == GameMode.TOWN and engine.current_prompt is None
+    finally:
+        pygame.quit()
+
+
+
 
 
 

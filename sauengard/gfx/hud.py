@@ -624,6 +624,12 @@ class GameHUD:
         y = rect.y + 14
         x = rect.x + 12
 
+        in_gear_menu = (
+            engine.mode == GameMode.PROMPT
+            and engine.current_prompt is not None
+            and engine.current_prompt.kind == "equipment"
+        )
+
         if engine.mode == GameMode.COMBAT:
             can_evade = (not p.has_allies()) and (engine.active_monster is not None and not engine.active_monster.is_boss)
             specs = [
@@ -635,21 +641,21 @@ class GameHUD:
                 ("use_v", f"Anti ({p.antidotes})", "V", p.antidotes > 0 and p.poisoned, POISON_GREEN, 102),
                 ("use_c", f"Elix ({p.elixirs})", "C", p.elixirs > 0 and p.necrotic, NECRO_PURPLE, 100),
             ]
-        elif engine.mode == GameMode.EXPLORING:
+        elif engine.mode == GameMode.EXPLORING or (in_gear_menu and not p.in_town):
             specs = [
-                ("open_grimoire", "Quantum", "Q", p.quantum_units > 0, QUANTUM_BRIGHT, 116),
+                ("open_grimoire", "Quantum", "Q", (not in_gear_menu) and p.quantum_units > 0, QUANTUM_BRIGHT, 116),
                 ("open_equip", "Gear", "I", True, BORDER_GOLD, 92),
-                ("wait_turn", "Wait", "Spc", True, BORDER_IRON, 98),
-                ("use_h", f"Heal ({p.potions_of_healing})", "H", p.potions_of_healing > 0, EMERALD_OK, 108),
-                ("use_g", f"Str ({p.potions_of_strength})", "G", p.potions_of_strength > 0, (220, 138, 70), 96),
-                ("use_v", f"Anti ({p.antidotes})", "V", p.antidotes > 0 and p.poisoned, POISON_GREEN, 98),
-                ("use_c", f"Elix ({p.elixirs})", "C", p.elixirs > 0 and p.necrotic, NECRO_PURPLE, 96),
-                ("use_p", f"Portal ({p.town_portals})", "P", p.town_portals > 0, (118, 206, 238), 116),
+                ("wait_turn", "Wait", "Spc", not in_gear_menu, BORDER_IRON, 98),
+                ("use_h", f"Heal ({p.potions_of_healing})", "H", (not in_gear_menu) and p.potions_of_healing > 0, EMERALD_OK, 108),
+                ("use_g", f"Str ({p.potions_of_strength})", "G", (not in_gear_menu) and p.potions_of_strength > 0, (220, 138, 70), 96),
+                ("use_v", f"Anti ({p.antidotes})", "V", (not in_gear_menu) and p.antidotes > 0 and p.poisoned, POISON_GREEN, 98),
+                ("use_c", f"Elix ({p.elixirs})", "C", (not in_gear_menu) and p.elixirs > 0 and p.necrotic, NECRO_PURPLE, 96),
+                ("use_p", f"Portal ({p.town_portals})", "P", (not in_gear_menu) and p.town_portals > 0, (118, 206, 238), 116),
             ]
-        elif engine.mode == GameMode.TOWN:
+        elif engine.mode == GameMode.TOWN or (in_gear_menu and p.in_town):
             specs = [
                 ("open_equip", "Gear", "I", True, BORDER_GOLD, 96),
-                ("open_bestiary", "Bestiary", "F", True, (186, 152, 92), 124),
+                ("open_bestiary", "Bestiary", "F", not in_gear_menu, (186, 152, 92), 124),
             ]
             # Draw the two global utility buttons then a clean walkable-town guidance note
             bx = rect.x + 10
@@ -658,7 +664,11 @@ class GameHUD:
                 self.buttons.append(btn)
                 draw_button(surface, btn, self.fonts, mouse_pos)
                 bx += bw + 8
-            hint_txt = "WASD / Arrows or Click any Building, NPC, or Portal   •   Esc: Menu   •   M: Mute"
+            hint_txt = (
+                "Click Gear again or press Esc to return to Fieldenberg"
+                if in_gear_menu
+                else "WASD / Arrows or Click any Building, NPC, or Portal   •   Esc: Menu   •   M: Mute"
+            )
             hint = self.fonts.small.render(hint_txt, True, TEXT_MUTED)
             surface.blit(hint, (bx + 10, rect.y + 23))
             return

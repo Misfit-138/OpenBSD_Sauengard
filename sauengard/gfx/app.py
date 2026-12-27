@@ -1669,6 +1669,17 @@ class SauengardApp:
                     self._dispatch_button("open_grimoire")
                     return
 
+        # Allow clicking the Gear HUD button a second time to close the Gear menu (same as Exit / Esc / I)
+        if (
+            self.engine.mode == GameMode.PROMPT
+            and self.engine.current_prompt is not None
+            and self.engine.current_prompt.kind == "equipment"
+        ):
+            for btn in self.hud.buttons:
+                if btn.action_id == "open_equip" and btn.rect.collidepoint(pos):
+                    self._dispatch_button("open_equip")
+                    return
+
         # 3. Check remaining HUD buttons (automap & bottom action bar)
         if (
             self.engine.mode not in (GameMode.TITLE, GameMode.CUTSCENE, GameMode.GAME_OVER, GameMode.VICTORY)
@@ -1945,7 +1956,14 @@ class SauengardApp:
         elif action_id == "wait_turn":
             self._consume_result(self.engine.wait_turn())
         elif action_id == "open_equip":
-            self._consume_result(self.engine.open_equipment_manager())
+            if (
+                self.engine.mode == GameMode.PROMPT
+                and self.engine.current_prompt is not None
+                and self.engine.current_prompt.kind == "equipment"
+            ):
+                self._consume_result(self.engine.respond("exit"))
+            else:
+                self._consume_result(self.engine.open_equipment_manager())
         elif action_id.startswith("use_"):
             if self.engine.mode == GameMode.COMBAT and self.combat_anim.is_blocking_input():
                 return
@@ -2165,6 +2183,9 @@ class SauengardApp:
                         self._consume_result(self.engine.respond(pr.options[-1].key))
                     else:
                         self._dispatch_button("toggle_system_menu")
+                    return
+                if pr.kind == "equipment" and ev.key == pygame.K_i:
+                    self._dispatch_button("open_equip")
                     return
                 if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                     focused_key = self.modals.focused_prompt_key(pr)

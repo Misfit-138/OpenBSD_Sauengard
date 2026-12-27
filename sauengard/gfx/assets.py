@@ -350,12 +350,21 @@ class AssetManager:
         cx, cy = ts // 2, ts // 2
 
         if prop_id == "staircase":
-            # Barred iron stone stairs ascending
+            # Open stone stairs ascending
             pygame.draw.rect(surf, (80, 75, 85), (10, 10, ts - 20, ts - 20), border_radius=4)
             for i in range(4):
                 y = 14 + i * 7
                 pygame.draw.line(surf, (130, 125, 138), (13, y), (ts - 14, y), 2)
             pygame.draw.rect(surf, (160, 145, 110), (10, 10, ts - 20, ts - 20), 2, border_radius=4)
+
+        elif prop_id == "staircase_barred":
+            # Barred & chained stone archway doors
+            pygame.draw.rect(surf, (64, 46, 32), (10, 10, ts - 20, ts - 20), border_radius=4)
+            pygame.draw.line(surf, (112, 84, 54), (10, cy), (ts - 10, cy), 4)
+            pygame.draw.line(surf, (150, 152, 160), (12, 14), (ts - 12, ts - 14), 2)
+            pygame.draw.line(surf, (150, 152, 160), (ts - 12, 14), (12, ts - 14), 2)
+            pygame.draw.rect(surf, (132, 110, 92), (cx - 4, cy - 3, 8, 9), border_radius=2)
+            pygame.draw.rect(surf, (96, 94, 102), (10, 10, ts - 20, ts - 20), 2, border_radius=4)
 
         elif prop_id == "exit":
             # Dark descending spiral abyss with ominous cold rim

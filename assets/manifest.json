@@ -18,6 +18,7 @@
   },
   "props": {
     "staircase": "assets/props/staircase.png",
+    "staircase_barred": "assets/props/staircase_barred.png",
     "exit": "assets/props/exit.png",
     "treasure_chest": "assets/props/chest.png",
     "quantum_treasure_chest": "assets/props/quantum_chest.png",

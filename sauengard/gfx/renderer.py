@@ -1010,6 +1010,7 @@ class DungeonRenderer:
                     continue
             is_open_exit = (lkey == "exit" and engine.is_exit_cleared(floor.level))
             is_town_stairs = (lkey == "town_staircase")
+            is_barred_stairs = (lkey == "staircase" and not floor.is_pit and (floor.level == 1 or floor.level >= 20))
             is_revealed_tp = (lkey == "teleporter")
             if lkey == "staircase" or is_open_exit or is_town_stairs or is_revealed_tp or engine.is_tile_identified(lx, ly):
                 if is_open_exit:
@@ -1034,15 +1035,28 @@ class DungeonRenderer:
                         pygame.draw.circle(glow, (248, 154, 48, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
                     surface.blit(glow, (sx - 14, sy - 14))
                 elif lkey == "staircase":
-                    pulse = 0.78 + 0.14 * math.sin(self._time * 5.2) + 0.08 * math.cos(self._time * 9.8)
-                    glow_s = ts + 18
-                    glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
-                    gc = glow_s // 2
-                    for ring_i in range(5, 0, -1):
-                        rf = ring_i / 5.0
-                        a = int(round((10.0 * ((1.0 - rf) ** 1.5) + 3.0) * pulse))
-                        pygame.draw.circle(glow, (236, 138, 40, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
-                    surface.blit(glow, (sx - 9, sy - 9))
+                    if is_barred_stairs:
+                        # Level 1 is cold barred & chained iron (no open torchlight); Depth 20 pulses with eerie Wyrd seal!
+                        if floor.level >= 20:
+                            pulse = 0.65 + 0.35 * math.sin(self._time * 3.8 + lx)
+                            glow_s = ts + 18
+                            glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                            gc = glow_s // 2
+                            for ring_i in range(4, 0, -1):
+                                rf = ring_i / 4.0
+                                a = int(round((12.0 * ((1.0 - rf) ** 1.5) + 3.0) * pulse))
+                                pygame.draw.circle(glow, (148, 72, 212, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
+                            surface.blit(glow, (sx - 9, sy - 9))
+                    else:
+                        pulse = 0.78 + 0.14 * math.sin(self._time * 5.2) + 0.08 * math.cos(self._time * 9.8)
+                        glow_s = ts + 18
+                        glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                        gc = glow_s // 2
+                        for ring_i in range(5, 0, -1):
+                            rf = ring_i / 5.0
+                            a = int(round((10.0 * ((1.0 - rf) ** 1.5) + 3.0) * pulse))
+                            pygame.draw.circle(glow, (236, 138, 40, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
+                        surface.blit(glow, (sx - 9, sy - 9))
                 elif is_revealed_tp:
                     # Pulsing violet-cyan Quantum waypoint glow once sprung & revealed!
                     pulse = 0.65 + 0.35 * math.sin(self._time * 4.4 + lx)
@@ -1127,7 +1141,8 @@ class DungeonRenderer:
                         pygame.draw.circle(glow, (*aura_col, a), (gc, gc), max(4, int(round((gc - 3) * rf))))
                     surface.blit(glow, (sx - 9, sy - 9))
 
-                prop_surf = self.assets.get_prop("staircase" if is_town_stairs else lkey)
+                prop_key = "staircase_barred" if is_barred_stairs else ("staircase" if is_town_stairs else lkey)
+                prop_surf = self.assets.get_prop(prop_key)
                 if lkey == "fountain" and f"level {floor.level} {pit_pfx}fountain" in discovered:
                     dry_surf = prop_surf.copy()
                     dry_surf.fill((128, 122, 118, 255), special_flags=pygame.BLEND_RGBA_MULT)

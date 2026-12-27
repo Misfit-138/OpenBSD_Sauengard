@@ -597,6 +597,74 @@ def test_death_collapse_strips_baked_ground_shadow(monkeypatch) -> None:
         pygame.quit()
 
 
+def test_paralyzed_requires_continue_then_replaces_banner_with_recovery(monkeypatch, tmp_path: Path) -> None:
+    """PARALYZED! must block Melee/Quantum behind Continue and swap cleanly to the recovery line afterward."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+
+    from sauengard.core.events import AudioEvent, CombatFxEvent, LogEvent
+
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=19), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+    try:
+        engine.new_game("SteadyHero", skip_intro=True)
+        engine.player.in_town = False
+        engine.mode = GameMode.EXPLORING
+        engine._load_current_floor()
+        engine._start_encounter("regular", monster_id="Ghoul")
+        if engine.current_prompt is not None and engine.current_prompt.kind == "encounter_intro":
+            app._dispatch_button("prompt:enter")
+        assert engine.active_monster is not None
+        m = engine.active_monster
+        engine.player.hit_points = 40
+
+        turn_events = [
+            AudioEvent("sfx", "status_paralyze", loop=False),
+            LogEvent("YOU ARE PARALYZED!", "warning"),
+            CombatFxEvent("status", "player", 0, (225, 198, 255), "PARALYZED!", source="monster", effect_id="mon_paralyze"),
+            LogEvent("While paralyzed, you suffer 9 brutal damage!", "damage"),
+            LogEvent("You fight through the numbness and regain your faculties.", "info"),
+        ]
+        beats = engine._build_dramatic_turn_beats(
+            m,
+            turn_events,
+            is_opening=False,
+            init_log=None,
+            player_died=False,
+        )
+        evs = engine._present_combat_beats(beats)
+        app._consume_result(engine._finish(evs))
+        app.render_frame()
+
+        # 1. While paralyzed: requires Continue, blocks Melee/Quantum, and hides recovery text until Continue!
+        assert engine.mode == GameMode.PROMPT
+        assert engine.current_prompt is not None
+        assert engine.current_prompt.kind == "combat_beat"
+        assert engine.current_prompt.title == "PARALYZED!"
+        assert engine.current_prompt.allow_cancel is False
+        assert "YOU ARE PARALYZED!" in engine.current_prompt.body
+        assert "9 brutal damage" in engine.current_prompt.body
+        assert "regain your faculties" not in engine.current_prompt.body.lower()
+        assert not any(b.action_id in ("combat_attack", "open_grimoire") for b in app.hud.buttons)
+
+        # 2. Clicking Continue dismisses PARALYZED!, enables Melee/Quantum, and replaces banner ONLY with recovery!
+        app._dispatch_button("prompt:enter")
+        app.render_frame()
+        assert engine.mode == GameMode.COMBAT
+        assert engine.current_prompt is None
+        assert any(b.action_id == "combat_attack" for b in app.hud.buttons)
+        assert len(engine.last_combat_summary) == 1
+        cat, txt = engine.last_combat_summary[0]
+        assert cat == "info"
+        assert "regain your faculties" in txt.lower()
+        assert not any("PARALYZED" in t or "brutal damage" in t for _, t in engine.last_combat_summary)
+    finally:
+        pygame.quit()
+
+
+
 
 
 

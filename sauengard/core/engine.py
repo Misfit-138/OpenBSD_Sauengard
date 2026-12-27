@@ -164,6 +164,7 @@ class GameEngine:
 
         # Option A Eye-Flow: latest combat turn lines shown right in the main viewport ticker
         self.last_combat_summary: list[tuple[str, str]] = []
+        self._pending_beat_recovery_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
 
         # Tavern bar banter memory (prevents stale hints or back-to-back identical lines)
         self._bar_chat_turns: dict[str, int] = {}
@@ -6206,7 +6207,8 @@ class GameEngine:
 
         if in_combat:
             events.extend(self._finish_player_combat_turn())
-            self._record_combat_ticker(events)
+            if self.mode == GameMode.COMBAT:
+                self._record_combat_ticker(events)
         else:
             for cat, msg in p.apply_end_of_turn_ticks():
                 events.append(LogEvent(msg, cat))
@@ -6246,7 +6248,8 @@ class GameEngine:
             return self._finish(events)
 
         events.extend(self._finish_player_combat_turn())
-        self._record_combat_ticker(events)
+        if self.mode == GameMode.COMBAT:
+            self._record_combat_ticker(events)
         return self._finish(events)
 
     # -----------------------------------------------------------------------
@@ -6415,6 +6418,7 @@ class GameEngine:
         turns so regular skirmishes stay snappy.
         """
         log_events = [e for e in turn_events if isinstance(e, LogEvent)]
+        self._pending_beat_recovery_events = []
         para_idx = next(
             (i for i, e in enumerate(turn_events) if isinstance(e, LogEvent) and "YOU ARE PARALYZED!" in e.text),
             None,
@@ -6448,7 +6452,16 @@ class GameEngine:
                 pre_title = f"{monster.display_name} Strikes First!" if is_opening else f"{monster.display_name}'s Assault"
                 beats.extend(self._paginate_beat(pre_title, pre_lines, pre_events, False))
 
-            para_events = list(turn_events[split_idx:])
+            # Hold back the post-paralysis recovery message until the player clicks Continue on PARALYZED!
+            raw_para_events = list(turn_events[split_idx:])
+            recovery_events = [
+                e for e in raw_para_events
+                if isinstance(e, LogEvent) and "regain your faculties" in e.text.lower()
+            ]
+            para_events = [e for e in raw_para_events if e not in recovery_events]
+            if recovery_events and not player_died:
+                self._pending_beat_recovery_events = recovery_events
+
             para_lines = [e.text for e in para_events if isinstance(e, LogEvent)]
             if player_died:
                 para_lines.append("")
@@ -6498,8 +6511,11 @@ class GameEngine:
         Each beat returns ONLY its own Chronicle logs, SFX, and floating combat VFX right when it appears.
         """
         assert beats
+        recovery_events = list(self._pending_beat_recovery_events)
+        self._pending_beat_recovery_events.clear()
+        # Keep the live combat ticker clear while modal beats are on-screen so PARALYZED! never lingers above Melee/Quantum
+        self.last_combat_summary.clear()
         first_title, first_body, first_evs, first_danger = beats[0]
-        self._record_combat_ticker(first_evs)
 
         def _show_step(idx: int) -> None:
             title, body, _evs, is_danger = beats[idx]
@@ -6516,12 +6532,19 @@ class GameEngine:
                 nxt = idx + 1
                 if nxt < len(beats):
                     _show_step(nxt)
-                    nxt_evs = beats[nxt][2]
-                    self._record_combat_ticker(nxt_evs)
-                    return nxt_evs
+                    return beats[nxt][2]
                 self._clear_prompt(GameMode.COMBAT)
                 if after is not None:
+                    self.last_combat_summary.clear()
                     return after()
+                if recovery_events:
+                    # Right after dismissing PARALYZED!, display ONLY the recovery message above Melee/Quantum
+                    self._record_combat_ticker(recovery_events)
+                    return list(recovery_events)
+                # For non-paralysis dramatic beats (e.g. boss opening strike), keep the final exchange on the ticker
+                last_evs = beats[-1][2]
+                if not any(isinstance(e, LogEvent) and "YOU ARE PARALYZED!" in e.text for e in last_evs):
+                    self._record_combat_ticker(last_evs)
                 return []
 
             self._set_prompt(prompt, _on_continue, return_mode=GameMode.COMBAT)
@@ -6695,7 +6718,8 @@ class GameEngine:
             return self._finish(events)
 
         events.extend(self._finish_player_combat_turn())
-        self._record_combat_ticker(events)
+        if self.mode == GameMode.COMBAT:
+            self._record_combat_ticker(events)
         return self._finish(events)
 
     def combat_evade(self) -> StepResult:
@@ -6737,7 +6761,8 @@ class GameEngine:
             return self._finish(events)
 
         events.extend(self._finish_player_combat_turn())
-        self._record_combat_ticker(events)
+        if self.mode == GameMode.COMBAT:
+            self._record_combat_ticker(events)
         return self._finish(events)
 
     def _finish_player_combat_turn(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:

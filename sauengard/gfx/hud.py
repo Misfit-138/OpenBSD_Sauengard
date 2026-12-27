@@ -151,6 +151,10 @@ class GameHUD:
                 cat == "initiative" or "seize the initiative" in txt.lower()
                 for cat, txt in recent_summary
             ) and not any(cat in ("damage", "warning") for cat, _ in recent_summary)
+            is_recovery_only = (
+                all(cat == "info" for cat, _ in recent_summary)
+                and any("regain your faculties" in txt.lower() for _, txt in recent_summary)
+            )
             wrapped_rows: list[tuple[str, tuple[int, int, int]]] = []
             max_w = viewport.width - 68
             for cat, txt in recent_summary:
@@ -162,8 +166,15 @@ class GameHUD:
             if rows:
                 bar_h = 18 + len(rows) * 23
                 bar_rect = pygame.Rect(viewport.x + 18, viewport.bottom - bar_h - 16, viewport.width - 36, bar_h)
-                banner_bg = (11, 24, 16) if has_player_initiative else (22, 11, 15)
-                banner_accent = EMERALD_OK if has_player_initiative else BLOOD_BRIGHT
+                if has_player_initiative:
+                    banner_bg = (11, 24, 16)
+                    banner_accent = EMERALD_OK
+                elif is_recovery_only:
+                    banner_bg = (16, 15, 22)
+                    banner_accent = BORDER_GOLD
+                else:
+                    banner_bg = (22, 11, 15)
+                    banner_accent = BLOOD_BRIGHT
                 draw_ornate_medieval_frame(
                     surface,
                     bar_rect,

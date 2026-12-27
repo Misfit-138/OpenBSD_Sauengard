@@ -656,13 +656,149 @@ def _pick_attack_slot(attacks: list[dict[str, Any]], rng: DiceRoller) -> tuple[i
     return int(slot.get("bonus", 0)), str(slot.get("phrase", ""))
 
 
+_DOPPEL_EXCLUDED_MONSTERS: frozenset[str] = frozenset({
+    "Doppelganger",
+    "BerserkDoppelganger",
+    "CrimsonGhost",
+    "WickedQueenJannbrielle",
+})
+
+_DOPPEL_MORPH_PLAYER_LINES: tuple[str, ...] = (
+    "METAMORPHOSIS! The Doppelganger's blackened flesh ripples like boiling oil—twisting with sickening cracks into the spitting image of {player_name}!",
+    "METAMORPHOSIS! Bones snap and reknit in a heartbeat as the Doppelganger steals your own face, raising a mocking replica of your {weapon}!",
+    "METAMORPHOSIS! Like a cursed mirror come to life, the fiend swells and shifts—staring back at you with your own hollow, grinning eyes!",
+    "METAMORPHOSIS! A shuddering veil of black water washes over the Doppelganger, leaving an uncanny mirror-image of {player_name} standing before you!",
+)
+
+_DOPPEL_MORPH_ALLY_LINES: tuple[str, ...] = (
+    "METAMORPHOSIS! With a wet, hideous wrenching of bone, the Doppelganger twists itself into a twisted mockery of {ally_name}!",
+    "METAMORPHOSIS! Blackened flesh flows like molten wax—suddenly a grinning impostor wearing {ally_name}'s face lunges forward!",
+    "METAMORPHOSIS! The Doppelganger's silhouette fractures and reforms into {ally_name}, taunting you in a stolen, echoing voice!",
+)
+
+_DOPPEL_MORPH_MONSTER_LINES: tuple[str, ...] = (
+    "METAMORPHOSIS! The Doppelganger's body churns like tempestuous black water, swelling and hardening into the shape of {a_an} {mon_name}!",
+    "METAMORPHOSIS! With a grotesque snap of cartilage and shadow, the Doppelganger morphs mid-stride into {a_an} {mon_name}!",
+    "METAMORPHOSIS! Dark Quantum wyrdness ripples down its spine as its limbs warp violently into the likeness of {a_an} {mon_name}!",
+    "METAMORPHOSIS! Its stolen skin sloughs into black smoke, revealing the hulking counterfeit form of {a_an} {mon_name}!",
+)
+
+_DOPPEL_PLAYER_ATTACK_LINES: tuple[str, ...] = (
+    "Wearing your own grinning face, the Doppelganger mirrors your stance and slashes with a shadowy {weapon}!",
+    "In a chilling echo of your own voice, your dark twin cries out and drives a phantom {weapon} straight at your ribs!",
+    "Your own stolen visage sneers back at you as the Doppelganger swings a black-mist replica of your {weapon}!",
+)
+
+_DOPPEL_ALLY_ATTACK_LINES: tuple[str, ...] = (
+    "Mocking {ally_name}'s battle cry, the Doppelganger surges forward in stolen skin to strike you!",
+    "Wearing {ally_name}'s cold, twisted grin, the impostor lashes out with a treacherous blow!",
+    "In a warped parody of {ally_name}'s fighting stance, the Doppelganger lunges savagely at you!",
+)
+
+
+def maybe_doppelganger_shapeshift(
+    data: GameData,
+    monster: MonsterInstance,
+    player: PlayerState,
+    rng: DiceRoller,
+) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    """Trigger mid-battle Doppelganger metamorphosis into the hero, an active ally, or a dungeon monster."""
+    if not monster.is_doppelganger or monster.hit_points <= 0:
+        return []
+
+    is_bloodied_trigger = (
+        monster.hit_points <= max(1, monster.max_hit_points // 2)
+        and not monster.bloodied_shifted
+    )
+    if is_bloodied_trigger:
+        monster.bloodied_shifted = True
+    else:
+        shift_chance = 0.70 if ("berserk" in monster.id.lower()) else 0.45
+        if not rng.chance(shift_chance):
+            return []
+
+    # Build Option A candidate pool: Player mirror-image, active allies, & dungeon monsters up to ~current depth
+    max_lvl = max(int(player.dungeon_level) + 2, int(monster.level) + 2)
+    monster_candidates = [
+        (mid, raw)
+        for mid, raw in data.monsters.items()
+        if mid not in _DOPPEL_EXCLUDED_MONSTERS and int(raw.get("level", 1)) <= max_lvl
+    ]
+    if not monster_candidates:
+        monster_candidates = [
+            (mid, raw) for mid, raw in data.monsters.items() if mid not in _DOPPEL_EXCLUDED_MONSTERS
+        ]
+
+    active_allies = [a for a in player.active_allies() if not a.retreating]
+    buckets: list[tuple[str, int]] = []
+    if monster.last_mimic_key != "player:hero":
+        buckets.append(("player", 34))
+    ally_pool = [a for a in active_allies if f"ally:{a.id}" != monster.last_mimic_key]
+    if ally_pool:
+        buckets.append(("ally", 24))
+    mon_pool = [(mid, raw) for mid, raw in monster_candidates if f"monster:{mid}" != monster.last_mimic_key]
+    if mon_pool:
+        buckets.append(("monster", 42))
+    if not buckets:
+        return []
+
+    total_w = sum(w for _, w in buckets)
+    roll_w = rng.randint(1, total_w)
+    chosen_kind = buckets[-1][0]
+    acc = 0
+    for bkind, bw in buckets:
+        acc += bw
+        if roll_w <= acc:
+            chosen_kind = bkind
+            break
+
+    bloodied_prefix = (
+        rng.choice(("Wounded and bleeding black ichor—", "Snarling in desperate fury—"))
+        if is_bloodied_trigger
+        else ""
+    )
+
+    if chosen_kind == "player":
+        wname = player.wielded_weapon.name if player.wielded_weapon is not None else "Bare Fists"
+        monster.mimic_form = {"kind": "player", "id": "hero", "label": player.name}
+        monster.last_mimic_key = "player:hero"
+        tmpl = rng.choice(_DOPPEL_MORPH_PLAYER_LINES)
+        msg = bloodied_prefix + tmpl.format(player_name=player.name, weapon=wname)
+    elif chosen_kind == "ally":
+        ally = rng.choice(ally_pool)
+        monster.mimic_form = {"kind": "ally", "id": ally.id, "label": ally.name}
+        monster.last_mimic_key = f"ally:{ally.id}"
+        tmpl = rng.choice(_DOPPEL_MORPH_ALLY_LINES)
+        msg = bloodied_prefix + tmpl.format(ally_name=ally.name)
+    else:
+        mid, raw = rng.choice(mon_pool)
+        m_name = str(raw.get("name", mid))
+        default_art = "an" if m_name[:1].lower() in ("a", "e", "i", "o", "u") else "a"
+        a_an = str(raw.get("a_an") or default_art)
+        monster.mimic_form = {"kind": "monster", "id": mid, "label": m_name}
+        monster.last_mimic_key = f"monster:{mid}"
+        tmpl = rng.choice(_DOPPEL_MORPH_MONSTER_LINES)
+        msg = bloodied_prefix + tmpl.format(a_an=a_an, mon_name=m_name)
+
+    return [
+        AudioEvent("sfx", "spell_mind", loop=False),
+        LogEvent(msg, "warning"),
+        CombatFxEvent("status", "monster", 0, (192, 130, 255), "MORPH!", source="monster", effect_id="mon_shapeshift"),
+    ]
+
+
 def monster_turn_vs_player(
     monster: MonsterInstance,
     player: PlayerState,
     rng: DiceRoller,
-) -> list[LogEvent | CombatFxEvent]:
-    """Execute one full monster turn against the player (plus paralyze & end-of-turn ticks)."""
-    events: list[LogEvent | CombatFxEvent] = []
+    *,
+    data: GameData | None = None,
+) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    """Execute one full monster turn against the player (plus Doppelganger shapeshift, paralyze & ticks)."""
+    events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+    if data is not None and monster.is_doppelganger:
+        events.extend(maybe_doppelganger_shapeshift(data, monster, player, rng))
+
     use_special = (
         monster.quantum_energy
         and rng.d20() > 10
@@ -683,7 +819,7 @@ def monster_turn_vs_player(
         elif monster.necrotic:
             events.extend(_monster_necrotic_attack(monster, player, rng))
     else:
-        events.extend(_monster_melee_attack(monster, player, rng))
+        events.extend(_monster_melee_attack(monster, player, rng, data=data))
 
     # End-of-turn ticks (regen -> buffs -> poison -> necrotic)
     for cat, msg in player.apply_end_of_turn_ticks():
@@ -948,9 +1084,42 @@ def classify_monster_attack_anim(phrase: str, *, is_quantum: bool = False) -> st
     return "mon_slash"
 
 
-def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+def _monster_melee_attack(
+    monster: MonsterInstance,
+    player: PlayerState,
+    rng: DiceRoller,
+    *,
+    data: GameData | None = None,
+) -> list[LogEvent | AudioEvent | CombatFxEvent]:
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)
+    mimic = monster.mimic_form if monster.is_doppelganger else None
+    mimic_to_hit_bonus = 0
+    override_sfx: str | None = None
+
+    # Option B + Option 1 blend: while disguised, mix eerie form-authentic strikes with classic Doppelganger lines
+    if mimic is not None:
+        mkind = str(mimic.get("kind", ""))
+        mlabel = str(mimic.get("label", ""))
+        mid = str(mimic.get("id", ""))
+        if mkind == "player":
+            mimic_to_hit_bonus = 1
+            wname = player.wielded_weapon.name if player.wielded_weapon is not None else "Bare Fists"
+            if rng.chance(0.60):
+                phrase = rng.choice(_DOPPEL_PLAYER_ATTACK_LINES).format(weapon=wname)
+                override_sfx = "fist_hit" if wname.lower() in ("bare fists", "fists") else "sword_hit"
+        elif mkind == "ally":
+            mimic_to_hit_bonus = 1
+            if rng.chance(0.60):
+                phrase = rng.choice(_DOPPEL_ALLY_ATTACK_LINES).format(ally_name=mlabel)
+        elif mkind == "monster" and data is not None and mid in data.monsters:
+            m_atks = data.monsters[mid].get("attacks") or []
+            if m_atks and rng.chance(0.50):
+                m_slot = rng.choice(m_atks)
+                m_phrase = str(m_slot.get("phrase", "")).strip()
+                if m_phrase:
+                    phrase = f"In the stolen guise of {mlabel}: {m_phrase}"
+
     anim_id = classify_monster_attack_anim(phrase, is_quantum=False)
     roll = rng.d20()
     if roll == 1:
@@ -961,7 +1130,7 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
         events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=f"{def_eff}:{anim_id}"))
         return events
 
-    total = roll + monster.dexterity_modifier + monster.to_hit_bonus + monster.evil_bonus
+    total = roll + monster.dexterity_modifier + monster.to_hit_bonus + monster.evil_bonus + mimic_to_hit_bonus
     is_crit = (roll == 20) or ((total - player.armor_class) >= 10)
     crit = 2 if is_crit else 1
 
@@ -973,7 +1142,8 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
         if dmg > 0:
             player.hit_points -= dmg
             crit_txt = "CRITICAL HIT! " if is_crit else ""
-            events.append(AudioEvent("sfx", pick_monster_attack_sfx(phrase, is_quantum=False), loop=False))
+            atk_sfx = override_sfx or pick_monster_attack_sfx(phrase, is_quantum=False)
+            events.append(AudioEvent("sfx", atk_sfx, loop=False))
             if phrase:
                 events.append(LogEvent(phrase, "combat"))
             events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))

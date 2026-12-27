@@ -465,6 +465,16 @@ class GameHUD:
             raw_rows: list[tuple[str, tuple[int, int, int]]] = [
                 (f"Challenge Lv {m.level}   •   AC {m.armor_class}   •   {m.number_of_hd}d{m.hit_dice}", TEXT_BONE)
             ]
+            mimic = getattr(m, "mimic_form", None)
+            if isinstance(mimic, dict):
+                mkind = str(mimic.get("kind", ""))
+                mlbl = str(mimic.get("label", ""))
+                if mkind == "player":
+                    raw_rows.append((f"Shifted: Mirror of {mlbl} (+1 Hit)", (206, 152, 255)))
+                elif mkind == "ally":
+                    raw_rows.append((f"Shifted: {mlbl}'s Likeness (+1 Hit)", (206, 152, 255)))
+                elif mlbl:
+                    raw_rows.append((f"Shifted: {mlbl}", (206, 152, 255)))
             if m.immunities:
                 raw_rows.append(("Immune: " + ", ".join(m.immunities), (235, 130, 130)))
             if m.resistances:

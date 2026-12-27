@@ -1053,8 +1053,16 @@ class DungeonRenderer:
             elif kind == "monster":
                 m = obj
                 mx, my = self.tile_to_screen(viewport, ex, ey)
-                # Subtle crimson engagement ring beneath the active enemy
-                pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
+                mimic = getattr(m, "mimic_form", None)
+                # Subtle crimson engagement ring beneath the active enemy (or pulsing dark-violet Doppelganger aura when shifted)
+                if mimic is not None:
+                    pulse = 0.55 + 0.45 * math.sin(self._time * 6.5)
+                    aura = pygame.Surface((ts + 12, 22), pygame.SRCALPHA)
+                    pygame.draw.ellipse(aura, (28, 8, 46, int(135 + 55 * pulse)), (2, 2, ts + 8, 18))
+                    pygame.draw.ellipse(aura, (192, 118, 255, int(155 + 85 * pulse)), (4, 4, ts + 4, 14), 2)
+                    surface.blit(aura, (mx - 6, my + ts - 20))
+                else:
+                    pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
                 mon_flip = (p.x < ex) if p.x != ex else (self.facing_dir in ("e", "ne", "se"))
                 m_pose = ""
                 m_rx = m_ry = 0
@@ -1063,18 +1071,69 @@ class DungeonRenderer:
                         m_pose, m_rx, m_ry = combat_anim.monster_pose_and_offset()
                     else:
                         m_rx, m_ry, _ = combat_anim.monster_impact_offset()
-                self._draw_monster_token(
-                    surface,
-                    mx,
-                    my,
-                    m,
-                    flip_x=mon_flip,
-                    phase_seed=0.4,
-                    in_combat=True,
-                    anim_dx=m_rx,
-                    anim_dy=m_ry,
-                    combat_pose=m_pose,
-                )
+
+                if isinstance(mimic, dict) and mimic.get("kind") == "player":
+                    # Mirror-image of the player in their exact current gear, facing back toward them!
+                    opp_dir = self._float_delta_to_dir8(float(p.x - ex), float(p.y - ey)) or ("sw" if mon_flip else "se")
+                    p_pose = self._map_monster_pose_to_humanoid(m_pose)
+                    m_tok = self.assets.get_player_sprite(
+                        p,
+                        direction=opp_dir,
+                        walk_frame=0,
+                        combat_pose=p_pose,
+                    )
+                    m_tok = self._apply_doppelganger_shimmer(m_tok)
+                    if getattr(m, "webbed_turns", 0) > 0:
+                        m_tok = self._apply_webbed_overlay(m_tok)
+                    surface.blit(
+                        m_tok,
+                        (mx + (ts - m_tok.get_width()) // 2 + m_rx, my + ts - m_tok.get_height() + m_ry),
+                    )
+                elif isinstance(mimic, dict) and mimic.get("kind") == "ally":
+                    opp_dir = self._float_delta_to_dir8(float(p.x - ex), float(p.y - ey)) or ("sw" if mon_flip else "se")
+                    a_pose = self._map_monster_pose_to_humanoid(m_pose)
+                    m_tok = self.assets.get_ally_sprite(
+                        str(mimic.get("id", "")),
+                        flip_x=mon_flip,
+                        direction=opp_dir,
+                        walk_frame=0,
+                        combat_pose=a_pose,
+                    )
+                    m_tok = self._apply_doppelganger_shimmer(m_tok)
+                    if getattr(m, "webbed_turns", 0) > 0:
+                        m_tok = self._apply_webbed_overlay(m_tok)
+                    foot_pad = int(round(m_tok.get_height() * (16.0 / 224.0)))
+                    surface.blit(
+                        m_tok,
+                        (mx + (ts - m_tok.get_width()) // 2 + m_rx, my + ts - m_tok.get_height() + foot_pad - 2 + m_ry),
+                    )
+                elif isinstance(mimic, dict) and mimic.get("kind") == "monster" and mimic.get("id"):
+                    self._draw_monster_token(
+                        surface,
+                        mx,
+                        my,
+                        str(mimic["id"]),
+                        flip_x=mon_flip,
+                        phase_seed=0.4,
+                        in_combat=True,
+                        anim_dx=m_rx,
+                        anim_dy=m_ry,
+                        combat_pose=m_pose,
+                        webbed_override=bool(getattr(m, "webbed_turns", 0) > 0),
+                    )
+                else:
+                    self._draw_monster_token(
+                        surface,
+                        mx,
+                        my,
+                        m,
+                        flip_x=mon_flip,
+                        phase_seed=0.4,
+                        in_combat=True,
+                        anim_dx=m_rx,
+                        anim_dy=m_ry,
+                        combat_pose=m_pose,
+                    )
             elif kind == "dying_monster":
                 dm = obj
                 mx, my = self.tile_to_screen(viewport, ex, ey)
@@ -1219,6 +1278,35 @@ class DungeonRenderer:
         out.blit(clipped, (0, 0))
         return out
 
+    @staticmethod
+    def _map_monster_pose_to_humanoid(m_pose: str) -> str:
+        """Map a monster combat beat pose onto a player/ally humanoid combat pose."""
+        if not m_pose:
+            return ""
+        if m_pose in ("windup", "slam_up", "breath_rear"):
+            return "windup"
+        if m_pose in ("lunge", "bite", "tail_whip", "slam_down", "breath_blast"):
+            return "slash_swing"
+        if m_pose in ("cast_windup", "cast_arcane"):
+            return "cast_channel"
+        if m_pose == "hit_flash":
+            return "hit_recoil"
+        return ""
+
+    def _apply_doppelganger_shimmer(self, tok: pygame.Surface) -> pygame.Surface:
+        """Apply a subtle dark-amethyst shadow sheen so a Doppelganger mirror-twin reads as uncanny."""
+        out = tok.copy()
+        w, h = out.get_size()
+        pulse = 0.55 + 0.45 * math.sin(self._time * 6.5)
+        tint = pygame.Surface((w, h), pygame.SRCALPHA)
+        # Cool dark-violet shadow shift clipped strictly to the sprite's opaque silhouette
+        tint.fill((72, 24, 118, int(44 + 22 * pulse)))
+        mask = pygame.mask.from_surface(tok, 24)
+        sil = mask.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0)).convert_alpha()
+        tint.blit(sil, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        out.blit(tint, (0, 0))
+        return out
+
     def _draw_monster_token(
         self,
         surface: pygame.Surface,
@@ -1233,6 +1321,7 @@ class DungeonRenderer:
         anim_dy: int = 0,
         alpha: int = 255,
         combat_pose: str = "",
+        webbed_override: bool | None = None,
     ) -> None:
         """Draw a dungeon monster token with profile-authentic float, hover, grounded breathing, combat pose, & webbing."""
         from sauengard.gfx.monster_motion import (
@@ -1286,7 +1375,7 @@ class DungeonRenderer:
                     tok = atk_tok
             else:
                 tok, pose_dx, pose_dy = apply_monster_combat_pose(tok, combat_pose, flip_x=flip_x)
-        is_webbed = bool(getattr(monster_or_key, "webbed_turns", 0) > 0)
+        is_webbed = bool(webbed_override) if webbed_override is not None else bool(getattr(monster_or_key, "webbed_turns", 0) > 0)
         if is_webbed:
             tok = self._apply_webbed_overlay(tok)
         if alpha < 255:

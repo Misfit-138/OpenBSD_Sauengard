@@ -3299,7 +3299,7 @@ class GameEngine:
                 self._record_combat_ticker(evs)
                 return evs
 
-            m_events = monster_turn_vs_player(monster, p, self.rng)
+            m_events = monster_turn_vs_player(monster, p, self.rng, data=self.data)
             if p.invulnerable and p.hit_points <= 0:
                 p.hit_points = 1
                 m_events.append(LogEvent("Playtest Invulnerability catches you at 1 HP!", "system"))
@@ -3704,7 +3704,7 @@ class GameEngine:
             return events
 
         # 2. Monster strikes player (+ end-of-turn ticks + paralyze)
-        m_events = monster_turn_vs_player(m, p, self.rng)
+        m_events = monster_turn_vs_player(m, p, self.rng, data=self.data)
         if p.invulnerable and p.hit_points <= 0:
             p.hit_points = 1
             m_events.append(LogEvent("Playtest Invulnerability catches you at 1 HP!", "system"))
@@ -3772,6 +3772,17 @@ class GameEngine:
                     self.mode = GameMode.EXPLORING
                     events.extend(self._begin_death_saves())
                     return events
+
+        # Classic AD&D Doppelganger death reversion: stolen guise melts into its true body on death!
+        if m.is_doppelganger and m.mimic_form is not None:
+            stolen_lbl = str(m.mimic_form.get("label") or "its stolen guise")
+            events.append(
+                LogEvent(
+                    f"As the killing blow lands, the stolen form of {stolen_lbl} dissolves into blackened water—revealing the Doppelganger's true, hideous corpse!",
+                    "lore",
+                )
+            )
+            m.mimic_form = None
 
         p.vanquished_foes += 1
         p.slain_counts[m.id] = int(p.slain_counts.get(m.id, 0)) + 1

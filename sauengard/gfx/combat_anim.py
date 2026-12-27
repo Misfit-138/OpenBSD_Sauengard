@@ -220,6 +220,7 @@ class CombatAnimManager:
         ally_delay = 0.0
         ally_hit_delay = 0.0
         last_monster_delay = 0.0
+        morph_extra_delay = 0.0
 
         for ev in events:
             if not isinstance(ev, CombatFxEvent):
@@ -308,13 +309,37 @@ class CombatAnimManager:
                     self._lock_timer = max(self._lock_timer, min(0.75, ally_delay + beat_dur * 0.65))
                     ally_delay += 0.22
 
+            elif src == "monster" and ev.target == "monster" and eff == "mon_shapeshift":
+                morph_delay = (
+                    max(0.0, max(player_beat_dur, ally_delay) + 0.04)
+                    if (saw_player_action or ally_delay > 0.0)
+                    else 0.0
+                )
+                self.beats.append(
+                    CombatAnimBeat(
+                        kind="monster_morph",
+                        effect_id="mon_shapeshift",
+                        outcome="status",
+                        src_tile=monster_tile,
+                        dst_tile=monster_tile,
+                        delay=morph_delay,
+                        duration=0.58,
+                        color=ev.color,
+                    )
+                )
+                morph_extra_delay = 0.22
+                if not saw_player_action:
+                    self._lock_timer = max(self._lock_timer, min(0.50, morph_delay + 0.44))
+
             elif src == "monster" and ev.target == "player":
                 def_kind, mon_anim = _parse_monster_effect(eff)
 
                 # Follow-up paralysis lock shimmer can fire AFTER the main monster attack in the same turn!
                 if mon_anim == "mon_paralyze" and not saw_paralyze_fx:
                     p_delay = (last_monster_delay + 0.28) if saw_monster_action else (
-                        max(0.0, max(player_beat_dur, ally_delay) + 0.06) if (saw_player_action or ally_delay > 0.0) else 0.0
+                        max(0.0, max(player_beat_dur, ally_delay) + 0.06 + morph_extra_delay)
+                        if (saw_player_action or ally_delay > 0.0 or morph_extra_delay > 0.0)
+                        else 0.0
                     )
                     self.beats.append(
                         CombatAnimBeat(
@@ -336,7 +361,11 @@ class CombatAnimManager:
                 if saw_monster_action:
                     continue
 
-                beat_delay = max(0.0, max(player_beat_dur, ally_delay) + 0.06) if (saw_player_action or ally_delay > 0.0) else 0.0
+                beat_delay = (
+                    max(0.0, max(player_beat_dur, ally_delay) + 0.06 + morph_extra_delay)
+                    if (saw_player_action or ally_delay > 0.0 or morph_extra_delay > 0.0)
+                    else 0.0
+                )
                 if mon_anim in ("mon_breath_fire", "mon_breath_frost", "mon_breath_acid", "mon_quantum", "mon_spectral", "mon_poison", "mon_necrotic"):
                     mon_dur = 0.52
                 elif mon_anim in ("mon_lightning", "mon_ranged", "mon_slam", "mon_tail", "mon_chop"):
@@ -706,12 +735,78 @@ class CombatAnimManager:
                     ex0, ey0 = tile_to_screen(etx, ety)
                     target_pts.append((ex0 + ts // 2, ey0 + ts // 2 - 4))
                 self._draw_monster_sweep_vfx(surface, b, p0, target_pts, ts=ts)
+            elif b.kind == "monster_morph":
+                self._draw_monster_morph_vfx(surface, b, p0, ts=ts)
             elif b.kind in ("player_spell", "ally_spell"):
                 self._draw_spell_vfx(surface, b, p0, p1)
             elif b.kind == "player_block":
                 self._draw_block_sparks(surface, b, p1)
             elif b.kind in ("player_hit", "ally_hit"):
                 self._draw_hit_flash(surface, b, p1)
+
+    def _draw_monster_morph_vfx(
+        self,
+        surface: pygame.Surface,
+        b: CombatAnimBeat,
+        p0: tuple[int, int],
+        *,
+        ts: int = 56,
+    ) -> None:
+        """Churning black-water splash rings, rising ink droplets, & violet Quantum distortion arcs."""
+        p = max(0.0, min(1.0, b.progress))
+        fade = math.sin(p * math.pi)
+        size = max(112, int(ts * 2.3))
+        half = size // 2
+        fx = pygame.Surface((size, size), pygame.SRCALPHA)
+        cx, cy = half, half + int(ts * 0.14)
+
+        # 1. Expanding churning obsidian / black-water ground ripple rings
+        for ring_i in range(2):
+            rp = max(0.0, min(1.0, (p - ring_i * 0.14) / 0.86))
+            if rp <= 0.0:
+                continue
+            r_fade = math.sin(rp * math.pi)
+            rx = int(ts * (0.28 + 0.68 * rp))
+            ry = max(6, int(rx * 0.42))
+            ink_a = int(175 * r_fade)
+            vio_a = int(210 * r_fade)
+            pygame.draw.ellipse(fx, (14, 6, 24, ink_a), (cx - rx, cy - ry, rx * 2, ry * 2), 4)
+            pygame.draw.ellipse(fx, (186, 114, 255, vio_a), (cx - rx + 2, cy - ry + 1, max(4, rx * 2 - 4), max(4, ry * 2 - 2)), 2)
+
+        # 2. Swirling violet Quantum distortion arcs rising around the body
+        body_y = half - int(ts * 0.14)
+        for arc_i in range(3):
+            ang_base = p * 8.5 + arc_i * (math.tau / 3.0)
+            pts: list[tuple[int, int]] = []
+            for seg in range(7):
+                t_seg = seg / 6.0
+                ang = ang_base + t_seg * 1.45
+                rad_x = ts * (0.34 + 0.16 * math.sin(p * math.pi + arc_i))
+                rad_y = ts * 0.46
+                px = int(cx + math.cos(ang) * rad_x)
+                py = int(body_y + (t_seg - 0.5) * rad_y - p * 12.0 + math.sin(ang * 2.0) * 5.0)
+                pts.append((px, py))
+            if len(pts) >= 2:
+                pygame.draw.lines(fx, (158, 86, 245, int(195 * fade)), False, pts, 3)
+                pygame.draw.lines(fx, (236, 212, 255, int(165 * fade)), False, pts, 1)
+
+        # 3. Rising black-water ink droplets & pale violet sparks
+        for drop_i in range(10):
+            angle = drop_i * (math.tau / 10.0) + p * 2.2
+            dist = ts * (0.18 + 0.44 * p)
+            dx = int(cx + math.cos(angle) * dist)
+            dy = int(cy - 6 - p * (ts * 0.85) + math.sin(drop_i * 1.7 + p * 5.0) * 8.0)
+            r = max(2, int(4.5 * (1.0 - p * 0.55)))
+            col = (18, 10, 28, int(220 * fade)) if (drop_i % 2 == 0) else (210, 150, 255, int(225 * fade))
+            pygame.draw.circle(fx, col, (dx, dy), r)
+
+        # 4. Brief central metamorphosis flash as the new silhouette locks in
+        if 0.22 <= p <= 0.68:
+            flash_u = math.sin(((p - 0.22) / 0.46) * math.pi)
+            fr = max(6, int(ts * 0.36 * flash_u))
+            pygame.draw.circle(fx, (224, 186, 255, int(125 * flash_u)), (cx, body_y), fr)
+
+        surface.blit(fx, (p0[0] - half, p0[1] - half))
 
     # -----------------------------------------------------------------------
     # Monster Attack VFX: Wave 1 (Physical) + Wave 2 (Ranged, Breath, Quantum, Status)

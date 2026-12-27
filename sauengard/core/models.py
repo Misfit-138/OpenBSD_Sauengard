@@ -356,6 +356,13 @@ class MonsterInstance:
     is_boss: bool = False
     boss_kind: str = ""  # "", "elite", "legendary", "prophet", "king", "exit", "queen"
     webbed_turns: int = 0
+    mimic_form: dict[str, Any] | None = None
+    bloodied_shifted: bool = False
+    last_mimic_key: str = ""
+
+    @property
+    def is_doppelganger(self) -> bool:
+        return "doppelganger" in self.id.lower()
 
     @property
     def display_name(self) -> str:

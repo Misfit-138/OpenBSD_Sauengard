@@ -1338,6 +1338,102 @@ def test_floor_hover_reticle_only_shown_at_standstill(monkeypatch) -> None:
     assert captured_hovers[-1] == (None, False)
 
 
+def test_doppelganger_midbattle_shapeshift_rendering_vfx_and_reversion() -> None:
+    """Verify Doppelganger & BerserkDoppelganger mid-battle shapeshifting, Option A forms, Option B +1 Hit, VFX, & death reversion."""
+    from sauengard.core.combat import (
+        _DOPPEL_EXCLUDED_MONSTERS,
+        maybe_doppelganger_shapeshift,
+        monster_turn_vs_player,
+        spawn_monster_for_encounter,
+    )
+    from sauengard.core.dice import DiceRoller
+    from sauengard.core.events import AudioEvent, CombatFxEvent, LogEvent
+
+    app = SauengardApp(width=1280, height=760)
+    app.splash_active = False
+    eng = _new_playtest_engine(seed=138)
+    app.engine = eng
+    assert eng.player is not None and eng.floor is not None
+    p = eng.player
+    p.dungeon_level = 4
+    # Recruit allies so all three Option A buckets (player, ally, monster) are active
+    eng.playtest_action("recruit_allies")
+    assert len(p.active_allies()) > 0
+
+    rng = DiceRoller(seed=909)
+    doppel = spawn_monster_for_encounter(eng.data, p, "regular", rng, monster_id="Doppelganger")
+    berserk = spawn_monster_for_encounter(eng.data, p, "regular", rng, monster_id="BerserkDoppelganger")
+
+    # 1. Both start in true form with is_doppelganger=True
+    assert doppel.is_doppelganger is True
+    assert berserk.is_doppelganger is True
+    assert doppel.mimic_form is None
+    assert berserk.mimic_form is None
+
+    # 2. Bloodied (<50% HP) guarantees an immediate shift on the very next check
+    doppel.hit_points = max(1, doppel.max_hit_points // 2)
+    b_evs = maybe_doppelganger_shapeshift(eng.data, doppel, p, DiceRoller(seed=7))
+    assert doppel.bloodied_shifted is True
+    assert doppel.mimic_form is not None
+    assert any(isinstance(e, AudioEvent) and e.track_id == "spell_mind" for e in b_evs)
+    assert any(isinstance(e, LogEvent) and "METAMORPHOSIS!" in e.text for e in b_evs)
+    assert any(isinstance(e, CombatFxEvent) and e.effect_id == "mon_shapeshift" for e in b_evs)
+
+    # 3. Across repeated shifts: hits all 3 buckets (player, ally, monster), never repeats consecutively, never picks excluded bosses
+    seen_kinds: set[str] = set()
+    prev_key = doppel.last_mimic_key
+    for _ in range(80):
+        evs = maybe_doppelganger_shapeshift(eng.data, doppel, p, rng)
+        if evs:
+            assert doppel.mimic_form is not None
+            cur_key = doppel.last_mimic_key
+            assert cur_key != prev_key, f"Shifted into identical form twice in a row: {cur_key}"
+            prev_key = cur_key
+            kind = str(doppel.mimic_form["kind"])
+            seen_kinds.add(kind)
+            if kind == "monster":
+                assert str(doppel.mimic_form["id"]) not in _DOPPEL_EXCLUDED_MONSTERS
+    assert seen_kinds == {"player", "ally", "monster"}
+
+    # 4. Option B combat flavor: monster_turn_vs_player executes cleanly with GameData across disguised turns
+    eng.active_monster = doppel
+    eng.mode = GameMode.COMBAT
+    eng.last_combat_tile = eng._pick_combat_tile(None)
+    p.hit_points = p.maximum_hit_points
+    p.invulnerable = True
+    turn_evs = monster_turn_vs_player(doppel, p, rng, data=eng.data)
+    assert len(turn_evs) > 0
+
+    # 5. Visual rendering + HUD combat card + monster_morph VFX work cleanly for EVERY disguise kind (incl. webbed!)
+    doppel.webbed_turns = 2
+    for form in (
+        None,
+        {"kind": "player", "id": "hero", "label": p.name},
+        {"kind": "ally", "id": "torbron", "label": "Tor'Bron"},
+        {"kind": "monster", "id": "Minotaur", "label": "Minotaur"},
+    ):
+        doppel.mimic_form = form
+        app.combat_anim.enqueue_from_events(
+            [CombatFxEvent("status", "monster", 0, (192, 130, 255), "MORPH!", source="monster", effect_id="mon_shapeshift")],
+            player_tile=(p.x, p.y),
+            monster_tile=eng.last_combat_tile,
+        )
+        assert any(b.kind == "monster_morph" for b in app.combat_anim.beats)
+        app.combat_anim.update(0.24)
+        app.render_frame()
+        app.combat_anim.clear()
+
+    # 6. Classic AD&D death reversion in _resolve_combat_victory resets mimic_form to None and logs reversion
+    doppel.mimic_form = {"kind": "player", "id": "hero", "label": p.name}
+    doppel.hit_points = 0
+    vic_evs = eng._resolve_combat_victory(grant_loot=True)
+    assert doppel.mimic_form is None
+    assert any(
+        isinstance(e, LogEvent) and "dissolves into blackened water" in e.text and "true, hideous corpse" in e.text
+        for e in vic_evs
+    )
+
+
 
 
 

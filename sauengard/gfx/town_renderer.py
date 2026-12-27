@@ -23,7 +23,7 @@ import pygame
 from sauengard.core.engine import GameEngine
 from sauengard.core.town import TownBuilding, TownCritter, TownMap, TownNPC
 from sauengard.gfx.assets import AssetManager
-from sauengard.gfx.ui_theme import BORDER_GOLD, TEXT_BONE, TEXT_GOLD, TEXT_MUTED, FontSet
+from sauengard.gfx.ui_theme import BORDER_GOLD, TEXT_BONE, TEXT_GOLD, TEXT_MUTED, FontSet, wrap_text
 
 
 _DIR_VECTORS: dict[str, tuple[float, float]] = {
@@ -972,6 +972,7 @@ class TownRenderer:
         self._ally_rects = []
         self._portal_rect = None
         nameplate_queue: list[tuple[int, int, str, str, tuple[int, int, int], bool]] = []
+        speaker_anchors: dict[str, tuple[int, int, int, int]] = {}  # bark_key -> (mouth_x, mouth_y, head_top_y, facing_sign)
 
         for _, _, kind, obj in draw_queue:
             if kind == "building":
@@ -1216,9 +1217,15 @@ class TownRenderer:
                     dy = nsy + ts - spr.get_height() + 2
                     surface.blit(spr, (dx, dy))
                     nrect = pygame.Rect(dx - 4, dy - 4, spr.get_width() + 8, spr.get_height() + 8)
+                    dir_sign = -1 if npc.facing_left else 1
+                    mouth_x = dx + spr.get_width() // 2 + dir_sign * 4
+                    mouth_y = dy + int(spr.get_height() * 0.22)
+                    speaker_anchors[npc.id] = (mouth_x, mouth_y, dy, dir_sign)
                 else:
                     nrect = pygame.Rect(nsx + 8, nsy + 4, ts - 16, ts - 8)
                     pygame.draw.ellipse(surface, npc.accent_rgb, nrect)
+                    dir_sign = -1 if npc.facing_left else 1
+                    speaker_anchors[npc.id] = (nrect.centerx, nrect.y + 10, nrect.y, dir_sign)
                 vis_npc = nrect.clip(viewport)
                 if vis_npc.width > 0 and vis_npc.height > 0:
                     self._npc_rects.append((vis_npc, npc))
@@ -1315,6 +1322,13 @@ class TownRenderer:
                 vis_cr = crect.clip(viewport)
                 if vis_cr.width > 0 and vis_cr.height > 0:
                     self._critter_rects.append((vis_cr, cr))
+                cr_sign = (1 if flip_cr else -1) if cr.kind == "raven" else (-1 if flip_cr else 1)
+                speaker_anchors[f"critter:{cr.id}"] = (
+                    crect.centerx + cr_sign * 4,
+                    crect.y + int(crect.height * 0.36),
+                    crect.y + 4,
+                    cr_sign,
+                )
                 if is_hov:
                     nameplate_queue.append((
                         crect.centerx,
@@ -1342,6 +1356,11 @@ class TownRenderer:
                 dx = asx + (ts - spr.get_width()) // 2
                 dy = asy + ts - spr.get_height() + foot_pad - 2
                 surface.blit(spr, (dx, dy))
+                a_sign = -1 if a_flip else 1
+                a_head_top = dy + int(round(spr.get_height() * 0.10))
+                a_mouth_x = dx + spr.get_width() // 2 + a_sign * 4
+                a_mouth_y = dy + int(round(spr.get_height() * 0.28))
+                speaker_anchors[f"ally:{ally.id}"] = (a_mouth_x, a_mouth_y, a_head_top, a_sign)
                 arect = pygame.Rect(dx - 4, dy - 4, spr.get_width() + 8, spr.get_height() + 8).clip(viewport)
                 if arect.width > 0 and arect.height > 0:
                     self._ally_rects.append((arect, ally))
@@ -1402,10 +1421,10 @@ class TownRenderer:
         for cx_n, ty_n, ttl, sub, acc, prom in sorted(nameplate_queue, key=lambda n: int(n[5])):
             self._draw_nameplate(surface, viewport, cx_n, ty_n, ttl, sub, accent=acc, prominent=prom)
 
-        # 8. Quiet Tristram-style overhead NPC, companion, & wildlife barks (only while strolling outdoors)
+        # 8. Quiet Tristram-style proximal speech bubbles with spiked tails aimed at each speaker's mouth
         from sauengard.core.events import GameMode
         if engine.mode == GameMode.TOWN:
-            for bdata in self._active_barks.values():
+            for bkey, bdata in self._active_barks.items():
                 age = float(bdata["age"])
                 ttl = float(bdata["ttl"])
                 if age < 0.25:
@@ -1416,13 +1435,22 @@ class TownRenderer:
                     fade = 1.0
                 if fade <= 0.12:
                     continue
-                bsx, bsy = self.tile_to_screen(viewport, town, bdata["world_x"], bdata["world_y"])
+                if bkey in speaker_anchors:
+                    mouth_x, mouth_y, head_top_y, facing_sign = speaker_anchors[bkey]
+                else:
+                    bsx, bsy = self.tile_to_screen(viewport, town, bdata["world_x"], bdata["world_y"])
+                    mouth_x = bsx + ts // 2
+                    head_top_y = bsy - 12
+                    mouth_y = bsy + 2
+                    facing_sign = 1
                 self._draw_overhead_bark(
                     surface,
                     viewport,
-                    bsx + ts // 2,
-                    bsy + int(bdata.get("y_offset_px", -82)),
+                    mouth_x,
+                    head_top_y,
                     str(bdata["text"]),
+                    mouth_y=mouth_y,
+                    facing_sign=facing_sign,
                     accent=tuple(bdata.get("accent", BORDER_GOLD)),  # type: ignore[arg-type]
                     alpha_scale=fade,
                 )
@@ -1437,35 +1465,95 @@ class TownRenderer:
         anchor_y: int,
         text: str,
         *,
+        mouth_y: int | None = None,
+        facing_sign: int = 1,
         accent: tuple[int, int, int] = BORDER_GOLD,
         alpha_scale: float = 1.0,
     ) -> None:
-        """Render a quiet, aged-parchment Tristram-style speech whisper above an NPC or critter."""
+        """Render a compact, proximal speech bubble with a sharp spiked tail pointing toward the speaker's mouth."""
         font = self._get_bark_font()
-        txt_s = font.render(f"\"{text}\"" if not text.startswith("*") else text, True, (238, 228, 204))
+        quoted = f"\"{text}\"" if not text.startswith("*") else text
+        max_text_w = min(215, max(120, viewport.width - 60))
+        lines = wrap_text(quoted, font, max_text_w)[:3]
+        if not lines:
+            lines = [quoted]
+        line_surfs = [font.render(ln, True, (242, 232, 208)) for ln in lines]
+        line_h = font.get_height() + 1
         pad_x, pad_y = 10, 5
-        bw = txt_s.get_width() + pad_x * 2
-        bh = txt_s.get_height() + pad_y * 2
-        bx = max(viewport.x + 10, min(viewport.right - bw - 10, cx - bw // 2))
-        by = max(viewport.y + 10, min(viewport.bottom - bh - 16, anchor_y - bh))
+        bw = max(s.get_width() for s in line_surfs) + pad_x * 2
+        bh = len(line_surfs) * line_h + pad_y * 2 - 1
 
-        bubble = pygame.Surface((bw, bh + 7), pygame.SRCALPHA)
-        bg_a = int(218 * alpha_scale)
-        br_a = int(210 * alpha_scale)
-        pygame.draw.rect(bubble, (16, 13, 19, bg_a), (0, 0, bw, bh), border_radius=5)
-        pygame.draw.rect(bubble, (*accent, br_a), (0, 0, bw, bh), 1, border_radius=5)
-        # Subtle downward pointer tail aimed toward speaker
-        tail_x = max(12, min(bw - 12, cx - bx))
-        pygame.draw.polygon(
-            bubble,
-            (16, 13, 19, bg_a),
-            [(tail_x - 5, bh - 1), (tail_x + 5, bh - 1), (tail_x, bh + 6)],
-        )
-        pygame.draw.line(bubble, (*accent, br_a), (tail_x - 5, bh - 1), (tail_x, bh + 6), 1)
-        pygame.draw.line(bubble, (*accent, br_a), (tail_x + 5, bh - 1), (tail_x, bh + 6), 1)
+        # Anchor tightly right above the speaker's head, nudged gently toward the side they face
+        # so the spiked tail angles cleanly toward their cheek/mouth instead of covering their crown.
+        side = -1 if facing_sign < 0 else 1
+        tail_gap = 10
+        bx = max(viewport.x + 8, min(viewport.right - bw - 8, cx + side * 20 - bw // 2))
+        by = max(viewport.y + 8, min(viewport.bottom - bh - 18, anchor_y - bh - tail_gap))
 
-        if alpha_scale < 0.99:
-            txt_s = txt_s.copy()
-            txt_s.set_alpha(int(255 * alpha_scale))
-        bubble.blit(txt_s, (pad_x, pad_y))
-        surface.blit(bubble, (bx, by))
+        # Aim the sharp spiked speech tail diagonally from the bubble's bottom rim toward the speaker's mouth
+        target_mx = cx + side * 2
+        target_my = mouth_y if mouth_y is not None else (anchor_y + 14)
+        base_x = max(bx + 14, min(bx + bw - 14, cx + side * 15))
+        base_y = by + bh - 1
+
+        # Compute clean vector from tail base to mouth, stopping just beside their cheek/mouth
+        vdx = float(target_mx - base_x)
+        vdy = float(target_my - base_y)
+        dist = math.hypot(vdx, vdy)
+        if dist > 1.0:
+            reach = max(11.0, min(30.0, dist - 8.5))
+            tip_x = int(round(base_x + (vdx / dist) * reach))
+            tip_y = int(round(base_y + (vdy / dist) * reach))
+        else:
+            tip_x = base_x
+            tip_y = base_y + 12
+
+        # Ensure the tail tip always juts cleanly below the bottom rim of the bubble
+        if tip_y < base_y + 8:
+            tip_y = base_y + 10
+
+        # Allocate a single SRCALPHA canvas covering both the bubble rect and the angled spiked tail
+        min_x = min(bx, tip_x - 2)
+        min_y = min(by, tip_y - 2)
+        max_x = max(bx + bw, tip_x + 3)
+        max_y = max(by + bh, tip_y + 3)
+        cw = max(1, max_x - min_x)
+        ch = max(1, max_y - min_y)
+
+        bubble = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        bg_a = int(228 * alpha_scale)
+        br_a = int(222 * alpha_scale)
+        bg_col = (16, 13, 20, bg_a)
+        br_col = (*accent, br_a)
+
+        rx = bx - min_x
+        ry = by - min_y
+        tbx = base_x - min_x
+        tby = base_y - min_y
+        tx = tip_x - min_x
+        ty = tip_y - min_y
+
+        half_w = 5
+        bl_pt = (max(rx + 6, tbx - half_w), tby)
+        br_pt = (min(rx + bw - 6, tbx + half_w), tby)
+
+        # 1. Rounded speech bubble body + seamless spiked tail polygon
+        pygame.draw.rect(bubble, bg_col, (rx, ry, bw, bh), border_radius=6)
+        pygame.draw.polygon(bubble, bg_col, [bl_pt, br_pt, (tx, ty)])
+        pygame.draw.rect(bubble, br_col, (rx, ry, bw, bh), 1, border_radius=6)
+        # Clear border line across the mouth of the spike so tail flows smoothly out of the bubble
+        pygame.draw.line(bubble, bg_col, (bl_pt[0] + 1, tby), (br_pt[0] - 1, tby), 2)
+        # Crisp spiked tail border edges converging to the sharp tip aimed at the speaker's mouth
+        pygame.draw.line(bubble, br_col, bl_pt, (tx, ty), 1)
+        pygame.draw.line(bubble, br_col, br_pt, (tx, ty), 1)
+
+        # 2. Centered wrapped text inside bubble
+        ty_cur = ry + pad_y
+        for ls in line_surfs:
+            if alpha_scale < 0.99:
+                ls = ls.copy()
+                ls.set_alpha(int(255 * alpha_scale))
+            bubble.blit(ls, (rx + (bw - ls.get_width()) // 2, ty_cur))
+            ty_cur += line_h
+
+        surface.blit(bubble, (min_x, min_y))

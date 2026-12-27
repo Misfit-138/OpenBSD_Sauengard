@@ -730,7 +730,14 @@ class ModalRenderer:
             box_y = max(viewport.top + frame_rim + 8, min(viewport.bottom - box_h - frame_rim - 8, box_y))
         box = pygame.Rect(viewport.centerx - box_w // 2, box_y, box_w, box_h)
         is_teleporter_event = bool(ctx.get("teleporter_event"))
-        is_cube_event = prompt.kind in ("quantum_cube", "cube_outcome")
+        is_cube_event = prompt.kind in (
+            "quantum_cube",
+            "cube_outcome",
+            "grey_misty_cube",
+            "scrying_obelisk",
+            "black_mirror",
+            "runic_forge",
+        )
         is_level_drop = is_teleporter_event and int(ctx.get("level_delta", 0)) > 0
         border = BLOOD_BRIGHT if (is_crimson or is_level_drop) else (QUANTUM_BRIGHT if (is_teleporter_event or is_cube_event) else BORDER_GOLD)
 

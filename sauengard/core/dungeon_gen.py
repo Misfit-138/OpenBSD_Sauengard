@@ -406,23 +406,66 @@ def _generate_procedural_floor(
         sikira_room.stock_type = "special"
         landmarks["encounter_sikira"] = _claim_tile(sikira_room, ".")
 
-    # Essential dungeon interactives per floor
-    special_slots = [
+    # Structural dungeon backbone (always present on their depth tiers)
+    backbone_slots: list[tuple[str, str]] = [
         ("treasure_chest", "."),
-        ("altar", "."),
-        ("fountain", "F"),
         ("pit", "P"),
     ]
     if level >= 2:
-        special_slots.append(("quantum_treasure_chest", "."))
-        special_slots.append(("throne", "."))
-        special_slots.append(("quantum_cube", "."))
+        backbone_slots.append(("quantum_treasure_chest", "."))
     if level >= 3:
-        special_slots.append(("elite_monster", "."))
+        backbone_slots.append(("elite_monster", "."))
     if level >= 8:
-        special_slots.append(("legendary_monster", "."))
+        backbone_slots.append(("legendary_monster", "."))
 
-    for key, marker in special_slots:
+    for key, marker in backbone_slots:
+        if len(free_rooms) <= 2:
+            break
+        rm = free_rooms.pop()
+        rm.stock_type = "special"
+        landmarks[key] = _claim_tile(rm, marker)
+
+    # Rotating Telengard Curiosity Budget: draw 3-4 distinct curiosities per floor from a depth- & biome-gated pool
+    # so every floor stays unpredictable, fresh, and tightly balanced (zero checklist fatigue or stat bloat!).
+    curiosity_pool: list[tuple[str, str, int]] = [
+        ("altar", ".", 16),
+        ("fountain", "F", 16),
+        ("fallen_adventurer", ".", 18),
+        ("iron_safe", ".", 15),
+    ]
+    if level >= 2:
+        curiosity_pool.extend([
+            ("throne", ".", 13),
+            ("quantum_cube", ".", 13),
+            ("grey_misty_cube", ".", 14),
+            ("scrying_obelisk", ".", 15),
+            ("wishing_well", ".", 13),
+        ])
+    if level >= 5:
+        forge_w = 19 if (5 <= level <= 9) else 13  # Dwarven Runic Forges shine in the Abandoned Dwarf Tunnels!
+        mirror_w = 17 if level >= 10 else 13      # Black Mirrors grow more frequent in deep Granite Sanctums!
+        curiosity_pool.extend([
+            ("black_mirror", ".", mirror_w),
+            ("runic_forge", ".", forge_w),
+        ])
+
+    curiosity_budget = 3 if level == 1 else (3 if rng.chance(0.45) else 4)
+    chosen_curiosities: list[tuple[str, str]] = []
+    pool_rem = list(curiosity_pool)
+    while len(chosen_curiosities) < curiosity_budget and pool_rem and len(free_rooms) > 2:
+        total_w = sum(w for _, _, w in pool_rem)
+        pick_w = rng.randint(1, total_w)
+        acc = 0
+        sel_idx = len(pool_rem) - 1
+        for i_c, (_ck, _cm, cw) in enumerate(pool_rem):
+            acc += cw
+            if pick_w <= acc:
+                sel_idx = i_c
+                break
+        ck, cm, _ = pool_rem.pop(sel_idx)
+        chosen_curiosities.append((ck, cm))
+
+    for key, marker in chosen_curiosities:
         if len(free_rooms) <= 2:
             break
         rm = free_rooms.pop()
@@ -983,8 +1026,20 @@ def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> st
                         f"To the {dname}, rusted iron bars and heavy chains hang into the pit — an ancient cage hoist leading upward."
                     )
                     break
-    if floor.landmarks.get("quantum_cube") == (x, y):
-        extras.append("A hovering multicolored obsidian cube drifts silently before you, its runes pulsing with crimson, emerald, violet, and gold.")
+    curiosity_notes = {
+        "quantum_cube": "A hovering multicolored obsidian cube drifts silently before you, its runes pulsing with crimson, emerald, violet, and gold.",
+        "grey_misty_cube": "A hovering cube of swirling ash-grey mist hangs suspended in the gloom, humming faintly with cold Telengard wyrdness.",
+        "iron_safe": "A squat, heavily riveted iron strongbox with a rusted brass combination dial sits bolted to the flagstones.",
+        "fallen_adventurer": "The weathered remains of an ill-fated dungeon delver lie slumped beside a battered pack, cracked lantern, and torn parchment.",
+        "scrying_obelisk": "A cracked basalt obelisk etched with pale teal runes cradles a misty scrying orb.",
+        "wishing_well": "A moss-draped circular well bound in rusted iron chains brims with ink-black water glinting faintly with sunken coins.",
+        "black_mirror": "A tall gothic-arched mirror of polished obsidian stands upright in a thorned iron frame, rippling with pale shadow.",
+        "runic_forge": "A battle-scarred dwarven anvil etched with smoldering amber-cyan runes rests beside a faint glowing coal hearth.",
+    }
+    for ckey, cnote in curiosity_notes.items():
+        if floor.landmarks.get(ckey) == (x, y):
+            extras.append(cnote)
+            break
     if any(floor.landmarks.get("exit") == (x + dx, y + dy) for _, dx, dy in CARDINAL_DIRS):
         down_phrase = biome_cfg.get("stairs_down_phrase", "a steep stone stairway descends deeper")
         extras.append(f"A cold draft rises from an adjacent archway where {down_phrase}!")

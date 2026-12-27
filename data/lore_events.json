@@ -113,7 +113,16 @@
     "Demolishing altars or prying throne gems makes noise and risks waking ancient guardians.",
     "Always keep a Scroll of Town Portal on your belt; the dungeon doors bar shut behind every descent.",
     "At levels 4, 6, 8, 10, 12, 14, 16, and 18, your understanding deepens—augment your core attributes wisely.",
-    "If you fall below 1 Hit Point, cling to life—three successful Death Saves pull you back from the brink."
+    "If you fall below 1 Hit Point, cling to life—three successful Death Saves pull you back from the brink.",
+    "Watch your boots in narrow corridors past the first level—invisible Quantum teleporters hide flush in the stone and can hurl you up or down a whole floor. Once sprung, their runes stay lit as a waypoint.",
+    "If you find a floating Multicolored Cube flashing crimson, emerald, and gold, study its facets before reaching in—a keen mind can often tell whether blessing, chaos, or peril waits inside.",
+    "A trembling scout swore he met a hovering Grey Misty Cube below. Wave your torch near the fog first—it may mend your wounds, swallow you to another depth, or hide a chill horror.",
+    "Riveted iron safes bolted in the crypts reward clever fingers or sharp wits; forcing the bolts with raw muscle works too, though the clang tends to draw hungry company.",
+    "Whenever you stumble across a fallen delver's bones, read their torn journal first—and remember that laying the dead to rest earns a gentler grace than picking their pockets.",
+    "Pale-teal Runic Scrying Obelisks can map half a floor, pierce distant shadows, and reveal hidden teleporters before you step on them.",
+    "Those chained black wishing wells despise a miser—toss generous gold or a spare blade from your pack if you want the dark water to answer kindly.",
+    "Deep in the Dwarf Tunnels and beyond, beware tall Obsidian Black Mirrors: gaze too long and your own reflection may step straight out of the glass.",
+    "Ancient dwarven Runic Forges still smolder five levels down. They'll permanently temper your steel or armor—if you've enough blood and Quantum energy to pay the anvil's tithe."
   ],
   "merchant_banter": {
     "lucino": {
@@ -210,7 +219,13 @@
       "Jenna glances toward the corner hearth and shakes her head. 'That strange wizard Vozzbozz left his raven perched in the rafters again—and tried to pay his tab with a levitating copper coin.'",
       "Jenna wipes a stray spill from the oak bar. 'Miners used to haul silver out of the upper shafts before the dark rolled in. Now all anyone hauls back is nightmares and dented shields.'",
       "Jenna rests her chin on her hand, studying you in the amber candlelight. 'Most warriors talk loud before they descend and whisper if they come back. You've got steadier eyes than most.'",
-      "Jenna refills your mug with a practiced tilt of the pitcher. 'If you ever find a clean bottle of Tinbar red down in those crypts, save it for me—I'll knock a night off your room rate.'"
+      "Jenna refills your mug with a practiced tilt of the pitcher. 'If you ever find a clean bottle of Tinbar red down in those crypts, save it for me—I'll knock a night off your room rate.'",
+      "Jenna lowers her voice over your mug. 'An old trapper swore he saw a Grey Misty Cube floating in a quiet chamber down below—and a multicolored glass one too. Study those things before you stick your hand inside!'",
+      "Jenna taps the scarred oak bar with a knowing look. 'If you spot an iron safe bolted into the crypt stones, use your head on the dial before your shoulder—bashing iron wakes everything in earshot.'",
+      "Jenna glances darkly toward the mountain road outside. 'Some of the boys who never came back still lie down there with their packs and journals. Read their notes if you find them—and lay their bones to rest if you can spare the kindness.'",
+      "Jenna leans close, candlelight catching her eyes. 'Heard tell of cyan-carved obelisks down in the deeper shafts. Feed one a bit of Quantum spark—or match its runes—and it'll lay bare hidden teleporters and shadows across the whole floor.'",
+      "Jenna shakes her head with a wry laugh. 'Drunk merc tried tossing three copper bits into one of those chained black wells below and came back up greener than Jahns's spilled potions. Never skimp on a wishing well.'",
+      "Jenna shivers slightly as she wipes down the tap. 'Magnus says the deep Dwarf Tunnels hide old runic anvils that still glow—and tall obsidian mirrors that don't always reflect just your face. Stay sharp down there.'"
     ],
     "jenna_busy": [
       "Jenna flashes an apologetic smile as a table of miners bangs empty mugs. 'Hold that thought, hero—table three's about to riot over dry throats. Sip your stout and I'll swing right back.'",

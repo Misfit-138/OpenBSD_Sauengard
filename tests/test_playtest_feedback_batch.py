@@ -1529,11 +1529,10 @@ def test_hidden_teleporter_vfx_level_shift_and_multicolored_cube_34_33_33() -> N
     assert eng.player is not None
     p = eng.player
 
-    # 1. Depth 3 has both a hidden teleporter and a Multicolored Cube prop; bespoke SFX & prop PNG exist
+    # 1. Depth 3 has a hidden teleporter; bespoke SFX & prop PNGs exist
     eng.playtest_action("warp_depth", "3")
     assert eng.floor is not None
     assert "teleporter" in eng.floor.landmarks
-    assert "quantum_cube" in eng.floor.landmarks
     assert (app.data.root / "assets" / "props" / "quantum_cube.png").is_file()
     assert (app.data.root / "assets" / "sfx" / "teleporter_trap.ogg").is_file()
     assert (app.data.root / "assets" / "sfx" / "cube_chime.ogg").is_file()
@@ -1572,7 +1571,8 @@ def test_hidden_teleporter_vfx_level_shift_and_multicolored_cube_34_33_33() -> N
     # 3. Multicolored Cube: Study button reveals resonance & disables re-study; cube renders while hovering
     eng.playtest_action("warp_depth", "4")
     assert eng.floor is not None
-    cube_pos = eng.floor.landmarks["quantum_cube"]
+    cube_pos = eng.floor.landmarks.get("quantum_cube") or eng.floor.landmarks["staircase"]
+    eng.floor.landmarks["quantum_cube"] = cube_pos
     p.x, p.y = cube_pos
     eng._update_fov()
     app.render_frame()  # Renders hovering multicolored cube + prismatic glow + automap marker cleanly!
@@ -1604,6 +1604,152 @@ def test_hidden_teleporter_vfx_level_shift_and_multicolored_cube_34_33_33() -> N
     assert 160 <= counts["boon"] <= 255, f"Unexpected boon count: {counts}"
     assert 155 <= counts["twist"] <= 250, f"Unexpected twist count: {counts}"
     assert 155 <= counts["bane"] <= 250, f"Unexpected bane count: {counts}"
+
+
+def test_telengard_curiosity_budget_depth_gating_all_7_interactives_and_jenna_hints() -> None:
+    """Verify rotating Curiosity Budget, Depth 5+ gating, all 7 new interactives (art, prompts, rendering), and Jenna rumors."""
+    from sauengard.core.dungeon_gen import build_floor
+
+    app = SauengardApp(width=1280, height=760)
+    app.splash_active = False
+    eng = _new_playtest_engine(seed=512)
+    app.engine = eng
+    assert eng.player is not None
+    p = eng.player
+    p.gold = 2000
+    p.quantum_units = p.maximum_quantum_units
+
+    all_curiosities = {
+        "altar", "fountain", "throne", "quantum_cube",
+        "grey_misty_cube", "iron_safe", "fallen_adventurer",
+        "scrying_obelisk", "wishing_well", "black_mirror", "runic_forge",
+    }
+    new_seven = (
+        "grey_misty_cube",
+        "iron_safe",
+        "fallen_adventurer",
+        "scrying_obelisk",
+        "wishing_well",
+        "black_mirror",
+        "runic_forge",
+    )
+
+    # 1. All 7 new grimdark RGBA prop PNGs exist and load cleanly
+    for key in new_seven:
+        assert (app.data.root / "assets" / "props" / f"{key}.png").is_file()
+        assert app.assets.get_prop(key) is not None
+
+    # 2. Rotating Curiosity Budget & Depth Gating across many seeds
+    seen_d1: set[str] = set()
+    seen_d3: set[str] = set()
+    seen_d6: set[str] = set()
+    for seed in range(1, 35):
+        f1 = build_floor(app.data, level=1, world_seed=seed)
+        c1 = set(f1.landmarks.keys()) & all_curiosities
+        assert 2 <= len(c1) <= 3
+        assert not (c1 & {"black_mirror", "runic_forge", "grey_misty_cube", "scrying_obelisk", "wishing_well", "quantum_cube"})
+        seen_d1 |= c1
+
+        f3 = build_floor(app.data, level=3, world_seed=seed)
+        c3 = set(f3.landmarks.keys()) & all_curiosities
+        assert 3 <= len(c3) <= 4
+        assert not (c3 & {"black_mirror", "runic_forge"})
+        seen_d3 |= c3
+
+        f6 = build_floor(app.data, level=6, world_seed=seed)
+        c6 = set(f6.landmarks.keys()) & all_curiosities
+        assert 3 <= len(c6) <= 4
+        seen_d6 |= c6
+
+    assert {"fallen_adventurer", "iron_safe"} <= seen_d1
+    assert {"grey_misty_cube", "scrying_obelisk", "wishing_well", "quantum_cube"} <= seen_d3
+    assert {"black_mirror", "runic_forge"} <= seen_d6
+
+    # 3. Exercise every one of the 7 interactives end-to-end (modal render, zero numbering, action resolution!)
+    eng.playtest_action("warp_depth", "6")
+    assert eng.floor is not None
+    spot = eng.floor.landmarks["staircase"]
+    p.x, p.y = spot
+
+    # Grey Misty Cube: probe + render + enter_mist
+    eng.floor.landmarks["grey_misty_cube"] = spot
+    eng._update_fov()
+    app.render_frame()
+    eng._prompt_grey_misty_cube("level 6 grey misty cube")
+    app.render_frame()
+    assert all(b.hotkey == "" for b in app.modals.buttons)
+    eng.respond("leave")
+
+    # Iron Safe: render + leave
+    eng.floor.landmarks["iron_safe"] = spot
+    app.render_frame()
+    eng._prompt_iron_safe("level 6 iron safe")
+    app.render_frame()
+    assert all(b.hotkey == "" for b in app.modals.buttons)
+    eng.respond("leave")
+
+    # Fallen Adventurer: read journal clue + lay to rest
+    eng.floor.landmarks["fallen_adventurer"] = spot
+    app.render_frame()
+    eng._prompt_fallen_adventurer("level 6 fallen adventurer")
+    app.render_frame()
+    assert all(b.hotkey == "" for b in app.modals.buttons)
+    eng.respond("read")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "fallen_adventurer"
+    eng.respond("bury")
+    assert "level 6 fallen adventurer" in p.discovered_interactives
+    eng.respond("enter")
+
+    # Scrying Obelisk: channel 2 QU reveals hidden teleporter & maps chambers!
+    eng.floor.landmarks["scrying_obelisk"] = spot
+    app.render_frame()
+    eng._prompt_scrying_obelisk("level 6 scrying obelisk")
+    app.render_frame()
+    eng.respond("channel")
+    assert "level 6 scrying obelisk" in p.discovered_interactives
+    if "teleporter" in eng.floor.landmarks:
+        assert "level 6 teleporter" in p.discovered_interactives
+    eng.respond("enter")
+
+    # Wishing Well: generous offering
+    eng.floor.landmarks["wishing_well"] = spot
+    app.render_frame()
+    eng._prompt_wishing_well("level 6 wishing well")
+    app.render_frame()
+    eng.respond("generous")
+    assert "level 6 wishing well" in p.discovered_interactives
+    eng.respond("enter")
+
+    # Black Mirror: render + leave
+    eng.floor.landmarks["black_mirror"] = spot
+    app.render_frame()
+    eng._prompt_black_mirror("level 6 black mirror")
+    app.render_frame()
+    eng.respond("leave")
+
+    # Ancient Runic Forge: temper equipped armor permanently +1 for HP + QU tithe!
+    eng.floor.landmarks["runic_forge"] = spot
+    app.render_frame()
+    old_arm_bonus = p.armor.armor_bonus
+    p.armor.armor_bonus = min(old_arm_bonus, 3)
+    before_b = p.armor.armor_bonus
+    p.hit_points = p.maximum_hit_points
+    p.quantum_units = p.maximum_quantum_units
+    eng._prompt_runic_forge("level 6 runic forge")
+    app.render_frame()
+    eng.respond("armor")
+    assert p.armor.armor_bonus == before_b + 1
+    assert "level 6 runic forge" in p.discovered_interactives
+    eng.respond("enter")
+
+    # 4. Jenna's tavern tips & banter include organic hints for the new Telengard interactives
+    all_jenna_text = " ".join(
+        list(app.data.lore_data.get("tavern_tips", []))
+        + list(app.data.lore_data.get("bar_banter", {}).get("jenna_chat", []))
+    ).lower()
+    for phrase in ("grey misty cube", "multicolored", "iron safe", "obelisk", "wishing well", "black mirror", "runic"):
+        assert phrase in all_jenna_text, f"Missing Jenna hint for {phrase}"
+
 
 
 

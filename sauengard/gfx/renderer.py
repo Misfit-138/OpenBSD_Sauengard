@@ -796,7 +796,16 @@ class DungeonRenderer:
                 continue
             if lkey == "altar" and f"level {floor.level} altar" in discovered:
                 continue
-            if lkey == "quantum_cube" and f"level {floor.level} quantum cube" in discovered:
+            if lkey in (
+                "quantum_cube",
+                "grey_misty_cube",
+                "iron_safe",
+                "fallen_adventurer",
+                "scrying_obelisk",
+                "wishing_well",
+                "black_mirror",
+                "runic_forge",
+            ) and f"level {floor.level} {lkey.replace('_', ' ')}" in discovered:
                 continue
             if lkey == "teleporter" and f"level {floor.level} teleporter" not in discovered:
                 continue
@@ -918,6 +927,42 @@ class DungeonRenderer:
                     if (lx, ly) not in visible:
                         surface.blit(dim_overlay, (sx, sy))
                     continue
+                elif lkey == "grey_misty_cube":
+                    # Hovering Telengard Grey Misty Cube: ghostly levitation + pale silver fog halo
+                    bob = int(round(math.sin(self._time * 2.2 + ly * 0.9) * 4.0))
+                    sh_w = max(18, int(ts * 0.56) - max(0, -bob))
+                    sh_h = max(7, int(ts * 0.19))
+                    sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+                    pygame.draw.ellipse(sh, (8, 10, 14, 118), (0, 0, sh_w, sh_h))
+                    surface.blit(sh, (sx + (ts - sh_w) // 2, sy + ts - sh_h - 4))
+                    glow_s = ts + 20
+                    glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                    gc = glow_s // 2
+                    pulse = 0.72 + 0.28 * math.sin(self._time * 3.1 + lx)
+                    for ring_i in range(4, 0, -1):
+                        rf = ring_i / 4.0
+                        a = int(round((12.0 * ((1.0 - rf) ** 1.4) + 3.0) * pulse))
+                        pygame.draw.circle(glow, (176, 194, 206, a), (gc, gc), max(4, int(round((gc - 3) * rf))))
+                    surface.blit(glow, (sx - 10, sy - 10 + bob))
+                    surface.blit(self.assets.get_prop("grey_misty_cube"), (sx, sy - 3 + bob))
+                    if (lx, ly) not in visible:
+                        surface.blit(dim_overlay, (sx, sy))
+                    continue
+                elif lkey in ("scrying_obelisk", "runic_forge", "black_mirror"):
+                    aura_col = (
+                        (88, 212, 218)
+                        if lkey == "scrying_obelisk"
+                        else ((244, 148, 52) if lkey == "runic_forge" else (142, 92, 210))
+                    )
+                    pulse = 0.70 + 0.30 * math.sin(self._time * 3.8 + lx)
+                    glow_s = ts + 18
+                    glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                    gc = glow_s // 2
+                    for ring_i in range(4, 0, -1):
+                        rf = ring_i / 4.0
+                        a = int(round((12.0 * ((1.0 - rf) ** 1.4) + 3.0) * pulse))
+                        pygame.draw.circle(glow, (*aura_col, a), (gc, gc), max(4, int(round((gc - 3) * rf))))
+                    surface.blit(glow, (sx - 9, sy - 9))
 
                 prop_surf = self.assets.get_prop("staircase" if is_town_stairs else lkey)
                 surface.blit(prop_surf, (sx, sy))

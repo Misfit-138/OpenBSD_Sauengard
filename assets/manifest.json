@@ -27,7 +27,14 @@
     "pit": "assets/props/pit.png",
     "elevator": "assets/props/elevator.png",
     "teleporter": "assets/props/teleporter.png",
-    "quantum_cube": "assets/props/quantum_cube.png"
+    "quantum_cube": "assets/props/quantum_cube.png",
+    "grey_misty_cube": "assets/props/grey_misty_cube.png",
+    "iron_safe": "assets/props/iron_safe.png",
+    "fallen_adventurer": "assets/props/fallen_adventurer.png",
+    "scrying_obelisk": "assets/props/scrying_obelisk.png",
+    "wishing_well": "assets/props/wishing_well.png",
+    "black_mirror": "assets/props/black_mirror.png",
+    "runic_forge": "assets/props/runic_forge.png"
   },
   "entities": {
     "player": "assets/sprites/hero/male/cloth_shirt.png",

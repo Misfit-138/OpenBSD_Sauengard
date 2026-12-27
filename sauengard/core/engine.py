@@ -431,7 +431,16 @@ class GameEngine:
                 continue
             if lkey == "altar" and f"level {floor.level} altar" in discovered:
                 continue
-            if lkey == "quantum_cube" and f"level {floor.level} quantum cube" in discovered:
+            if lkey in (
+                "quantum_cube",
+                "grey_misty_cube",
+                "iron_safe",
+                "fallen_adventurer",
+                "scrying_obelisk",
+                "wishing_well",
+                "black_mirror",
+                "runic_forge",
+            ) and f"level {floor.level} {lkey.replace('_', ' ')}" in discovered:
                 continue
             if lkey in story_tag_map:
                 if story_tag_map[lkey] not in discovered:
@@ -1916,6 +1925,54 @@ class GameEngine:
                     self._prompt_quantum_cube(cube_tag)
                     triggered = True
 
+            elif key == "grey_misty_cube":
+                tag = f"level {floor.level} grey misty cube"
+                if tag not in p.discovered_interactives:
+                    if not reinteract:
+                        events.append(AudioEvent("sfx", "spell_mind", loop=False))
+                    self._prompt_grey_misty_cube(tag)
+                    triggered = True
+
+            elif key == "iron_safe":
+                tag = f"level {floor.level} iron safe"
+                if tag not in p.discovered_interactives:
+                    self._prompt_iron_safe(tag)
+                    triggered = True
+
+            elif key == "fallen_adventurer":
+                tag = f"level {floor.level} fallen adventurer"
+                if tag not in p.discovered_interactives:
+                    self._prompt_fallen_adventurer(tag)
+                    triggered = True
+
+            elif key == "scrying_obelisk":
+                tag = f"level {floor.level} scrying obelisk"
+                if tag not in p.discovered_interactives:
+                    if not reinteract:
+                        events.append(AudioEvent("sfx", "cube_chime", loop=False))
+                    self._prompt_scrying_obelisk(tag)
+                    triggered = True
+
+            elif key == "wishing_well":
+                tag = f"level {floor.level} wishing well"
+                if tag not in p.discovered_interactives:
+                    self._prompt_wishing_well(tag)
+                    triggered = True
+
+            elif key == "black_mirror":
+                tag = f"level {floor.level} black mirror"
+                if tag not in p.discovered_interactives:
+                    if not reinteract:
+                        events.append(AudioEvent("sfx", "spell_mind", loop=False))
+                    self._prompt_black_mirror(tag)
+                    triggered = True
+
+            elif key == "runic_forge":
+                tag = f"level {floor.level} runic forge"
+                if tag not in p.discovered_interactives:
+                    self._prompt_runic_forge(tag)
+                    triggered = True
+
             elif key == "pit" and not floor.is_pit:
                 events.extend(self._trigger_pit(floor, safe_edge=reinteract))
                 triggered = True
@@ -3192,19 +3249,17 @@ class GameEngine:
                 events.append(AudioEvent("sfx", "gold_coins", loop=False))
                 enchanted_msg = ""
                 enchant_targets: list[tuple[str, Item]] = []
-                if p.wielded_weapon.name != "Bare Fists" and p.wielded_weapon.weapon_bonus < 5:
+                if p.wielded_weapon.name != "Bare Fists" and self._item_enchant_tier(p.wielded_weapon) < 5:
                     enchant_targets.append(("weapon", p.wielded_weapon))
-                if p.armor.armor_bonus < 5:
+                if max(p.armor.armor_bonus, self._item_enchant_tier(p.armor)) < 5:
                     enchant_targets.append(("armor", p.armor))
-                if p.shield.name != "No Shield" and p.shield.armor_bonus < 5:
+                if p.shield.name != "No Shield" and self._item_enchant_tier(p.shield) < 5:
                     enchant_targets.append(("shield", p.shield))
                 if enchant_targets:
-                    kind_e, it_e = self.rng.choice(enchant_targets)
-                    if kind_e == "weapon":
-                        it_e.weapon_bonus += 1
-                    else:
-                        it_e.armor_bonus += 1
-                    enchanted_msg = f" Molten gold light gilds your {it_e.name}, permanently enchanting it ({it_e.summary()})!"
+                    _, it_e = self.rng.choice(enchant_targets)
+                    old_name = it_e.name
+                    self._enchant_equipped_item(it_e)
+                    enchanted_msg = f" Molten gold light gilds your {old_name}, permanently enchanting it ({it_e.summary()})!"
                 events.append(LogEvent(f"Alchemical Transmutation! The cube bursts into {gold_gain} Gold Pieces!{enchanted_msg}", "loot"))
                 title = "Multicolored Cube — Alchemical Transmutation!"
                 lead = "The iron filigree melts into shimmering bullion as prismatic fire tempers your war-gear."
@@ -3392,6 +3447,732 @@ class GameEngine:
             enc_evs = self._start_encounter("elite", bonus_chest=True)
         events.extend(enc_evs)
         return events
+
+    # -----------------------------------------------------------------------
+    # Extended Telengard Curiosities (Depth- & Biome-Gated Pool)
+    # -----------------------------------------------------------------------
+
+    def _prompt_grey_misty_cube(self, tag: str, *, probe_note: str = "") -> None:
+        """Classic Telengard Grey Misty Cube: hover-mist anomaly with torch probe, mist blessing, warp, or spectral ambush."""
+        assert self.player is not None and self.floor is not None
+        floor = self.floor
+        fkey = floor.floor_key
+        probe_key = f"{fkey}:grey_probe"
+        probed = self._cube_studied.get(probe_key)
+
+        # Pre-roll this cube's hidden nature once per floor so torch-probing gives genuine intel!
+        nature_key = f"{fkey}:grey_nature"
+        nature = self._cube_resonance.get(nature_key)
+        if nature is None:
+            r = self.rng.randint(1, 100)
+            nature = "blessing" if r <= 35 else ("warp" if r <= 70 else "peril")
+            self._cube_resonance[nature_key] = nature
+
+        base = (
+            "Suspended silently in the gloom hovers a crisp geometric cube of swirling ash-grey mist, "
+            "bound by barely visible threads of tarnished silver-iron. Cold fog coils lazily within its borders."
+        )
+        body = f"{base}\n\n{probe_note}" if probe_note else (
+            f"{base}\n\n{probed}" if probed else f"{base}\n\nClassic Telengard wyrdness clings to this fog. Dare you step inside?"
+        )
+        prompt = PendingPrompt(
+            kind="grey_misty_cube",
+            title="The Grey Misty Cube",
+            body=body,
+            options=[
+                PromptOption("enter_mist", "Step into the Grey Misty Cube"),
+                PromptOption("probe", "Wave Your Torch Through the Mist", enabled=(probed is None)),
+                PromptOption("leave", "Walk around it"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None and self.floor is not None
+            p = self.player
+            if choice == "probe" and self._cube_studied.get(probe_key) is None:
+                if self.rng.chance(0.18):
+                    # Sudden mist tug pulls the hero right inside!
+                    self._clear_prompt(GameMode.EXPLORING)
+                    if tag not in p.discovered_interactives:
+                        p.discovered_interactives.append(tag)
+                    return [LogEvent("As your torch nears, the grey mist lunges outward and swallows you whole!", "warning")] + self._resolve_grey_misty_cube(nature)
+                hint_map = {
+                    "blessing": "Your torchlight turns cool silver inside the mist — a soothing stillness hums within.",
+                    "warp": "Your flame bends sideways toward an invisible draft — space itself pulls through this fog.",
+                    "peril": "Your torch sputters ice-blue as hollow whispers hiss from deep inside the vapor!",
+                }
+                hint = hint_map[nature]
+                self._cube_studied[probe_key] = hint
+                self._prompt_grey_misty_cube(tag, probe_note=f"TORCH PROBE:\n{hint}")
+                return [LogEvent(hint, "info")]
+
+            if choice == "enter_mist":
+                self._clear_prompt(GameMode.EXPLORING)
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                return self._resolve_grey_misty_cube(nature)
+
+            self._clear_prompt(GameMode.EXPLORING)
+            return [LogEvent("You give the swirling Grey Misty Cube a wide berth.", "info")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    def _resolve_grey_misty_cube(self, nature: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        assert self.player is not None and self.floor is not None
+        p = self.player
+        floor = self.floor
+        if nature == "warp":
+            return self._execute_teleporter_warp(
+                (p.x, p.y),
+                allow_level_shift=True,
+                source_label="Grey Misty Cube",
+                revealed_now=False,
+            )
+        if nature == "blessing":
+            heal_amt = max(4, p.maximum_hit_points // 2)
+            p.hit_points = min(p.maximum_hit_points, p.hit_points + heal_amt)
+            p.quantum_units = p.maximum_quantum_units
+            p.protection_effect = True
+            p.protection_effect_value = max(p.protection_effect_value, 2)
+            p.protection_effect_uses = max(p.protection_effect_uses, 6)
+            msg = (
+                f"Cool silver fog washes through your lungs — you recover {heal_amt} HP, "
+                f"your Quantum Units refill to {p.maximum_quantum_units}, and a Shroud of Mist grants +2 AC for 6 turns!"
+            )
+            evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                AudioEvent("sfx", "spell_heal", loop=False),
+                LogEvent(msg, "heal"),
+            ]
+            self._queue_outcome_prompt(
+                "Grey Misty Cube — Shroud of Silver Fog",
+                ["The mist coils gently around your shoulders before fading into quiet air.", "", msg],
+                kind="cube_outcome",
+            )
+            return evs
+
+        # peril: spectral ambush OR icy chill
+        if self.rng.chance(0.55):
+            foe_id = "Wraith" if floor.level >= 8 else ("Specter" if floor.level >= 3 else "Shadow")
+            lead = LogEvent("The Grey Misty Cube collapses inward with a freezing wail — a spectral horror emerges!", "warning")
+            return [lead] + self._start_encounter("regular", monster_id=foe_id, bonus_chest=True)
+        save_ok = (self.rng.d20() + p.constitution_modifier) >= (11 + floor.level // 3)
+        raw_dmg = self.rng.roll(max(1, floor.level // 2 + 1), 5) + 2
+        dmg = max(1, raw_dmg // 2) if save_ok else raw_dmg
+        if p.hit_points > max(1, p.maximum_hit_points // 2) and dmg >= p.hit_points:
+            dmg = max(1, p.hit_points - 1)
+        p.hit_points -= dmg
+        if p.invulnerable and p.hit_points <= 0:
+            p.hit_points = 1
+        qu_loss = min(p.quantum_units, max(1, p.quantum_units // 3)) if p.quantum_units > 0 else 0
+        p.quantum_units -= qu_loss
+        msg = f"Graveyard cold bites straight through your armor for {dmg} damage" + (f" and drains {qu_loss} QU!" if qu_loss else "!")
+        evs = [AudioEvent("sfx", "status_necrotic", loop=False), LogEvent(msg, "damage")]
+        if p.hit_points <= 0:
+            evs.extend(self._begin_death_saves())
+            return evs
+        self._queue_outcome_prompt(
+            "Grey Misty Cube — Spectral Chill!",
+            ["Freezing ash-grey vapor claws at your marrow before dispersing.", "", msg],
+            kind="cube_outcome",
+        )
+        return evs
+
+    def _prompt_iron_safe(self, tag: str, *, note: str = "") -> None:
+        """Classic Telengard Combination Iron Safe: crack with INT/DEX or force open with STR."""
+        assert self.player is not None and self.floor is not None
+        floor = self.floor
+        dial_key = f"{floor.floor_key}:safe_dial_tried"
+        dial_tried = self._cube_studied.get(dial_key) is not None
+        base = (
+            "Bolted squarely into the flagstones sits a squat, thick-walled iron strongbox reinforced with "
+            "tarnished brass rivets and a rusted mechanical combination dial."
+        )
+        body = f"{base}\n\n{note}" if note else f"{base}\n\nHeavy coin shifts inside when you tap its iron flank."
+        prompt = PendingPrompt(
+            kind="iron_safe",
+            title="Locked Iron Safe",
+            body=body,
+            options=[
+                PromptOption("crack", "Crack the Combination Dial (INT / DEX)", enabled=(not dial_tried)),
+                PromptOption("force", "Force the Iron Bolts Open (STR)"),
+                PromptOption("leave", "Leave the safe locked"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None and self.floor is not None
+            p = self.player
+            lvl = self.floor.level
+            if choice == "crack" and self._cube_studied.get(dial_key) is None:
+                self._cube_studied[dial_key] = "1"
+                mod = max(p.intelligence_modifier, p.dexterity_modifier)
+                dc = 12 + (lvl // 3)
+                d20 = self.rng.d20()
+                ok = (d20 == 20) or (d20 != 1 and (d20 + mod) >= dc)
+                if ok:
+                    self._clear_prompt(GameMode.EXPLORING)
+                    if tag not in p.discovered_interactives:
+                        p.discovered_interactives.append(tag)
+                    gold = self.rng.randint(45, 85) * max(1, lvl)
+                    p.gold += gold
+                    extra_txt = ""
+                    if self.rng.chance(0.55):
+                        if self.rng.chance(0.5):
+                            p.town_portals += 1
+                            extra_txt = " Inside a velvet pouch you also recover a Scroll of Town Portal!"
+                        else:
+                            p.potions_of_healing += 1
+                            extra_txt = " Inside you also recover a Potion of Healing!"
+                    msg = f"Click! The combination tumbler drops cleanly ({d20 + mod} vs DC {dc}). You claim {gold} Gold Pieces!{extra_txt}"
+                    self._queue_outcome_prompt("Iron Safe Cracked!", [msg], kind="outcome")
+                    return [AudioEvent("sfx", "chest_open", loop=False), AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
+                # Failed dial -> poison needle trap!
+                dmg = self.rng.roll(1, max(4, lvl + 2))
+                if p.hit_points > 2 and dmg >= p.hit_points:
+                    dmg = p.hit_points - 1
+                p.hit_points -= dmg
+                if p.invulnerable and p.hit_points <= 0:
+                    p.hit_points = 1
+                pois_txt = ""
+                if (self.rng.d20() + p.constitution_modifier) < (11 + lvl // 3):
+                    p.poisoned = True
+                    p.poisoned_turns = 0
+                    p.dot_multiplier = max(1, lvl)
+                    p.dot_turns = self.rng.randint(2, 3)
+                    pois_txt = " Venom burns in your veins — you are POISONED!"
+                if p.hit_points <= 0:
+                    self._clear_prompt(GameMode.EXPLORING)
+                    return [AudioEvent("sfx", "chest_trap", loop=False), LogEvent(f"A hidden needle springs from the dial for {dmg} damage!{pois_txt}", "damage")] + self._begin_death_saves()
+                if d20 == 1:
+                    self._clear_prompt(GameMode.EXPLORING)
+                    if tag not in p.discovered_interactives:
+                        p.discovered_interactives.append(tag)
+                    msg = f"SNAP! The dial jams permanently (nat 1) and a needle jabs you for {dmg} damage!{pois_txt}"
+                    self._queue_outcome_prompt("Safe Jammed & Trapped!", [msg], kind="outcome")
+                    return [AudioEvent("sfx", "chest_trap", loop=False), LogEvent(msg, "damage")]
+                warn = f"Wrong tumbler ({d20 + mod} vs DC {dc})! A hidden needle pricks your thumb for {dmg} damage!{pois_txt} You may still try forcing the bolts or leave."
+                self._prompt_iron_safe(tag, note=warn)
+                return [AudioEvent("sfx", "chest_trap", loop=False), LogEvent(warn, "warning")]
+
+            if choice == "force":
+                self._clear_prompt(GameMode.EXPLORING)
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                dc = 13 + (lvl // 3)
+                d20 = self.rng.d20()
+                ok = (d20 == 20) or (d20 != 1 and (d20 + p.strength_modifier) >= dc)
+                if ok:
+                    gold = self.rng.randint(40, 75) * max(1, lvl)
+                    p.gold += gold
+                    msg = f"With a deafening shriek of shearing iron ({d20 + p.strength_modifier} vs DC {dc}), you pry the safe door open and claim {gold} GP!"
+                    evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                        AudioEvent("sfx", "chest_open", loop=False),
+                        AudioEvent("sfx", "gold_coins", loop=False),
+                        LogEvent(msg, "loot"),
+                    ]
+                    if self.rng.chance(0.50):
+                        evs.append(LogEvent("The thunderous clang echoes down the halls — a monster charges toward the noise!", "warning"))
+                        evs.extend(self._start_encounter("regular"))
+                        return evs
+                    self._queue_outcome_prompt("Iron Safe Forced Open!", [msg], kind="outcome")
+                    return evs
+                msg = f"The heavy bolts refuse to yield ({d20 + p.strength_modifier} vs DC {dc}), and the ringing clang draws danger from the dark!"
+                return [AudioEvent("sfx", "armor_metal", loop=False), LogEvent(msg, "warning")] + self._start_encounter("regular")
+
+            self._clear_prompt(GameMode.EXPLORING)
+            return [LogEvent("You leave the heavy iron safe untouched.", "info")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    def _prompt_fallen_adventurer(self, tag: str, *, journal_note: str = "") -> None:
+        """Grimdark Fallen Adventurer's Remains: read torn journal clue, search pack, or lay to rest."""
+        assert self.player is not None and self.floor is not None
+        floor = self.floor
+        j_key = f"{floor.floor_key}:fallen_journal"
+        read_already = self._cube_studied.get(j_key)
+        base = (
+            "Slumped against the damp flagstones lie the skeletal remains of an ill-fated dungeon delver, "
+            "beside a battered leather pack, a cracked brass lantern, and a stained parchment journal."
+        )
+        body = f"{base}\n\n{journal_note}" if journal_note else (
+            f"{base}\n\n{read_already}" if read_already else base
+        )
+        prompt = PendingPrompt(
+            kind="fallen_adventurer",
+            title="Fallen Adventurer's Remains",
+            body=body,
+            options=[
+                PromptOption("search", "Search the Pack & Pockets"),
+                PromptOption("read", "Read the Torn Journal", enabled=(read_already is None)),
+                PromptOption("bury", "Lay the Remains to Rest"),
+                PromptOption("leave", "Leave in silence"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None and self.floor is not None
+            p = self.player
+            lvl = self.floor.level
+            if choice == "read" and self._cube_studied.get(j_key) is None:
+                ex_pos = self.floor.landmarks.get("exit")
+                if ex_pos is not None:
+                    cdir = self._compass_direction(ex_pos[0] - p.x, ex_pos[1] - p.y)
+                    clue = f"TORN JOURNAL: 'We heard the stairway guardian prowling somewhere to the {cdir}...'"
+                else:
+                    clue = "TORN JOURNAL: 'Do not trust the shifting faces in the dark. Keep steel close.'"
+                if "teleporter" in self.floor.landmarks and f"level {lvl} teleporter" not in p.discovered_interactives:
+                    clue += " 'Watch the corridor stones—an invisible Quantum teleporter hurled Marek clear off the floor!'"
+                xp_gain = max(25, lvl * 25)
+                aug_pts, lvl_logs = apply_xp_and_level_up(self.data, p, xp_gain, 0, self.rng)
+                if aug_pts > 0:
+                    self._queue_augmentation(aug_pts)
+                self._cube_studied[j_key] = clue
+                self._prompt_fallen_adventurer(tag, journal_note=f"{clue}\n(+{xp_gain} XP)")
+                return [AudioEvent("sfx", "scroll_read", loop=False), LogEvent(clue, "lore")] + lvl_logs
+
+            if choice == "search":
+                self._clear_prompt(GameMode.EXPLORING)
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                roll = self.rng.randint(1, 100)
+                if roll <= 55:
+                    gold = self.rng.randint(20, 48) * max(1, lvl)
+                    p.gold += gold
+                    found_items: list[str] = []
+                    pick_c = self.rng.choice(("heal", "antidote", "elixir", "portal"))
+                    if pick_c == "heal":
+                        p.potions_of_healing += 1
+                        found_items.append("a Potion of Healing")
+                    elif pick_c == "antidote":
+                        p.antidotes += 1
+                        found_items.append("a Vial of Antidote")
+                    elif pick_c == "elixir":
+                        p.elixirs += 1
+                        found_items.append("a Clarifying Elixir")
+                    else:
+                        p.town_portals += 1
+                        found_items.append("a Scroll of Town Portal")
+                    msg = f"Rummaging through the weathered pack, you salvage {gold} Gold Pieces and {found_items[0]}."
+                    self._queue_outcome_prompt("Salvaged Supplies", [msg], kind="outcome")
+                    return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
+                if roll <= 80:
+                    foe_id = "Wraith" if lvl >= 8 else ("Ghoul" if lvl >= 2 else "Skeleton")
+                    lead = LogEvent("Bony fingers snap shut around your wrist — the restless dead rises to guard its gear!", "warning")
+                    return [lead] + self._start_encounter("regular", monster_id=foe_id, bonus_chest=True)
+                gold = self.rng.randint(5, 16) * max(1, lvl)
+                p.gold += gold
+                msg = f"Only moth-eaten wool, dust, and {gold} tarnished coins remain in the rotted satchel."
+                self._queue_outcome_prompt("Rotted Remnants", [msg], kind="outcome")
+                return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "info")]
+
+            if choice == "bury":
+                self._clear_prompt(GameMode.EXPLORING)
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                heal_amt = max(4, round(p.maximum_hit_points * 0.35))
+                qu_amt = max(1, round(p.maximum_quantum_units * 0.25))
+                p.hit_points = min(p.maximum_hit_points, p.hit_points + heal_amt)
+                p.quantum_units = min(p.maximum_quantum_units, p.quantum_units + qu_amt)
+                p.poisoned = False
+                p.poisoned_turns = 0
+                p.necrotic = False
+                p.necrotic_turns = 0
+                p.protection_effect = True
+                p.protection_effect_value = max(p.protection_effect_value, 1)
+                p.protection_effect_uses = max(p.protection_effect_uses, 6)
+                xp_gain = max(35, lvl * 35)
+                aug_pts, lvl_logs = apply_xp_and_level_up(self.data, p, xp_gain, 0, self.rng)
+                if aug_pts > 0:
+                    self._queue_augmentation(aug_pts)
+                msg = (
+                    f"You fold the delver's arms in quiet respect. A faint, grateful warmth settles over you — "
+                    f"+{heal_amt} HP, +{qu_amt} QU, afflictions CURED, +1 AC Ward (6 turns), and +{xp_gain} XP."
+                )
+                self._queue_outcome_prompt("Spirit's Gratitude", [msg], kind="outcome")
+                return [AudioEvent("sfx", "spell_heal", loop=False), LogEvent(msg, "heal")] + lvl_logs
+
+            self._clear_prompt(GameMode.EXPLORING)
+            return [LogEvent("You leave the fallen delver to rest in the dark.", "info")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    def _prompt_scrying_obelisk(self, tag: str, *, note: str = "") -> None:
+        """Pure exploration & intel interactive: maps the floor, reveals hidden teleporters & misty shadows."""
+        assert self.player is not None and self.floor is not None
+        p = self.player
+        floor = self.floor
+        att_key = f"{floor.floor_key}:obelisk_attune"
+        att_tried = self._cube_studied.get(att_key) is not None
+        qu_cost = 2
+        base = (
+            "A cracked pillar of dark volcanic basalt rises before you, etched with glowing pale-teal runes "
+            "beneath an iron cradle holding a swirling misty scrying orb."
+        )
+        body = f"{base}\n\n{note}" if note else (
+            f"{base}\n\nAttuning the orb can map distant corridors, pierce misty shadows, and expose hidden teleporters."
+        )
+        prompt = PendingPrompt(
+            kind="scrying_obelisk",
+            title="Runic Scrying Obelisk",
+            body=body,
+            options=[
+                PromptOption("attune", "Attune the Scrying Orb (INT / WIS — Free)", enabled=(not att_tried)),
+                PromptOption("channel", f"Channel {qu_cost} Quantum Units (Guaranteed)", enabled=(p.quantum_units >= qu_cost)),
+                PromptOption("leave", "Step away from the obelisk"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True},
+        )
+
+        def _do_scry_reveal() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None and self.floor is not None
+            fl = self.floor
+            fkey = fl.floor_key
+            if tag not in p.discovered_interactives:
+                p.discovered_interactives.append(tag)
+
+            # 1. Reveal ~60% of the floor's walkable chambers & corridors on the automap!
+            existing = {tuple(pt) for pt in p.explored_tiles.get(fkey, [])}
+            for rm in fl.rooms:
+                for ry in range(rm.y - 1, rm.y + rm.h + 1):
+                    for rx in range(rm.x - 1, rm.x + rm.w + 1):
+                        if 0 <= rx < fl.width and 0 <= ry < fl.height:
+                            existing.add((rx, ry))
+            if not fl.is_pit:
+                p.explored_tiles[fkey] = [[tx, ty] for tx, ty in sorted(existing)]
+
+            # 2. Identify every guardian & landmark currently on this floor (piercing distant shadows!)
+            for gpos in fl.guardians.keys():
+                self._perception_rolls[(fkey, gpos[0], gpos[1])] = True
+            for lpos in fl.landmarks.values():
+                self._perception_rolls[(fkey, lpos[0], lpos[1])] = True
+
+            # 3. Expose the floor's Hidden Teleporter as a safe visible Waypoint!
+            tp_note = ""
+            tp_tag = f"level {fl.level} teleporter"
+            if "teleporter" in fl.landmarks and tp_tag not in p.discovered_interactives:
+                p.discovered_interactives.append(tp_tag)
+                tpx, tpy = fl.landmarks["teleporter"]
+                if not fl.is_pit:
+                    existing.add((tpx, tpy))
+                    p.explored_tiles[fkey] = [[tx, ty] for tx, ty in sorted(existing)]
+                tp_note = " A hidden corridor Teleporter flares into view on your map as a safe Waypoint!"
+
+            ex_pos = fl.landmarks.get("exit")
+            ex_note = (
+                f" The descent stairway lies to the {self._compass_direction(ex_pos[0] - p.x, ex_pos[1] - p.y)}."
+                if ex_pos is not None
+                else ""
+            )
+            msg = (
+                f"Pale cyan vision sweeps across {fl.name}! Chambers map themselves in your mind, "
+                f"lurking shadows reveal their true shapes,{ex_note}{tp_note}"
+            )
+            self._queue_outcome_prompt("Vision of the Scrying Obelisk", [msg], kind="cube_outcome")
+            return [AudioEvent("sfx", "cube_chime", loop=False), LogEvent(msg, "quantum")]
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None and self.floor is not None
+            if choice == "channel" and p.quantum_units >= qu_cost:
+                self._clear_prompt(GameMode.EXPLORING)
+                p.quantum_units -= qu_cost
+                return _do_scry_reveal()
+            if choice == "attune" and self._cube_studied.get(att_key) is None:
+                self._cube_studied[att_key] = "1"
+                mod = max(p.intelligence_modifier, p.wisdom_modifier)
+                dc = 11 + (self.floor.level // 3)
+                d20 = self.rng.d20()
+                if (d20 == 20) or (d20 != 1 and (d20 + mod) >= dc):
+                    self._clear_prompt(GameMode.EXPLORING)
+                    return _do_scry_reveal()
+                dmg = self.rng.randint(1, 4)
+                if p.hit_points > 1:
+                    p.hit_points = max(1, p.hit_points - dmg)
+                warn = f"Psychic static jolts your temples ({d20 + mod} vs DC {dc}, -{dmg} HP) — the orb resists your unaided mind. You may still channel {qu_cost} QU or step away."
+                self._prompt_scrying_obelisk(tag, note=warn)
+                return [AudioEvent("sfx", "quantum_zap", loop=False), LogEvent(warn, "warning")]
+
+            self._clear_prompt(GameMode.EXPLORING)
+            return [LogEvent("You step away from the Runic Scrying Obelisk.", "info")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    def _prompt_wishing_well(self, tag: str) -> None:
+        """Cursed Wishing Well: sacrifice gold or a pack item for proportional gamble."""
+        assert self.player is not None and self.floor is not None
+        p = self.player
+        lvl = max(1, self.floor.level)
+        small_gp = 15 * lvl
+        big_gp = 45 * lvl
+        pack_items = [(cat, idx, it) for cat in PACK_CATEGORIES for idx, it in enumerate(p.pack[cat])]
+        first_pack_lbl = f"Toss {pack_items[0][2].name} from Pack" if pack_items else "Toss an Unwanted Pack Item (Pack Empty)"
+
+        prompt = PendingPrompt(
+            kind="wishing_well",
+            title="Cursed Wishing Well",
+            body=(
+                "A moss-choked stone well bound in rusted chains brims with ink-black water. "
+                f"Faint golden coin glints beckon from the depths.\n\nYour Gold: {p.gold} GP"
+            ),
+            options=[
+                PromptOption("small", f"Toss a Modest Offering ({small_gp} GP)", enabled=(p.gold >= small_gp)),
+                PromptOption("generous", f"Toss a Generous Offering ({big_gp} GP)", enabled=(p.gold >= big_gp)),
+                PromptOption("item", first_pack_lbl, enabled=bool(pack_items)),
+                PromptOption("leave", "Step away from the well"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None and self.floor is not None
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice == "leave" or choice == "cancel":
+                return [LogEvent("You keep your coin and turn away from the dark water.", "info")]
+
+            if tag not in p.discovered_interactives:
+                p.discovered_interactives.append(tag)
+
+            if choice == "generous" and p.gold >= big_gp:
+                p.gold -= big_gp
+                r = self.rng.randint(1, 100)
+                if r <= 30:
+                    evs = [AudioEvent("sfx", "spell_buff", loop=False)] + self._adjust_random_ability(1)
+                    self._queue_outcome_prompt("The Well Answers!", ["Golden light rises from the abyssal water!", ""] + [e.text for e in evs if isinstance(e, LogEvent)], kind="outcome")
+                    return evs
+                if r <= 72:
+                    p.hit_points = p.maximum_hit_points
+                    p.quantum_units = p.maximum_quantum_units
+                    p.quantum_strength_effect = True
+                    p.quantum_strength_uses = max(p.quantum_strength_uses, 8)
+                    msg = "The well drinks your gold in warm radiance — HP & QU fully RESTORED, and Quantum Strength (1.33x melee) surges through your arms!"
+                    self._queue_outcome_prompt("Blessing of the Deep Well!", [msg], kind="outcome")
+                    return [AudioEvent("sfx", "spell_heal", loop=False), LogEvent(msg, "heal")]
+                msg = "Your coins vanish silently into the black depths. Only a mocking hollow echo answers."
+                self._queue_outcome_prompt("Silent Depths", [msg], kind="outcome")
+                return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "info")]
+
+            if choice == "small" and p.gold >= small_gp:
+                p.gold -= small_gp
+                r = self.rng.randint(1, 100)
+                if r <= 50:
+                    heal = max(4, round(p.maximum_hit_points * 0.40))
+                    p.hit_points = min(p.maximum_hit_points, p.hit_points + heal)
+                    p.potions_of_healing += 1
+                    msg = f"A pale ripple rewards your modest tithe: +{heal} HP restored, and a corked Potion of Healing surfaces at the rim!"
+                    self._queue_outcome_prompt("Modest Boon", [msg], kind="outcome")
+                    return [AudioEvent("sfx", "spell_heal", loop=False), LogEvent(msg, "heal")]
+                if r <= 80:
+                    msg = "The coins plink softly and sink out of sight. Nothing answers."
+                    self._queue_outcome_prompt("Quiet Water", [msg], kind="outcome")
+                    return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "info")]
+                if (self.rng.d20() + p.constitution_modifier) < (11 + lvl // 3):
+                    p.poisoned = True
+                    p.poisoned_turns = 0
+                    p.dot_multiplier = max(1, lvl)
+                    p.dot_turns = self.rng.randint(2, 3)
+                    msg = "Insulted by your meager offering, black mire erupts over your face — you are POISONED!"
+                else:
+                    msg = "Foul water splashes angrily from the well, though you leap back in time!"
+                self._queue_outcome_prompt("Wrath of the Well!", [msg], kind="outcome")
+                return [AudioEvent("sfx", "status_poison", loop=False), LogEvent(msg, "status")]
+
+            if choice == "item" and pack_items:
+                cat, idx, sac = pack_items[0]
+                p.pack[cat].pop(idx)
+                r = self.rng.randint(1, 100)
+                if r <= 60:
+                    payout = max(25 * lvl, round(sac.sell_price * 1.8))
+                    p.gold += payout
+                    msg = f"You cast your {sac.name} into the dark water — a fountain of {payout} Gold Pieces clatters onto the stone rim!"
+                    self._queue_outcome_prompt("Transmuted Offering!", [msg], kind="outcome")
+                    return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
+                if r <= 82:
+                    p.potions_of_strength += 1
+                    p.town_portals += 1
+                    msg = f"The well swallows your {sac.name} and yields a Potion of Strength and a Scroll of Town Portal!"
+                    self._queue_outcome_prompt("Alchemical Exchange!", [msg], kind="outcome")
+                    return [AudioEvent("sfx", "cube_chime", loop=False), LogEvent(msg, "loot")]
+                lead = LogEvent(f"The well rejects your {sac.name} with a guttural roar — a guardian claws out from the dark!", "warning")
+                return [lead] + self._start_encounter("regular", bonus_chest=True)
+
+            return [LogEvent("You step away from the well.", "info")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    def _prompt_black_mirror(self, tag: str) -> None:
+        """Depth 5+ Obsidian Black Mirror: gaze deeply (clarity / fight your mirror-twin / drain) or shatter it."""
+        assert self.player is not None and self.floor is not None
+        prompt = PendingPrompt(
+            kind="black_mirror",
+            title="Obsidian Black Mirror",
+            body=(
+                "A tall gothic-arched mirror of volcanic obsidian stands framed in thorned blackened iron. "
+                "Your reflection stares back from the glossy glass — half a heartbeat out of sync with your own breathing."
+            ),
+            options=[
+                PromptOption("gaze", "Gaze Deeply into Your Reflection"),
+                PromptOption("shatter", "Shatter the Obsidian Glass"),
+                PromptOption("leave", "Turn away from the mirror"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None and self.floor is not None
+            p = self.player
+            lvl = self.floor.level
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice == "leave" or choice == "cancel":
+                return [LogEvent("You avert your eyes from the unsettling Black Mirror.", "info")]
+
+            if tag not in p.discovered_interactives:
+                p.discovered_interactives.append(tag)
+
+            if choice == "gaze":
+                r = self.rng.randint(1, 100)
+                if r <= 40:
+                    xp_gain = max(110, lvl * 115)
+                    aug_pts, lvl_logs = apply_xp_and_level_up(self.data, p, xp_gain, 0, self.rng)
+                    p.quantum_units = p.maximum_quantum_units
+                    if aug_pts > 0:
+                        self._queue_augmentation(aug_pts)
+                    msg = f"Clarity of Self! Your reflection nods in grim resolve before fading — +{xp_gain} XP and Quantum Units refilled ({p.maximum_quantum_units})!"
+                    self._queue_outcome_prompt("Clarity of the Black Mirror", [msg], kind="cube_outcome")
+                    return [AudioEvent("sfx", "cube_chime", loop=False), LogEvent(msg, "quantum")] + lvl_logs
+                if r <= 75:
+                    lead = LogEvent("YOUR REFLECTION GRINS AND STEPS OUT OF THE OBSIDIAN GLASS!", "warning")
+                    evs = [lead] + self._start_encounter("regular", monster_id="Doppelganger", bonus_chest=True)
+                    # Pre-shift the spawned Doppelganger immediately into the hero's exact mirror image!
+                    if self.active_monster is not None and self.active_monster.is_doppelganger:
+                        self.active_monster.mimic_form = {"kind": "player", "id": "hero", "label": p.name}
+                        self.active_monster.last_mimic_key = "player:hero"
+                    return evs
+                # Shadow Drain (WIS save)
+                saved = (self.rng.d20() + p.wisdom_modifier) >= 13
+                if saved:
+                    dmg = self.rng.randint(2, 6)
+                    if p.hit_points > 1:
+                        p.hit_points = max(1, p.hit_points - dmg)
+                    msg = f"Cold dread claws at your mind, but your will holds! You wrench free with only {dmg} psychic shock."
+                    self._queue_outcome_prompt("Shadow Dread Resisted", [msg], kind="cube_outcome")
+                    return [AudioEvent("sfx", "spell_mind", loop=False), LogEvent(msg, "warning")]
+                qu_lost = max(1, p.quantum_units // 2) if p.quantum_units > 0 else 0
+                p.quantum_units = max(0, p.quantum_units - qu_lost)
+                stat_evs = self._adjust_random_ability(-1)
+                msg = f"The black glass drinks your shadow! Lost {qu_lost} QU."
+                lines = [msg] + [e.text for e in stat_evs if isinstance(e, LogEvent)]
+                self._queue_outcome_prompt("Shadow Drain!", lines, kind="cube_outcome")
+                return [AudioEvent("sfx", "status_necrotic", loop=False), LogEvent(msg, "status")] + stat_evs
+
+            # Shatter the glass
+            saved = (self.rng.d20() + p.dexterity_modifier) >= 12
+            dmg = max(1, self.rng.roll(2, 4) // (2 if saved else 1))
+            if p.hit_points > 1:
+                p.hit_points = max(1, p.hit_points - dmg)
+            if self.rng.chance(0.50):
+                gold = self.rng.randint(55, 95) * max(1, lvl)
+                p.gold += gold
+                msg = f"Obsidian shards explode outward (-{dmg} HP), exposing a velvet niche behind the frame holding {gold} Gold Pieces!"
+                self._queue_outcome_prompt("Hidden Stash Behind the Glass!", [msg], kind="outcome")
+                return [AudioEvent("sfx", "chest_trap", loop=False), AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
+            lead = LogEvent(f"The obsidian explodes (-{dmg} HP) and unleashes a bound Wraith from the shattered frame!", "warning")
+            return [AudioEvent("sfx", "chest_trap", loop=False), lead] + self._start_encounter("regular", monster_id="Wraith", bonus_chest=True)
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    @staticmethod
+    def _item_enchant_tier(item: Item) -> int:
+        parts = item.name.rsplit(" +", 1)
+        if len(parts) == 2 and parts[1].isdigit():
+            return int(parts[1])
+        return 0
+
+    @classmethod
+    def _enchant_equipped_item(cls, item: Item) -> None:
+        """Permanently temper/enchant an equipped Weapon, Armor, or Shield by +1."""
+        tier = cls._item_enchant_tier(item)
+        base_name = item.name.rsplit(" +", 1)[0] if tier > 0 else item.name
+        item.name = f"{base_name} +{tier + 1}"
+        if item.item_type == "Weapons":
+            item.damage_bonus += 1
+            item.to_hit_bonus += 1
+        elif item.item_type == "Armor":
+            item.armor_bonus += 1
+        elif item.item_type in ("Shields", "Boots"):
+            item.ac += 1
+        if item.sell_price > 0:
+            item.sell_price = int(round(item.sell_price * 1.25)) + 15
+
+    def _prompt_runic_forge(self, tag: str) -> None:
+        """Depth 5+ Ancient Dwarven Runic Forge: guaranteed +1 gear temper at a real HP + QU blood-price."""
+        assert self.player is not None and self.floor is not None
+        p = self.player
+        lvl = self.floor.level
+        hp_cost = max(4, round(p.maximum_hit_points * 0.25))
+        qu_cost = min(3, max(1, lvl // 3))
+        can_pay = (p.hit_points > hp_cost) and (p.quantum_units >= qu_cost)
+
+        can_wpn = can_pay and (p.wielded_weapon.name != "Bare Fists") and (self._item_enchant_tier(p.wielded_weapon) < 5)
+        can_arm = can_pay and (max(p.armor.armor_bonus, self._item_enchant_tier(p.armor)) < 5)
+        can_shd = can_pay and (p.shield.name != "No Shield") and (self._item_enchant_tier(p.shield) < 5)
+
+        cost_txt = f"Costs {hp_cost} HP & {qu_cost} QU"
+        prompt = PendingPrompt(
+            kind="runic_forge",
+            title="Ancient Runic Forge",
+            body=(
+                "A massive battle-scarred dwarven anvil glows with smoldering amber-cyan runes beside a banked coal hearth. "
+                "Its ancient enchantment demands a blood-and-wyrdness tithe, but will permanently temper one piece of equipped war-gear by +1.\n\n"
+                f"Required Tithe: {hp_cost} HP & {qu_cost} QU  (You have {p.hit_points}/{p.maximum_hit_points} HP, {p.quantum_units} QU)"
+            ),
+            options=[
+                PromptOption("weapon", f"Temper {p.wielded_weapon.name} (+1 Weapon) — {cost_txt}", enabled=can_wpn),
+                PromptOption("armor", f"Reinforce {p.armor.name} (+1 Armor) — {cost_txt}", enabled=can_arm),
+                PromptOption("shield", f"Reinforce {p.shield.name} (+1 Shield) — {cost_txt}", enabled=can_shd),
+                PromptOption("leave", "Leave the anvil cold"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice not in ("weapon", "armor", "shield") or not can_pay:
+                return [LogEvent("You leave the ancient dwarven anvil to its smoldering embers.", "info")]
+
+            if tag not in p.discovered_interactives:
+                p.discovered_interactives.append(tag)
+            p.hit_points -= hp_cost
+            p.quantum_units -= qu_cost
+            if choice == "weapon" and can_wpn:
+                self._enchant_equipped_item(p.wielded_weapon)
+                item_lbl = p.wielded_weapon.summary()
+            elif choice == "armor" and can_arm:
+                self._enchant_equipped_item(p.armor)
+                item_lbl = p.armor.summary()
+            elif choice == "shield" and can_shd:
+                self._enchant_equipped_item(p.shield)
+                item_lbl = p.shield.summary()
+            else:
+                return []
+
+            msg = (
+                f"Dwarven runes flare white-hot as your blood and wyrdness (-{hp_cost} HP, -{qu_cost} QU) "
+                f"temper your gear permanently into {item_lbl}! (AC: {p.armor_class})"
+            )
+            self._queue_outcome_prompt("Runic Tempering Complete!", [msg], kind="cube_outcome")
+            return [AudioEvent("sfx", "armor_metal", loop=False), AudioEvent("sfx", "spell_buff", loop=False), LogEvent(msg, "loot")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _trigger_pit(self, floor: DungeonFloor, *, safe_edge: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None

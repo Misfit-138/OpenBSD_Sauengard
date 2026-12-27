@@ -966,27 +966,32 @@ class DungeonRenderer:
                 mx, my = self.tile_to_screen(viewport, ex, ey)
                 mon_flip = bool(dying_monster.get("flip_x", p.x < ex)) if dying_monster else (p.x < ex)
                 age = float(dying_monster.get("age", 0.0)) if dying_monster else 0.0
-                dur = max(0.25, float(dying_monster.get("duration", 0.50))) if dying_monster else 0.50
+                dur = max(0.25, float(dying_monster.get("duration", 0.68))) if dying_monster else 0.68
                 frac = max(0.0, min(1.0, age / dur))
-                # Stay solid through the impact blow, then collapse & fade cleanly across the final 45%
-                fade_alpha = 255 if frac < 0.55 else int(round(255 * (1.0 - (frac - 0.55) / 0.45)))
-                drop_y = 0 if frac < 0.55 else int(round(10.0 * ((frac - 0.55) / 0.45)))
                 m_rx = m_ry = 0
                 if combat_anim is not None:
                     m_rx, m_ry, _ = combat_anim.monster_impact_offset()
-                if fade_alpha > 4:
-                    self._draw_monster_token(
-                        surface,
-                        mx,
-                        my,
-                        dm,
-                        flip_x=mon_flip,
-                        phase_seed=0.4,
-                        in_combat=True,
-                        anim_dx=m_rx,
-                        anim_dy=m_ry + drop_y,
-                        alpha=fade_alpha,
-                    )
+                from sauengard.gfx.monster_motion import (
+                    death_profile_for_monster,
+                    render_monster_death_collapse,
+                )
+
+                base_tok = self.assets.get_monster_sprite(dm, flip_x=mon_flip)
+                d_prof = death_profile_for_monster(dm)
+                dm_key = f"{getattr(dm, 'id', '')} {getattr(dm, 'name', '')}".lower()
+                render_monster_death_collapse(
+                    surface,
+                    base_tok,
+                    profile=d_prof,
+                    frac=frac,
+                    tile_x=mx,
+                    tile_y=my,
+                    ts=ts,
+                    flip_x=mon_flip,
+                    anim_dx=m_rx,
+                    anim_dy=m_ry,
+                    is_crimson_ghost=("crimson" in dm_key and "ghost" in dm_key),
+                )
 
         # 5b. Active Player Weapon Slash Arcs, Shield Block Sparks, and All 29 Quantum Spell VFX
         if combat_anim is not None:

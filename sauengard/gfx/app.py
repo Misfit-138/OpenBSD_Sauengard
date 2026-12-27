@@ -334,7 +334,7 @@ class SauengardApp:
             and self.engine.current_prompt.kind == "combat_victory"
         ):
             off_dur = self.combat_anim.total_offensive_duration()
-            kill_dur = max(0.46, min(0.95, off_dur + 0.14))
+            kill_dur = max(0.66, min(1.05, off_dur + 0.30))
             self._dying_monster_ghost = {
                 "monster": pre_monster,
                 "tile": m_tile,

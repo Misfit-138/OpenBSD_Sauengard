@@ -105,7 +105,7 @@ SPELL_VFX_SPECS: dict[str, tuple[str, tuple[int, int, int], tuple[int, int, int]
 class CombatAnimBeat:
     """One sequenced animation beat (player/ally/monster attack, Quantum spell, shield block, or hit recoil)."""
 
-    kind: str  # "player_melee", "player_spell", "player_block", "player_hit", "ally_melee", "ally_spell", "ally_hit", "monster_attack"
+    kind: str  # "player_melee", "player_spell", "player_block", "player_hit", "ally_melee", "ally_spell", "ally_hit", "monster_attack", "monster_sweep"
     effect_id: str
     outcome: str  # "damage", "crit", "miss", "spell", "heal", "status"
     src_tile: tuple[int, int]
@@ -115,6 +115,7 @@ class CombatAnimBeat:
     age: float = 0.0
     color: tuple[int, int, int] = (235, 235, 245)
     actor_id: str = ""
+    extra_dst_tiles: tuple[tuple[int, int], ...] = ()
 
     @property
     def active(self) -> bool:
@@ -428,6 +429,56 @@ class CombatAnimManager:
                 )
                 ally_hit_delay += 0.14
 
+        # Wave 3: Multi-Attack Boss Party Sweep — if a monster struck 2+ distinct party members
+        # (hero + allies, or multiple allies) in the same turn, fuse their individual `monster_attack`
+        # beats into one dramatic wide party-sweep beat (`monster_sweep`) spanning every victim!
+        sweep_candidates = [
+            b
+            for b in self.beats
+            if b.kind == "monster_attack"
+            and b.age == 0.0
+            and b.effect_id != "mon_paralyze"
+            and b.src_tile == monster_tile
+        ]
+        if len(sweep_candidates) >= 2:
+            # Order struck party tiles smoothly by angular sweep around the boss
+            unique_tiles: list[tuple[int, int]] = []
+            for b in sweep_candidates:
+                if b.dst_tile not in unique_tiles:
+                    unique_tiles.append(b.dst_tile)
+            if len(unique_tiles) >= 2:
+                unique_tiles.sort(
+                    key=lambda pt: math.atan2(pt[1] - monster_tile[1], pt[0] - monster_tile[0])
+                )
+            else:
+                unique_tiles = [b.dst_tile for b in sweep_candidates]
+
+            # Prefer dramatic elemental/arcane/lightning sweep if any attack in the turn was Wave 2
+            dom_beat = next(
+                (b for b in sweep_candidates if b.effect_id in _MONSTER_WAVE2_FAMILIES),
+                sweep_candidates[0],
+            )
+            sweep_delay = min(b.delay for b in sweep_candidates)
+            sweep_dur = 0.66 if dom_beat.effect_id in _MONSTER_WAVE2_FAMILIES else 0.58
+            any_crit = any(b.outcome == "crit" for b in sweep_candidates)
+            cand_ids = {id(b) for b in sweep_candidates}
+            self.beats = [b for b in self.beats if id(b) not in cand_ids]
+            self.beats.append(
+                CombatAnimBeat(
+                    kind="monster_sweep",
+                    effect_id=dom_beat.effect_id,
+                    outcome="crit" if any_crit else dom_beat.outcome,
+                    src_tile=monster_tile,
+                    dst_tile=unique_tiles[0],
+                    delay=sweep_delay,
+                    duration=sweep_dur,
+                    color=dom_beat.color,
+                    extra_dst_tiles=tuple(unique_tiles[1:]),
+                )
+            )
+            if not saw_player_action:
+                self._lock_timer = max(self._lock_timer, min(0.62, sweep_dur * 0.85))
+
         return player_beat_dur
 
     def player_pose_and_offset(self) -> tuple[str, int, int]:
@@ -548,7 +599,7 @@ class CombatAnimManager:
         falling back to hit-impact recoil & flash when struck by the player or an ally.
         """
         for b in self.beats:
-            if not b.active or b.kind != "monster_attack":
+            if not b.active or b.kind not in ("monster_attack", "monster_sweep"):
                 continue
             p = b.progress
             dx = b.dst_tile[0] - b.src_tile[0]
@@ -649,6 +700,12 @@ class CombatAnimManager:
                 self._draw_melee_vfx(surface, b, p0, p1, ts=ts)
             elif b.kind == "monster_attack":
                 self._draw_monster_attack_vfx(surface, b, p0, p1, ts=ts)
+            elif b.kind == "monster_sweep":
+                target_pts = [p1]
+                for etx, ety in b.extra_dst_tiles:
+                    ex0, ey0 = tile_to_screen(etx, ety)
+                    target_pts.append((ex0 + ts // 2, ey0 + ts // 2 - 4))
+                self._draw_monster_sweep_vfx(surface, b, p0, target_pts, ts=ts)
             elif b.kind in ("player_spell", "ally_spell"):
                 self._draw_spell_vfx(surface, b, p0, p1)
             elif b.kind == "player_block":
@@ -1172,6 +1229,209 @@ class CombatAnimManager:
             pygame.draw.circle(ov, (255, 240, 195, max(0, int(alpha * 0.85))), (cx_p, cy_p), max(6, rad - 8), 2)
             surface.blit(ov, (min_x, min_y))
             return
+
+    def _draw_monster_sweep_vfx(
+        self,
+        surface: pygame.Surface,
+        b: CombatAnimBeat,
+        p0: tuple[int, int],
+        target_pts: list[tuple[int, int]],
+        *,
+        ts: int = 56,
+    ) -> None:
+        """Render Wave-3 Multi-Attack Boss Party Sweeps across 2+ struck party members!
+
+        Supports:
+          - Panning elemental dragon breath cones (`mon_breath_fire`, `mon_breath_frost`, `mon_breath_acid`)
+          - Chained forked lightning leaping victim-to-victim (`mon_lightning`)
+          - Expanding Quantum / spectral / poison / necrotic party-wide wave + connecting energy ribbons
+          - Wide crimson-and-steel multi-target cleave arc / seismic shockwave across the battle line
+        """
+        if not target_pts:
+            return
+        p = b.progress
+        if p < 0.14 or p > 0.96:
+            return
+        u = (p - 0.14) / 0.82
+        eff = b.effect_id
+        is_crit = (b.outcome == "crit")
+        fade = math.sin(u * math.pi)
+
+        # Lift origin and target points to torso/mouth height (keep mon_slam grounded on the floor)
+        y_off_src = 0 if eff == "mon_slam" else int(round(ts * 0.42))
+        y_off_dst = 0 if eff == "mon_slam" else int(round(ts * 0.38))
+        o0 = (p0[0], p0[1] - y_off_src)
+        pts_w = [(pt[0], pt[1] - y_off_dst) for pt in target_pts]
+
+        xs = [o0[0]] + [pt[0] for pt in pts_w]
+        ys = [o0[1]] + [pt[1] for pt in pts_w]
+        min_x = min(xs) - 72
+        min_y = min(ys) - 72
+        max_x = max(xs) + 72
+        max_y = max(ys) + 72
+        ov = pygame.Surface((max(16, max_x - min_x), max(16, max_y - min_y)), pygame.SRCALPHA)
+        s0 = (o0[0] - min_x, o0[1] - min_y)
+        s_pts = [(pt[0] - min_x, pt[1] - min_y) for pt in pts_w]
+
+        # 1. Sweeping Elemental Dragon Breath Cone panning smoothly from first victim to last!
+        if eff in ("mon_breath_fire", "mon_breath_frost", "mon_breath_acid"):
+            if eff == "mon_breath_fire":
+                outer_c, mid_c, core_c = (218, 48, 22), (255, 134, 34), (255, 232, 138)
+            elif eff == "mon_breath_frost":
+                outer_c, mid_c, core_c = (62, 148, 228), (146, 224, 255), (242, 252, 255)
+            else:
+                outer_c, mid_c, core_c = (48, 142, 34), (134, 226, 56), (222, 255, 138)
+
+            angs = [math.atan2(pt[1] - s0[1], pt[0] - s0[0]) for pt in s_pts]
+            # Unwrap angles relative to angs[0] so pan sweeps across the shortest contiguous party arc
+            a_base = angs[0]
+            rel_angs = [a_base + ((a - a_base + math.pi) % math.tau - math.pi) for a in angs]
+            a_min, a_max = min(rel_angs), max(rel_angs)
+            if abs(a_max - a_min) < 0.45:
+                a_mid = (a_min + a_max) * 0.5
+                a_min, a_max = a_mid - 0.38, a_mid + 0.38
+            cur_ang = a_min + (a_max - a_min) * min(1.0, u * 1.15)
+            perp = cur_ang + math.pi * 0.5
+            max_dist = max(42.0, max(math.hypot(pt[0] - s0[0], pt[1] - s0[1]) for pt in s_pts) + 20.0)
+            reach = min(1.0, u / 0.32) * max_dist
+            half_spread = 32.0 if is_crit else 27.0
+            alpha = int(round((250 if is_crit else 232) * fade))
+            tip_x = s0[0] + math.cos(cur_ang) * reach
+            tip_y = s0[1] + math.sin(cur_ang) * reach
+
+            for spread_m, col, a_m in ((1.0, outer_c, 0.55), (0.68, mid_c, 0.72), (0.36, core_c, 0.90)):
+                hs = half_spread * spread_m
+                cone = [
+                    (s0[0] + math.cos(cur_ang) * 6.0, s0[1] + math.sin(cur_ang) * 6.0),
+                    (tip_x + math.cos(perp) * hs, tip_y + math.sin(perp) * hs),
+                    (tip_x + math.cos(cur_ang) * 10.0, tip_y + math.sin(cur_ang) * 10.0),
+                    (tip_x - math.cos(perp) * hs, tip_y - math.sin(perp) * hs),
+                ]
+                pygame.draw.polygon(ov, (*col, max(0, int(alpha * a_m))), cone)
+
+            # Lingering elemental impact scorch/frost/acid rings on every victim already swept
+            for idx, pt in enumerate(s_pts):
+                frac_v = idx / max(1, len(s_pts) - 1)
+                if u >= frac_v * 0.65:
+                    vu = min(1.0, (u - frac_v * 0.65) / 0.45)
+                    va = int(round(220 * math.sin(vu * math.pi)))
+                    pygame.draw.circle(ov, (*core_c, va), (int(pt[0]), int(pt[1])), int(10 + vu * 18), 3)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        # 2. Forked Chain-Lightning Sweep leaping Boss -> Victim 1 -> Victim 2 -> ... -> Victim N!
+        if eff == "mon_lightning":
+            alpha = int(round(252 * fade))
+            chain = [s0] + s_pts
+            total_hops = len(chain) - 1
+            for hop in range(total_hops):
+                hop_start = (hop / max(1, total_hops)) * 0.55
+                if u < hop_start:
+                    continue
+                a_pt, b_pt = chain[hop], chain[hop + 1]
+                h_ang = math.atan2(b_pt[1] - a_pt[1], b_pt[0] - a_pt[0])
+                h_perp = h_ang + math.pi * 0.5
+                segs = 6
+                j_pts = [a_pt]
+                for i in range(1, segs):
+                    t = i / float(segs)
+                    jit = math.sin(i * 4.9 + u * 28.0 + hop * 2.1) * 11.0
+                    j_pts.append((a_pt[0] + (b_pt[0] - a_pt[0]) * t + math.cos(h_perp) * jit, a_pt[1] + (b_pt[1] - a_pt[1]) * t + math.sin(h_perp) * jit))
+                j_pts.append(b_pt)
+                pygame.draw.lines(ov, (90, 162, 255, max(0, int(alpha * 0.45))), False, j_pts, 8)
+                pygame.draw.lines(ov, (160, 236, 255, max(0, int(alpha * 0.88))), False, j_pts, 4)
+                pygame.draw.lines(ov, (248, 252, 255, alpha), False, j_pts, 2)
+                pygame.draw.circle(ov, (175, 238, 255, max(0, int(alpha * 0.8))), (int(b_pt[0]), int(b_pt[1])), int(10 + u * 14), 2)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        # 3. Quantum / Spectral / Poison / Necrotic Party-Wide Expanding Shockwave + Tendrils!
+        if eff in ("mon_quantum", "mon_spectral", "mon_poison", "mon_necrotic", "mon_paralyze"):
+            pal = {
+                "mon_quantum": ((188, 92, 255), (132, 224, 255)),
+                "mon_spectral": ((82, 168, 212), (168, 236, 248)),
+                "mon_poison": ((68, 178, 46), (178, 248, 96)),
+                "mon_necrotic": ((134, 48, 188), (208, 122, 242)),
+                "mon_paralyze": ((236, 206, 132), (195, 148, 255)),
+            }[eff]
+            c1, c2 = pal
+            alpha = int(round(240 * fade))
+            max_r = max(48.0, max(math.hypot(pt[0] - s0[0], pt[1] - s0[1]) for pt in s_pts) + 18.0)
+            wave_r = int(round(14.0 + min(1.0, u * 1.15) * max_r))
+            pygame.draw.circle(ov, (*c1, max(0, int(alpha * 0.72))), (int(s0[0]), int(s0[1])), wave_r, 4)
+            pygame.draw.circle(ov, (*c2, max(0, int(alpha * 0.50))), (int(s0[0]), int(s0[1])), max(6, int(wave_r * 0.72)), 2)
+            # Energy ribbons lashing out from boss to every struck party member
+            for idx, pt in enumerate(s_pts):
+                h_ang = math.atan2(pt[1] - s0[1], pt[0] - s0[0])
+                h_perp = h_ang + math.pi * 0.5
+                r_pts = []
+                for i in range(9):
+                    t = (i / 8.0) * min(1.0, u * 1.35)
+                    sw = math.sin(t * 8.0 - u * 12.0 + idx * 1.7) * 8.0
+                    r_pts.append((s0[0] + (pt[0] - s0[0]) * t + math.cos(h_perp) * sw, s0[1] + (pt[1] - s0[1]) * t + math.sin(h_perp) * sw))
+                if len(r_pts) >= 2:
+                    pygame.draw.lines(ov, (*c1, max(0, int(alpha * 0.78))), False, r_pts, 4)
+                    pygame.draw.lines(ov, (*c2, alpha), False, r_pts, 2)
+                pygame.draw.circle(ov, (*c2, max(0, int(alpha * 0.85))), (int(pt[0]), int(pt[1])), int(8 + u * 16), 2)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        # 4. Physical Multi-Target Party Cleave Arc (or Heavy Ground Shockwave for `mon_slam`)!
+        alpha = int(round((255 if is_crit else 242) * fade))
+        if eff == "mon_slam":
+            max_r = max(46.0, max(math.hypot(pt[0] - s0[0], pt[1] - s0[1]) for pt in s_pts) + 16.0)
+            rx = int(round(16.0 + u * max_r))
+            ry = int(round(8.0 + u * max_r * 0.52))
+            pygame.draw.ellipse(ov, (238, 178, 96, alpha), (int(s0[0]) - rx, int(s0[1]) + 10 - ry, rx * 2, ry * 2), 4)
+            for pt in s_pts:
+                pygame.draw.circle(ov, (248, 212, 146, max(0, int(alpha * 0.8))), (int(pt[0]), int(pt[1]) + 8), int(8 + u * 16), 2)
+            surface.blit(ov, (min_x, min_y))
+            return
+
+        # Wide sweeping crimson-steel party cleave arc spanning all struck targets!
+        angs = [math.atan2(pt[1] - s0[1], pt[0] - s0[0]) for pt in s_pts]
+        a_base = angs[0]
+        rel_angs = [a_base + ((a - a_base + math.pi) % math.tau - math.pi) for a in angs]
+        a_min = min(rel_angs) - 0.42
+        a_max = max(rel_angs) + 0.42
+        if (a_max - a_min) < 1.55:
+            a_mid = (a_min + a_max) * 0.5
+            a_min, a_max = a_mid - 0.88, a_mid + 0.88
+        cur_a = a_min + (a_max - a_min) * min(1.0, u * 1.22)
+        tail_a = max(a_min, cur_a - (a_max - a_min) * 0.68)
+        rad = max(44.0, sum(math.hypot(pt[0] - s0[0], pt[1] - s0[1]) for pt in s_pts) / len(s_pts))
+        glow_col = (252, 92, 58) if is_crit else (218, 48, 54)
+        trail_col = (255, 232, 148) if is_crit else (248, 228, 216)
+
+        pts_outer = []
+        pts_inner = []
+        for i in range(17):
+            t = i / 16.0
+            a = tail_a + (cur_a - tail_a) * t
+            thick = 6.0 + 13.0 * t
+            pts_outer.append((s0[0] + math.cos(a) * (rad + 6.0), s0[1] + math.sin(a) * (rad + 6.0)))
+            pts_inner.append((s0[0] + math.cos(a) * max(6.0, rad + 6.0 - thick), s0[1] + math.sin(a) * max(6.0, rad + 6.0 - thick)))
+        poly = pts_outer + list(reversed(pts_inner))
+        if len(poly) >= 3:
+            pygame.draw.polygon(ov, (*glow_col, max(0, int(alpha * 0.62))), poly)
+            pygame.draw.lines(ov, (*trail_col, alpha), False, pts_outer, 4)
+
+        # Impact sparks popping on every victim as the cleave sweeps across their tile!
+        for idx, pt in enumerate(s_pts):
+            frac_v = idx / max(1, len(s_pts) - 1)
+            if u >= frac_v * 0.55:
+                su = min(1.0, (u - frac_v * 0.55) / 0.45)
+                sa_a = int(round(240 * (1.0 - su)))
+                for k in range(6):
+                    sa = k * (math.tau / 6.0) + idx * 0.4
+                    pygame.draw.line(
+                        ov,
+                        (*trail_col, sa_a),
+                        (int(pt[0] + math.cos(sa) * (5 + su * 6)), int(pt[1] + math.sin(sa) * (5 + su * 6))),
+                        (int(pt[0] + math.cos(sa) * (12 + su * 18)), int(pt[1] + math.sin(sa) * (12 + su * 18))),
+                        2,
+                    )
+        surface.blit(ov, (min_x, min_y))
 
     # -----------------------------------------------------------------------
     # Melee Slash Arcs, Axe Cleaves, Crit Bursts & Shield Block Sparks

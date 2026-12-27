@@ -807,6 +807,90 @@ def test_option_c_multiframe_boss_swings_and_specter_king_fixes() -> None:
             app.renderer._draw_monster_token(surf, 80, 90, mid, flip_x=True, in_combat=True, combat_pose=pose)
 
 
+def test_wave3_boss_party_sweeps_and_archetype_death_collapses() -> None:
+    """Wave 3: Multi-attack boss party sweeps (2+ victims) & all 6 archetype death collapses across all 87 monsters."""
+    from sauengard.core.events import CombatFxEvent
+    from sauengard.gfx.combat_anim import CombatAnimManager
+    from sauengard.gfx.monster_motion import (
+        DEATH_PROFILES,
+        death_profile_for_monster,
+        render_monster_death_collapse,
+    )
+
+    app = SauengardApp(width=1280, height=760)
+
+    # 1. All 87 monsters map into the 6 death-collapse archetypes, and every archetype is represented
+    seen_profiles: set[str] = set()
+    for mid, mdata in app.data.monsters_data["monsters"].items():
+        prof = death_profile_for_monster(mid)
+        assert prof in DEATH_PROFILES
+        seen_profiles.add(prof)
+    assert seen_profiles == set(DEATH_PROFILES)
+
+    # Spot-check iconic archetypes
+    assert death_profile_for_monster("SkeletonKing") == "shatter_bones"
+    assert death_profile_for_monster("SpecterKing") == "spectral_dissolve"
+    assert death_profile_for_monster("CrimsonGhost") == "spectral_dissolve"
+    assert death_profile_for_monster("WickedQueenJannbrielle") == "arcane_implode"
+    assert death_profile_for_monster("AdultRedDragon") == "colossal_topple"
+    assert death_profile_for_monster("Widow") == "ichor_burst"
+    assert death_profile_for_monster("Orc") == "warrior_fall"
+
+    # 2. Every death collapse renders cleanly across frac = 0.0..1.0 with zero errors
+    surf = pygame.Surface((320, 260), pygame.SRCALPHA)
+    samples = [
+        ("SkeletonKing", "shatter_bones", False),
+        ("SpecterKing", "spectral_dissolve", False),
+        ("CrimsonGhost", "spectral_dissolve", True),
+        ("WickedQueenJannbrielle", "arcane_implode", False),
+        ("AdultRedDragon", "colossal_topple", False),
+        ("Widow", "ichor_burst", False),
+        ("Orc", "warrior_fall", False),
+    ]
+    for mid, expected_prof, is_cg in samples:
+        tok = app.assets.get_monster_sprite(mid, flip_x=True)
+        for frac in (0.05, 0.22, 0.45, 0.72, 0.95):
+            render_monster_death_collapse(
+                surf,
+                tok,
+                profile=expected_prof,
+                frac=frac,
+                tile_x=120,
+                tile_y=120,
+                ts=56,
+                flip_x=True,
+                is_crimson_ghost=is_cg,
+            )
+
+    # 3. Multi-attack boss hitting Hero + Allies promotes into a single unified `monster_sweep` beat across all sweep styles
+    ally_tiles = {"torbron": (1, 0), "magnus": (1, 2), "sikira": (2, 2)}
+    for eff in ("mon_breath_fire", "mon_lightning", "mon_quantum", "mon_slash", "mon_slam"):
+        anim = CombatAnimManager()
+        anim.enqueue_from_events(
+            [
+                CombatFxEvent("damage", "player", 18, (220, 60, 60), "-18", source="monster", effect_id=eff),
+                CombatFxEvent("damage", "ally:torbron", 16, (220, 60, 60), "-16", source="monster", effect_id=eff),
+                CombatFxEvent("crit", "ally:magnus", 26, (255, 190, 90), "-26", source="monster", effect_id=eff),
+            ],
+            player_tile=(1, 1),
+            monster_tile=(3, 1),
+            ally_tiles=ally_tiles,
+        )
+        sweeps = [b for b in anim.beats if b.kind == "monster_sweep"]
+        assert len(sweeps) == 1, f"Expected 1 unified monster_sweep for {eff}, got {sweeps}"
+        assert sweeps[0].effect_id == eff
+        assert len(sweeps[0].extra_dst_tiles) == 2
+        assert anim.is_blocking_input()
+        anim.update(0.08)
+        p_wind, _, _ = anim.monster_pose_and_offset()
+        assert p_wind in ("windup", "slam_up", "breath_rear", "cast_windup")
+        anim.update(0.24)
+        p_act, _, _ = anim.monster_pose_and_offset()
+        assert p_act in ("lunge", "slam_down", "breath_blast", "cast_arcane")
+        anim.draw_world_vfx(surf, lambda tx, ty: (int(tx * 56), int(ty * 56)), 56)
+
+
+
 
 
 

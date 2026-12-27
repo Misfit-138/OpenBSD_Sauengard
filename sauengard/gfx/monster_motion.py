@@ -285,3 +285,355 @@ def apply_monster_combat_pose(
 
     return surf, 0, 0
 
+
+# ---------------------------------------------------------------------------
+# Wave 3: Archetype-Specific Grimdark Monster Death Collapses
+# ---------------------------------------------------------------------------
+
+DEATH_PROFILES: tuple[str, ...] = (
+    "shatter_bones",
+    "spectral_dissolve",
+    "arcane_implode",
+    "colossal_topple",
+    "ichor_burst",
+    "warrior_fall",
+)
+
+
+def death_profile_for_monster(monster_or_key: Any) -> str:
+    """Classify any of Sauengard's 87 monsters into its signature death-collapse archetype."""
+    if isinstance(monster_or_key, str):
+        key = monster_or_key.lower()
+    else:
+        mid = str(getattr(monster_or_key, "id", "") or "")
+        mname = str(getattr(monster_or_key, "name", "") or "")
+        key = f"{mid} {mname}".lower()
+
+    # 1. Skeletal undead — brittle bone-shard shatter & clattering skull/rib fragments
+    if any(k in key for k in ("skeleton", "skeletal")):
+        return "shatter_bones"
+
+    # 2. Incorporeal / spectral spirits & ghostly kings — vertical stretch & rising soul-mist unraveling
+    if any(
+        k in key
+        for k in (
+            "specter",
+            "spectre",
+            "wraith",
+            "shadow",
+            "crimson_ghost",
+            "crimsonghost",
+            "crimson ghost",
+            "morbid_king",
+            "morbidking",
+            "morbid king",
+            "doppelganger",
+            "wrathful",
+        )
+    ):
+        return "spectral_dissolve"
+
+    # 3. Arcane casters, Quantum bosses, & electric constructs — inward Quantum implosion + shock ring
+    if any(
+        k in key
+        for k in (
+            "jannbrielle",
+            "wickedqueen",
+            "wicked queen",
+            "quantum",
+            "mentor",
+            "manipulator",
+            "cultist",
+            "cult_fanatic",
+            "cultfanatic",
+            "cult fanatic",
+            "chaos",
+            "apocryphage",
+            "bolt_thrower",
+            "boltthrower",
+            "bolt thrower",
+        )
+    ):
+        return "arcane_implode"
+
+    # 4. Dragons, giants, titans, stone & hulking brutes — heavy sideways topple + stone dust quake
+    if any(
+        k in key
+        for k in (
+            "dragon",
+            "wyvern",
+            "giant",
+            "cyclops",
+            "ogre",
+            "minotaur",
+            "troll",
+            "behemoth",
+            "gojira",
+            "leviathan",
+            "reptoranicus",
+            "gargoyle",
+        )
+    ):
+        return "colossal_topple"
+
+    # 5. Arachnids, wasps, fleshy undead & blood-butchers — slumping collapse + corrupted ichor splatter
+    if any(
+        k in key
+        for k in (
+            "widow",
+            "wasp",
+            "spider",
+            "stalker",
+            "zombie",
+            "ghoul",
+            "mummy",
+            "necrophag",
+            "corpsegrinder",
+            "corpse grinder",
+        )
+    ):
+        return "ichor_burst"
+
+    # 6. Armed warriors, skirmishers, humanoids & armored knights — crisp stagger & sideways fall
+    return "warrior_fall"
+
+
+def render_monster_death_collapse(
+    surface: pygame.Surface,
+    base_tok: pygame.Surface,
+    *,
+    profile: str,
+    frac: float,
+    tile_x: int,
+    tile_y: int,
+    ts: int,
+    flip_x: bool = False,
+    anim_dx: int = 0,
+    anim_dy: int = 0,
+    is_crimson_ghost: bool = False,
+) -> None:
+    """Render a dramatic archetype-specific monster death collapse & dissipation particles.
+
+    `frac` progresses from `0.0` (killing blow connects) to `1.0` (fully vanished).
+    """
+    f = max(0.0, min(1.0, float(frac)))
+    w, h = base_tok.get_size()
+    if w < 4 or h < 4:
+        return
+
+    # Fall direction tips AWAY from the attacking hero (`flip_x=True` means monster faces left -> falls right)
+    fall_dir = 1.0 if flip_x else -1.0
+    anchor_cx = tile_x + ts // 2 + anim_dx
+    anchor_bot = tile_y + ts + anim_dy
+
+    # Phase 0 (0.00..0.24): solid impact flash & stagger recoil while the player's killing swing lands!
+    if f < 0.24:
+        p0 = f / 0.24
+        tok = base_tok.copy()
+        if p0 < 0.65:
+            tok.fill((255, 185, 185, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        stagger_x = int(round(fall_dir * math.sin(p0 * math.pi) * 6.0))
+        surface.blit(tok, (anchor_cx - w // 2 + stagger_x, anchor_bot - h))
+        return
+
+    u = (f - 0.24) / 0.76  # 0..1 across active death collapse
+    ov = pygame.Surface((220, 220), pygame.SRCALPHA)
+    ocx, ocy = 110, 148  # Anchor near bottom-center so tall topples & rising mists stay inside overlay
+
+    if profile == "shatter_bones":
+        # Brittle bone collapse + 14 tumbling ivory splinters & skull fragments clattering onto stone!
+        if u < 0.62:
+            bu = u / 0.62
+            sq_h = max(4, int(round(h * (1.0 - bu * 0.72))))
+            sq_w = max(4, int(round(w * (1.0 + bu * 0.24))))
+            tok = pygame.transform.smoothscale(base_tok, (sq_w, sq_h))
+            tok.set_alpha(max(0, int(round(255 * (1.0 - bu * 0.85)))))
+            jitter_x = int(round(math.sin(bu * 36.0) * 3.0 * (1.0 - bu)))
+            surface.blit(tok, (anchor_cx - sq_w // 2 + jitter_x, anchor_bot - sq_h))
+
+        # Bursting ivory bone splinters & ribs bouncing downward onto the flagstones
+        pa = int(round(245 * (1.0 - max(0.0, (u - 0.55) / 0.45))))
+        for k in range(14):
+            seed_a = -math.pi * 0.88 + (k / 13.0) * (math.pi * 0.76)
+            speed = 24.0 + (k % 4) * 11.0
+            vx = math.cos(seed_a) * speed
+            vy = math.sin(seed_a) * speed - 18.0
+            bx = ocx + vx * u
+            by = ocy - h * 0.42 + vy * u + 78.0 * (u * u)
+            if by > ocy + 6:
+                by = ocy + 6 - abs(math.sin(u * 12.0 + k)) * 4.0 * (1.0 - u)
+            bone_ang = u * (8.0 + (k % 3) * 3.0) * (1 if k % 2 == 0 else -1)
+            blen = 6.0 if k % 3 != 0 else 8.5
+            x1, y1 = bx - math.cos(bone_ang) * blen, by - math.sin(bone_ang) * blen
+            x2, y2 = bx + math.cos(bone_ang) * blen, by + math.sin(bone_ang) * blen
+            col = (238, 226, 196) if k % 3 != 0 else (206, 192, 162)
+            pygame.draw.line(ov, (*col, pa), (x1, y1), (x2, y2), 3 if k % 3 == 0 else 2)
+            pygame.draw.circle(ov, (252, 244, 222, pa), (int(x1), int(y1)), 2)
+            pygame.draw.circle(ov, (252, 244, 222, pa), (int(x2), int(y2)), 2)
+        # Dust ring at bone heap
+        if u > 0.25:
+            du = (u - 0.25) / 0.75
+            pygame.draw.ellipse(
+                ov,
+                (178, 168, 148, int(round(140 * (1.0 - du)))),
+                (ocx - int(16 + du * 24), ocy - int(5 + du * 6), int(32 + du * 48), int(10 + du * 12)),
+                2,
+            )
+        surface.blit(ov, (anchor_cx - ocx, anchor_bot - ocy))
+        return
+
+    if profile == "spectral_dissolve":
+        # Eerie vertical spectral stretch & shred into swirling rising mist wisps!
+        mist_c1 = (210, 48, 56) if is_crimson_ghost else (112, 206, 232)
+        mist_c2 = (255, 168, 122) if is_crimson_ghost else (188, 242, 255)
+        if u < 0.85:
+            su = u / 0.85
+            st_w = max(4, int(round(w * (1.0 - su * 0.42))))
+            st_h = max(4, int(round(h * (1.0 + su * 0.35))))
+            tok = pygame.transform.smoothscale(base_tok, (st_w, st_h))
+            tint = (255, 150, 150, 255) if is_crimson_ghost else (155, 228, 255, 255)
+            tok.fill(tint, special_flags=pygame.BLEND_RGBA_MULT)
+            tok.set_alpha(max(0, int(round(235 * (1.0 - su) ** 1.25))))
+            lift_y = int(round(su * 26.0))
+            wobble_x = int(round(math.sin(su * 14.0) * 5.0 * su))
+            surface.blit(tok, (anchor_cx - st_w // 2 + wobble_x, anchor_bot - st_h - lift_y))
+
+        # 16 swirling rising soul-mist ribbons & motes
+        fade = math.sin(u * math.pi)
+        pa = int(round(235 * fade))
+        for k in range(16):
+            ang = k * (math.tau / 16.0) + u * 4.5
+            rad = (8.0 + (k % 4) * 7.0) * (1.0 - u * 0.45)
+            mx = ocx + math.cos(ang) * rad
+            my = ocy - 10.0 - ((k % 5) * 11.0) - u * (46.0 + (k % 3) * 12.0)
+            col = mist_c1 if k % 2 == 0 else mist_c2
+            pygame.draw.circle(ov, (*col, max(0, int(pa * 0.65))), (int(mx), int(my)), max(2, int(6 - u * 4)))
+        # Fading spirit ring at feet
+        pygame.draw.ellipse(
+            ov,
+            (*mist_c2, max(0, int(190 * (1.0 - u)))),
+            (ocx - int(24 * (1.0 - u * 0.5)), ocy - 8, max(8, int(48 * (1.0 - u * 0.5))), 14),
+            2,
+        )
+        surface.blit(ov, (anchor_cx - ocx, anchor_bot - ocy))
+        return
+
+    if profile == "arcane_implode":
+        # Quantum energy pulls inward toward a blazing violet core, snapping into a sharp implosion ring!
+        mid_y = ocy - max(18, h // 2)
+        if u < 0.66:
+            iu = u / 0.66
+            sc = max(0.08, 1.0 - iu ** 1.6 * 0.90)
+            nw = max(4, int(round(w * sc)))
+            nh = max(4, int(round(h * sc)))
+            tok = pygame.transform.smoothscale(base_tok, (nw, nh))
+            tok.fill((215, 145, 255, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            tok.set_alpha(max(0, int(round(255 * (1.0 - iu * 0.45)))))
+            surface.blit(tok, (anchor_cx - nw // 2, anchor_bot - h // 2 - nh // 2))
+
+            # 12 Quantum motes spiraling violently inward
+            for k in range(12):
+                a = k * (math.tau / 12.0) + iu * 6.5
+                r = (38.0 - iu * 34.0)
+                px = ocx + math.cos(a) * r
+                py = mid_y + math.sin(a) * r
+                col = (195, 102, 255) if k % 2 == 0 else (130, 232, 255)
+                pygame.draw.circle(ov, (*col, int(240 * (0.4 + 0.6 * iu))), (int(px), int(py)), 3)
+            # Growing core singularity
+            pygame.draw.circle(ov, (190, 95, 255, int(190 * iu)), (ocx, mid_y), int(4 + iu * 12))
+            pygame.draw.circle(ov, (248, 234, 255, int(245 * iu)), (ocx, mid_y), int(2 + iu * 5))
+        else:
+            # Final Quantum snap implosion shockwave ring!
+            eu = (u - 0.66) / 0.34
+            ea = int(round(250 * (1.0 - eu)))
+            pygame.draw.circle(ov, (195, 108, 255, ea), (ocx, mid_y), int(8 + eu * 44), 4)
+            pygame.draw.circle(ov, (138, 238, 255, max(0, ea // 2)), (ocx, mid_y), int(5 + eu * 30), 2)
+            for k in range(8):
+                sa = k * (math.tau / 8.0) + 0.2
+                pygame.draw.line(
+                    ov,
+                    (242, 218, 255, ea),
+                    (ocx + int(math.cos(sa) * (6 + eu * 12)), mid_y + int(math.sin(sa) * (6 + eu * 12))),
+                    (ocx + int(math.cos(sa) * (14 + eu * 36)), mid_y + int(math.sin(sa) * (14 + eu * 36))),
+                    2,
+                )
+        surface.blit(ov, (anchor_cx - ocx, anchor_bot - ocy))
+        return
+
+    if profile == "colossal_topple":
+        # Heavy gravity-accelerated sideways topple (0 -> 78 deg) slamming into the floor with dust shockwave!
+        fall_u = min(1.0, u / 0.65)
+        angle = -fall_dir * (fall_u ** 1.85) * 78.0
+        fade_a = 255 if u < 0.66 else int(round(255 * (1.0 - (u - 0.66) / 0.34)))
+        if fade_a > 4:
+            rot = pygame.transform.rotozoom(base_tok, angle, 1.0)
+            rot.set_alpha(max(0, fade_a))
+            shift_x = int(round(fall_dir * fall_u * (h * 0.28)))
+            drop_y = int(round((fall_u ** 2) * (h * 0.16)))
+            surface.blit(rot, (anchor_cx - rot.get_width() // 2 + shift_x, anchor_bot - rot.get_height() + drop_y))
+
+        # Ground-slam dust shockwave & stone rubble plume upon impact (`u >= 0.56`)!
+        if u >= 0.56:
+            du = (u - 0.56) / 0.44
+            da = int(round(235 * (1.0 - du)))
+            imp_x = ocx + int(round(fall_dir * 16.0))
+            rx = int(round(16 + du * 44))
+            ry = int(round(7 + du * 18))
+            pygame.draw.ellipse(ov, (198, 178, 146, da), (imp_x - rx, ocy - ry, rx * 2, ry * 2), 3)
+            for k in range(8):
+                px = imp_x + int(round(((k - 3.5) / 3.5) * (18 + du * 30)))
+                py = ocy - int(round(4 + du * (18 + (k % 3) * 8)))
+                pygame.draw.circle(ov, (152, 140, 124, max(0, int(da * 0.65))), (px, py), int(6 + du * 7))
+        surface.blit(ov, (anchor_cx - ocx, anchor_bot - ocy))
+        return
+
+    if profile == "ichor_burst":
+        # Visceral downward slump-squash + corrupted emerald/crimson ichor splatter & rising rot fumes!
+        if u < 0.78:
+            su = u / 0.78
+            sq_w = max(4, int(round(w * (1.0 + su * 0.28))))
+            sq_h = max(4, int(round(h * max(0.18, 1.0 - su * 0.76))))
+            tok = pygame.transform.smoothscale(base_tok, (sq_w, sq_h))
+            tok.fill((178, 220, 162, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            tok.set_alpha(max(0, int(round(255 * (1.0 - su * 0.85)))))
+            surface.blit(tok, (anchor_cx - sq_w // 2, anchor_bot - sq_h))
+
+        pa = int(round(235 * (1.0 - max(0.0, (u - 0.50) / 0.50))))
+        # Dark ichor pool expanding on the floor
+        prx = int(round(10 + u * 26))
+        pry = int(round(4 + u * 10))
+        pygame.draw.ellipse(ov, (62, 132, 46, max(0, int(pa * 0.62))), (ocx - prx, ocy - pry, prx * 2, pry * 2))
+        pygame.draw.ellipse(ov, (132, 212, 76, max(0, int(pa * 0.75))), (ocx - prx, ocy - pry, prx * 2, pry * 2), 2)
+        # 14 splattering ichor droplets
+        for k in range(14):
+            a = -math.pi * 0.90 + (k / 13.0) * (math.pi * 0.80)
+            spd = 18.0 + (k % 4) * 10.0
+            dx_i = ocx + math.cos(a) * spd * u
+            dy_i = ocy - h * 0.35 + (math.sin(a) * spd - 12.0) * u + 62.0 * (u * u)
+            if dy_i > ocy + 4:
+                dy_i = ocy + 4
+            col = (146, 224, 72) if k % 2 == 0 else (184, 38, 48)
+            pygame.draw.circle(ov, (*col, pa), (int(dx_i), int(dy_i)), 3 if k % 3 == 0 else 2)
+        surface.blit(ov, (anchor_cx - ocx, anchor_bot - ocy))
+        return
+
+    # Default: `warrior_fall` — crisp combat stagger-back, 74 deg sideways topple & impact dust puff
+    fall_u = min(1.0, u / 0.60)
+    angle = -fall_dir * (fall_u ** 1.65) * 74.0
+    fade_a = 255 if u < 0.60 else int(round(255 * (1.0 - (u - 0.60) / 0.40)))
+    if fade_a > 4:
+        rot = pygame.transform.rotozoom(base_tok, angle, 1.0)
+        rot.set_alpha(max(0, fade_a))
+        shift_x = int(round(fall_dir * fall_u * (h * 0.24)))
+        drop_y = int(round((fall_u ** 2) * (h * 0.14)))
+        surface.blit(rot, (anchor_cx - rot.get_width() // 2 + shift_x, anchor_bot - rot.get_height() + drop_y))
+    if u >= 0.48:
+        du = (u - 0.48) / 0.52
+        da = int(round(205 * (1.0 - du)))
+        imp_x = ocx + int(round(fall_dir * 12.0))
+        rx = int(round(12 + du * 26))
+        ry = int(round(5 + du * 11))
+        pygame.draw.ellipse(ov, (192, 168, 138, da), (imp_x - rx, ocy - ry, rx * 2, ry * 2), 2)
+    surface.blit(ov, (anchor_cx - ocx, anchor_bot - ocy))
+
+

@@ -598,6 +598,12 @@ class PlayerState:
     vanquished_foes: int = 0
     slain_counts: dict[str, int] = field(default_factory=dict)
 
+    # Fieldenberg Town Wave 3 persistent features (Iron Stash Chest, Village Bounties, Tinbar Bell Shrine)
+    town_stash: list[Item] = field(default_factory=list)
+    active_bounty: dict[str, Any] | None = None
+    completed_bounties: list[str] = field(default_factory=list)
+    shrine_blessing: dict[str, Any] | None = None
+
     # Allies (Bug 5 fixed: all 4 flags are independent, queried via active_allies())
     sikira_ally: bool = False
     torbron_ally: bool = False
@@ -647,18 +653,27 @@ class PlayerState:
         return ability_modifier(self.charisma)
 
     @property
+    def shrine_to_hit_bonus(self) -> int:
+        if isinstance(self.shrine_blessing, dict):
+            return int(self.shrine_blessing.get("to_hit", 0))
+        return 0
+
+    @property
     def armor_class(self) -> int:
+        shrine_ac = int(self.shrine_blessing.get("ac", 0)) if isinstance(self.shrine_blessing, dict) else 0
         return (
             self.armor.ac
             + self.armor.armor_bonus
             + self.shield.ac
             + self.boots.ac
             + self.dexterity_modifier
+            + shrine_ac
         )
 
     @property
     def stealth(self) -> int:
-        return self.cloak.stealth
+        shrine_st = int(self.shrine_blessing.get("stealth", 0)) if isinstance(self.shrine_blessing, dict) else 0
+        return self.cloak.stealth + shrine_st
 
     @property
     def max_protection_effect_uses(self) -> int:
@@ -938,6 +953,10 @@ class PlayerState:
             "boss_hint_3_event": self.boss_hint_3_event,
             "vanquished_foes": self.vanquished_foes,
             "slain_counts": {str(k): int(v) for k, v in self.slain_counts.items()},
+            "town_stash": [it.to_dict() for it in self.town_stash],
+            "active_bounty": dict(self.active_bounty) if isinstance(self.active_bounty, dict) else None,
+            "completed_bounties": list(self.completed_bounties),
+            "shrine_blessing": dict(self.shrine_blessing) if isinstance(self.shrine_blessing, dict) else None,
             "sikira_ally": self.sikira_ally,
             "torbron_ally": self.torbron_ally,
             "magnus_ally": self.magnus_ally,
@@ -959,6 +978,20 @@ class PlayerState:
         d.setdefault("encountered_monsters", [])
         d.setdefault("is_playtest", False)
         d.setdefault("invulnerable", False)
+        raw_stash = d.get("town_stash")
+        d["town_stash"] = (
+            [Item.from_dict(it) for it in raw_stash if isinstance(it, dict)]
+            if isinstance(raw_stash, list)
+            else []
+        )
+        raw_bounty = d.get("active_bounty")
+        d["active_bounty"] = dict(raw_bounty) if isinstance(raw_bounty, dict) else None
+        raw_done = d.get("completed_bounties")
+        d["completed_bounties"] = (
+            [str(b) for b in raw_done] if isinstance(raw_done, list) else []
+        )
+        raw_blessing = d.get("shrine_blessing")
+        d["shrine_blessing"] = dict(raw_blessing) if isinstance(raw_blessing, dict) else None
         raw_slain = d.get("slain_counts")
         d["slain_counts"] = (
             {str(k): int(v) for k, v in raw_slain.items()}

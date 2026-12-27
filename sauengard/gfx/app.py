@@ -452,6 +452,10 @@ class SauengardApp:
             self._clear_held_movement()
             self.path_queue.clear()
 
+        if self.engine.pending_town_bell_ring:
+            self.engine.pending_town_bell_ring = False
+            self.town_renderer.trigger_bell_ring(self.engine.town)
+
         for ev in res.events:
             if isinstance(ev, AudioEvent):
                 if ev.channel == "sfx" and ev.track_id == "wall_bump":

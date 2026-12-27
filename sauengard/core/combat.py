@@ -434,7 +434,7 @@ def player_melee(
         events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS", source="player", effect_id=wpn_id))
         return 0, events
 
-    total = roll + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus
+    total = roll + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus + player.shrine_to_hit_bonus
     is_crit = (roll == 20) or ((total - monster.armor_class) >= 10)
     crit_mult = 2 if is_crit else 1
     is_unarmed = (player.wielded_weapon.id == "BareFists" or player.wielded_weapon.name == "Bare Fists")

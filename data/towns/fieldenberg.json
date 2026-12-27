@@ -130,7 +130,7 @@
     {
       "id": "memorial_cairn",
       "name": "Notice Board & Memorial Cairn",
-      "subtitle": "Consult your Bestiary or record your chronicle to disk",
+      "subtitle": "Village Bounties, carved Boss Trophies, Bestiary, and chronicle saves",
       "sprite": "prop_cairn_board",
       "action": "cairn",
       "x": 15,
@@ -144,6 +144,41 @@
       "light_offset_tiles": [0.58, 0.44],
       "render_scale": 1.72,
       "render_offset_y_px": 10
+    },
+    {
+      "id": "iron_stash",
+      "name": "Personal Iron Stash Chest",
+      "subtitle": "Store or withdraw spare blades, armor, shields, boots, and cloaks",
+      "sprite": "prop_stash_chest",
+      "action": "stash",
+      "x": 3,
+      "y": 10,
+      "w": 1,
+      "h": 1,
+      "door_tiles": [[4, 10]],
+      "exit_tile": [4, 11],
+      "accent_rgb": [196, 168, 116],
+      "render_scale": 1.18,
+      "render_offset_y_px": 6,
+      "enter_sfx": "chest_open"
+    },
+    {
+      "id": "tinbar_shrine",
+      "name": "Roadside Tinbar Bell Shrine",
+      "subtitle": "Offer 15 GP for a Tinbar Omen or toll the cracked bell to rally allies",
+      "sprite": "prop_tinbar_shrine",
+      "action": "shrine",
+      "x": 18,
+      "y": 13,
+      "w": 1,
+      "h": 1,
+      "door_tiles": [[17, 13]],
+      "exit_tile": [16, 13],
+      "accent_rgb": [156, 206, 178],
+      "light_rgb": [255, 184, 88],
+      "light_offset_tiles": [0.48, 0.78],
+      "render_scale": 1.92,
+      "render_offset_y_px": 12
     }
   ],
   "npcs": [

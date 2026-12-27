@@ -219,6 +219,7 @@
     "ambient_forge_clink": "assets/sfx/ambient_forge_clink.ogg",
     "ambient_hearth": "assets/sfx/ambient_hearth.ogg",
     "ambient_alembic": "assets/sfx/ambient_alembic.ogg",
-    "ambient_crypt_draft": "assets/sfx/ambient_crypt_draft.ogg"
+    "ambient_crypt_draft": "assets/sfx/ambient_crypt_draft.ogg",
+    "bell_toll": "assets/sfx/bell_toll.ogg"
   }
 }

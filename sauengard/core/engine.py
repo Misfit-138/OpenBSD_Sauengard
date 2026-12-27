@@ -170,6 +170,7 @@ class GameEngine:
         # 2-phase Teleporter & Town Portal animation payloads + Multicolored Cube per-floor resonance/study memory
         self.pending_teleporter_fx: dict[str, Any] | None = None
         self.pending_town_portal_fx: dict[str, Any] | None = None
+        self.pending_town_bell_ring: bool = False
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
 
@@ -867,6 +868,12 @@ class GameEngine:
             return self._prompt_village_well()
         if act == "cairn":
             return self._prompt_memorial_cairn()
+        if act == "stash":
+            res = self._prompt_town_stash()
+            res.events.extend(self._building_enter_sfx("stash"))
+            return res
+        if act == "shrine":
+            return self._prompt_tinbar_shrine()
         if act in ("s", "save"):
             return self.save_current_game()
         if act in ("i", "inventory", "m", "manage"):
@@ -1231,26 +1238,178 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return self._finish([])
 
+    def carved_boss_trophies(self) -> list[dict[str, Any]]:
+        """Return carved Memorial Cairn trophy entries for major vanquished bosses & wyrms."""
+        if self.player is None:
+            return []
+        epitaphs: dict[str, str] = {
+            "SkeletonKing": "Shattered Crown of the Ossuary",
+            "SpecterKing": "Silenced Sovereign of the Cold Drift",
+            "MorbidKing": "Broken Banner of the Black Crypt",
+            "SkeletalProphet": "Silenced Oracle of Ash & Bone",
+            "ZombieProphet": "Hushed Herald of the Grave",
+            "CrimsonGhost": "Banished Phantom of the Red Shroud",
+            "Gojira": "Felled Leviathan of the Deep Fault",
+            "Leviathan": "Stilled Terror of the Sunken Vaults",
+            "MorbidBehemoth": "Toppled Colossus of the Morbid Guard",
+            "QuantumMaster": "Unraveled Savant of the Wyrd",
+            "AncientDragon": "Crown-Skull of the Ancient Wyrm",
+            "WickedQueenJannbrielle": "Shattered Scepter of Queen Jannbrielle",
+        }
+        trophies: list[dict[str, Any]] = []
+        for mid, count in sorted(self.player.slain_counts.items()):
+            cnt = int(count)
+            if cnt <= 0:
+                continue
+            m_cfg = self.data.monsters.get(mid, {})
+            m_name = str(m_cfg.get("name") or mid)
+            low = f"{mid} {m_name}".lower()
+            is_notable = (
+                mid in epitaphs
+                or "king" in low
+                or "queen" in low
+                or "dragon" in low
+                or "prophet" in low
+            )
+            if not is_notable:
+                continue
+            epitaph = epitaphs.get(mid)
+            if not epitaph:
+                if "dragon" in low:
+                    epitaph = f"Charred Scale-Mark of the {m_name}"
+                elif "queen" in low:
+                    epitaph = f"Broken Sigil of the {m_name}"
+                else:
+                    epitaph = f"Carved Cairn-Stone of the {m_name}"
+            trophies.append(
+                {
+                    "id": mid,
+                    "name": m_name,
+                    "count": cnt,
+                    "level": int(m_cfg.get("level", 1)),
+                    "epitaph": epitaph,
+                }
+            )
+        trophies.sort(key=lambda t: (-t["level"], t["name"]))
+        return trophies
+
+    def _available_bounties(self) -> list[dict[str, Any]]:
+        """Return depth-appropriate Village Notice Board contracts from data/bounties.json."""
+        assert self.player is not None
+        p = self.player
+        all_b = self.data.bounties
+        if not all_b:
+            return []
+        depth_ref = max(1, p.dungeon_level, p.level)
+        done = set(p.completed_bounties)
+
+        def _matches(b: dict[str, Any]) -> bool:
+            return int(b.get("min_depth", 1)) <= depth_ref <= int(b.get("max_depth", 20))
+
+        pool = [b for b in all_b if str(b.get("id")) not in done and _matches(b)]
+        if len(pool) < 3:
+            extra = [b for b in all_b if str(b.get("id")) not in done and b not in pool]
+            extra.sort(key=lambda b: abs(int(b.get("min_depth", 1)) - depth_ref))
+            pool.extend(extra[: max(0, 3 - len(pool))])
+        if not pool:
+            # All unique contracts finished — refresh depth-relevant patrols so the board stays alive!
+            pool = [b for b in all_b if _matches(b)] or list(all_b[:3])
+        return pool[:5]
+
+    def _advance_bounty_on_kill(self, monster_id: str, monster_name: str) -> list[LogEvent]:
+        """Advance the player's active Village Bounty when a matching foe is vanquished."""
+        if self.player is None:
+            return []
+        ab = self.player.active_bounty
+        if not isinstance(ab, dict):
+            return []
+        targets = set(str(t) for t in ab.get("target_ids", []))
+        if monster_id not in targets:
+            return []
+        need = max(1, int(ab.get("count", 1)))
+        cur = int(ab.get("progress", 0))
+        if cur >= need:
+            return []
+        cur = min(need, cur + 1)
+        ab["progress"] = cur
+        title = str(ab.get("title") or "Village Bounty")
+        if cur >= need:
+            return [
+                LogEvent(
+                    f"BOUNTY COMPLETE — {title} ({cur}/{need})! Return to Fieldenberg's Notice Board to claim your reward.",
+                    "loot",
+                )
+            ]
+        return [
+            LogEvent(
+                f"Bounty Progress — {title}: {cur}/{need} slain ({monster_name}).",
+                "info",
+            )
+        ]
+
+    def _expire_shrine_blessing_on_town_return(self) -> list[LogEvent]:
+        """Clear a 1-delve Tinbar Bell Shrine omen cleanly upon returning from the dungeon."""
+        if self.player is None or not isinstance(self.player.shrine_blessing, dict):
+            return []
+        name = str(self.player.shrine_blessing.get("name") or "Tinbar Omen")
+        self.player.shrine_blessing = None
+        return [
+            LogEvent(
+                f"Your {name} fades gently as you return to the cold mountain air of Fieldenberg.",
+                "lore",
+            )
+        ]
+
     def _prompt_memorial_cairn(self, *, status_note: str | None = None) -> StepResult:
-        """Town Notice Board & Memorial Cairn — Bestiary archive, Save Chronicle to Disk, and Fieldenberg notices."""
+        """Town Notice Board & Memorial Cairn — Village Bounties, Boss Trophies, Bestiary, and Chronicle saves."""
         assert self.player is not None
         p = self.player
         seen_count = len(set(p.encountered_monsters) | set(p.slain_counts.keys()))
         total_monsters = len(self.data.monsters)
+        trophies = self.carved_boss_trophies()
+        ab = p.active_bounty if isinstance(p.active_bounty, dict) else None
+
         body = (
             "Weathered parchment notices flutter beneath a flickering iron lantern beside Fieldenberg's "
             "memorial cairn—stacked with river stones for every delver who never climbed back up from the Black Mountain.\n\n"
             f"Bestiary Field Notes: {seen_count} / {total_monsters} creatures encountered  •  "
-            f"Foes Vanquished: {p.vanquished_foes}"
+            f"Foes Vanquished: {p.vanquished_foes}  •  "
+            f"Boss Trophies Carved: {len(trophies)}"
         )
+        if ab is not None:
+            prog = int(ab.get("progress", 0))
+            cnt = max(1, int(ab.get("count", 1)))
+            if prog >= cnt:
+                body += f"\nActive Bounty: {ab.get('title')} — READY TO CLAIM! ({prog}/{cnt})"
+            else:
+                body += f"\nActive Bounty: {ab.get('title')} ({prog}/{cnt} slain)"
         if status_note:
             body += f"\n\n{status_note}"
+
+        if ab is not None:
+            prog = int(ab.get("progress", 0))
+            cnt = max(1, int(ab.get("count", 1)))
+            bounty_label = (
+                "Village Bounties — CLAIM REWARD!"
+                if prog >= cnt
+                else f"Village Bounties ({prog}/{cnt})"
+            )
+        else:
+            bounty_label = "Village Bounties"
+
+        trophy_label = (
+            f"Inspect Boss Trophy Stones ({len(trophies)} carved)"
+            if trophies
+            else "Inspect Boss Trophy Stones (None yet)"
+        )
 
         prompt = PendingPrompt(
             kind="town_cairn",
             title="NOTICE BOARD & MEMORIAL CAIRN",
             body=body,
             options=[
+                PromptOption("bounties", bounty_label),
+                PromptOption("trophies", trophy_label),
                 PromptOption("bestiary", "Consult Bestiary"),
                 PromptOption("save", "Save Character to Disk"),
                 PromptOption("notices", "Read Posted Notices"),
@@ -1264,6 +1423,12 @@ class GameEngine:
         )
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == "bounties":
+                self._prompt_village_bounties()
+                return []
+            if choice == "trophies":
+                self._prompt_cairn_trophies()
+                return []
             if choice in ("bestiary", "b"):
                 ev = self._leave_town_building("cairn")
                 self.pending_ui_action = "open_bestiary"
@@ -1283,11 +1448,478 @@ class GameEngine:
                         "SCRAWLED IN CHARCOAL: 'Lucino pays fair coin for dungeon iron. Jahns buys spare vials and sells Scrolls of Town Portal.'",
                         "FADED PARCHMENT: 'Four wanderers drink at the Slumbering Bear when dusk falls—ask Jenna who lingers in the corner booths.'",
                         "NAILED WITH AN IRON SPIKE: 'Queen Jannbrielle's Wyrdness thickens beneath Depth 10. Bring cold steel and allies.'",
+                        "TINBAR SHRINE NOTICE: 'Drop fifteen gold at the east Bell Shrine for a delver's omen, or toll the cracked bell to rally companions.'",
                     ],
                 )
                 self._prompt_memorial_cairn(status_note=notice)
                 return [LogEvent(notice, "lore")]
             return self._leave_town_building("cairn")
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_cairn_trophies(self) -> StepResult:
+        """Inspect the evolving Boss Trophy stones carved into Fieldenberg's Memorial Cairn."""
+        assert self.player is not None
+        trophies = self.carved_boss_trophies()
+        if trophies:
+            lines = [
+                "Pale runic embers glow softly along the base of Fieldenberg's cairn, lighting each stone "
+                "chiseled in memory of a fallen terror of the Black Mountain:\n"
+            ]
+            for t in trophies:
+                slain_str = f"×{t['count']}" if t["count"] > 1 else "Slain"
+                lines.append(f"• {t['name']} ({slain_str}) — {t['epitaph']}")
+            body = "\n".join(lines)
+        else:
+            body = (
+                "Smooth grey river-stones ring the cairn's mossy plinth, bearing blank recessed plaques.\n\n"
+                "Vanquish a Skeleton King, Specter King, Morbid King, Undead Prophet, Dragon, Crimson Ghost, "
+                "or Queen Jannbrielle below—and Fieldenberg's masons will carve a glowing trophy stone here in your honor."
+            )
+
+        prompt = PendingPrompt(
+            kind="town_cairn_trophies",
+            title="MEMORIAL CAIRN — BOSS TROPHIES",
+            body=body,
+            options=[PromptOption("back", "Back to Notice Board")],
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "scrollable": True,
+                "accent": [224, 194, 118],
+            },
+        )
+
+        def _handle(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._prompt_memorial_cairn()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_village_bounties(self, *, status_note: str | None = None) -> StepResult:
+        """Village Notice Board Bounty Contracts — accept, track, abandon, or claim GP & XP rewards."""
+        assert self.player is not None
+        p = self.player
+        ab = p.active_bounty if isinstance(p.active_bounty, dict) else None
+
+        if ab is not None:
+            prog = int(ab.get("progress", 0))
+            cnt = max(1, int(ab.get("count", 1)))
+            done = prog >= cnt
+            rgp = int(ab.get("reward_gp", 0))
+            rxp = int(ab.get("reward_xp", 0))
+            body = (
+                f"CONTRACT: {ab.get('title', 'Village Bounty')}\n"
+                f"Posted by: {ab.get('issuer', 'Fieldenberg Watch')}\n\n"
+                f"\"{ab.get('description', '')}\"\n\n"
+                f"Target: {ab.get('target_label', 'Dungeon Foes')}\n"
+                f"Progress: {prog} / {cnt} slain"
+                + ("  —  COMPLETE!" if done else "")
+                + f"\nReward: +{rgp} GP  •  +{rxp} XP"
+            )
+            if status_note:
+                body += f"\n\n{status_note}"
+
+            opts: list[PromptOption] = []
+            if done:
+                opts.append(PromptOption("claim", f"Claim Bounty Reward (+{rgp} GP, +{rxp} XP)"))
+            else:
+                opts.append(PromptOption("abandon", "Abandon Current Contract"))
+            opts.append(PromptOption("back", "Back to Notice Board"))
+
+            prompt = PendingPrompt(
+                kind="town_bounties",
+                title="VILLAGE BOUNTY CONTRACT",
+                body=body,
+                options=opts,
+                allow_cancel=True,
+                context={
+                    "pointer_menu": True,
+                    "accent": [216, 182, 108],
+                },
+            )
+
+            def _handle_active(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                if choice == "claim" and done:
+                    bid = str(ab.get("id", ""))
+                    title = str(ab.get("title", "Village Bounty"))
+                    p.active_bounty = None
+                    if bid and bid not in p.completed_bounties:
+                        p.completed_bounties.append(bid)
+                    aug_points, lvl_logs = apply_xp_and_level_up(self.data, p, rxp, rgp, self.rng)
+                    ev: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                        AudioEvent("sfx", "gold_coins", loop=False),
+                        AudioEvent("sfx", "victory_minor", loop=False),
+                        LogEvent(
+                            f"Bounty claimed: {title}! Fieldenberg awards you +{rgp} GP and +{rxp} XP.",
+                            "loot",
+                        ),
+                        *lvl_logs,
+                    ]
+                    if aug_points > 0:
+                        self._clear_prompt(GameMode.TOWN)
+                        self._queue_augmentation(aug_points)
+                    else:
+                        self._prompt_village_bounties(
+                            status_note=f"Contract '{title}' fulfilled! Claimed +{rgp} GP and +{rxp} XP."
+                        )
+                    return ev
+                if choice == "abandon":
+                    old_title = str(ab.get("title", "Contract"))
+                    p.active_bounty = None
+                    self._prompt_village_bounties(status_note=f"You tore down '{old_title}' from your pack.")
+                    return [LogEvent(f"Abandoned village bounty: {old_title}.", "info")]
+                self._prompt_memorial_cairn()
+                return []
+
+            self._set_prompt(prompt, _handle_active, return_mode=GameMode.TOWN)
+            return self._finish([])
+
+        # No active bounty: display available depth-appropriate contracts from data/bounties.json
+        avail = self._available_bounties()
+        body = (
+            "Tacked beneath the cairn lantern are fresh wax-sealed bounty contracts posted by Fieldenberg's folk. "
+            "You may carry one active contract at a time.\n\n"
+            f"Completed Contracts: {len(p.completed_bounties)}"
+        )
+        if status_note:
+            body += f"\n\n{status_note}"
+
+        opts = [
+            PromptOption(
+                f"accept:{b['id']}",
+                f"{b['title']} ({b['count']}×) — {b['reward_gp']} GP / {b['reward_xp']} XP",
+            )
+            for b in avail
+        ]
+        opts.append(PromptOption("back", "Back to Notice Board"))
+
+        prompt = PendingPrompt(
+            kind="town_bounties",
+            title="FIELDENBERG VILLAGE BOUNTIES",
+            body=body,
+            options=opts,
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "scrollable": True,
+                "accent": [216, 182, 108],
+            },
+        )
+
+        by_id = {str(b["id"]): b for b in avail}
+
+        def _handle_pick(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice.startswith("accept:"):
+                bid = choice.split(":", 1)[1]
+                b = by_id.get(bid)
+                if b is not None:
+                    p.active_bounty = {
+                        "id": str(b["id"]),
+                        "title": str(b["title"]),
+                        "issuer": str(b.get("issuer", "Fieldenberg Watch")),
+                        "description": str(b.get("description", "")),
+                        "target_ids": list(b.get("target_ids", [])),
+                        "target_label": str(b.get("target_label", "Dungeon Foes")),
+                        "count": int(b.get("count", 3)),
+                        "progress": 0,
+                        "reward_gp": int(b.get("reward_gp", 100)),
+                        "reward_xp": int(b.get("reward_xp", 200)),
+                    }
+                    self._prompt_village_bounties(status_note="Contract accepted! Hunt the marked foes beneath Fieldenberg.")
+                    return [
+                        AudioEvent("sfx", "scroll_read", loop=False),
+                        LogEvent(
+                            f"Accepted Bounty: {b['title']} — slay {b['count']} {b.get('target_label', 'foes')} for {b['reward_gp']} GP & {b['reward_xp']} XP.",
+                            "lore",
+                        ),
+                    ]
+            self._prompt_memorial_cairn()
+            return []
+
+        self._set_prompt(prompt, _handle_pick, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_town_stash(self, *, status_note: str | None = None) -> StepResult:
+        """Personal Iron Stash Chest beside The Slumbering Bear Inn — persistent gear storage."""
+        assert self.player is not None
+        p = self.player
+        pack_total = sum(len(p.pack.get(cat, [])) for cat in PACK_CATEGORIES)
+        stash_total = len(p.town_stash)
+        body = (
+            "Your iron-strapped oak strongbox rests beneath the dry eaves of The Slumbering Bear Inn—its "
+            "heavy warded lock keeping spare blades, shields, plate, boots, and cloaks safe between delves.\n\n"
+            f"Items in Iron Stash: {stash_total}  •  Spare Gear in Pack: {pack_total}"
+        )
+        if status_note:
+            body += f"\n\n{status_note}"
+
+        prompt = PendingPrompt(
+            kind="town_stash",
+            title="PERSONAL IRON STASH CHEST",
+            body=body,
+            options=[
+                PromptOption(
+                    "deposit",
+                    f"Deposit Gear from Pack ({pack_total} in pack)",
+                    enabled=(pack_total > 0),
+                ),
+                PromptOption(
+                    "withdraw",
+                    f"Withdraw Gear to Pack ({stash_total} stored)",
+                    enabled=(stash_total > 0),
+                ),
+                PromptOption("leave", "Close Iron Stash"),
+            ],
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "accent": [196, 168, 116],
+            },
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == "deposit":
+                self._prompt_stash_deposit()
+                return []
+            if choice == "withdraw":
+                self._prompt_stash_withdraw()
+                return []
+            return self._leave_town_building("stash")
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_stash_deposit(self, *, status_note: str | None = None) -> StepResult:
+        """Deposit spare pack items into the Personal Iron Stash Chest."""
+        assert self.player is not None
+        p = self.player
+        entries: list[tuple[str, int, Item]] = []
+        for cat in PACK_CATEGORIES:
+            for idx, it in enumerate(p.pack.get(cat, [])):
+                entries.append((cat, idx, it))
+
+        if not entries:
+            return self._prompt_town_stash(status_note="Your pack holds no spare equipment to deposit.")
+
+        body = (
+            "Select an item from your pack to lock safely inside your Personal Iron Stash Chest.\n"
+            f"Stored in Stash: {len(p.town_stash)}  •  In Pack: {len(entries)}"
+        )
+        if status_note:
+            body += f"\n\n{status_note}"
+
+        opts = [
+            PromptOption(f"dep:{i}", f"[{cat}] {it.summary()}")
+            for i, (cat, _idx, it) in enumerate(entries)
+        ]
+        opts.append(PromptOption("back", "Back to Iron Stash"))
+
+        prompt = PendingPrompt(
+            kind="town_stash_deposit",
+            title="IRON STASH — DEPOSIT FROM PACK",
+            body=body,
+            options=opts,
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "scrollable": True,
+                "accent": [196, 168, 116],
+            },
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice.startswith("dep:"):
+                try:
+                    pos = int(choice.split(":", 1)[1])
+                except ValueError:
+                    pos = -1
+                if 0 <= pos < len(entries):
+                    cat, idx, _it = entries[pos]
+                    if 0 <= idx < len(p.pack.get(cat, [])):
+                        moved = p.pack[cat].pop(idx)
+                        p.town_stash.append(moved)
+                        self._prompt_stash_deposit(status_note=f"Stored {moved.name} safely in your Iron Stash.")
+                        return [
+                            AudioEvent("sfx", "equip_gear", loop=False),
+                            LogEvent(f"Deposited {moved.name} into Fieldenberg's Iron Stash.", "loot"),
+                        ]
+            self._prompt_town_stash()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_stash_withdraw(self, *, status_note: str | None = None) -> StepResult:
+        """Withdraw stored items from the Personal Iron Stash Chest back into the hero's pack."""
+        assert self.player is not None
+        p = self.player
+        if not p.town_stash:
+            return self._prompt_town_stash(status_note="Your Iron Stash Chest is empty.")
+
+        body = (
+            "Select stored gear to withdraw into your pack (open [I] Equipment Manager to equip it).\n"
+            f"Stored in Stash: {len(p.town_stash)}"
+        )
+        if status_note:
+            body += f"\n\n{status_note}"
+
+        opts = [
+            PromptOption(f"wdr:{i}", f"[{it.item_type}] {it.summary()}")
+            for i, it in enumerate(p.town_stash)
+        ]
+        opts.append(PromptOption("back", "Back to Iron Stash"))
+
+        prompt = PendingPrompt(
+            kind="town_stash_withdraw",
+            title="IRON STASH — WITHDRAW TO PACK",
+            body=body,
+            options=opts,
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "scrollable": True,
+                "accent": [196, 168, 116],
+            },
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice.startswith("wdr:"):
+                try:
+                    pos = int(choice.split(":", 1)[1])
+                except ValueError:
+                    pos = -1
+                if 0 <= pos < len(p.town_stash):
+                    moved = p.town_stash.pop(pos)
+                    cat = moved.item_type if moved.item_type in PACK_CATEGORIES else "Weapons"
+                    p.pack.setdefault(cat, []).append(moved)
+                    self._prompt_stash_withdraw(status_note=f"Withdrew {moved.name} into your pack.")
+                    return [
+                        AudioEvent("sfx", "equip_gear", loop=False),
+                        LogEvent(f"Withdrew {moved.name} from Fieldenberg's Iron Stash.", "loot"),
+                    ]
+            self._prompt_town_stash()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_tinbar_shrine(self, *, status_note: str | None = None) -> StepResult:
+        """Roadside Tinbar Bell Shrine — 15 GP single-delve Tinbar Omen or free cracked bell toll."""
+        assert self.player is not None
+        p = self.player
+        omen_cost = 15
+        omens: dict[str, dict[str, Any]] = {
+            "omen_blade": {
+                "id": "blade",
+                "name": "Blade of Tinbar",
+                "to_hit": 1,
+                "ac": 0,
+                "stealth": 0,
+                "summary": "+1 To-Hit (1 delve)",
+            },
+            "omen_bulwark": {
+                "id": "bulwark",
+                "name": "Bulwark of Tinbar",
+                "to_hit": 0,
+                "ac": 1,
+                "stealth": 0,
+                "summary": "+1 AC (1 delve)",
+            },
+            "omen_shroud": {
+                "id": "shroud",
+                "name": "Shroud of Tinbar",
+                "to_hit": 0,
+                "ac": 0,
+                "stealth": 2,
+                "summary": "+2 Stealth (1 delve)",
+            },
+        }
+
+        active_line = (
+            f"Active Omen: {p.shrine_blessing.get('name')} ({p.shrine_blessing.get('summary')})"
+            if isinstance(p.shrine_blessing, dict)
+            else "Active Omen: None (lasts for your next dungeon delve)"
+        )
+        body = (
+            "On the mossy eastern rise of Fieldenberg stands a weathered granite wayside shrine salvaged from "
+            "the ruins of Fallen Tinbar. Twin beeswax candles gutter beside its offering basin beneath a "
+            "verdigris-streaked bronze bell.\n\n"
+            f"Your Gold: {p.gold} GP  •  {active_line}"
+        )
+        if status_note:
+            body += f"\n\n{status_note}"
+
+        can_afford = p.gold >= omen_cost
+        allies_count = len(p.active_allies())
+        bell_label = (
+            f"Ring the Cracked Tinbar Bell (Free — Rally {allies_count} {'Ally' if allies_count == 1 else 'Allies'})"
+            if allies_count > 0
+            else "Ring the Cracked Tinbar Bell (Free — Sound across the Valley)"
+        )
+
+        prompt = PendingPrompt(
+            kind="town_shrine",
+            title="ROADSIDE TINBAR BELL SHRINE",
+            body=body,
+            options=[
+                PromptOption("omen_blade", f"Offer {omen_cost} GP — Blade of Tinbar (+1 To-Hit)", enabled=can_afford),
+                PromptOption("omen_bulwark", f"Offer {omen_cost} GP — Bulwark of Tinbar (+1 AC)", enabled=can_afford),
+                PromptOption("omen_shroud", f"Offer {omen_cost} GP — Shroud of Tinbar (+2 Stealth)", enabled=can_afford),
+                PromptOption("ring_bell", bell_label),
+                PromptOption("leave", "Step Away"),
+            ],
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "accent": [156, 206, 178],
+            },
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice in omens:
+                if p.gold < omen_cost:
+                    self._prompt_tinbar_shrine(status_note=f"You need {omen_cost} GP to lay an offering in the basin.")
+                    return [LogEvent("Not enough gold for a Tinbar offering.", "warning")]
+                chosen = dict(omens[choice])
+                p.gold -= omen_cost
+                p.shrine_blessing = chosen
+                self._prompt_tinbar_shrine(
+                    status_note=(
+                        f"Your coins clink softly into the rain-filled basin. Warm candlelight flares—the "
+                        f"{chosen['name']} ({chosen['summary']}) settles upon you for your next delve."
+                    )
+                )
+                return [
+                    AudioEvent("sfx", "gold_coins", loop=False),
+                    AudioEvent("sfx", "cube_chime", loop=False),
+                    LogEvent(f"Tinbar Bell Shrine granted {chosen['name']} ({chosen['summary']}).", "quantum"),
+                ]
+            if choice == "ring_bell":
+                self.pending_town_bell_ring = True
+                rallied = 0
+                for ally in p.active_allies():
+                    ally.heal_full_and_rally()
+                    rallied += 1
+                if rallied > 0:
+                    note = (
+                        "A deep, resonant bronze tone rolls through the pines of Fieldenberg! "
+                        f"Ravens wheel upward from the rooftops as your {rallied} "
+                        f"{'companion rallies' if rallied == 1 else 'companions rally'} at full strength and spirit."
+                    )
+                else:
+                    note = (
+                        "The cracked bronze bell tolls once across the cold valley—a solemn echo of Fallen Tinbar "
+                        "that startles the mountain ravens into flight."
+                    )
+                self._prompt_tinbar_shrine(status_note=note)
+                return [
+                    AudioEvent("sfx", "bell_toll", loop=False),
+                    LogEvent(note, "lore"),
+                ]
+            return self._leave_town_building("shrine")
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return self._finish([])
@@ -2451,6 +3083,7 @@ class GameEngine:
                             "quantum",
                         )
                     )
+                    events.extend(self._expire_shrine_blessing_on_town_return())
                     events.append(AudioEvent("music", "town", loop=True))
                     return events, True
 
@@ -5079,6 +5712,7 @@ class GameEngine:
                         "You climb the long, forgotten stairway and emerge into the chill mountain air of Fieldenberg!",
                         "lore",
                     ),
+                    *self._expire_shrine_blessing_on_town_return(),
                 ]
             self._clear_prompt(GameMode.EXPLORING)
             return [LogEvent("You quietly walk away from the surface stairway and keep exploring.", "info")]
@@ -5216,6 +5850,7 @@ class GameEngine:
             events.append(AudioEvent("sfx", "scroll_read", loop=False))
             events.append(AudioEvent("sfx", "portal_warp", loop=False))
             events.append(LogEvent("You read a Scroll of Town Portal and step back into Fieldenberg!", "quantum"))
+            events.extend(self._expire_shrine_blessing_on_town_return())
             events.append(AudioEvent("music", "town", loop=True))
             return self._finish(events)
 
@@ -5902,6 +6537,7 @@ class GameEngine:
         p.vanquished_foes += 1
         p.slain_counts[m.id] = int(p.slain_counts.get(m.id, 0)) + 1
         events.append(LogEvent(f"VICTORY! You vanquished {m.named_ref}!", "loot"))
+        events.extend(self._advance_bounty_on_kill(m.id, m.display_name))
 
         # Allies heal to full and rally
         for ally in p.active_allies():
@@ -6238,7 +6874,7 @@ class GameEngine:
                         return logs
             return [LogEvent("Select an attribute below 20.", "warning")]
 
-        self._set_prompt(prompt, _handle)
+        self._set_prompt(prompt, _handle, return_mode=(GameMode.TOWN if p.in_town else GameMode.EXPLORING))
         return []
 
     # -----------------------------------------------------------------------
@@ -6454,6 +7090,7 @@ class GameEngine:
             events.append(AudioEvent("sfx", "portal_warp", loop=False))
             events.append(AudioEvent("music", "town", loop=True))
             events.append(LogEvent("Playtest Warp: Returned to the town of Fieldenberg.", "system"))
+            events.extend(self._expire_shrine_blessing_on_town_return())
             return self._finish(events)
 
         if action == "warp_depth":

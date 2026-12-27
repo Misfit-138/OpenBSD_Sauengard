@@ -188,6 +188,8 @@
     "critter_hound": "assets/town/critter_hound.png",
     "critter_raven": "assets/town/critter_raven.png",
     "tile_cobble": "assets/town/tile_cobble.png",
-    "tile_grass": "assets/town/tile_grass.png"
+    "tile_grass": "assets/town/tile_grass.png",
+    "prop_stash_chest": "assets/town/prop_stash_chest.png",
+    "prop_tinbar_shrine": "assets/town/prop_tinbar_shrine.png"
   }
 }

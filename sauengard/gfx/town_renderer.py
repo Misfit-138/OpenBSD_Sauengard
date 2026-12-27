@@ -89,6 +89,7 @@ class TownRenderer:
         self._critter_react_timers: dict[str, float] = {}
         self._ambient_timer: float = 3.2
         self._pending_ambient_sfx: list[tuple[str, float]] = []
+        self._bell_ring_timer: float = 0.0
         self._snow_flakes: list[tuple[float, float, float, float, int, int]] = [
             (
                 self._rng.random(),             # u_x in [0, 1)
@@ -218,6 +219,8 @@ class TownRenderer:
         self._time += dt
         if self._bump_timer > 0.0:
             self._bump_timer = max(0.0, self._bump_timer - dt)
+        if self._bell_ring_timer > 0.0:
+            self._bell_ring_timer = max(0.0, self._bell_ring_timer - dt)
         if engine.player is None:
             return 0.0
 
@@ -342,6 +345,13 @@ class TownRenderer:
                 "world_y": float(critter.y),
                 "y_offset_px": -14,
             }
+
+    def trigger_bell_ring(self, town: TownMap) -> None:
+        """Emit expanding bronze sound-wave rings from the Tinbar Bell Shrine and startle nearby ravens."""
+        self._bell_ring_timer = 2.6
+        for cr in town.critters:
+            if cr.kind == "raven":
+                self._critter_react_timers[cr.id] = max(self._critter_react_timers.get(cr.id, 0.0), 2.6)
 
     def _pick_bark_line(self, key: str, pool: tuple[str, ...]) -> str:
         if not pool:
@@ -996,6 +1006,61 @@ class TownRenderer:
                                     ws, (*rgb, la), ((ws.get_width() - lw) // 2, (ws.get_height() - lh) // 2, lw, lh)
                                 )
                             surface.blit(ws, (wx_p - ws.get_width() // 2, wy_p - ws.get_height() // 2))
+                    # Evolving Memorial Cairn boss trophy rune glints & bounty-ready beacon
+                    if b.action == "cairn":
+                        trophy_n = len(engine.carved_boss_trophies())
+                        if trophy_n > 0:
+                            show_n = min(6, trophy_n)
+                            intensity = min(1.0, 0.55 + 0.09 * trophy_n)
+                            for ti in range(show_n):
+                                frac = (ti + 0.5) / float(show_n)
+                                gx = foot_cx - 26 + int(frac * 52)
+                                gy = foot_bottom - 14 + int(math.sin(frac * math.pi) * 6)
+                                pulse = 0.72 + 0.28 * math.sin(self._time * 3.1 + ti * 1.15)
+                                col = (232, 198, 112) if (ti % 2 == 0) else (132, 224, 178)
+                                gr = int(round((5 + min(3, trophy_n // 2)) * pulse))
+                                gs = pygame.Surface((gr * 2 + 4, gr * 2 + 4), pygame.SRCALPHA)
+                                pygame.draw.circle(
+                                    gs, (*col, int(92 * intensity * pulse)), (gr + 2, gr + 2), gr
+                                )
+                                pygame.draw.circle(
+                                    gs, (255, 244, 210, int(195 * pulse)), (gr + 2, gr + 2), max(2, gr // 3)
+                                )
+                                surface.blit(gs, (gx - gr - 2, gy - gr - 2))
+                        ab = p.active_bounty if isinstance(p.active_bounty, dict) else None
+                        if ab is not None and int(ab.get("progress", 0)) >= max(1, int(ab.get("count", 1))):
+                            bpulse = 0.75 + 0.25 * math.sin(self._time * 5.2)
+                            bx_g = foot_cx - 8
+                            by_g = dy + int(spr.get_height() * 0.22) + int(math.sin(self._time * 3.8) * 2)
+                            bs = pygame.Surface((26, 26), pygame.SRCALPHA)
+                            pygame.draw.circle(bs, (248, 206, 86, int(155 * bpulse)), (13, 13), 11)
+                            pygame.draw.circle(bs, (255, 246, 202, int(235 * bpulse)), (13, 13), 5)
+                            surface.blit(bs, (bx_g - 13, by_g - 13))
+                    # Roadside Tinbar Bell Shrine flickering votive candles & bronze bell sound-wave rings
+                    if b.action == "shrine":
+                        for ci, (cu, cv) in enumerate(((0.24, 0.78), (0.56, 0.85))):
+                            cx_c = dx + int(spr.get_width() * cu)
+                            cy_c = dy + int(spr.get_height() * cv)
+                            cf = 0.80 + 0.20 * math.sin(self._time * 9.5 + ci * 2.4)
+                            cs = pygame.Surface((22, 22), pygame.SRCALPHA)
+                            pygame.draw.circle(cs, (255, 196, 92, int(105 * cf)), (11, 11), int(9 * cf))
+                            pygame.draw.circle(cs, (255, 244, 205, int(215 * cf)), (11, 11), 3)
+                            surface.blit(cs, (cx_c - 11, cy_c - 11))
+                        if self._bell_ring_timer > 0.0:
+                            bell_cx = dx + int(spr.get_width() * 0.45)
+                            bell_cy = dy + int(spr.get_height() * 0.36)
+                            u = 1.0 - (self._bell_ring_timer / 2.6)
+                            for ring_i in range(2):
+                                ru = u - ring_i * 0.22
+                                if 0.0 < ru < 1.0:
+                                    rr = int(14 + ru * (ts * 2.15))
+                                    ra = int(max(0.0, (1.0 - ru) ** 1.3) * 185)
+                                    rs = pygame.Surface((rr * 2 + 8, rr * 2 + 8), pygame.SRCALPHA)
+                                    pygame.draw.circle(rs, (176, 224, 192, ra), (rr + 4, rr + 4), rr, 2)
+                                    pygame.draw.circle(
+                                        rs, (238, 210, 132, int(ra * 0.65)), (rr + 4, rr + 4), max(2, rr - 4), 1
+                                    )
+                                    surface.blit(rs, (bell_cx - rr - 4, bell_cy - rr - 4))
                 else:
                     rect = pygame.Rect(fx0, fy0, b.w * ts, b.h * ts)
                     pygame.draw.rect(surface, (52, 42, 36), rect, border_radius=6)

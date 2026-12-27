@@ -377,3 +377,178 @@ def test_wave2_watchman_refugee_brazier_and_relaxing_companions(
         assert app.engine.mode == GameMode.TOWN
     finally:
         pygame.quit()
+
+
+def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Wave 3: Iron Stash Chest, Evolving Cairn Boss Trophies, Village Bounties, & Tinbar Bell Shrine."""
+    from sauengard.core.combat import player_melee
+    from sauengard.core.data_loader import load_game_data
+    from sauengard.core.events import AudioEvent
+    from sauengard.core.models import Item, MonsterInstance, PlayerState
+
+    data = load_game_data()
+    assert len(data.bounties) >= 6
+
+    eng = GameEngine(rng=DiceRoller(seed=91))
+    eng.new_game("Aldric", skip_intro=True)
+    p = eng.player
+    assert p is not None
+
+    # 1. Fieldenberg includes Personal Iron Stash Chest & Roadside Tinbar Bell Shrine with reachable doors
+    stash_bldg = eng.town.building_by_action("stash")
+    shrine_bldg = eng.town.building_by_action("shrine")
+    assert stash_bldg is not None and stash_bldg.id == "iron_stash"
+    assert shrine_bldg is not None and shrine_bldg.id == "tinbar_shrine"
+    assert eng.compute_path_to(stash_bldg.door_tiles[0])
+    assert eng.compute_path_to(shrine_bldg.door_tiles[0])
+
+    # 2. Personal Iron Stash Chest: deposit from pack -> save/load round-trip -> withdraw back to pack
+    sword = Item.from_catalog(data, "ElvishGreatSword")
+    p.pack["Weapons"].append(sword)
+    res_open = eng.town_action("stash")
+    assert any(isinstance(e, AudioEvent) and e.track_id == "chest_open" for e in res_open.events)
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_stash"
+    assert eng.current_prompt.context.get("pointer_menu") is True
+
+    eng.respond("deposit")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_stash_deposit"
+    eng.respond("dep:0")
+    assert len(p.pack["Weapons"]) == 0
+    assert len(p.town_stash) == 1 and p.town_stash[0].name == sword.name
+
+    # Save/load serialization preserves town_stash cleanly
+    restored = PlayerState.from_dict(p.to_dict())
+    assert len(restored.town_stash) == 1 and restored.town_stash[0].name == sword.name
+
+    # Withdraw back to pack
+    eng.respond("withdraw")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_stash_withdraw"
+    eng.respond("wdr:0")
+    assert len(p.town_stash) == 0
+    assert len(p.pack["Weapons"]) == 1 and p.pack["Weapons"][0].name == sword.name
+    eng.respond("leave")
+    assert eng.mode == GameMode.TOWN
+
+    # 3. Evolving Memorial Cairn Boss Trophies
+    assert eng.carved_boss_trophies() == []
+    p.slain_counts["SkeletonKing"] = 2
+    p.slain_counts["CrimsonGhost"] = 1
+    p.slain_counts["AdultGreenDragon"] = 1
+    trophies = eng.carved_boss_trophies()
+    trophy_ids = {t["id"] for t in trophies}
+    assert {"SkeletonKing", "CrimsonGhost", "AdultGreenDragon"}.issubset(trophy_ids)
+    eng.town_action("cairn")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_cairn"
+    eng.respond("trophies")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_cairn_trophies"
+    assert "Skeleton King" in eng.current_prompt.body and "Crimson Ghost" in eng.current_prompt.body
+    eng.respond("back")
+
+    # 4. Village Notice Board Bounties: accept -> kill tracking -> claim reward (GP + XP)
+    eng.respond("bounties")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_bounties"
+    accept_opt = next(o for o in eng.current_prompt.options if o.key.startswith("accept:"))
+    eng.respond(accept_opt.key)
+    assert p.active_bounty is not None
+    need = int(p.active_bounty["count"])
+    target_id = p.active_bounty["target_ids"][0]
+    reward_gp = int(p.active_bounty["reward_gp"])
+    reward_xp = int(p.active_bounty["reward_xp"])
+    bounty_id = str(p.active_bounty["id"])
+    eng.respond("back")
+    eng.respond("leave")
+
+    # Simulate slaying matching monsters
+    for i in range(need):
+        logs = eng._advance_bounty_on_kill(target_id, target_id)
+        assert logs
+        assert p.active_bounty["progress"] == i + 1
+    assert "BOUNTY COMPLETE" in logs[0].text
+
+    gold_before = p.gold
+    xp_before = p.experience
+    eng.town_action("cairn")
+    assert any("CLAIM REWARD" in o.label for o in eng.current_prompt.options)
+    eng.respond("bounties")
+    res_claim = eng.respond("claim")
+    assert any(isinstance(e, AudioEvent) and e.track_id == "gold_coins" for e in res_claim.events)
+    assert p.active_bounty is None
+    assert bounty_id in p.completed_bounties
+    assert p.gold == gold_before + reward_gp
+    assert p.experience >= xp_before + reward_xp
+    if eng.current_prompt is not None:
+        eng.respond(eng.current_prompt.options[-1].key)
+    if eng.current_prompt is not None:
+        eng.respond("leave")
+
+    # 5. Roadside Tinbar Bell Shrine: 15 GP Omen (AC, Stealth, To-Hit) + Free Bell Toll + Delve Expiry
+    p.gold = 100
+    p.sikira_ally = True
+    p.allies["sikira"].hit_points = 5
+    base_ac = p.armor_class
+    base_stealth = p.stealth
+
+    eng.town_action("shrine")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_shrine"
+    # Bulwark (+1 AC)
+    res_omen = eng.respond("omen_bulwark")
+    assert p.gold == 85
+    assert p.armor_class == base_ac + 1
+    assert any(isinstance(e, AudioEvent) and e.track_id == "cube_chime" for e in res_omen.events)
+
+    # Shroud (+2 Stealth)
+    eng.respond("omen_shroud")
+    assert p.gold == 70
+    assert p.armor_class == base_ac
+    assert p.stealth == base_stealth + 2
+
+    # Blade (+1 To-Hit) & verify combat.player_melee reads shrine_to_hit_bonus cleanly
+    eng.respond("omen_blade")
+    assert p.gold == 55
+    assert p.shrine_to_hit_bonus == 1
+    gob = MonsterInstance.spawn(data, "Goblin", DiceRoller(seed=1))
+    _, melee_ev = player_melee(p, gob, DiceRoller(seed=2))
+    assert melee_ev
+
+    # Free Cracked Bell Toll -> bell_toll SFX, rallies injured allies, sets pending_town_bell_ring
+    res_bell = eng.respond("ring_bell")
+    assert any(isinstance(e, AudioEvent) and e.track_id == "bell_toll" for e in res_bell.events)
+    assert p.allies["sikira"].hit_points == p.allies["sikira"].maximum_hit_points
+    assert eng.pending_town_bell_ring is True
+    eng.respond("leave")
+
+    # Shrine blessing expires cleanly upon returning from a dungeon delve via Scroll of Town Portal
+    p.first_descent_done = True
+    eng.enter_dungeon()
+    assert eng.mode == GameMode.EXPLORING
+    assert p.shrine_blessing is not None
+    p.town_portals = max(1, p.town_portals)
+    eng.use_consumable("p")
+    assert eng.mode == GameMode.TOWN
+    assert p.shrine_blessing is None
+    assert p.shrine_to_hit_bonus == 0
+
+    # 6. Headless rendering smoke test for Cairn embers, Bounty ready beacon, & Bell Shrine ripple
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1366, height=768)
+    try:
+        app.engine.new_game("Aldric", skip_intro=True)
+        app.splash_active = False
+        ap = app.engine.player
+        assert ap is not None
+        ap.slain_counts["SkeletonKing"] = 1
+        ap.slain_counts["AncientDragon"] = 1
+        ap.town_x, ap.town_y = 16, 13
+        app.town_renderer.snap_to_player(app.engine)
+        app.engine.pending_town_bell_ring = True
+        app._consume_result(app.engine.town_action("shrine"))
+        assert app.engine.pending_town_bell_ring is False
+        assert app.town_renderer._bell_ring_timer > 0.0
+        app.town_renderer.update(app.engine, 0.35)
+        app.render_frame()
+    finally:
+        pygame.quit()
+

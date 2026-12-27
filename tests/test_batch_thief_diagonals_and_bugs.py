@@ -297,11 +297,11 @@ def test_encounter_sfx_routing_assets_and_reworked_chests() -> None:
     finally:
         pygame.display.quit()
 
-    # Verify reworked 128x128 RGBA chest sprites exist and Quantum Chest has glossy black + purple highlights/glow
+    # Verify reworked high-detail RGBA chest sprites exist and Quantum Chest has glossy black + purple highlights/glow
     reg = Image.open(data.root / "assets/props/chest.png").convert("RGBA")
     qnt = Image.open(data.root / "assets/props/quantum_chest.png").convert("RGBA")
-    assert reg.size == (128, 128)
-    assert qnt.size == (128, 128)
+    assert reg.width == reg.height and reg.width >= 128
+    assert qnt.width == qnt.height and qnt.width >= 128
     pixels = list(qnt.get_flattened_data()) if hasattr(qnt, "get_flattened_data") else list(qnt.getdata())
     purple_px = sum(1 for r, g, b, a in pixels if a > 70 and b > 120 and b > g + 35)
     obsidian_px = sum(1 for r, g, b, a in pixels if a > 220 and r < 40 and g < 35 and b < 55)

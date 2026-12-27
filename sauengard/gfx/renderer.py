@@ -46,10 +46,12 @@ class DungeonRenderer:
         self._prev_player_x: int | None = None
         self._prev_player_y: int | None = None
 
-        # Single-file companion breadcrumb trail & smooth per-ally positions/facing
+        # Single-file companion breadcrumb trail & smooth per-ally positions/facing/walk cadence
         self._hero_trail: list[tuple[int, int]] = []
         self._ally_visual_pos: dict[str, list[float]] = {}
         self._ally_facing_left: dict[str, bool] = {}
+        self._ally_walk_phase: dict[str, float] = {}
+        self._ally_walk_grace: dict[str, float] = {}
 
         # Continuous 8-frame hero walking animation cadence (zero tile-boundary stutter!)
         self._walk_phase: float = 0.0
@@ -67,6 +69,7 @@ class DungeonRenderer:
         self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._web_overlay_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._font_small: pygame.font.Font | None = None
+        self._font_tiny: pygame.font.Font | None = None
         self._dim_overlay = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
         self._dim_overlay.fill((6, 6, 12, 165))
         self._shade_scratch = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
@@ -123,6 +126,20 @@ class DungeonRenderer:
                     pass
             self._font_small = pygame.font.SysFont("serif", 14, bold=True)
         return self._font_small
+
+    def _get_tiny_font(self) -> pygame.font.Font:
+        if self._font_tiny is None:
+            gothica = self.assets.data.root / "assets" / "fonts" / "Gothica-Book.ttf"
+            if gothica.is_file():
+                try:
+                    f = pygame.font.Font(str(gothica), 10)
+                    f.set_bold(True)
+                    self._font_tiny = f
+                    return self._font_tiny
+                except pygame.error:
+                    pass
+            self._font_tiny = pygame.font.SysFont("serif", 10, bold=True)
+        return self._font_tiny
 
     def _bfs_walkable_tiles(
         self,
@@ -235,9 +252,10 @@ class DungeonRenderer:
             )
         )
 
-        # Assign melee companions to flanking room tiles first, falling back cleanly to rear single-file queue
-        melee_allies = [a for a in allies if not a.uses_quantum_spells]
-        caster_allies = [a for a in allies if a.uses_quantum_spells]
+        # Assign standing melee allies to flanking tiles, caster to rear-mid, and retreating allies to safe rear tiles
+        melee_allies = [a for a in allies if not a.uses_quantum_spells and not a.retreating]
+        caster_allies = [a for a in allies if a.uses_quantum_spells and not a.retreating]
+        retreating_allies = [a for a in allies if a.retreating]
 
         for ally in melee_allies:
             chosen: tuple[int, int] | None = None
@@ -275,12 +293,42 @@ class DungeonRenderer:
             if chosen is not None:
                 used.add(chosen)
 
+        # Retreating/recovering allies step 1-2 tiles back behind the hero (staying in torchlight, 100% opaque!)
+        safe_rear = sorted(
+            [t for t in rear_queue if t not in used],
+            key=lambda t: (
+                0 if (abs(t[0] - mx) + abs(t[1] - my)) > hero_m_dist else 1,
+                abs(t[0] - p.x) + abs(t[1] - p.y),
+            ),
+        )
+        for ally in retreating_allies:
+            chosen = None
+            for cand in safe_rear:
+                if cand not in used:
+                    chosen = cand
+                    break
+            if chosen is None:
+                for cand in rear_queue:
+                    if cand not in used:
+                        chosen = cand
+                        break
+            if chosen is None:
+                for cand in flank_candidates:
+                    if cand not in used:
+                        chosen = cand
+                        break
+            targets[ally.id] = chosen or p_tile
+            if chosen is not None:
+                used.add(chosen)
+
         return targets
 
     def ally_combat_tiles(self, engine: GameEngine) -> dict[str, tuple[int, int]]:
         """Public helper returning each active ally's current tactical tile (for combat VFX origins)."""
         m_tile: tuple[int, int] | None = None
-        if engine.active_monster is not None or engine.last_combat_tile is not None:
+        if engine.active_monster is not None:
+            m_tile = self._resolve_combat_monster_tile(engine)
+        elif engine.last_combat_tile is not None:
             m_tile = engine.last_combat_tile
         return self._compute_ally_targets(engine, m_tile)
 
@@ -303,10 +351,14 @@ class DungeonRenderer:
         self._seed_trail_behind_player(engine)
         self._ally_visual_pos.clear()
         self._ally_facing_left.clear()
+        self._ally_walk_phase.clear()
+        self._ally_walk_grace.clear()
         targets = self._compute_ally_targets(engine, None)
-        for aid, (tx, ty) in targets.items():
+        for idx, (aid, (tx, ty)) in enumerate(targets.items()):
             self._ally_visual_pos[aid] = [float(tx), float(ty)]
             self._ally_facing_left[aid] = self.facing_left
+            self._ally_walk_phase[aid] = (idx * 0.23) % 1.0
+            self._ally_walk_grace[aid] = 0.0
 
     def is_gliding(self, engine: GameEngine) -> bool:
         """Return True while the hero sprite is actively gliding toward the current logical tile."""
@@ -326,6 +378,15 @@ class DungeonRenderer:
         from sauengard.gfx.paperdoll import WALK_CYCLE_FRAMES
 
         return 1 + (int(self._walk_phase * WALK_CYCLE_FRAMES) % WALK_CYCLE_FRAMES)
+
+    def current_ally_walk_frame(self, ally_id: str) -> int:
+        """Return 0 when standing idle, or 1..ALLY_WALK_FRAMES while the companion is striding."""
+        if self._ally_walk_grace.get(ally_id, 0.0) <= 0.0:
+            return 0
+        from sauengard.gfx.ally_anim import ALLY_WALK_FRAMES
+
+        phase = self._ally_walk_phase.get(ally_id, 0.0)
+        return 1 + (int(phase * ALLY_WALK_FRAMES) % ALLY_WALK_FRAMES)
 
     def trigger_wall_bump(self, dx: int, dy: int) -> None:
         """Start a smooth, damped sprite-only nudge toward a wall so collision feels soft, never jarring."""
@@ -365,6 +426,8 @@ class DungeonRenderer:
         allies = engine.player.active_allies()
         if not allies:
             self._ally_visual_pos.clear()
+            self._ally_walk_phase.clear()
+            self._ally_walk_grace.clear()
             return
         m_tile: tuple[int, int] | None = None
         if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
@@ -376,12 +439,16 @@ class DungeonRenderer:
         for stale in [k for k in self._ally_visual_pos if k not in active_ids]:
             self._ally_visual_pos.pop(stale, None)
             self._ally_facing_left.pop(stale, None)
+            self._ally_walk_phase.pop(stale, None)
+            self._ally_walk_grace.pop(stale, None)
 
-        for ally in allies:
+        for idx, ally in enumerate(allies):
             tx, ty = targets.get(ally.id, (engine.player.x, engine.player.y))
             if ally.id not in self._ally_visual_pos:
                 self._ally_visual_pos[ally.id] = [float(tx), float(ty)]
                 self._ally_facing_left[ally.id] = self.facing_left
+                self._ally_walk_phase[ally.id] = (idx * 0.23) % 1.0
+                self._ally_walk_grace[ally.id] = 0.0
                 continue
             pos = self._ally_visual_pos[ally.id]
             adx = tx - pos[0]
@@ -389,7 +456,12 @@ class DungeonRenderer:
             adist = math.hypot(adx, ady)
             if adist > 4.5:
                 pos[0], pos[1] = float(tx), float(ty)
+                self._ally_walk_grace[ally.id] = 0.0
             elif adist > 1e-4:
+                # Advance companion's individual walking stride cadence while moving!
+                stride_rate = self.walk_cycles_per_sec * (1.18 if m_tile is not None else 1.0)
+                self._ally_walk_phase[ally.id] = (self._ally_walk_phase.get(ally.id, idx * 0.23) + dt * stride_rate) % 1.0
+                self._ally_walk_grace[ally.id] = 0.09
                 if abs(adx) > 0.05:
                     self._ally_facing_left[ally.id] = (adx < 0.0)
                 if adist <= step:
@@ -397,6 +469,8 @@ class DungeonRenderer:
                 else:
                     pos[0] += (adx / adist) * step
                     pos[1] += (ady / adist) * step
+            else:
+                self._ally_walk_grace[ally.id] = max(0.0, self._ally_walk_grace.get(ally.id, 0.0) - dt)
             if m_tile is not None:
                 if abs(m_tile[0] - pos[0]) > 0.05:
                     self._ally_facing_left[ally.id] = (m_tile[0] < pos[0])
@@ -722,12 +796,25 @@ class DungeonRenderer:
                     self._ally_visual_pos[ally.id] = [float(tx), float(ty)]
                     self._ally_facing_left[ally.id] = self.facing_left
 
+        # Pre-query active companion combat poses/offsets so darting corridor allies depth-sort naturally
+        ally_anim_map: dict[str, tuple[str, int, int]] = {}
+        for ally in active_allies:
+            apos = self._ally_visual_pos.get(ally.id, [float(p.x), float(p.y)])
+            if combat_anim is not None and hasattr(combat_anim, "ally_pose_and_offset"):
+                ally_anim_map[ally.id] = combat_anim.ally_pose_and_offset(ally.id, (apos[0], apos[1]), ts)
+            else:
+                ally_anim_map[ally.id] = ("", 0, 0)
+
         # Depth-sort hero, companions, and active/dying monster by world Y so 2.5D overlap looks natural
         draw_queue: list[tuple[float, int, Any]] = []
 
         for idx, ally in enumerate(active_allies):
             apos = self._ally_visual_pos.get(ally.id, [float(p.x), float(p.y)])
-            draw_queue.append((apos[1], idx, ("ally", ally, apos[0], apos[1])))
+            a_pose, a_dx, a_dy = ally_anim_map.get(ally.id, ("", 0, 0))
+            sort_y = apos[1] + (a_dy / float(max(1, ts)))
+            # Boost tie-breaker when an ally is actively attacking so corridor lunges read clearly
+            sort_tie = 15 if a_pose in ("melee_windup", "melee_strike", "cast_channel") else idx
+            draw_queue.append((sort_y, sort_tie, ("ally", ally, apos[0], apos[1])))
 
         draw_queue.append((self.visual_y, 10, ("player", None, self.visual_x, self.visual_y)))
 
@@ -757,20 +844,44 @@ class DungeonRenderer:
             if kind == "ally":
                 ally = obj
                 asx, asy = self.tile_to_screen(viewport, ex, ey)
-                tok = self.assets.get_entity(f"ally.{ally.id}")
-                target_h = int(round(ts * 1.18))
-                scale_w = max(24, int(round(tok.get_width() * (target_h / max(1, tok.get_height())))))
-                spr = pygame.transform.smoothscale(tok, (scale_w, target_h))
+                a_pose, a_dx, a_dy = ally_anim_map.get(ally.id, ("", 0, 0))
+                if not a_pose and ally.retreating:
+                    a_pose = "recovering"
+                a_walk_f = 0 if a_pose else self.current_ally_walk_frame(ally.id)
                 a_flip = self._ally_facing_left.get(ally.id, self.facing_left)
-                if a_flip:
-                    spr = pygame.transform.flip(spr, True, False)
+                spr = self.assets.get_ally_sprite(
+                    ally.id,
+                    flip_x=a_flip,
+                    walk_frame=a_walk_f,
+                    combat_pose=a_pose,
+                )
+                # Subtle grounded shadow disc beneath companion (scales slightly wider for thick Magnus/Tor'Bron)
+                sh_scale = 0.66 if ally.id in ("magnus", "torbron") else 0.56
+                sh = pygame.Surface((int(ts * sh_scale), int(ts * 0.19)), pygame.SRCALPHA)
+                pygame.draw.ellipse(sh, (6, 4, 10, 128), (0, 0, sh.get_width(), sh.get_height()))
+                shadow_y = asy + ts - sh.get_height() - 3 + (0 if a_pose == "cast_channel" else a_dy)
+                surface.blit(sh, (asx + (ts - sh.get_width()) // 2 + a_dx, shadow_y))
+
+                # Anchor boots flush with floor contact shadow (compensates for 16/224 rotation padding)
+                foot_pad = int(round(spr.get_height() * (16.0 / 224.0)))
+                draw_x = asx + (ts - spr.get_width()) // 2 + a_dx
+                draw_y = asy + ts - spr.get_height() + foot_pad - 2 + a_dy
+                surface.blit(spr, (draw_x, draw_y))
+
+                # When recovering (retreating=True), stay 100% SOLID/OPAQUE and show a compact single-tile badge
                 if ally.retreating:
-                    spr.set_alpha(115)
-                # Subtle grounded shadow disc beneath companion
-                sh = pygame.Surface((int(ts * 0.56), int(ts * 0.18)), pygame.SRCALPHA)
-                pygame.draw.ellipse(sh, (6, 4, 10, 120), (0, 0, sh.get_width(), sh.get_height()))
-                surface.blit(sh, (asx + (ts - sh.get_width()) // 2, asy + ts - sh.get_height() - 3))
-                surface.blit(spr, (asx + (ts - spr.get_width()) // 2, asy + ts - spr.get_height() - 2))
+                    tfont = self._get_tiny_font()
+                    pulse = 0.65 + 0.35 * math.sin(self._time * 4.5)
+                    lbl = tfont.render("+ REC", True, (248, int(190 + 35 * pulse), 120))
+                    bw = lbl.get_width() + 8
+                    bh = lbl.get_height() + 3
+                    bx_pill = asx + (ts - bw) // 2 + a_dx
+                    by_pill = asy + ts - bh + 2 + a_dy
+                    pill = pygame.Surface((bw, bh), pygame.SRCALPHA)
+                    pygame.draw.rect(pill, (28, 12, 16, 220), (0, 0, bw, bh), border_radius=4)
+                    pygame.draw.rect(pill, (195, 76, 62, 225), (0, 0, bw, bh), 1, border_radius=4)
+                    surface.blit(pill, (bx_pill, by_pill))
+                    surface.blit(lbl, (bx_pill + 4, by_pill + 1))
             elif kind == "player":
                 p_tok = self.assets.get_player_sprite(
                     p, direction=self.facing_dir, walk_frame=walk_f, combat_pose=c_pose

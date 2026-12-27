@@ -693,14 +693,18 @@ class PlayerState:
             return True
         return any(it.name == item_name for it in self.pack.get(item_type, []))
 
-    def apply_ability_delta(self, stat_name: str, delta: int) -> tuple[int, int, bool]:
+    def apply_ability_delta(self, stat_name: str, delta: int, *, max_cap: int = 20) -> tuple[int, int, bool]:
         """Adjust one of the 6 core abilities and apply CON-modifier HP bonus.
+
+        Level-up augmentation stays capped at 20, while rare dungeon shrines/fountains
+        can push an attribute beyond mortal limits up to 22 (`max_cap=22`).
 
         Returns (old_value, new_value, con_bonus_triggered).
         """
         old_val = getattr(self, stat_name)
         old_con_mod = self.constitution_modifier
-        new_val = max(3, min(20, old_val + delta))
+        upper = max(max_cap, old_val) if delta < 0 else max_cap
+        new_val = max(3, min(upper, old_val + delta))
         setattr(self, stat_name, new_val)
 
         con_boosted = False

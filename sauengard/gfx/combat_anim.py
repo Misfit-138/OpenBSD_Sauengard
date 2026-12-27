@@ -103,9 +103,9 @@ SPELL_VFX_SPECS: dict[str, tuple[str, tuple[int, int, int], tuple[int, int, int]
 
 @dataclass
 class CombatAnimBeat:
-    """One sequenced animation beat (player melee swing, Quantum spell, shield block, or hit recoil)."""
+    """One sequenced animation beat (player/ally melee swing, Quantum spell, shield block, or hit recoil)."""
 
-    kind: str  # "player_melee", "player_spell", "player_block", "player_hit"
+    kind: str  # "player_melee", "player_spell", "player_block", "player_hit", "ally_melee", "ally_spell", "ally_hit"
     effect_id: str
     outcome: str  # "damage", "crit", "miss", "spell", "heal", "status"
     src_tile: tuple[int, int]
@@ -114,6 +114,7 @@ class CombatAnimBeat:
     duration: float
     age: float = 0.0
     color: tuple[int, int, int] = (235, 235, 245)
+    actor_id: str = ""
 
     @property
     def active(self) -> bool:
@@ -131,7 +132,7 @@ class CombatAnimBeat:
 
 
 class CombatAnimManager:
-    """Tracks active combat animation beats, hero/monster dynamic offsets, and world-space VFX."""
+    """Tracks active combat animation beats, hero/ally/monster dynamic offsets, and world-space VFX."""
 
     def __init__(self) -> None:
         self.beats: list[CombatAnimBeat] = []
@@ -178,6 +179,7 @@ class CombatAnimManager:
         saw_player_action = False
         saw_monster_action = False
         ally_delay = 0.0
+        ally_hit_delay = 0.0
 
         for ev in events:
             if not isinstance(ev, CombatFxEvent):
@@ -229,6 +231,7 @@ class CombatAnimManager:
                 a_src = (ally_tiles or {}).get(ally_id, player_tile)
                 if eff in SPELL_VFX_SPECS:
                     _, col1, _, dur, _ = SPELL_VFX_SPECS[eff]
+                    beat_dur = min(0.50, max(0.42, dur))
                     self.beats.append(
                         CombatAnimBeat(
                             kind="ally_spell",
@@ -237,13 +240,18 @@ class CombatAnimManager:
                             src_tile=a_src,
                             dst_tile=monster_tile,
                             delay=ally_delay,
-                            duration=min(0.46, dur),
+                            duration=beat_dur,
                             color=col1,
+                            actor_id=ally_id,
                         )
                     )
-                    ally_delay += 0.24
+                    self._lock_timer = max(self._lock_timer, min(0.75, ally_delay + beat_dur * 0.65))
+                    ally_delay += 0.26
                 else:
                     spec = weapon_anim_spec(eff)
+                    # Give corridor allies a crisp beat to dart in, cleave, and return cleanly
+                    dist_t = math.hypot(monster_tile[0] - a_src[0], monster_tile[1] - a_src[1])
+                    beat_dur = min(0.42, max(0.32, spec.duration + (0.08 if dist_t > 1.55 else 0.0)))
                     self.beats.append(
                         CombatAnimBeat(
                             kind="ally_melee",
@@ -252,11 +260,13 @@ class CombatAnimManager:
                             src_tile=a_src,
                             dst_tile=monster_tile,
                             delay=ally_delay,
-                            duration=min(0.28, spec.duration),
+                            duration=beat_dur,
                             color=spec.trail_rgb,
+                            actor_id=ally_id,
                         )
                     )
-                    ally_delay += 0.18
+                    self._lock_timer = max(self._lock_timer, min(0.75, ally_delay + beat_dur * 0.65))
+                    ally_delay += 0.22
 
             elif src == "monster" and ev.target == "player" and not saw_monster_action:
                 beat_delay = max(0.0, player_beat_dur + 0.06) if saw_player_action else 0.0
@@ -288,6 +298,26 @@ class CombatAnimManager:
                         )
                     )
                     saw_monster_action = True
+
+            elif src == "monster" and ev.target.startswith("ally:") and ev.kind in ("damage", "crit"):
+                ally_id = ev.target.split(":", 1)[1]
+                a_dst = (ally_tiles or {}).get(ally_id, player_tile)
+                base_delay = max(0.0, max(player_beat_dur, ally_delay) + 0.06) if (saw_player_action or ally_delay > 0.0) else 0.0
+                hit_delay = base_delay + ally_hit_delay
+                self.beats.append(
+                    CombatAnimBeat(
+                        kind="ally_hit",
+                        effect_id=eff or "melee_hit",
+                        outcome=ev.kind,
+                        src_tile=monster_tile,
+                        dst_tile=a_dst,
+                        delay=hit_delay,
+                        duration=0.28,
+                        color=ev.color,
+                        actor_id=ally_id,
+                    )
+                )
+                ally_hit_delay += 0.09
 
         return player_beat_dur
 
@@ -338,6 +368,70 @@ class CombatAnimManager:
 
         return ("", 0, 0)
 
+    def ally_pose_and_offset(
+        self,
+        ally_id: str,
+        cur_tile: tuple[float, float] | None = None,
+        tile_size: int = 56,
+    ) -> tuple[str, int, int]:
+        """Return active `(combat_pose, dx_px, dy_px)` for one companion.
+
+        Handles:
+        - Adjacent melee windup & forward strike lunge (open rooms)
+        - Narrow 1-tile corridor turn-taking dart forward into strike range & smooth return
+        - Vozzbozz Quantum Master arcane cast levitation & channel aura
+        - Hit-recoil flinch when struck by multi-attack enemies
+        """
+        aid = (ally_id or "").strip().lower()
+        for b in self.beats:
+            if not b.active or b.actor_id != aid:
+                continue
+            p = b.progress
+            sx, sy = cur_tile if cur_tile is not None else (float(b.src_tile[0]), float(b.src_tile[1]))
+            dx_t = float(b.dst_tile[0]) - sx
+            dy_t = float(b.dst_tile[1]) - sy
+            dist_t = math.hypot(dx_t, dy_t) or 1.0
+            ux, uy = dx_t / dist_t, dy_t / dist_t
+
+            if b.kind == "ally_melee":
+                if dist_t > 1.55:
+                    # Corridor turn-taking dash: dart forward into melee reach, unleash cleave, glide back!
+                    dart_px = min((dist_t - 0.68) * tile_size, tile_size * 2.45)
+                    if p < 0.24:
+                        frac = (p / 0.24) ** 0.85 * 0.55
+                        return ("melee_windup", int(round(ux * dart_px * frac)), int(round(uy * dart_px * frac)))
+                    if p < 0.68:
+                        u = (p - 0.24) / 0.44
+                        frac = 0.55 + math.sin(u * math.pi) * 0.45
+                        return ("melee_strike", int(round(ux * dart_px * frac)), int(round(uy * dart_px * frac)))
+                    u = (p - 0.68) / 0.32
+                    frac = 0.55 * (1.0 - u)
+                    return ("", int(round(ux * dart_px * frac)), int(round(uy * dart_px * frac)))
+                # Adjacent flanking melee lunge
+                if p < 0.28:
+                    k = -(p / 0.28) * 4.0
+                    return ("melee_windup", int(round(ux * k)), int(round(uy * k)))
+                if p < 0.78:
+                    k = math.sin(((p - 0.28) / 0.50) * math.pi) * 14.0
+                    return ("melee_strike", int(round(ux * k)), int(round(uy * k)))
+                return ("", 0, 0)
+
+            if b.kind == "ally_spell":
+                if p < 0.76:
+                    lift = int(round(-math.sin((p / 0.76) * math.pi) * 4.5))
+                    return ("cast_channel", 0, lift)
+                return ("", 0, 0)
+
+            if b.kind == "ally_hit":
+                # Recoil away from monster (`src_tile` = monster, `dst_tile` = ally)
+                rdx = float(b.dst_tile[0] - b.src_tile[0])
+                rdy = float(b.dst_tile[1] - b.src_tile[1])
+                rmag = math.hypot(rdx, rdy) or 1.0
+                k = math.sin(p * math.pi) * 6.5
+                return ("hit_recoil", int(round((rdx / rmag) * k)), int(round((rdy / rmag) * k)))
+
+        return ("", 0, 0)
+
     def monster_impact_offset(self) -> tuple[int, int, bool]:
         """Return `(recoil_dx, recoil_dy, flash_impact)` when player/ally strike or spell connects with the monster."""
         for b in self.beats:
@@ -375,12 +469,12 @@ class CombatAnimManager:
             p1 = (dx0 + ts // 2, dy0 + ts // 2 - 4)
 
             if b.kind in ("player_melee", "ally_melee"):
-                self._draw_melee_vfx(surface, b, p0, p1)
+                self._draw_melee_vfx(surface, b, p0, p1, ts=ts)
             elif b.kind in ("player_spell", "ally_spell"):
                 self._draw_spell_vfx(surface, b, p0, p1)
             elif b.kind == "player_block":
                 self._draw_block_sparks(surface, b, p1)
-            elif b.kind == "player_hit":
+            elif b.kind in ("player_hit", "ally_hit"):
                 self._draw_hit_flash(surface, b, p1)
 
     # -----------------------------------------------------------------------
@@ -393,6 +487,8 @@ class CombatAnimManager:
         b: CombatAnimBeat,
         p0: tuple[int, int],
         p1: tuple[int, int],
+        *,
+        ts: int = 56,
     ) -> None:
         p = b.progress
         if p < 0.24 or p > 0.88:
@@ -403,8 +499,15 @@ class CombatAnimManager:
         is_crit = (b.outcome == "crit")
 
         ang = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
-        mid_x = int(round(p0[0] * 0.35 + p1[0] * 0.65))
-        mid_y = int(round(p0[1] * 0.35 + p1[1] * 0.65))
+        px_dist = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        if px_dist > ts * 1.45:
+            # Anchor corridor-dash cleave arc directly across the monster rather than mid-hallway!
+            back = ts * 0.34
+            mid_x = int(round(p1[0] - math.cos(ang) * back))
+            mid_y = int(round(p1[1] - math.sin(ang) * back))
+        else:
+            mid_x = int(round(p0[0] * 0.35 + p1[0] * 0.65))
+            mid_y = int(round(p0[1] * 0.35 + p1[1] * 0.65))
 
         ov = pygame.Surface((140, 140), pygame.SRCALPHA)
         ocx, ocy = 70, 70

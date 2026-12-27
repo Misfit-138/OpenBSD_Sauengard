@@ -336,3 +336,173 @@ def test_dragon_vastator_initiate_scales_and_verbose_theft_no_cutoff() -> None:
     assert app.modals.buttons
     assert app.modals.buttons[0].rect.top > app.viewport.centery
 
+
+def test_option_b_stat_cap_shrines_break_to_22_and_wyrd_overflow_never_noops() -> None:
+    """Option B: Level-up stays capped at 20, shrines/fountains break 20->22, and all-22 triggers Wyrd Overflow."""
+    eng = _new_playtest_engine(seed=99)
+    assert eng.player is not None
+    p = eng.player
+
+    # Set all 6 attributes to mortal cap 20
+    for stat in ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"):
+        setattr(p, stat, 20)
+
+    # Default apply_ability_delta (level-up augmentation) stays strictly capped at 20
+    old_v, new_v, _ = p.apply_ability_delta("strength", 1)
+    assert (old_v, new_v) == (20, 20)
+
+    # Rare shrine/altar/fountain rewards break 20 -> 21 -> 22 without ever logging "20 -> 20"
+    evs1 = eng._adjust_random_ability(1)
+    assert any("20 -> 21" in e.text and "beyond mortal limits" in e.text for e in evs1)
+    assert not any("20 -> 20" in e.text for e in evs1)
+
+    # Debuff from 21 or 22 drops by 1 cleanly without clamping down to 20
+    p.constitution = 22
+    old_c, new_c, _ = p.apply_ability_delta("constitution", -1, max_cap=20)
+    assert (old_c, new_c) == (22, 21)
+
+    # When ALL 6 attributes stand at 22, both random and lowest shrine boosts grant Wyrd Overflow (+10 Max HP & heal)
+    for stat in ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"):
+        setattr(p, stat, 22)
+    p.hit_points = max(1, p.maximum_hit_points - 15)
+    before_max_hp = p.maximum_hit_points
+    ov_rand = eng._adjust_random_ability(1)
+    assert p.maximum_hit_points == before_max_hp + 10
+    assert p.hit_points == p.maximum_hit_points
+    assert any("Wyrd Overflow" in e.text for e in ov_rand)
+    assert not any("22 -> 22" in e.text for e in ov_rand)
+
+    ov_low = eng._adjust_lowest_ability(1)
+    assert p.maximum_hit_points == before_max_hp + 20
+    assert any("Wyrd Overflow" in e.text for e in ov_low)
+
+    # Level-up augmentation disables all stats >= 20 and labels them MAX
+    p.strength = 19
+    eng._pending_augment_points = 1
+    eng._open_augment_prompt()
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "augment"
+    enabled_opts = [o for o in eng.current_prompt.options if o.enabled]
+    disabled_opts = [o for o in eng.current_prompt.options if not o.enabled]
+    assert len(enabled_opts) == 1 and "Strength" in enabled_opts[0].label
+    assert all("MAX" in o.label for o in disabled_opts)
+
+
+def test_reworked_ally_tokens_proportions_opaque_recovery_and_walk_frames() -> None:
+    """All 4 companion tokens match portraits with Magnus short & thick, zero translucency on recovery, and smooth walk frames."""
+    app = SauengardApp(width=1280, height=760)
+    eng = _new_playtest_engine(seed=17)
+    assert eng.player is not None
+    p = eng.player
+    p.appearance = {"build": "warrior", "portrait": "warrior_grim"}
+
+    male_vis = app.assets.get_player_sprite(p, direction="se").get_bounding_rect(min_alpha=25)
+    mag_vis = app.assets.get_ally_sprite("magnus").get_bounding_rect(min_alpha=25)
+    tor_vis = app.assets.get_ally_sprite("torbron").get_bounding_rect(min_alpha=25)
+    sik_vis = app.assets.get_ally_sprite("sikira").get_bounding_rect(min_alpha=25)
+    voz_vis = app.assets.get_ally_sprite("vozzbozz").get_bounding_rect(min_alpha=25)
+
+    # Magnus (~5'1", 250 lbs thick dwarf): clearly shorter than 6'0" male hero AND broader/thicker!
+    assert mag_vis.height < male_vis.height - 5
+    assert mag_vis.width >= male_vis.width
+    # Tor'Bron (barbarian titan): clearly taller than 6'0" male hero!
+    assert tor_vis.height > male_vis.height + 4
+    # Si'Kira & Vozzbozz have crisp human/elven scale
+    assert 58 <= sik_vis.height <= 68
+    assert 62 <= voz_vis.height <= 72
+
+    # Backwards compatibility: get_entity("ally.*") stays (tile_size, tile_size)
+    for aid in ("magnus", "torbron", "sikira", "vozzbozz"):
+        assert app.assets.get_entity(f"ally.{aid}").get_size() == (app.assets.tile_size, app.assets.tile_size)
+
+    # Retreating/recovering pose stays 100% SOLID/OPAQUE (no ghost translucency!)
+    for aid in ("magnus", "torbron", "sikira", "vozzbozz"):
+        rec_surf = app.assets.get_ally_sprite(aid, combat_pose="recovering")
+        assert rec_surf.get_alpha() in (None, 255)
+        # Walk frames differ cleanly from idle frame
+        idle_s = app.assets.get_ally_sprite(aid, walk_frame=0)
+        stride_s = app.assets.get_ally_sprite(aid, walk_frame=3)
+        assert pygame.image.tobytes(idle_s, "RGBA") != pygame.image.tobytes(stride_s, "RGBA")
+
+    # Walking step updates companion walk phase & settles to idle when stopped
+    eng.playtest_action("recruit_allies")
+    app.engine = eng
+    app.renderer.snap_to_player(eng)
+    assert app.renderer.current_ally_walk_frame("magnus") == 0
+    # Force a trail move by stepping the hero onto an open neighbor
+    assert eng.floor is not None
+    moved = False
+    for dname, (dx, dy) in (("e", (1, 0)), ("w", (-1, 0)), ("s", (0, 1)), ("n", (0, -1))):
+        if eng.floor.is_walkable(p.x + dx, p.y + dy):
+            eng.move(dname)
+            moved = True
+            break
+    if moved:
+        app.renderer.update(eng, 0.06)
+        assert any(app.renderer.current_ally_walk_frame(a.id) > 0 for a in p.active_allies())
+        for _ in range(60):
+            app.renderer.update(eng, 0.05)
+        assert all(app.renderer.current_ally_walk_frame(a.id) == 0 for a in p.active_allies())
+
+
+def test_ally_battle_animations_corridor_dash_and_crimson_ghost_recovery() -> None:
+    """Allies animate melee lunges, corridor turn-taking dashes, Vozzbozz spell casts, and hit recoil without turning translucent."""
+    from sauengard.core.combat import monster_turn_vs_allies
+    from sauengard.core.events import CombatFxEvent
+    from sauengard.gfx.combat_anim import CombatAnimManager
+
+    app = SauengardApp(width=1280, height=760)
+    eng = _new_playtest_engine(seed=42)
+    eng.playtest_action("recruit_allies")
+    eng.playtest_action("spawn_monster", "CrimsonGhost")
+    if eng.mode == GameMode.PROMPT:
+        eng.respond("enter")
+    assert eng.player is not None and eng.active_monster is not None
+
+    # Ensure allies are standing (Crimson Ghost may have already won opening initiative!) then verify hit FX
+    for a in eng.player.active_allies():
+        a.retreating = False
+        a.hit_points = a.maximum_hit_points
+    hit_evs = monster_turn_vs_allies(eng.active_monster, eng.player, DiceRoller(seed=3))
+    ally_hit_fx = [e for e in hit_evs if isinstance(e, CombatFxEvent) and e.target.startswith("ally:")]
+    assert len(ally_hit_fx) >= 1
+
+    # CombatAnimManager drives adjacent melee, narrow-corridor dash (>1.55 tiles), Vozzbozz cast, and ally hit recoil
+    anim = CombatAnimManager()
+    anim.enqueue_from_events(
+        [
+            CombatFxEvent("damage", "monster", 28, (210, 175, 110), "-28", source="ally:torbron", effect_id="GreatSword"),
+            CombatFxEvent("spell", "monster", 55, (195, 145, 255), "-55", source="ally:vozzbozz", effect_id="moon_crusher"),
+            CombatFxEvent("damage", "ally:magnus", 22, (240, 82, 82), "-22", source="monster", effect_id="melee_hit"),
+        ],
+        player_tile=(5, 5),
+        monster_tile=(6, 5),
+        ally_tiles={"torbron": (3, 5), "vozzbozz": (4, 5), "magnus": (4, 6)},
+    )
+    assert anim.is_blocking_input()
+
+    # Corridor-queued Tor'Bron (3 tiles away from monster at (6,5)) dashes boldly forward on his strike beat!
+    anim.update(0.18)
+    t_pose, t_dx, _ = anim.ally_pose_and_offset("torbron", (3.0, 5.0), 56)
+    assert t_pose == "melee_strike"
+    assert t_dx > 40
+
+    # Vozzbozz enters cast_channel with upward arcane hover
+    anim.update(0.24)
+    v_pose, _, v_dy = anim.ally_pose_and_offset("vozzbozz", (4.0, 5.0), 56)
+    assert v_pose == "cast_channel"
+    assert v_dy <= 0
+
+    # Magnus plays hit_recoil when Crimson Ghost strikes him
+    anim.update(0.32)
+    m_pose, m_dx, _ = anim.ally_pose_and_offset("magnus", (4.0, 6.0), 56)
+    assert m_pose == "hit_recoil"
+    assert m_dx <= 0
+
+    # Rendering a full Crimson Ghost battle with retreating allies succeeds cleanly with zero exceptions
+    eng.player.allies["magnus"].retreating = True
+    app.engine = eng
+    app.combat_anim = anim
+    app.renderer.snap_to_player(eng)
+    app.render_frame()
+
+

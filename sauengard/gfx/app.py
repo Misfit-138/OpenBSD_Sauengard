@@ -367,7 +367,13 @@ class SauengardApp:
                     continue  # Pure visual spell cue with no floating text
                 # Snapshot exact world tile NOW so even a killing blow (after active_monster clears)
                 # floats up from the slain monster's actual tile rather than the player!
-                tile = p_tile if ev.target == "player" else m_tile
+                if ev.target == "player":
+                    tile = p_tile
+                elif ev.target.startswith("ally:"):
+                    aid = ev.target.split(":", 1)[1]
+                    tile = ally_tiles.get(aid, p_tile)
+                else:
+                    tile = m_tile
                 delay = first_fx_delay if fx_index == 0 else (max(0.35, impact_beat + 0.08) + 0.30 * (fx_index - 1))
                 self.floating_fx.append(
                     {

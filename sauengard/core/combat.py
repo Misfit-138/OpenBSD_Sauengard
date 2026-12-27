@@ -524,6 +524,17 @@ def ally_melee(
     roll = rng.d20()
     if roll == 1:
         events.append(LogEvent(f"{ally.name} swings awkwardly (nat 1) and misses!", "combat"))
+        events.append(
+            CombatFxEvent(
+                "miss",
+                "monster",
+                0,
+                (170, 170, 180),
+                "MISS",
+                source=f"ally:{ally.id}",
+                effect_id=ally.wielded_weapon.id,
+            )
+        )
         return 0, events
 
     total = roll + ally.acumen + ally.dexterity_modifier + ally.wielded_weapon.to_hit_bonus
@@ -569,6 +580,17 @@ def ally_melee(
             return dmg, events
 
     events.append(LogEvent(f"{ally.name} misses the {monster.display_name}.", "combat"))
+    events.append(
+        CombatFxEvent(
+            "miss",
+            "monster",
+            0,
+            (170, 170, 180),
+            "MISS",
+            source=f"ally:{ally.id}",
+            effect_id=ally.wielded_weapon.id,
+        )
+    )
     return 0, events
 
 
@@ -1050,6 +1072,17 @@ def monster_turn_vs_allies(
                 ally.hit_points -= dmg
                 events.append(AudioEvent("sfx", pick_monster_attack_sfx(phrase, is_quantum=True), loop=False))
                 events.append(LogEvent(f"The {monster.display_name} blasts {ally.name} with Quantum Energy for {dmg} damage!", "combat"))
+                events.append(
+                    CombatFxEvent(
+                        "crit" if crit > 1 else "damage",
+                        f"ally:{ally.id}",
+                        dmg,
+                        (210, 125, 255),
+                        f"-{dmg}",
+                        source="monster",
+                        effect_id="quantum_hit",
+                    )
+                )
         else:
             atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)
             roll = rng.d20()
@@ -1060,6 +1093,17 @@ def monster_turn_vs_allies(
                 ally.hit_points -= dmg
                 events.append(AudioEvent("sfx", pick_monster_attack_sfx(phrase, is_quantum=False), loop=False))
                 events.append(LogEvent(f"The {monster.display_name} strikes {ally.name} for {dmg} damage!", "combat"))
+                events.append(
+                    CombatFxEvent(
+                        "crit" if crit > 1 else "damage",
+                        f"ally:{ally.id}",
+                        dmg,
+                        (240, 82, 82),
+                        f"-{dmg}",
+                        source="monster",
+                        effect_id="melee_hit",
+                    )
+                )
 
         if ally.hit_points < 1:
             ally.hit_points = 1

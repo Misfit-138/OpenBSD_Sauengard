@@ -510,6 +510,48 @@ class AssetManager:
         self._surface_cache[key] = surf
         return surf
 
+    def get_ally_sprite(
+        self,
+        ally_id: str,
+        *,
+        size: int | None = None,
+        flip_x: bool = False,
+        walk_frame: int = 0,
+        combat_pose: str = "",
+    ) -> pygame.Surface:
+        """Return a cached aspect-scaled, articulated 3D companion sprite with walking & combat poses.
+
+        Uses the raw high-res 192x192 companion PNG (`assets/sprites/companions/<id>.png`) so
+        Magnus (5'1" 250-lb thick dwarf), Tor'Bron (barbarian titan), Si'Kira (dark elf), and
+        Vozzbozz (elder wizard) keep razor-sharp detail and authentic relative proportions.
+        """
+        from sauengard.gfx.ally_anim import ALLY_WALK_FRAMES, render_ally_sprite
+
+        aid = (ally_id or "").strip().lower()
+        ts = int(size or self.tile_size)
+        cpose = (combat_pose or "").strip()
+        wf = 0 if cpose else ((((int(walk_frame) - 1) % ALLY_WALK_FRAMES) + 1) if int(walk_frame) > 0 else 0)
+        key = f"ally_3d:{aid}:{ts}:{int(flip_x)}:wf{wf}:cp{cpose}"
+        cached = self._surface_cache.get(key)
+        if cached is not None:
+            return cached
+
+        rel = self.manifest.get("entities", {}).get(f"ally.{aid}")
+        raw = self._try_load_png(rel)
+        if raw is None:
+            raw = self.get_entity(f"ally.{aid}")
+
+        surf = render_ally_sprite(
+            raw,
+            aid,
+            tile_size=ts,
+            flip_x=flip_x,
+            walk_frame=wf,
+            combat_pose=cpose,
+        )
+        self._surface_cache[key] = surf
+        return surf
+
     def get_hero_portrait(
         self,
         player_or_appearance: Any,

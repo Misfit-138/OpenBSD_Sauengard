@@ -2918,25 +2918,56 @@ class GameEngine:
             CombatFxEvent("heal", "player", overage, (130, 255, 190), f"+{overage} OVERAGE"),
         ]
 
-    def _adjust_random_ability(self, delta: int) -> list[LogEvent]:
+    def _apply_wyrd_stat_overflow(self, max_cap: int = 22) -> list[LogEvent]:
+        """Convert a shrine/fountain +1 stat reward when all 6 attributes are already at `max_cap`."""
         assert self.player is not None
-        stat = self.rng.choice(("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"))
-        old_v, new_v, con_boost = self.player.apply_ability_delta(stat, delta)
+        p = self.player
+        hp_gain = 10
+        p.maximum_hit_points += hp_gain
+        p.hit_points = p.maximum_hit_points
+        return [
+            LogEvent(
+                f"Transcendent Wyrd Overflow! Every attribute already stands at the legendary zenith ({max_cap}) "
+                f"— raw vitality surges through your frame! (+{hp_gain} permanent Max HP & full heal!)",
+                "quantum",
+            )
+        ]
+
+    def _adjust_random_ability(self, delta: int, *, max_cap: int = 22) -> list[LogEvent]:
+        assert self.player is not None
+        stats = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
         if delta > 0:
-            logs = [LogEvent(f"Wyrd fortune! Your {stat.capitalize()} INCREASES! ({old_v} -> {new_v})", "quantum")]
+            eligible = [s for s in stats if getattr(self.player, s) < max_cap]
+            if not eligible:
+                return self._apply_wyrd_stat_overflow(max_cap=max_cap)
+            stat = self.rng.choice(eligible)
+        else:
+            eligible = [s for s in stats if getattr(self.player, s) > 3] or list(stats)
+            stat = self.rng.choice(eligible)
+        old_v, new_v, con_boost = self.player.apply_ability_delta(stat, delta, max_cap=max_cap)
+        if delta > 0:
+            if new_v > 20:
+                logs = [LogEvent(f"Wyrd transcendence! Your {stat.capitalize()} surges beyond mortal limits! ({old_v} -> {new_v})", "quantum")]
+            else:
+                logs = [LogEvent(f"Wyrd fortune! Your {stat.capitalize()} INCREASES! ({old_v} -> {new_v})", "quantum")]
         else:
             logs = [LogEvent(f"Foul fortune! Your {stat.capitalize()} DECREASES! ({old_v} -> {new_v})", "warning")]
         if con_boost:
             logs.append(LogEvent("Higher Constitution — your Maximum Hit Points are BOLSTERED!", "heal"))
         return logs
 
-    def _adjust_lowest_ability(self, delta: int) -> list[LogEvent]:
+    def _adjust_lowest_ability(self, delta: int, *, max_cap: int = 22) -> list[LogEvent]:
         assert self.player is not None
         stats = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
         lowest = min(stats, key=lambda s: getattr(self.player, s))
-        old_v, new_v, con_boost = self.player.apply_ability_delta(lowest, delta)
+        if delta > 0 and getattr(self.player, lowest) >= max_cap:
+            return self._apply_wyrd_stat_overflow(max_cap=max_cap)
+        old_v, new_v, con_boost = self.player.apply_ability_delta(lowest, delta, max_cap=max_cap)
         if delta > 0:
-            logs = [LogEvent(f"Your lowest trait, {lowest.capitalize()}, INCREASES! ({old_v} -> {new_v})", "quantum")]
+            if new_v > 20:
+                logs = [LogEvent(f"Wyrd transcendence! Your lowest trait, {lowest.capitalize()}, surges beyond mortal limits! ({old_v} -> {new_v})", "quantum")]
+            else:
+                logs = [LogEvent(f"Your lowest trait, {lowest.capitalize()}, INCREASES! ({old_v} -> {new_v})", "quantum")]
         else:
             logs = [LogEvent(f"Your lowest trait, {lowest.capitalize()}, DECREASES! ({old_v} -> {new_v})", "warning")]
         if con_boost:
@@ -3938,7 +3969,11 @@ class GameEngine:
         options = [
             PromptOption(
                 str(i),
-                f"{s.capitalize()} ({getattr(p, s)} -> {getattr(p, s) + 1})",
+                (
+                    f"{s.capitalize()} ({getattr(p, s)} -> {getattr(p, s) + 1})"
+                    if getattr(p, s) < 20
+                    else f"{s.capitalize()} ({getattr(p, s)} — MAX)"
+                ),
                 enabled=(getattr(p, s) < 20),
             )
             for i, s in enumerate(stats, start=1)

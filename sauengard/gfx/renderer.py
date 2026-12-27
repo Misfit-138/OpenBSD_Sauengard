@@ -19,6 +19,7 @@ from typing import Any
 
 import pygame
 
+from sauengard.core.dungeon_gen import PIT_ARCHETYPES
 from sauengard.core.engine import GameEngine
 from sauengard.core.events import GameMode
 from sauengard.gfx.assets import AssetManager
@@ -784,17 +785,39 @@ class DungeonRenderer:
 
         # 3. Draw Landmarks / Props (only if explored or visible)
         discovered = set(p.discovered_interactives)
+        pit_pfx = "pit " if floor.is_pit else ""
         for lkey, (lx, ly) in floor.landmarks.items():
-            if lkey in ("teleporter_landing", "elevator_landing", "pit_landing", "deaf_one_portal_gate"):
+            if lkey in ("teleporter_landing", "elevator_landing", "deaf_one_portal_gate"):
+                continue
+            if lkey == "pit_landing":
+                if floor.is_pit and (lx, ly) in (visible | explored):
+                    sx, sy = self.tile_to_screen(viewport, lx, ly)
+                    cx_p = sx + ts // 2
+                    cy_p = sy + ts // 2
+                    # Subtle shaft of pale overhead gloom marking the mouth of the pit
+                    shaft = pygame.Surface((ts, ts), pygame.SRCALPHA)
+                    pygame.draw.ellipse(shaft, (185, 196, 212, 34), (ts // 6, ts // 6, (ts * 2) // 3, (ts * 2) // 3))
+                    surface.blit(shaft, (sx, sy))
+                    rope_used = f"level {floor.level} pit rope used" in discovered
+                    if not rope_used:
+                        # Dangling knotted hemp rope descending from above (1-time bailout cue!)
+                        sway = int(round(math.sin(self._time * 2.1 + lx) * 1.5))
+                        pygame.draw.line(surface, (158, 128, 86), (cx_p, sy + 2), (cx_p + sway, cy_p + 10), 3)
+                        pygame.draw.line(surface, (205, 174, 124), (cx_p - 1, sy + 2), (cx_p + sway - 1, cy_p + 10), 1)
+                        for knot_y in (sy + 14, sy + 28, cy_p + 6):
+                            pygame.draw.circle(surface, (132, 102, 64), (cx_p + (sway // 2), knot_y), 3)
+                    else:
+                        # Severed hemp coil on the flagstones after the 1-time climb was spent
+                        pygame.draw.arc(surface, (112, 88, 58), (cx_p - 10, cy_p + 2, 20, 10), 0.2, 5.4, 2)
                 continue
             if (lx, ly) not in (visible | explored):
                 continue
             # Hide already-opened chests / demolished altars / consumed cubes / undiscovered hidden teleporters
-            if lkey == "treasure_chest" and f"level {floor.level} {'pit ' if floor.is_pit else ''}treasure chest" in discovered:
+            if lkey == "treasure_chest" and f"level {floor.level} {pit_pfx}treasure chest" in discovered:
                 continue
-            if lkey == "quantum_treasure_chest" and f"level {floor.level} quantum treasure chest" in discovered:
+            if lkey == "quantum_treasure_chest" and f"level {floor.level} {pit_pfx}quantum treasure chest" in discovered:
                 continue
-            if lkey == "altar" and f"level {floor.level} altar" in discovered:
+            if lkey == "altar" and f"level {floor.level} {pit_pfx}altar" in discovered:
                 continue
             if lkey in (
                 "quantum_cube",
@@ -805,7 +828,7 @@ class DungeonRenderer:
                 "wishing_well",
                 "black_mirror",
                 "runic_forge",
-            ) and f"level {floor.level} {lkey.replace('_', ' ')}" in discovered:
+            ) and f"level {floor.level} {pit_pfx}{lkey.replace('_', ' ')}" in discovered:
                 continue
             if lkey == "teleporter" and f"level {floor.level} teleporter" not in discovered:
                 continue
@@ -1521,13 +1544,16 @@ class DungeonRenderer:
         font = self._get_font()
 
         if floor.is_pit:
-            msg = font.render("UNCHARTED PIT — NO MAP", True, (205, 165, 110))
-            bw = max(210, msg.get_width() + 26)
+            acfg = PIT_ARCHETYPES.get(floor.pit_archetype)
+            accent = acfg["accent_rgb"] if acfg else (205, 165, 110)
+            label = f"{acfg['name'].upper()} — NO MAP" if acfg else "UNCHARTED PIT — NO MAP"
+            msg = font.render(label, True, accent)
+            bw = max(230, msg.get_width() + 28)
             box = pygame.Rect(viewport.right - bw - 14, viewport.top + 14, bw, 42)
             ov = pygame.Surface(box.size, pygame.SRCALPHA)
-            ov.fill((12, 10, 14, 224))
+            ov.fill((12, 10, 14, 228))
             surface.blit(ov, box.topleft)
-            pygame.draw.rect(surface, (156, 128, 78), box, 2, border_radius=3)
+            pygame.draw.rect(surface, accent, box, 2, border_radius=3)
             pygame.draw.rect(surface, (52, 43, 38), box.inflate(-5, -5), 1, border_radius=2)
             surface.blit(msg, (box.centerx - msg.get_width() // 2, box.centery - msg.get_height() // 2))
             return box.bottom

@@ -1751,19 +1751,140 @@ def test_telengard_curiosity_budget_depth_gating_all_7_interactives_and_jenna_hi
         assert phrase in all_jenna_text, f"Missing Jenna hint for {phrase}"
 
 
+def test_pit_overhaul_archetypes_brutal_falls_rope_climb_ironwork_and_tinbar_crawl() -> None:
+    """Verify 25% pit rarity, 4 pit archetypes + hoard/warden, brutal falls, 1-time hard rope climb, forged ironwork, & Tinbar crawl."""
+    from sauengard.core.dungeon_gen import PIT_ARCHETYPES, build_floor, pit_archetype_for_floor, verify_connectivity
+    from sauengard.gfx.splash import render_forged_iron_title
 
+    app = SauengardApp(width=1280, height=760)
+    data = app.data
 
+    # 1. Pit rarity ~25% across a wide sample of regular floors (never 0%, never 100%)
+    pit_hits = 0
+    total_floors = 0
+    for seed in range(1, 21):
+        for lvl in range(1, 10):
+            fl = build_floor(data, level=lvl, world_seed=seed, in_pit=False)
+            total_floors += 1
+            if "pit" in fl.landmarks:
+                pit_hits += 1
+    rate = pit_hits / total_floors
+    assert 0.12 <= rate <= 0.40, f"Expected ~25% pit spawn rate, got {rate:.2%} ({pit_hits}/{total_floors})"
 
+    # 2. All 4 Pit Archetypes generate connected floors with Quantum Hoard, Elite Pit Apex Warden, & themed prose
+    seen_archetypes: set[str] = set()
+    for seed in range(1, 25):
+        for lvl in (1, 3, 6):
+            arch = pit_archetype_for_floor(lvl, seed)
+            if arch in seen_archetypes:
+                continue
+            pit = build_floor(data, level=lvl, world_seed=seed, in_pit=True)
+            assert pit.is_pit is True
+            assert pit.pit_archetype == arch
+            assert PIT_ARCHETYPES[arch]["name"] in pit.name
+            assert "pit_landing" in pit.landmarks and "elevator" in pit.landmarks
+            assert "quantum_treasure_chest" in pit.landmarks
+            assert verify_connectivity(pit, pit.landmarks["pit_landing"], pit.landmarks["elevator"])
+            assert verify_connectivity(pit, pit.landmarks["pit_landing"], pit.landmarks["quantum_treasure_chest"])
+            assert any(g.get("pit_warden") and g.get("kind") == "elite" for g in pit.guardians.values())
+            seen_archetypes.add(arch)
+            if len(seen_archetypes) == 4:
+                break
+        if len(seen_archetypes) == 4:
+            break
+    assert seen_archetypes == set(PIT_ARCHETYPES.keys())
 
+    # 3. Brutal pit fall damage & 1-time hard Rope Climb (fail snaps rope; fresh pit succeeds back to main floor!)
+    eng = GameEngine(data=data, rng=DiceRoller(seed=77))
+    eng.new_game("Delver", world_seed=77, skip_intro=True)
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    assert eng.player is not None and eng.floor is not None
+    p = eng.player
+    p.maximum_hit_points = 80
+    p.hit_points = 80
+    # Ensure pit exists on this test floor
+    if "pit" not in eng.floor.landmarks:
+        eng.floor.landmarks["pit"] = eng.floor.rooms[-1].center
 
+    class _FixedRoller(DiceRoller):
+        def __init__(self, d20_val: int) -> None:
+            super().__init__(seed=77)
+            self._d20_val = d20_val
 
+        def d20(self) -> int:
+            return self._d20_val
 
+    # Rim check pass -> previews archetype sensory clue with clickable pointer_menu
+    eng.rng = _FixedRoller(18)
+    eng._trigger_pit(eng.floor, safe_edge=False)
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "pit"
+    assert eng.current_prompt.context.get("pointer_menu") is True
+    expected_arch = PIT_ARCHETYPES[pit_archetype_for_floor(1, 77)]["name"]
+    assert expected_arch in eng.current_prompt.title
+    eng.respond("s")
 
+    # Failed footing -> brutal fall damage (>= 5 on Depth 1) + dramatic outcome card
+    hp_before_fall = p.hit_points
+    eng._finish(eng._enter_pit_now(fell=True))
+    assert p.in_a_pit is True
+    assert hp_before_fall - p.hit_points >= 5, "Pit falls must hurt much harder!"
+    assert eng.current_prompt is not None and "Plummeted" in eng.current_prompt.title
+    eng.respond("enter")
 
+    # Render pit with dangling rope visual & themed Uncharted Pit banner
+    app.engine = eng
+    app.splash_active = False
+    app.renderer.snap_to_player(eng)
+    app.render_frame()
 
+    # Wait on pit_landing -> offers 1-time hard Rope Climb (fail snaps rope & prevents retry!)
+    eng.floor.guardians.clear()
+    p.steps_since_wandering_check = -50
+    eng.rng = _FixedRoller(2)
+    eng.wait_turn()
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "pit_rope"
+    hp_pre_slip = p.hit_points
+    eng.respond("climb")
+    assert p.in_a_pit is True
+    assert p.hit_points < hp_pre_slip, "Failing the rope climb must deal bruising slip damage!"
+    assert "level 1 pit rope used" in p.discovered_interactives
+    eng.respond("enter")
+    # Render again to verify snapped-rope coil path
+    app.render_frame()
+    # Waiting on pit_landing again does NOT re-offer the 1-time rope climb!
+    eng.wait_turn()
+    assert eng.current_prompt is None or eng.current_prompt.kind != "pit_rope"
 
+    # Fresh Level 2 pit: rappel down -> succeed on DC 14 1-time Rope Climb -> back on main floor!
+    p.in_a_pit = False
+    p.dungeon_level = 2
+    eng._load_current_floor(update_fov=False)
+    eng._enter_pit_now(fell=False)
+    assert p.in_a_pit is True
+    assert "level 2 pit rappelled" in p.discovered_interactives
+    eng.rng = _FixedRoller(20)
+    eng._prompt_pit_rope_climb(eng.floor)
+    eng.respond("climb")
+    assert p.in_a_pit is False
+    assert "level 2 pit rope used" in p.discovered_interactives
 
+    # 4. Reworked grimdark forged ironwork title renders cleanly across sizes
+    for sz in (64, 96):
+        surf = render_forged_iron_title("SAUENGARD", data.root / "assets" / "fonts" / "Gothica-Book.ttf", sz)
+        assert surf.get_width() > 200 and surf.get_height() > 40
 
-
-
-
+    # 5. Fall of Tinbar crawl: Pause/Resume toggle + Esc instant skip
+    app2 = SauengardApp(width=1280, height=760)
+    app2.splash_active = False
+    app2.modals.name_input = "Vorn"
+    app2._dispatch_button("start_default")
+    assert app2.engine.mode == GameMode.CUTSCENE
+    app2.render_frame()
+    assert app2.modals.cutscene_crawl_active is True
+    app2._dispatch_button("toggle_cutscene_crawl")
+    assert app2.modals.cutscene_crawl_active is False
+    app2._dispatch_button("toggle_cutscene_crawl")
+    assert app2.modals.cutscene_crawl_active is True
+    app2._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
+    assert app2.engine.mode == GameMode.TOWN

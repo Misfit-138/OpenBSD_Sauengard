@@ -135,7 +135,11 @@ def test_wait_over_pit_is_safe_and_wait_over_quantum_chest_reprompts() -> None:
     engine.player.steps_since_wandering_check = -50
 
     # 1. Stand over Pit and [Space] wait -> keeps dripping dark prose + offers descent WITHOUT falling!
-    pit_pos = engine.floor.landmarks["pit"]
+    if "pit" not in engine.floor.landmarks:
+        pit_pos = engine.floor.rooms[-1].center
+        engine.floor.landmarks["pit"] = pit_pos
+    else:
+        pit_pos = engine.floor.landmarks["pit"]
     engine.player.x, engine.player.y = pit_pos
     hp_before = engine.player.hit_points
     # Even with terrible d20=1 roll, waiting on the pit rim MUST NOT slip and fall!

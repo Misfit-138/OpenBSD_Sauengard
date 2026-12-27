@@ -32,8 +32,19 @@ def _load_gothica_font(font_path: Path, size: int, *, bold: bool = False) -> pyg
     return pygame.font.SysFont("dejavuserif", sz, bold=bold)
 
 
+def _erode_alpha(mask_surf: pygame.Surface) -> pygame.Surface:
+    """Fast 4-neighbor morphological erosion of a glyph alpha mask (pure SDL C-speed blits)."""
+    w, h = mask_surf.get_size()
+    out = mask_surf.copy()
+    for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        shifted = pygame.Surface((w, h), pygame.SRCALPHA)
+        shifted.blit(mask_surf, (ox, oy))
+        out.blit(shifted, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+    return out
+
+
 def render_forged_iron_title(text: str, font_path: Path, size: int) -> pygame.Surface:
-    """Render `text` as heavy, forged, weathered iron letters with hammered pitting, bevels & steel highlights."""
+    """Render `text` as grimdark medieval forged wrought-iron lettering with chiseled ridge bevels."""
     font = _load_gothica_font(font_path, size, bold=True)
     # Base crisp white glyph mask
     mask_surf = font.render(text, True, (255, 255, 255)).convert_alpha()
@@ -41,113 +52,148 @@ def render_forged_iron_title(text: str, font_path: Path, size: int) -> pygame.Su
     if gw <= 0 or gh <= 0:
         return pygame.Surface((16, 16), pygame.SRCALPHA)
 
-    pad_l, pad_t, pad_r, pad_b = 14, 10, 18, 18
+    pad_l, pad_t, pad_r, pad_b = 16, 12, 20, 20
     out = pygame.Surface((gw + pad_l + pad_r, gh + pad_t + pad_b), pygame.SRCALPHA)
 
-    # 1. Heavy soft multi-pass drop shadow so iron title pops off the oil painting
+    # 1. Deep medieval chiaroscuro drop shadow & heavy cast-iron outline
     dark_glyph = mask_surf.copy()
-    dark_glyph.fill((6, 5, 8, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    dark_glyph.fill((5, 4, 6, 255), special_flags=pygame.BLEND_RGBA_MULT)
     for ox, oy, a in (
-        (7, 9, 120),
-        (5, 7, 175),
-        (3, 5, 220),
-        (-2, 0, 145),
-        (2, 0, 145),
-        (0, -2, 145),
-        (0, 3, 165),
+        (8, 10, 95),
+        (5, 7, 155),
+        (3, 5, 215),
+        (2, 3, 240),
     ):
         sh = dark_glyph.copy()
         sh.set_alpha(a)
         out.blit(sh, (pad_l + ox, pad_t + oy))
 
-    # 2. Chiseled steel specular top-left bevel & dark forged lower-right bevel
-    spec_rim = mask_surf.copy()
-    spec_rim.fill((224, 234, 246, 255), special_flags=pygame.BLEND_RGBA_MULT)
-    spec_rim.set_alpha(235)
-    out.blit(spec_rim, (pad_l - 2, pad_t - 2))
-    spec_rim_soft = mask_surf.copy()
-    spec_rim_soft.fill((176, 188, 204, 255), special_flags=pygame.BLEND_RGBA_MULT)
-    spec_rim_soft.set_alpha(180)
-    out.blit(spec_rim_soft, (pad_l - 1, pad_t - 1))
+    # Solid 2px blackened wrought-iron outer silhouette rim around every Gothic serif
+    for ox, oy in (
+        (-2, 0), (2, 0), (0, -2), (0, 2),
+        (-2, -1), (2, -1), (-2, 1), (2, 1),
+        (-1, -2), (1, -2), (-1, 2), (1, 2),
+        (-1, -1), (1, -1), (-1, 1), (1, 1),
+    ):
+        rim = dark_glyph.copy()
+        rim.set_alpha(235)
+        out.blit(rim, (pad_l + ox, pad_t + oy))
 
-    dark_bevel = mask_surf.copy()
-    dark_bevel.fill((18, 20, 26, 255), special_flags=pygame.BLEND_RGBA_MULT)
-    out.blit(dark_bevel, (pad_l + 2, pad_t + 2))
-    out.blit(dark_bevel, (pad_l + 1, pad_t + 2))
+    # 2. Compute inward morphological bevel rings (true 3D chiseled blade-ridge iron relief!)
+    max_rings = max(4, min(7, gh // 15))
+    rings: list[pygame.Surface] = [mask_surf]
+    cur = mask_surf
+    for _ in range(max_rings):
+        cur = _erode_alpha(cur)
+        rings.append(cur)
 
-    # 3. Build forged gunmetal vertical gradient + hammered/pitted iron texture
-    metal = pygame.Surface((gw, gh), pygame.SRCALPHA)
+    # Build base forged wrought-iron body (blackened iron edges rising to dark hammered steel crest)
+    iron = pygame.Surface((gw, gh), pygame.SRCALPHA)
+    ring_colors = [
+        (22, 23, 27),    # Ring 0: blackened outer forged iron edge
+        (38, 40, 46),    # Ring 1: deep chamfer shadow
+        (58, 61, 68),    # Ring 2: weathered dark forged iron
+        (82, 85, 93),    # Ring 3: burnished charcoal iron slope
+        (108, 111, 119), # Ring 4: hammered iron mid-ridge
+        (134, 137, 145), # Ring 5: chiseled forged spine
+        (158, 161, 168), # Ring 6+: sharp cold-forged crest highlight
+        (174, 176, 182),
+    ]
+    for idx, r_mask in enumerate(rings):
+        col = ring_colors[min(idx, len(ring_colors) - 1)]
+        layer = r_mask.copy()
+        layer.fill((*col, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        # Slight upward-left offset on inner crest rings catches overhead chiaroscuro light
+        ox = -1 if idx >= 3 else 0
+        oy = -1 if idx >= 2 else 0
+        iron.blit(layer, (ox, oy))
+
+    # Subtle vertical forge-lighting modulation (moody dark charcoal iron, NOT bright 1930s chrome)
+    shade = pygame.Surface((gw, gh), pygame.SRCALPHA)
     for y in range(gh):
         t = y / max(1, gh - 1)
-        if t < 0.22:
-            # Bright cold steel upper bevel reflection
-            k = t / 0.22
-            r = int(172 - 64 * k)
-            g = int(182 - 66 * k)
-            b = int(196 - 68 * k)
-        elif t < 0.56:
-            # Brushed weathered gunmetal face
-            k = (t - 0.22) / 0.34
-            r = int(108 - 46 * k)
-            g = int(116 - 48 * k)
-            b = int(128 - 50 * k)
-        elif t < 0.84:
-            # Deep heavy forged iron shadow band
-            k = (t - 0.56) / 0.28
-            r = int(62 - 22 * k)
-            g = int(68 - 25 * k)
-            b = int(78 - 28 * k)
+        if t < 0.30:
+            # Cold muted iron upper light
+            k = t / 0.30
+            r = int(238 - 32 * k)
+            g = int(236 - 34 * k)
+            b = int(234 - 36 * k)
+        elif t < 0.78:
+            # Heavy darkened wrought-iron mid & lower shadow (kept crisp on bottom serifs)
+            k = (t - 0.30) / 0.48
+            r = int(208 - 48 * k)
+            g = int(204 - 50 * k)
+            b = int(200 - 52 * k)
         else:
-            # Subtle warm torchlight reflection kissing the forged lower lip
-            k = (t - 0.84) / 0.16
-            r = int(40 + 58 * k)
-            g = int(43 + 30 * k)
-            b = int(50 + 10 * k)
-        pygame.draw.line(metal, (r, g, b, 255), (0, y), (gw - 1, y))
+            # Subtle warm dungeon torchlight kissing the forged lower chamfer
+            k = (t - 0.78) / 0.22
+            r = int(160 + 54 * k)
+            g = int(154 + 22 * k)
+            b = int(148 - 10 * k)
+        pygame.draw.line(shade, (r, g, b, 255), (0, y), (gw - 1, y))
+    iron.blit(shade, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
 
-    # Deterministic hammered/pitted forged iron weathering
+    # 3. Hand-forged wrought-iron grain: fine vertical/diagonal slag seams & subtle rust patina (ZERO dots!)
     rng = random.Random(1381991)
-    # Horizontal brushed forge striations
-    for _ in range(max(24, gh // 2)):
-        sy = rng.randint(0, gh - 1)
-        sx0 = rng.randint(0, max(0, gw - 20))
-        slen = rng.randint(14, min(gw, 88))
-        if rng.random() < 0.55:
-            pygame.draw.line(metal, (24, 26, 32, 90), (sx0, sy), (min(gw - 1, sx0 + slen), sy), 1)
-        else:
-            pygame.draw.line(metal, (198, 208, 222, 68), (sx0, sy), (min(gw - 1, sx0 + slen), sy), 1)
-
-    # Hammered dimples, slag pits, & subtle rust/burnished steel nicks
-    pit_count = max(140, (gw * gh) // 130)
-    for _ in range(pit_count):
-        px = rng.randint(0, gw - 1)
-        py = rng.randint(0, gh - 1)
-        rad = rng.randint(1, 3)
+    tex = pygame.Surface((gw, gh), pygame.SRCALPHA)
+    # Fine wrought-iron directional fiber grain (steep diagonal & vertical forge-drawn streaks)
+    for _ in range(max(70, gw // 6)):
+        x0 = rng.randint(0, gw - 1)
+        y0 = rng.randint(0, gh - 1)
+        dy = rng.randint(10, max(18, gh // 2))
+        dx = rng.randint(-6, 6)
         roll = rng.random()
-        if roll < 0.52:
-            # Dark hammered pit
-            pygame.draw.circle(metal, (16, 18, 22, 135), (px, py), rad)
-            if px + 1 < gw and py + 1 < gh:
-                metal.set_at((px + 1, py + 1), (156, 166, 180, 125))
-        elif roll < 0.82:
-            # Bright specular steel nick
-            pygame.draw.circle(metal, (226, 234, 246, 110), (px, py), max(1, rad - 1))
+        if roll < 0.56:
+            # Dark drawn-iron slag seam
+            pygame.draw.line(tex, (12, 13, 16, rng.randint(45, 95)), (x0, y0), (x0 + dx, y0 + dy), 1)
+        elif roll < 0.86:
+            # Muted hand-burnished steel grain
+            pygame.draw.line(tex, (176, 178, 184, rng.randint(24, 54)), (x0, y0), (x0 + dx, y0 + dy), 1)
         else:
-            # Faint weathered rust/soot fleck
-            pygame.draw.circle(metal, (94, 52, 34, 88), (px, py), rad)
+            # Subtle ancient oxidized iron-rust vein tucked into the wrought metal
+            pygame.draw.line(tex, (96, 44, 24, rng.randint(36, 72)), (x0, y0), (x0 + dx, y0 + dy), 1)
 
-    # Clip the textured metal strictly inside the exact glyph alpha mask
-    metal.blit(mask_surf, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-    out.blit(metal, (pad_l, pad_t))
+    # Broad angular hammer-flat facets (crisp short diagonal creases, never circular dots)
+    for _ in range(max(26, gw // 22)):
+        fx = rng.randint(0, gw - 1)
+        fy = rng.randint(0, gh - 1)
+        fw = rng.randint(8, 22)
+        fh = rng.randint(4, 12)
+        poly = [(fx, fy), (fx + fw, fy - fh // 2), (fx + fw - 3, fy + fh), (fx - 2, fy + fh // 2)]
+        if rng.random() < 0.55:
+            pygame.draw.polygon(tex, (14, 15, 19, 44), poly)
+        else:
+            pygame.draw.polygon(tex, (162, 164, 170, 26), poly)
 
-    # 4. Crisp upper specular ridge gleam along top edge of each letter
-    ridge = mask_surf.copy()
-    ridge_grad = pygame.Surface((gw, gh), pygame.SRCALPHA)
-    for y in range(min(gh, max(6, gh // 5))):
-        a = int(round(135 * (1.0 - y / max(1, gh // 5))))
-        pygame.draw.line(ridge_grad, (240, 246, 255, a), (0, y), (gw - 1, y))
-    ridge.blit(ridge_grad, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-    out.blit(ridge, (pad_l, pad_t))
+    # Fine oxidized iron-rust patina kissing the lower crevices
+    patina = pygame.Surface((gw, gh), pygame.SRCALPHA)
+    y_start = int(gh * 0.62)
+    for y in range(y_start, gh):
+        k = max(0.0, (y - y_start) / max(1.0, gh - y_start))
+        a = max(0, min(255, int(round(42 * k))))
+        pygame.draw.line(patina, (118, 52, 22, a), (0, y), (gw - 1, y))
+    tex.blit(patina, (0, 0))
+
+    iron.blit(tex, (0, 0))
+    # Clip strictly to the crisp Gothic glyph mask
+    iron.blit(mask_surf, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    out.blit(iron, (pad_l, pad_t))
+
+    # 4. Directional upper-left forged steel edge-glint & subtle lower-right warm torch rim
+    top_edge = mask_surf.copy()
+    cut_down = pygame.Surface((gw, gh), pygame.SRCALPHA)
+    cut_down.blit(mask_surf, (1, 2))
+    # Highlight ONLY the crisp upper-left 1-2px chamfer edge of every letter stroke
+    top_edge.blit(cut_down, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
+    top_edge.fill((214, 212, 206, 175), special_flags=pygame.BLEND_RGBA_MULT)
+    out.blit(top_edge, (pad_l, pad_t))
+
+    bot_edge = mask_surf.copy()
+    cut_up = pygame.Surface((gw, gh), pygame.SRCALPHA)
+    cut_up.blit(mask_surf, (-1, -2))
+    bot_edge.blit(cut_up, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
+    bot_edge.fill((188, 102, 42, 115), special_flags=pygame.BLEND_RGBA_MULT)
+    out.blit(bot_edge, (pad_l, pad_t))
 
     return out
 

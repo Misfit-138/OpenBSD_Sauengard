@@ -458,6 +458,9 @@ class SauengardApp:
             self.modals.cutscene_id_active = ""
             self.modals.cutscene_scroll = 0
             self.modals.cutscene_reached_bottom = False
+            self.modals.cutscene_crawl_active = False
+            self.modals.cutscene_crawl_px = 0.0
+            self.modals.cutscene_crawl_max_px = 0.0
         # Crawl new Chronicle lines smoothly upward into view ONLY when new log entries actually arrive!
         if any(isinstance(ev, LogEvent) for ev in res.events):
             self.hud.notify_log_activity()
@@ -467,6 +470,9 @@ class SauengardApp:
         if self.splash_active and self.engine.mode == GameMode.TITLE:
             self.splash.update(dt)
             return
+
+        if self.engine.mode == GameMode.CUTSCENE:
+            self.modals.update_cutscene_crawl(dt)
 
         if self._wall_bump_sfx_cd > 0.0:
             self._wall_bump_sfx_cd = max(0.0, self._wall_bump_sfx_cd - dt)
@@ -1075,6 +1081,9 @@ class SauengardApp:
 
     def _scroll_cutscene(self, delta_lines: int) -> None:
         """Scroll active cutscene cleanly within [0, max_scroll] and unlock Continue at bottom."""
+        if self.modals.cutscene_id_active == "introduction":
+            self.modals.interrupt_cutscene_crawl(delta_lines)
+            return
         new_scroll = max(0, min(self.modals.cutscene_max_scroll, self.modals.cutscene_scroll + delta_lines))
         self.modals.cutscene_scroll = new_scroll
         if new_scroll >= self.modals.cutscene_max_scroll:
@@ -1276,6 +1285,11 @@ class SauengardApp:
         elif action_id == "cutscene_scroll_down":
             page_step = max(4, self.modals.cutscene_page_lines - 2)
             self._scroll_cutscene(page_step)
+        elif action_id == "toggle_cutscene_crawl":
+            self.modals.toggle_cutscene_crawl()
+        elif action_id == "skip_cutscene":
+            self.audio.stop_voice()
+            self._consume_result(self.engine.dismiss_cutscene())
         elif action_id == "dismiss_cutscene":
             # Guard against cutting off unread lore: only dismiss once user has scrolled to the bottom
             if not self.modals.cutscene_reached_bottom:
@@ -1487,7 +1501,13 @@ class SauengardApp:
 
         if self.engine.mode == GameMode.CUTSCENE:
             page_step = max(4, self.modals.cutscene_page_lines - 2)
-            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+            is_intro = (
+                self.engine.current_cutscene is not None
+                and self.engine.current_cutscene.cutscene_id == "introduction"
+            )
+            if is_intro and ev.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self._dispatch_button("skip_cutscene")
+            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 # Enter/Space advances one screen when unread text remains, and dismisses once at bottom
                 if not self.modals.cutscene_reached_bottom:
                     self._scroll_cutscene(page_step)
@@ -1502,9 +1522,18 @@ class SauengardApp:
             elif ev.key == pygame.K_PAGEDOWN:
                 self._scroll_cutscene(page_step)
             elif ev.key == pygame.K_HOME:
-                self.modals.cutscene_scroll = 0
+                if is_intro:
+                    self.modals.cutscene_crawl_active = False
+                    self.modals.cutscene_crawl_px = 0.0
+                else:
+                    self.modals.cutscene_scroll = 0
             elif ev.key == pygame.K_END:
-                self._scroll_cutscene(self.modals.cutscene_max_scroll)
+                if is_intro:
+                    self.modals.cutscene_crawl_active = False
+                    self.modals.cutscene_crawl_px = self.modals.cutscene_crawl_max_px
+                    self.modals.cutscene_reached_bottom = True
+                else:
+                    self._scroll_cutscene(self.modals.cutscene_max_scroll)
             return
 
         if self.modals.grimoire_open:

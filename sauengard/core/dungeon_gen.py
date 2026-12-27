@@ -95,6 +95,7 @@ class DungeonFloor:
     is_pit: bool = False
     pit_in_main_grid: bool = False
     handcrafted: bool = False
+    pit_archetype: str = ""
 
     @property
     def floor_key(self) -> str:
@@ -116,6 +117,93 @@ class DungeonFloor:
             if room.contains(x, y):
                 return room
         return None
+
+
+# ---------------------------------------------------------------------------
+# High-Risk / High-Reward Pit Archetypes (4 distinct subterranean sub-biomes)
+# ---------------------------------------------------------------------------
+
+PIT_ARCHETYPE_ORDER: tuple[str, ...] = (
+    "sunken_ossuary",
+    "collapsed_vault",
+    "wyrdness_sinkhole",
+    "predators_lair",
+)
+
+PIT_ARCHETYPES: dict[str, dict[str, Any]] = {
+    "sunken_ossuary": {
+        "name": "The Sunken Ossuary",
+        "rim_clue": (
+            "Cold grave-drafts and the dry rattle of shifting femurs rise from the yawning crypt shaft below. "
+            "Ancient funerary relics glint deep within the bone-choked dark."
+        ),
+        "corridor_phrase": "Rib-lined earthen tunnels and collapsed burial alcoves choke the stale gloom.",
+        "atrium_phrase": "You stand in a sunken ossuary chamber piled with yellowed femurs and shattered burial urns.",
+        "accent_rgb": (148, 178, 172),
+        "affinity": {
+            "Skeleton", "Zombie", "Ghoul", "Specter", "Shadow",
+            "ZombieOgre", "Mummy", "Wraith", "Necrophagist",
+            "MorbidDefender", "MorbidKnight", "MorbidBehemoth",
+            "CorpseGrinder", "Apocryphage", "MorbidTroll", "MorbidVastator",
+        },
+    },
+    "collapsed_vault": {
+        "name": "The Collapsed Vault",
+        "rim_clue": (
+            "The metallic tang of old dwarven iron, damp soot, and scattered bullion drifts up from a fractured "
+            "treasury ceiling below. Heavy footsteps echo between ruined strongrooms."
+        ),
+        "corridor_phrase": "Shattered vault arches, buckled iron strongdoors, and splintered masonry crowd the dark.",
+        "atrium_phrase": "You stand inside a collapsed underground vault where cracked stone pillars guard ruined strongrooms.",
+        "accent_rgb": (212, 168, 88),
+        "affinity": {
+            "Goblin", "Orc", "Bugbear", "Gargoyle", "HobgoblinCaptain", "BugbearCaptain",
+            "DarkDwarf", "Minotaur", "HobgoblinWarlord", "BoltThrower",
+            "DarkDwarfVeteran", "BoltThrowerCaptain", "DarkDwarfWarlord",
+            "BoltThrowerChampion", "DiamondKingInitiate", "DiamondKingPatrician",
+        },
+    },
+    "wyrdness_sinkhole": {
+        "name": "The Wyrdness Sinkhole",
+        "rim_clue": (
+            "Sharp ozone crackles upward from the chasm; violet-grey mist curls around the broken flagstones "
+            "like living smoke, whispering of unstable Quantum relics buried below."
+        ),
+        "corridor_phrase": "Jagged obsidian fissures pulse with unstable Quantum Wyrdness, bending sound and torchlight.",
+        "atrium_phrase": "You stand in a crackling Wyrdness cavern where fractured violet veins glow through slick black rock.",
+        "accent_rgb": (182, 128, 232),
+        "affinity": {
+            "Cultist", "Shadow", "DarkElfUnderling", "CultFanatic", "Doppelganger", "Harpy",
+            "DarkElfManipulator", "Assassin", "ChaosMonster", "TorinManipulator",
+            "AbsconditusManipulator", "AltiorManipulator", "BerserkDoppelganger",
+            "Mentor", "QuantumMaster",
+        },
+    },
+    "predators_lair": {
+        "name": "The Predator's Lair",
+        "rim_clue": (
+            "A copper reek of fresh blood, crushed armor, and low guttural breathing rumbles up from the jagged "
+            "sinkhole. Spoils of fallen delvers litter the feeding cavern below."
+        ),
+        "corridor_phrase": "Gnawed bones, torn cloaks, and deep claw-gouges scar the slick walls of this subterranean den.",
+        "atrium_phrase": "You stand in a blood-slicked lair strewn with battered shields and the picked-clean remains of delvers.",
+        "accent_rgb": (218, 92, 86),
+        "affinity": {
+            "Gnoll", "Kobold", "WingedKobold", "Troglodyte", "HalfOgre",
+            "WhiteDragonWyrmling", "GreenDragonWyrmling", "Ogre", "Troll",
+            "HillGiant", "Cyclops", "Wyvern", "Reptoranicus", "FrostGiant",
+            "YoungBlackDragon", "YoungGreenDragon", "FireGiant", "Widow",
+            "YoungBlueDragon", "YoungRedDragon", "Leviathan", "Gojira",
+            "QueenWasp", "SheStalker", "AdultBlackDragon", "AdultGreenDragon",
+        },
+    },
+}
+
+
+def pit_archetype_for_floor(level: int, world_seed: int) -> str:
+    """Deterministically select one of the 4 Pit Archetypes for `(world_seed, level)`."""
+    arch_rng = DiceRoller(seed=(world_seed * 131 + level * 29 + 7))
+    return str(arch_rng.choice(PIT_ARCHETYPE_ORDER))
 
 
 # ---------------------------------------------------------------------------
@@ -164,7 +252,7 @@ def build_floor(
     rng = DiceRoller(seed=(world_seed * 7919 + level * 104729 + salt))
 
     if in_pit:
-        return _generate_pit_floor(data, level, rng, cleared)
+        return _generate_pit_floor(data, level, rng, cleared, world_seed=world_seed)
     return _generate_procedural_floor(data, level, rng, cleared)
 
 
@@ -251,6 +339,38 @@ def _pick_guardian_monster_id(data: GameData, level: int, rng: DiceRoller) -> st
     tier = rng.randint(low, center)
     pool = table.get(str(tier)) or table["1"]
     return str(rng.choice(pool))
+
+
+def _pick_pit_monster_id(
+    data: GameData,
+    level: int,
+    archetype: str,
+    rng: DiceRoller,
+    *,
+    apex: bool = False,
+) -> str:
+    """Pick a tougher (+1 depth band), archetype-themed monster for a high-risk pit."""
+    table = data.monsters_data["challenge_table"]
+    acfg = PIT_ARCHETYPES.get(archetype, {})
+    affinity: set[str] = set(acfg.get("affinity", set()))
+
+    if apex:
+        tiers = [min(20, max(1, level + 1)), max(1, min(20, level))]
+    else:
+        hi = min(20, max(1, level + 1))
+        lo = max(1, min(20, level))
+        tiers = [hi, lo] if rng.chance(0.55) else [lo, hi]
+
+    candidates: list[str] = []
+    for t in tiers:
+        candidates.extend(table.get(str(t)) or [])
+    if not candidates:
+        candidates = list(table["1"])
+
+    themed = [m for m in candidates if m in affinity]
+    if themed and (apex or rng.chance(0.75)):
+        return str(rng.choice(themed))
+    return str(rng.choice(candidates))
 
 
 def _generate_procedural_floor(
@@ -409,8 +529,10 @@ def _generate_procedural_floor(
     # Structural dungeon backbone (always present on their depth tiers)
     backbone_slots: list[tuple[str, str]] = [
         ("treasure_chest", "."),
-        ("pit", "P"),
     ]
+    if level <= 19 and rng.chance(0.25):
+        # Pits are now rare (25% of floors) — finding a yawning chasm is a high-risk/high-reward event!
+        backbone_slots.append(("pit", "P"))
     if level >= 2:
         backbone_slots.append(("quantum_treasure_chest", "."))
     if level >= 3:
@@ -633,9 +755,12 @@ def _generate_pit_floor(
     level: int,
     rng: DiceRoller,
     cleared: set[int],
+    *,
+    world_seed: int = 0,
 ) -> DungeonFloor:
-    """Generate a sprawling, eerie putrid pit cavern that grows deeper & wider per dungeon level."""
-    _, pit_cfg = data.biome_for_floor(level, in_pit=True)
+    """Generate a high-risk / high-reward themed pit cavern (one of 4 Pit Archetypes)."""
+    archetype = pit_archetype_for_floor(level, world_seed)
+    acfg = PIT_ARCHETYPES[archetype]
     w, h = procedural_grid_size(level, in_pit=True)
     grid = [["*" for _ in range(w)] for _ in range(h)]
 
@@ -701,50 +826,111 @@ def _generate_pit_floor(
     elevator_pos = elev_rm.center
 
     free_pit = [r for r in rooms if r not in (start_rm, elev_rm)]
-    rng.shuffle(free_pit)
-    chest_rm = free_pit.pop() if free_pit else start_rm
-    chest_rm.stock_type = "special"
-    chest_pos = chest_rm.center
 
+    # Dedicated Hoard Chamber: deep inside the pit, anchored by a Quantum Treasure Chest + Elite Pit Apex Warden!
+    if free_pit:
+        hoard_rm = max(free_pit, key=lambda r: abs(r.center[0] - pit_landing[0]) + abs(r.center[1] - pit_landing[1]))
+        free_pit.remove(hoard_rm)
+    else:
+        hoard_rm = start_rm
+    hoard_rm.stock_type = "special"
+    hoard_pos = hoard_rm.center
+
+    landmarks: dict[str, tuple[int, int]] = {
+        "pit_landing": pit_landing,
+        "elevator": elevator_pos,
+        "quantum_treasure_chest": hoard_pos,
+    }
     grid[pit_landing[1]][pit_landing[0]] = "L"
     grid[elevator_pos[1]][elevator_pos[0]] = "^"
 
+    # Archetype-tailored high-reward caches & curiosities (each in its own chamber)
+    rng.shuffle(free_pit)
+    if archetype == "sunken_ossuary":
+        pit_specials = ["fallen_adventurer", "treasure_chest"]
+        if level >= 2:
+            pit_specials.append("altar")
+    elif archetype == "collapsed_vault":
+        pit_specials = ["iron_safe", "treasure_chest"]
+        pit_specials.append("runic_forge" if level >= 5 else "fallen_adventurer")
+    elif archetype == "wyrdness_sinkhole":
+        pit_specials = ["quantum_cube", "grey_misty_cube"]
+        if level >= 5 and rng.chance(0.45):
+            pit_specials.append("black_mirror")
+        else:
+            pit_specials.append("scrying_obelisk")
+        pit_specials.append("treasure_chest")
+    else:  # predators_lair
+        pit_specials = ["treasure_chest", "fallen_adventurer"]
+        if level >= 2:
+            pit_specials.append("iron_safe" if rng.chance(0.5) else "wishing_well")
+
+    for skey in pit_specials:
+        if len(free_pit) <= 1:
+            break
+        srm = free_pit.pop()
+        srm.stock_type = "special"
+        landmarks[skey] = srm.center
+
     guardians: dict[tuple[int, int], dict[str, Any]] = {}
+
+    # Station the Elite Pit Apex Warden guarding the Hoard Chamber (distinct walkable tile in hoard_rm)
+    if hoard_rm is not start_rm and hoard_rm.room_id not in cleared:
+        warden_tile: tuple[int, int] | None = None
+        for wy in range(hoard_rm.y, hoard_rm.y + hoard_rm.h):
+            for wx in range(hoard_rm.x, hoard_rm.x + hoard_rm.w):
+                if (wx, wy) != hoard_pos and grid[wy][wx] != "*" and (wx, wy) not in landmarks.values():
+                    warden_tile = (wx, wy)
+                    break
+            if warden_tile is not None:
+                break
+        if warden_tile is not None:
+            hoard_rm.has_guardian = True
+            hoard_rm.guardian_pos = warden_tile
+            hoard_rm.guardian_kind = "elite"
+            guardians[warden_tile] = {
+                "room_id": hoard_rm.room_id,
+                "kind": "elite",
+                "monster_id": _pick_pit_monster_id(data, level, archetype, rng, apex=True),
+                "bonus_chest": True,
+                "pit_warden": True,
+            }
+
+    # Stock remaining pit rooms with denser, tougher (+1 depth band) archetype-biased guardians
     for rm in free_pit:
         if rm.room_id in cleared:
             rm.stock_type = "empty"
             continue
-        if rng.randint(1, 6) <= 3 or len(guardians) < 2:
+        if rng.randint(1, 6) <= 4 or len(guardians) < 3:
             gx, gy = rm.center
+            is_elite = rng.chance(0.25)
             rm.stock_type = "monster"
             rm.has_guardian = True
             rm.guardian_pos = (gx, gy)
+            rm.guardian_kind = "elite" if is_elite else "regular"
             guardians[(gx, gy)] = {
                 "room_id": rm.room_id,
-                "kind": "regular",
-                "monster_id": _pick_guardian_monster_id(data, level, rng),
-                "bonus_chest": rng.chance(0.5),
+                "kind": "elite" if is_elite else "regular",
+                "monster_id": _pick_pit_monster_id(data, level, archetype, rng, apex=is_elite),
+                "bonus_chest": rng.chance(0.60),
             }
 
     return DungeonFloor(
         level=level,
         biome_id="pit",
-        name=f"The Putrid Pit (Below Level {level})",
-        casual_name="the pit",
-        intro=pit_cfg["corridor_phrase"],
+        name=f"{acfg['name']} (Pit Below Depth {level})",
+        casual_name=acfg["name"].lower(),
+        intro=acfg["corridor_phrase"],
         width=w,
         height=h,
         grid=grid,
-        landmarks={
-            "pit_landing": pit_landing,
-            "elevator": elevator_pos,
-            "treasure_chest": chest_pos,
-        },
+        landmarks=landmarks,
         rooms=rooms,
         guardians=guardians,
         is_pit=True,
         pit_in_main_grid=False,
         handcrafted=False,
+        pit_archetype=archetype,
     )
 
 
@@ -987,6 +1173,7 @@ def verify_connectivity(floor: DungeonFloor, start: tuple[int, int], target: tup
 def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> str:
     """Generate a concise grimdark room/corridor description for (x, y)."""
     _, biome_cfg = data.biome_for_floor(floor.level, in_pit=floor.is_pit)
+    pit_acfg = PIT_ARCHETYPES.get(floor.pit_archetype) if floor.is_pit else None
     exits = [
         name for name, dx, dy in (("North", 0, -1), ("South", 0, 1), ("East", 1, 0), ("West", -1, 0))
         if floor.is_walkable(x + dx, y + dy)
@@ -995,11 +1182,11 @@ def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> st
     if wall_count == 3:
         shape = "You stand at a dead end."
     elif wall_count == 2:
-        shape = biome_cfg["corridor_phrase"]
+        shape = pit_acfg["corridor_phrase"] if pit_acfg else biome_cfg["corridor_phrase"]
     elif wall_count == 1:
         shape = "You are in a shadowed chamber."
     else:
-        shape = biome_cfg["large_atrium_phrase"]
+        shape = pit_acfg["atrium_phrase"] if pit_acfg else biome_cfg["large_atrium_phrase"]
 
     exit_text = ", ".join(exits) if exits else "none"
     extras: list[str] = []

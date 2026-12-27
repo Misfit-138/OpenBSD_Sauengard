@@ -36,21 +36,24 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert app.assets.get_artwork("portrait.sikira", 300, 400) is not None
         app.render_frame()
 
-        # 2. Start new game -> Introduction cutscene ("The Fall of Tinbar") plays foreboding sad_cello!
+        # 2. Start new game -> Introduction cutscene ("The Fall of Tinbar") plays foreboding sad_cello & auto-crawls!
         app.modals.name_input = "Kael"
         app._dispatch_button("start_default")
         assert engine.mode == GameMode.CUTSCENE
         assert app.audio._current_music_id == "sad_cello", "Fall of Tinbar must play foreboding sad_cello music!"
         app.render_frame()
-        # Multi-page cutscenes lock Continue until scrolled to bottom; Space/Scroll Down advances cleanly
-        if app.modals.cutscene_max_scroll > 0:
-            assert app.modals.cutscene_reached_bottom is False
-            cont = next(b for b in app.modals.buttons if b.action_id == "dismiss_cutscene")
-            assert cont.enabled is False, "Continue button must stay greyed out until scrolled to bottom!"
-            while not app.modals.cutscene_reached_bottom:
-                app._dispatch_button("cutscene_scroll_down")
-                app.render_frame()
-        app._dispatch_button("dismiss_cutscene")
+        assert app.modals.cutscene_crawl_active is True
+        px0 = app.modals.cutscene_crawl_px
+        app.update(0.1)
+        app.update(0.1)
+        assert app.modals.cutscene_crawl_px > px0, "Fall of Tinbar must auto-scroll upward from the bottom!"
+        # Mouse wheel interrupts auto-crawl into smooth manual scrolling
+        app.handle_event(pygame.event.Event(pygame.MOUSEWHEEL, x=0, y=-1))
+        assert app.modals.cutscene_crawl_active is False
+        app.render_frame()
+        skip_btn = next(b for b in app.modals.buttons if b.action_id == "skip_cutscene")
+        assert skip_btn.enabled is True, "Skip Intro button must always be available!"
+        app._dispatch_button("skip_cutscene")
         assert engine.mode == GameMode.TOWN
         assert app.audio._current_music_id == "town"
         app.render_frame()

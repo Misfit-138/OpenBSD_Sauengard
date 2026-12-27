@@ -112,6 +112,45 @@ class ModalRenderer:
         self.cutscene_max_scroll: int = 0
         self.cutscene_page_lines: int = 12
         self.cutscene_reached_bottom: bool = False
+        self.cutscene_crawl_active: bool = False
+        self.cutscene_crawl_px: float = 0.0
+        self.cutscene_crawl_max_px: float = 0.0
+        self.cutscene_crawl_speed: float = 34.0
+        self.cutscene_crawl_line_h: int = 27
+
+    def update_cutscene_crawl(self, dt: float) -> None:
+        """Advance smooth bottom-up crawl automatically during 'The Fall of Tinbar' intro."""
+        if self.cutscene_id_active != "introduction" or not self.cutscene_crawl_active:
+            return
+        step = max(0.0, min(0.1, float(dt)))
+        self.cutscene_crawl_px += self.cutscene_crawl_speed * step
+        if self.cutscene_crawl_max_px > 0.0 and self.cutscene_crawl_px >= self.cutscene_crawl_max_px:
+            self.cutscene_crawl_px = self.cutscene_crawl_max_px
+            self.cutscene_crawl_active = False
+            self.cutscene_reached_bottom = True
+
+    def interrupt_cutscene_crawl(self, delta_lines: int) -> None:
+        """Hand smooth manual scroll control to the player on mouse-wheel or key input."""
+        self.cutscene_crawl_active = False
+        if self.cutscene_crawl_max_px <= 0.0:
+            return
+        self.cutscene_crawl_px = max(
+            0.0,
+            min(self.cutscene_crawl_max_px, self.cutscene_crawl_px + delta_lines * self.cutscene_crawl_line_h),
+        )
+        if self.cutscene_crawl_px >= self.cutscene_crawl_max_px - 6.0:
+            self.cutscene_reached_bottom = True
+
+    def toggle_cutscene_crawl(self) -> None:
+        """Pause or resume the auto-scrolling Fall of Tinbar crawl."""
+        if self.cutscene_id_active != "introduction":
+            return
+        if self.cutscene_crawl_active:
+            self.cutscene_crawl_active = False
+        else:
+            if self.cutscene_crawl_max_px > 0.0 and self.cutscene_crawl_px >= self.cutscene_crawl_max_px - 2.0:
+                self.cutscene_crawl_px = 0.0
+            self.cutscene_crawl_active = True
 
     def button_at(self, pos: tuple[int, int]) -> UIButton | None:
         for btn in self.buttons:
@@ -1044,10 +1083,14 @@ class ModalRenderer:
             scrim.fill((8, 6, 11, 118))
             surface.blit(scrim, (0, 0))
 
+        is_intro_crawl = (cutscene.cutscene_id == "introduction")
         if cutscene.cutscene_id != self.cutscene_id_active:
             self.cutscene_id_active = cutscene.cutscene_id
             self.cutscene_scroll = 0
             self.cutscene_reached_bottom = False
+            self.cutscene_crawl_active = is_intro_crawl
+            self.cutscene_crawl_px = 0.0
+            self.cutscene_crawl_max_px = 0.0
 
         box = pygame.Rect(46, 40, w - 92, h - 80)
         draw_ornate_medieval_frame(
@@ -1091,10 +1134,87 @@ class ModalRenderer:
 
         lines = wrap_text(body_text, self.fonts.lore, text_w - 14)
         line_h = 27
+        self.cutscene_crawl_line_h = line_h
         max_lines = max(1, (content_h - 14) // line_h)
         max_scroll = max(0, len(lines) - max_lines)
         self.cutscene_max_scroll = max_scroll
         self.cutscene_page_lines = max_lines
+
+        if is_intro_crawl:
+            # Smooth bottom-up cinematic crawl for "The Fall of Tinbar" (interruptible by mouse wheel or skip!)
+            clip_rect = pygame.Rect(pane.x + 6, pane.y + 8, pane.width - 20, pane.height - 16)
+            total_text_h = len(lines) * line_h
+            max_crawl_px = float(max(clip_rect.height, total_text_h + 24))
+            self.cutscene_crawl_max_px = max_crawl_px
+            self.cutscene_crawl_px = max(0.0, min(max_crawl_px, self.cutscene_crawl_px))
+            if self.cutscene_crawl_px >= max_crawl_px - 4.0:
+                self.cutscene_reached_bottom = True
+                self.cutscene_crawl_active = False
+
+            prev_clip = surface.get_clip()
+            surface.set_clip(clip_rect)
+            base_y = clip_rect.bottom - int(round(self.cutscene_crawl_px))
+            for idx, ln in enumerate(lines):
+                ly = base_y + idx * line_h
+                if ly + line_h < clip_rect.top or ly > clip_rect.bottom:
+                    continue
+                surface.blit(self.fonts.lore.render(ln, True, TEXT_BONE), (text_x + 2, ly))
+
+            # Soft top & bottom dark shadow feathers so crawling lines emerge & fade organically
+            fade_h = 26
+            top_fade = pygame.Surface((clip_rect.width, fade_h), pygame.SRCALPHA)
+            bot_fade = pygame.Surface((clip_rect.width, fade_h), pygame.SRCALPHA)
+            for fy in range(fade_h):
+                a_top = int(round(235 * (1.0 - fy / max(1, fade_h - 1))))
+                a_bot = int(round(235 * (fy / max(1, fade_h - 1))))
+                pygame.draw.line(top_fade, (*PANEL_INNER, a_top), (0, fy), (clip_rect.width - 1, fy))
+                pygame.draw.line(bot_fade, (*PANEL_INNER, a_bot), (0, fy), (clip_rect.width - 1, fy))
+            surface.blit(top_fade, (clip_rect.x, clip_rect.top))
+            surface.blit(bot_fade, (clip_rect.x, clip_rect.bottom - fade_h))
+            surface.set_clip(prev_clip)
+
+            # Vertical progress track
+            track = pygame.Rect(pane.right - 10, pane.y + 10, 4, pane.height - 20)
+            pygame.draw.rect(surface, (28, 25, 34), track, border_radius=2)
+            frac = self.cutscene_crawl_px / max(1.0, max_crawl_px)
+            thumb_h = max(28, int(track.height * min(1.0, clip_rect.height / max(1.0, float(total_text_h)))))
+            thumb_y = track.y + int((track.height - thumb_h) * frac)
+            pygame.draw.rect(surface, BORDER_GOLD, (track.x, thumb_y, track.width, thumb_h), border_radius=2)
+
+            if self.cutscene_reached_bottom:
+                hint_txt = "Chronicle complete — click Continue or press Enter"
+                hint_col = EMERALD_OK
+            elif self.cutscene_crawl_active:
+                hint_txt = "Auto-crawling — Mouse Wheel to scroll, Esc/Enter to Skip"
+                hint_col = TEXT_GOLD
+            else:
+                hint_txt = "Manual scroll — Mouse Wheel / Arrows, Esc/Enter to Skip"
+                hint_col = TEXT_GOLD
+            sh_surf = self.fonts.small_bold.render(hint_txt, True, hint_col)
+            surface.blit(sh_surf, (box.right - sh_surf.get_width() - 30, box.bottom - 44))
+
+            toggle_lbl = "Pause Crawl" if self.cutscene_crawl_active else "Resume Crawl"
+            toggle_btn = UIButton(
+                pygame.Rect(box.centerx - 242, box.bottom - 54, 224, 40),
+                "toggle_cutscene_crawl",
+                toggle_lbl,
+                enabled=True,
+                accent=BORDER_IRON,
+            )
+            skip_lbl = "Continue" if self.cutscene_reached_bottom else "Skip Intro"
+            skip_btn = UIButton(
+                pygame.Rect(box.centerx + 18, box.bottom - 54, 224, 40),
+                "skip_cutscene",
+                skip_lbl,
+                enabled=True,
+                hotkey="Esc",
+                accent=BORDER_GOLD,
+            )
+            self.buttons.extend([toggle_btn, skip_btn])
+            draw_button(surface, toggle_btn, self.fonts, mouse_pos)
+            draw_button(surface, skip_btn, self.fonts, mouse_pos)
+            return
+
         self.cutscene_scroll = max(0, min(max_scroll, self.cutscene_scroll))
         if max_scroll == 0 or self.cutscene_scroll >= max_scroll:
             self.cutscene_reached_bottom = True

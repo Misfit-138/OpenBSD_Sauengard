@@ -31,12 +31,14 @@ from sauengard.core.data_loader import GameData, load_game_data
 from sauengard.core.dice import DiceRoller
 from sauengard.core.dungeon_gen import (
     ALL_DIRS,
+    PIT_ARCHETYPES,
     DungeonFloor,
     build_floor,
     can_step_diagonal,
     compute_fov,
     describe_location,
     find_path_8way,
+    pit_archetype_for_floor,
 )
 from sauengard.core.encounter_text import EncounterDescriptionGenerator
 from sauengard.core.events import (
@@ -422,14 +424,15 @@ class GameEngine:
         }
         skip_landmarks = {"teleporter", "teleporter_landing", "elevator_landing", "pit_landing", "deaf_one_portal_gate"}
 
+        pit_pfx = "pit " if floor.is_pit else ""
         for lkey, (lx, ly) in floor.landmarks.items():
             if lkey in skip_landmarks or (lx, ly) not in visible:
                 continue
-            if lkey == "treasure_chest" and f"level {floor.level} {'pit ' if floor.is_pit else ''}treasure chest" in discovered:
+            if lkey == "treasure_chest" and f"level {floor.level} {pit_pfx}treasure chest" in discovered:
                 continue
-            if lkey == "quantum_treasure_chest" and f"level {floor.level} quantum treasure chest" in discovered:
+            if lkey == "quantum_treasure_chest" and f"level {floor.level} {pit_pfx}quantum treasure chest" in discovered:
                 continue
-            if lkey == "altar" and f"level {floor.level} altar" in discovered:
+            if lkey == "altar" and f"level {floor.level} {pit_pfx}altar" in discovered:
                 continue
             if lkey in (
                 "quantum_cube",
@@ -440,7 +443,7 @@ class GameEngine:
                 "wishing_well",
                 "black_mirror",
                 "runic_forge",
-            ) and f"level {floor.level} {lkey.replace('_', ' ')}" in discovered:
+            ) and f"level {floor.level} {pit_pfx}{lkey.replace('_', ' ')}" in discovered:
                 continue
             if lkey in story_tag_map:
                 if story_tag_map[lkey] not in discovered:
@@ -1856,6 +1859,7 @@ class GameEngine:
             return events, False
 
         triggered = False
+        pit_pfx = "pit " if floor.is_pit else ""
         for key in hit:
             if key == "deaf_one_portal_gate":
                 required = self.data.lore_data["story_milestones"]["forced_portal_floors"].get(str(floor.level))
@@ -1874,19 +1878,19 @@ class GameEngine:
                     return events, True
 
             elif key == "treasure_chest":
-                tag = f"level {floor.level} {'pit ' if floor.is_pit else ''}treasure chest"
+                tag = f"level {floor.level} {pit_pfx}treasure chest"
                 if tag not in p.discovered_interactives:
                     self._prompt_regular_chest(tag, floor.level, is_pit=floor.is_pit)
                     triggered = True
 
             elif key == "quantum_treasure_chest":
-                tag = f"level {floor.level} quantum treasure chest"
+                tag = f"level {floor.level} {pit_pfx}quantum treasure chest"
                 if tag not in p.discovered_interactives:
                     self._prompt_quantum_chest(tag)
                     triggered = True
 
             elif key == "altar":
-                tag = f"level {floor.level} altar"
+                tag = f"level {floor.level} {pit_pfx}altar"
                 if tag not in p.discovered_interactives:
                     self._prompt_altar(tag)
                     triggered = True
@@ -1918,7 +1922,7 @@ class GameEngine:
                     triggered = True
 
             elif key == "quantum_cube":
-                cube_tag = f"level {floor.level} quantum cube"
+                cube_tag = f"level {floor.level} {pit_pfx}quantum cube"
                 if cube_tag not in p.discovered_interactives:
                     if not reinteract:
                         events.append(AudioEvent("sfx", "cube_chime", loop=False))
@@ -1926,7 +1930,7 @@ class GameEngine:
                     triggered = True
 
             elif key == "grey_misty_cube":
-                tag = f"level {floor.level} grey misty cube"
+                tag = f"level {floor.level} {pit_pfx}grey misty cube"
                 if tag not in p.discovered_interactives:
                     if not reinteract:
                         events.append(AudioEvent("sfx", "spell_mind", loop=False))
@@ -1934,19 +1938,19 @@ class GameEngine:
                     triggered = True
 
             elif key == "iron_safe":
-                tag = f"level {floor.level} iron safe"
+                tag = f"level {floor.level} {pit_pfx}iron safe"
                 if tag not in p.discovered_interactives:
                     self._prompt_iron_safe(tag)
                     triggered = True
 
             elif key == "fallen_adventurer":
-                tag = f"level {floor.level} fallen adventurer"
+                tag = f"level {floor.level} {pit_pfx}fallen adventurer"
                 if tag not in p.discovered_interactives:
                     self._prompt_fallen_adventurer(tag)
                     triggered = True
 
             elif key == "scrying_obelisk":
-                tag = f"level {floor.level} scrying obelisk"
+                tag = f"level {floor.level} {pit_pfx}scrying obelisk"
                 if tag not in p.discovered_interactives:
                     if not reinteract:
                         events.append(AudioEvent("sfx", "cube_chime", loop=False))
@@ -1954,13 +1958,13 @@ class GameEngine:
                     triggered = True
 
             elif key == "wishing_well":
-                tag = f"level {floor.level} wishing well"
+                tag = f"level {floor.level} {pit_pfx}wishing well"
                 if tag not in p.discovered_interactives:
                     self._prompt_wishing_well(tag)
                     triggered = True
 
             elif key == "black_mirror":
-                tag = f"level {floor.level} black mirror"
+                tag = f"level {floor.level} {pit_pfx}black mirror"
                 if tag not in p.discovered_interactives:
                     if not reinteract:
                         events.append(AudioEvent("sfx", "spell_mind", loop=False))
@@ -1968,7 +1972,7 @@ class GameEngine:
                     triggered = True
 
             elif key == "runic_forge":
-                tag = f"level {floor.level} runic forge"
+                tag = f"level {floor.level} {pit_pfx}runic forge"
                 if tag not in p.discovered_interactives:
                     self._prompt_runic_forge(tag)
                     triggered = True
@@ -1976,6 +1980,20 @@ class GameEngine:
             elif key == "pit" and not floor.is_pit:
                 events.extend(self._trigger_pit(floor, safe_edge=reinteract))
                 triggered = True
+
+            elif key == "pit_landing" and floor.is_pit:
+                rope_tag = f"level {floor.level} pit rope used"
+                if rope_tag not in p.discovered_interactives:
+                    self._prompt_pit_rope_climb(floor)
+                    triggered = True
+                elif reinteract:
+                    events.append(
+                        LogEvent(
+                            "The frayed rope lies snapped at the base of the slick shaft — only the Rusted Iron Cage Elevator can carry you out now.",
+                            "warning",
+                        )
+                    )
+                    triggered = True
 
             elif key == "elevator" and floor.is_pit:
                 events.extend(self._trigger_elevator(floor, safe_entry=reinteract))
@@ -2503,9 +2521,12 @@ class GameEngine:
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
+        in_pit = bool(self.floor is not None and self.floor.is_pit)
         gold = self.rng.d20() * p.dungeon_level + 1
+        if in_pit:
+            gold = max(gold + 15, int(round(gold * 1.75)))
         p.gold += gold
-        label = "Quantum Treasure Chest" if quantum else "Treasure Chest"
+        label = ("Pit Quantum Hoard" if in_pit else "Quantum Treasure Chest") if quantum else ("Pit Treasure Chest" if in_pit else "Treasure Chest")
         claim_line = f"You open the {label} and claim {gold} GP!"
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
             AudioEvent("sfx", "chest_open", loop=False),
@@ -2520,7 +2541,11 @@ class GameEngine:
         modal_lines.append(claim_line)
 
         dc = int(self.data.rules["loot"]["chest_loot_dc"])
+        if in_pit:
+            dc = max(8, dc - 2)
         bonus = int(self.data.rules["loot"]["quantum_chest_level_bonus"]) if quantum else 0
+        if in_pit:
+            bonus += 1
         drops = roll_loot_drops(self.data, p, self.rng, loot_dc=dc, level_bonus=bonus)
         if not drops:
             empty_line = "Besides the gold are nought but cobwebs and dust..."
@@ -3720,12 +3745,24 @@ class GameEngine:
             p = self.player
             lvl = self.floor.level
             if choice == "read" and self._cube_studied.get(j_key) is None:
-                ex_pos = self.floor.landmarks.get("exit")
-                if ex_pos is not None:
-                    cdir = self._compass_direction(ex_pos[0] - p.x, ex_pos[1] - p.y)
-                    clue = f"TORN JOURNAL: 'We heard the stairway guardian prowling somewhere to the {cdir}...'"
+                if self.floor.is_pit:
+                    el_pos = self.floor.landmarks.get("elevator")
+                    hd_pos = self.floor.landmarks.get("quantum_treasure_chest")
+                    parts_j: list[str] = []
+                    if el_pos is not None:
+                        edir = self._compass_direction(el_pos[0] - p.x, el_pos[1] - p.y)
+                        parts_j.append(f"'The rusted iron cage hoist hangs somewhere to the {edir}...'")
+                    if hd_pos is not None:
+                        hdir = self._compass_direction(hd_pos[0] - p.x, hd_pos[1] - p.y)
+                        parts_j.append(f"'A dread warden guards a glowing Quantum hoard to the {hdir}...'")
+                    clue = "TORN JOURNAL: " + (" ".join(parts_j) if parts_j else "'My rope snapped. Do not linger in the dark.'")
                 else:
-                    clue = "TORN JOURNAL: 'Do not trust the shifting faces in the dark. Keep steel close.'"
+                    ex_pos = self.floor.landmarks.get("exit")
+                    if ex_pos is not None:
+                        cdir = self._compass_direction(ex_pos[0] - p.x, ex_pos[1] - p.y)
+                        clue = f"TORN JOURNAL: 'We heard the stairway guardian prowling somewhere to the {cdir}...'"
+                    else:
+                        clue = "TORN JOURNAL: 'Do not trust the shifting faces in the dark. Keep steel close.'"
                 if "teleporter" in self.floor.landmarks and f"level {lvl} teleporter" not in p.discovered_interactives:
                     clue += " 'Watch the corridor stones—an invisible Quantum teleporter hurled Marek clear off the floor!'"
                 xp_gain = max(25, lvl * 25)
@@ -3864,12 +3901,22 @@ class GameEngine:
                     p.explored_tiles[fkey] = [[tx, ty] for tx, ty in sorted(existing)]
                 tp_note = " A hidden corridor Teleporter flares into view on your map as a safe Waypoint!"
 
-            ex_pos = fl.landmarks.get("exit")
-            ex_note = (
-                f" The descent stairway lies to the {self._compass_direction(ex_pos[0] - p.x, ex_pos[1] - p.y)}."
-                if ex_pos is not None
-                else ""
-            )
+            if fl.is_pit:
+                el_pos = fl.landmarks.get("elevator")
+                hd_pos = fl.landmarks.get("quantum_treasure_chest")
+                pit_bits: list[str] = []
+                if el_pos is not None:
+                    pit_bits.append(f"the Rusted Iron Cage Elevator lies to the {self._compass_direction(el_pos[0] - p.x, el_pos[1] - p.y)}")
+                if hd_pos is not None:
+                    pit_bits.append(f"the Pit's Quantum Hoard pulses to the {self._compass_direction(hd_pos[0] - p.x, hd_pos[1] - p.y)}")
+                ex_note = (" Through the uncharted dark, you sense " + " and ".join(pit_bits) + ".") if pit_bits else ""
+            else:
+                ex_pos = fl.landmarks.get("exit")
+                ex_note = (
+                    f" The descent stairway lies to the {self._compass_direction(ex_pos[0] - p.x, ex_pos[1] - p.y)}."
+                    if ex_pos is not None
+                    else ""
+                )
             msg = (
                 f"Pale cyan vision sweeps across {fl.name}! Chambers map themselves in your mind, "
                 f"lurking shadows reveal their true shapes,{ex_note}{tp_note}"
@@ -4179,15 +4226,22 @@ class GameEngine:
         p = self.player
         check = 20 if safe_edge else (self.rng.d20() + p.dexterity_modifier + p.intelligence_modifier)
         if check > 9:
+            arch_key = pit_archetype_for_floor(floor.level, p.world_seed)
+            acfg = PIT_ARCHETYPES[arch_key]
             prompt = PendingPrompt(
                 kind="pit",
-                title="Yawning Pit",
-                body="You stand beside a crumbling chasm dropping into a putrid cavern below. You can rappel down safely with your rope.",
+                title=f"Yawning Chasm — {acfg['name']}",
+                body=(
+                    f"{acfg['rim_clue']}\n\n"
+                    "You catch your footing at the crumbling rim. Rappelling down means delving blind without "
+                    "your automap against deadlier foes — yet rich forgotten hoards and ancient curiosities lie below."
+                ),
                 options=[
-                    PromptOption("d", "Descend safely into the Pit"),
-                    PromptOption("s", "Stay on the main floor"),
+                    PromptOption("d", "Tie off your rope and rappel into the pit"),
+                    PromptOption("s", "Step back from the chasm"),
                 ],
                 allow_cancel=True,
+                context={"pointer_menu": True},
             )
 
             def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
@@ -4208,15 +4262,132 @@ class GameEngine:
         pit_floor = self._load_current_floor(update_fov=False)
         p.x, p.y = pit_floor.landmarks["pit_landing"]
         self._update_fov()
+        acfg = PIT_ARCHETYPES.get(pit_floor.pit_archetype, {})
+        pit_title = acfg.get("name", "the Pit")
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("music", "pit", loop=True)]
         if fell:
-            dmg = self.rng.randint(1, max(3, 3 * p.dungeon_level))
+            # Brutal OSR pit fall damage: 2d6+1 on Depth 1, scaling steeply by depth!
+            dmg = max(5, self.rng.roll(max(2, p.dungeon_level + 1), 6) + p.dungeon_level)
             p.hit_points -= dmg
-            events.append(LogEvent(f"The floor collapses! You plummet into the putrid pit for {dmg} damage!", "damage"))
+            if p.invulnerable and p.hit_points <= 0:
+                p.hit_points = 1
+            fall_line = (
+                f"The crumbling stonework gives way! You plummet hard into {pit_title} for {dmg} crushing damage!"
+            )
+            events.append(AudioEvent("sfx", "chest_trap", loop=False))
+            events.append(LogEvent(fall_line, "damage"))
             events.append(CombatFxEvent("damage", "player", dmg, (220, 60, 60), f"FALL -{dmg}"))
+            if p.hit_points <= 0:
+                events.extend(self._begin_death_saves())
+                return events
+            self._queue_outcome_prompt(
+                f"Plummeted into {pit_title}!",
+                [
+                    fall_line,
+                    "",
+                    acfg.get("corridor_phrase", "Stifling darkness closes around you."),
+                    "",
+                    f"Remaining Health: {p.hit_points} / {p.maximum_hit_points} HP. Your automap is useless here, "
+                    "and without a secured rope any desperate climb back up the slick shaft will be treacherous. "
+                    "Seek the Hoard — or find the Rusted Iron Cage Elevator to escape!",
+                ],
+                kind="outcome",
+            )
         else:
-            events.append(LogEvent("You rappel down into the slime-slicked pit. Your map is useless here.", "lore"))
+            rap_tag = f"level {p.dungeon_level} pit rappelled"
+            if rap_tag not in p.discovered_interactives:
+                p.discovered_interactives.append(rap_tag)
+            events.append(
+                LogEvent(
+                    f"You anchor your rope and rappel down into {pit_title}. Your map is useless here — "
+                    "your knotted line hangs overhead for one desperate climb back up if you need to bail out.",
+                    "lore",
+                )
+            )
         return events
+
+    def _prompt_pit_rope_climb(self, floor: DungeonFloor) -> None:
+        """One-time hard Rope Climb bailout at the pit landing shaft (DC 14 if rappelled, DC 16 if fell)."""
+        assert self.player is not None
+        p = self.player
+        rappelled = f"level {floor.level} pit rappelled" in p.discovered_interactives
+        climb_dc = 14 if rappelled else 16
+        best_stat = max(p.strength, p.dexterity)
+        gut = self._stat_gut_feeling(best_stat, aspect="might")
+
+        if rappelled:
+            body = (
+                "Your knotted hemp rope still dangles from a crumbling stone anchor high overhead. "
+                "The stonework is slick with seepage and the anchor groans under tension — you will only get "
+                "ONE chance to haul yourself back out before the rope frays and snaps.\n\n"
+                f"{gut}"
+            )
+        else:
+            body = (
+                "Far overhead, a jagged lip of dungeon stonework frames the mouth of the shaft. "
+                "You never tied off a rope before falling — you have ONE treacherous chance to hook your line "
+                "and free-climb the slime-slicked rock before the ledges shear away.\n\n"
+                f"{gut}"
+            )
+
+        prompt = PendingPrompt(
+            kind="pit_rope",
+            title="Pit Shaft — One-Time Rope Climb",
+            body=body,
+            options=[
+                PromptOption("climb", "Attempt the Rope Climb (One-Time Bailout)"),
+                PromptOption("stay", "Stay in the pit and hunt the hoard"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice not in ("climb", "c", "y"):
+                return [LogEvent("You leave the dangling shaft behind and press deeper into the uncharted dark.", "info")]
+
+            rope_tag = f"level {floor.level} pit rope used"
+            if rope_tag not in p.discovered_interactives:
+                p.discovered_interactives.append(rope_tag)
+
+            climb_mod = max(p.strength_modifier, p.dexterity_modifier)
+            roll = self.rng.d20() + climb_mod
+            if roll >= climb_dc:
+                return self._exit_pit_now(auto=False, via_rope=True)
+
+            # Failed hard climb: rope snaps / ledges shear away -> painful slip damage + elevator is now ONLY way out!
+            slip_dmg = max(4, self.rng.roll(max(2, floor.level), 6))
+            p.hit_points -= slip_dmg
+            if p.invulnerable and p.hit_points <= 0:
+                p.hit_points = 1
+            fail_line = (
+                f"Halfway up the slime-slicked shaft, the frayed hemp snaps! You slam back onto the pit floor "
+                f"for {slip_dmg} bruising damage!"
+            )
+            evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                AudioEvent("sfx", "chest_trap", loop=False),
+                LogEvent(fail_line, "damage"),
+                CombatFxEvent("damage", "player", slip_dmg, (220, 75, 65), f"SLIP -{slip_dmg}"),
+            ]
+            if p.hit_points <= 0:
+                evs.extend(self._begin_death_saves())
+                return evs
+            self._queue_outcome_prompt(
+                "The Rope Snaps!",
+                [
+                    fail_line,
+                    "",
+                    f"Remaining Health: {p.hit_points} / {p.maximum_hit_points} HP.",
+                    "The severed line coils uselessly at your feet — the shaft can no longer be climbed. "
+                    "Only the Rusted Iron Cage Elevator can carry you back up to the main dungeon now!",
+                ],
+                kind="outcome",
+            )
+            return evs
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _trigger_elevator(self, floor: DungeonFloor, *, safe_entry: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
@@ -4235,6 +4406,7 @@ class GameEngine:
                     PromptOption("s", "Stay in the pit"),
                 ],
                 allow_cancel=True,
+                context={"pointer_menu": True},
             )
 
             def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
@@ -4268,13 +4440,26 @@ class GameEngine:
         self._set_prompt(trap_prompt, _handle_auto, return_mode=GameMode.EXPLORING)
         return []
 
-    def _exit_pit_now(self, *, auto: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    def _exit_pit_now(self, *, auto: bool, via_rope: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
         p.in_a_pit = False
         main_floor = self._load_current_floor(update_fov=False)
-        p.x, p.y = main_floor.landmarks.get("elevator_landing", main_floor.landmarks["staircase"])
+        if via_rope:
+            p.x, p.y = main_floor.landmarks.get("pit", main_floor.landmarks.get("elevator_landing", main_floor.landmarks["staircase"]))
+        else:
+            p.x, p.y = main_floor.landmarks.get("elevator_landing", main_floor.landmarks["staircase"])
         self._update_fov()
+        if via_rope:
+            msg = (
+                "Muscles burning, you haul yourself hand-over-hand out of the shaft and collapse onto the main dungeon floor "
+                "as the frayed rope slips into the blackness behind you!"
+            )
+            return [
+                AudioEvent("sfx", "stairs_descend", loop=False),
+                LogEvent(msg, "info"),
+                AudioEvent("music", "dungeon", loop=True),
+            ]
         msg = (
             "The rusted cage snaps shut and winches you automatically back to the main dungeon!"
             if auto

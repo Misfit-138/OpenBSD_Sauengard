@@ -126,6 +126,8 @@ class GameEngine:
         self.active_guardian_pos: tuple[int, int] | None = None
         self.active_guardian_bonus_chest: bool = False
         self.last_combat_tile: tuple[int, int] | None = None
+        self.hoard_chest_tile: tuple[int, int] | None = None
+        self._hoard_chest_pending: int = 0
         self._combat_start_hp: int = 0
 
         # Non-blocking prompt & cutscene queues
@@ -333,6 +335,8 @@ class GameEngine:
             cleared_room_ids=cleared,
         )
         self.pursuer = None
+        self.hoard_chest_tile = None
+        self._hoard_chest_pending = 0
         self._stalk_rolled.clear()
         self._announced_shadows.clear()
         self._announced_monsters.clear()
@@ -3751,10 +3755,14 @@ class GameEngine:
         *,
         kind: str = "outcome",
         front: bool = False,
+        context: dict[str, Any] | None = None,
+        on_dismiss: Callable[[], None] | None = None,
     ) -> None:
         """Queue a clean summary modal so spoils & dungeon outcomes appear in BOTH viewport and Chronicle."""
         body = "\n".join(ln for ln in lines if ln is not None).strip()
         if not body:
+            if on_dismiss is not None:
+                on_dismiss()
             return
 
         def _open() -> list[LogEvent | AudioEvent | CombatFxEvent]:
@@ -3764,10 +3772,13 @@ class GameEngine:
                 body=body,
                 options=[PromptOption("enter", "Continue")],
                 allow_cancel=True,
+                context=dict(context) if context else {},
             )
 
             def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
                 self._clear_prompt()
+                if on_dismiss is not None:
+                    on_dismiss()
                 return []
 
             self._set_prompt(prompt, _handle)
@@ -3898,6 +3909,8 @@ class GameEngine:
         *,
         quantum: bool,
         header_note: str = "",
+        hoard_chest: bool = False,
+        on_dismiss: Callable[[], None] | None = None,
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
@@ -3926,13 +3939,20 @@ class GameEngine:
         bonus = int(self.data.rules["loot"]["quantum_chest_level_bonus"]) if quantum else 0
         if in_pit:
             bonus += 1
+        chest_ctx = {"hoard_chest": True} if hoard_chest else None
         drops = roll_loot_drops(self.data, p, self.rng, loot_dc=dc, level_bonus=bonus)
         if not drops:
             empty_line = "Besides the gold are nought but cobwebs and dust..."
             events.append(LogEvent(empty_line, "info"))
             modal_lines.append("")
             modal_lines.append(empty_line)
-            self._queue_outcome_prompt(f"{label} Opened!", modal_lines, kind="chest_outcome")
+            self._queue_outcome_prompt(
+                f"{label} Opened!",
+                modal_lines,
+                kind="chest_outcome",
+                context=chest_ctx,
+                on_dismiss=on_dismiss,
+            )
         else:
             item_logs, item_summaries, equip_items = self._describe_found_items(drops)
             events.extend(item_logs)
@@ -3941,7 +3961,13 @@ class GameEngine:
             for sl in self._coalesce_loot_bullets(item_summaries):
                 modal_lines.append(f"  - {sl}")
             # Queue the Chest Opened modal BEFORE any equip-comparison prompts so spoils show first!
-            self._queue_outcome_prompt(f"{label} Opened!", modal_lines, kind="chest_outcome")
+            self._queue_outcome_prompt(
+                f"{label} Opened!",
+                modal_lines,
+                kind="chest_outcome",
+                context=chest_ctx,
+                on_dismiss=on_dismiss,
+            )
             for eq_it in equip_items:
                 self._post_prompt_queue.append(lambda item=eq_it: self._open_equip_prompt(item))
         return events
@@ -6592,6 +6618,8 @@ class GameEngine:
         self.active_guardian_pos = guardian_pos
         self.active_guardian_bonus_chest = bonus_chest
         self.last_combat_tile = self._pick_combat_tile(guardian_pos)
+        self.hoard_chest_tile = None
+        self._hoard_chest_pending = 0
         self._combat_start_hp = p.hit_points
         self.last_combat_summary.clear()
 
@@ -6919,9 +6947,14 @@ class GameEngine:
         if was_exit_guardian:
             summary_lines.append("")
             summary_lines.append(f"The exit to Depth {p.dungeon_level + 1} is now unsealed and marked on your map!")
+        slain_tile = self.last_combat_tile
+        if slain_tile is None or slain_tile == (p.x, p.y):
+            slain_tile = self._pick_combat_tile(None)
+
         if bonus_chest:
             summary_lines.append("")
             summary_lines.append("A shadowed chest glints where the fallen guardian stood.")
+            self.hoard_chest_tile = slain_tile
         if clue_events:
             summary_lines.append("")
             summary_lines.append(clue_events[0].text)
@@ -6943,10 +6976,26 @@ class GameEngine:
                 lcfg = self.data.rules["loot"]
                 opened_loot_chest = False
 
+                def _on_hoard_chest_looted() -> None:
+                    self._hoard_chest_pending = max(0, self._hoard_chest_pending - 1)
+                    if self._hoard_chest_pending <= 0:
+                        self.hoard_chest_tile = None
+
                 def _queue_or_open_chest(header_note: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                    self.hoard_chest_tile = slain_tile
+                    self._hoard_chest_pending += 1
+
                     def _do_open() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                        self.hoard_chest_tile = slain_tile
                         evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent(header_note, "loot")]
-                        evs.extend(self._open_treasure_chest(quantum=False, header_note=header_note))
+                        evs.extend(
+                            self._open_treasure_chest(
+                                quantum=False,
+                                header_note=header_note,
+                                hoard_chest=True,
+                                on_dismiss=_on_hoard_chest_looted,
+                            )
+                        )
                         return evs
 
                     if self.current_prompt is not None or self._post_prompt_queue:
@@ -6976,6 +7025,9 @@ class GameEngine:
                         else "The slain guardian was hoarding a chest!"
                     )
                     after_events.extend(_queue_or_open_chest(hoard_msg))
+            else:
+                self.hoard_chest_tile = None
+                self._hoard_chest_pending = 0
 
             # If a guardian/ambush interrupted stepping onto a landmark, trigger it safely AFTER spoils/equip prompts
             if self.floor is not None:

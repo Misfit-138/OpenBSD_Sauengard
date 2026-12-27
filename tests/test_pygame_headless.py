@@ -473,5 +473,86 @@ def test_player_initiative_banner_renders_green_not_red(monkeypatch) -> None:
         pygame.quit()
 
 
+def test_slain_monster_hoarding_chest_displays_until_looted(monkeypatch, tmp_path: Path) -> None:
+    """Slaying a monster hoarding a chest must show a chest on its tile until its contents are looted."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=42), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+    try:
+        engine.new_game("ChestSeeker", skip_intro=True)
+        # Enter Level 1 dungeon directly
+        engine.player.in_town = False
+        engine.mode = GameMode.EXPLORING
+        engine._load_current_floor()
+        app.renderer.snap_to_player(engine)
+
+        # Start an encounter with a monster hoarding a chest (bonus_chest=True)
+        enc_evs = engine._start_encounter("regular", monster_id="Goblin", bonus_chest=True)
+        assert engine.active_monster is not None
+        # Dismiss encounter intro if present so we are in active combat
+        if engine.current_prompt is not None and engine.current_prompt.kind == "encounter_intro":
+            app._dispatch_button("prompt:enter")
+        slain_tile = engine.last_combat_tile
+        assert slain_tile is not None
+
+        # Finish the monster off cleanly via _resolve_victory through _consume_result
+        pre_m = engine.active_monster
+        pre_t = engine.last_combat_tile
+        vic_evs = engine._resolve_combat_victory(grant_loot=True)
+        res_vic = engine._finish(vic_evs)
+        app._consume_result(res_vic, pre_monster=pre_m, pre_tile=pre_t)
+
+        # 1. Chest is immediately staged on the slain monster's tile as the monster collapses
+        assert engine.hoard_chest_tile == slain_tile
+        app.render_frame()
+        # Advance past monster death fade & click Continue on "Goblin Slain!"
+        app.update(1.2)
+        assert engine.current_prompt is not None and engine.current_prompt.kind == "combat_victory"
+        app._dispatch_button("prompt:enter")
+
+        # 2. If level-up stat prompts appeared first, clear them; next up must be the hoarded chest_outcome!
+        safety = 0
+        while (
+            engine.current_prompt is not None
+            and engine.current_prompt.kind != "chest_outcome"
+            and safety < 6
+        ):
+            app.update(1.0)
+            app._dispatch_button(f"prompt:{engine.current_prompt.options[0].key}")
+            safety += 1
+
+        assert engine.current_prompt is not None and engine.current_prompt.kind == "chest_outcome"
+        assert engine.current_prompt.context.get("hoard_chest") is True
+        # Brief unobstructed reveal beat runs so the player clearly sees the chest on the dungeon tile first
+        assert app._defer_prompt_timer >= 0.65
+        assert engine.hoard_chest_tile == slain_tile
+        app.render_frame()
+
+        # 3. After the brief reveal beat, the bottom-docked spoils drawer appears while the chest stays visible above it
+        app.update(0.80)
+        assert app._defer_prompt_timer <= 0.0
+        assert engine.hoard_chest_tile == slain_tile
+        app.render_frame()
+
+        # 4. Dismiss every hoarded chest prompt (in case a random spoils chest + bonus guardian chest both dropped)
+        guard = 0
+        while engine.hoard_chest_tile is not None and guard < 6:
+            app.update(0.85)
+            if engine.current_prompt is not None:
+                app._dispatch_button(f"prompt:{engine.current_prompt.options[0].key}")
+            guard += 1
+
+        # Once all contents are looted, the chest disappears cleanly from the dungeon floor!
+        assert engine.hoard_chest_tile is None
+        app.render_frame()
+    finally:
+        pygame.quit()
+
+
+
 
 

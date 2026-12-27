@@ -1224,6 +1224,10 @@ class DungeonRenderer:
         elif dying_monster is not None and dying_monster.get("tile") is not None:
             dtile = dying_monster["tile"]
             self._set_facing(self._delta_to_dir8(dtile[0] - p.x, dtile[1] - p.y))
+        elif engine.hoard_chest_tile is not None:
+            htile = engine.hoard_chest_tile
+            if htile != (p.x, p.y):
+                self._set_facing(self._delta_to_dir8(htile[0] - p.x, htile[1] - p.y))
 
         # Ensure every recruited ally has a clean non-overlapping tile position (single-file trail or combat lineup)
         active_allies = p.active_allies()
@@ -1245,7 +1249,7 @@ class DungeonRenderer:
             else:
                 ally_anim_map[ally.id] = ("", 0, 0)
 
-        # Depth-sort hero, companions, and active/dying monster by world Y so 2.5D overlap looks natural
+        # Depth-sort hero, companions, revealed hoard chest, and active/dying monster by world Y
         draw_queue: list[tuple[float, int, Any]] = []
 
         for idx, ally in enumerate(active_allies):
@@ -1257,6 +1261,11 @@ class DungeonRenderer:
             draw_queue.append((sort_y, sort_tie, ("ally", ally, apos[0], apos[1])))
 
         draw_queue.append((self.visual_y, 10, ("player", None, self.visual_x, self.visual_y)))
+
+        if engine.hoard_chest_tile is not None and engine.active_monster is None:
+            hx_c, hy_c = engine.hoard_chest_tile
+            if (hx_c, hy_c) in (visible | explored):
+                draw_queue.append((float(hy_c), 12, ("hoard_chest", None, hx_c, hy_c)))
 
         monster_screen_pos: tuple[int, int] | None = None
         if m_tile is not None and engine.active_monster is not None:
@@ -1421,6 +1430,40 @@ class DungeonRenderer:
                         anim_dy=m_ry,
                         combat_pose=m_pose,
                     )
+            elif kind == "hoard_chest":
+                cx_t, cy_t = self.tile_to_screen(viewport, ex, ey)
+                reveal = 1.0
+                if (
+                    dying_monster is not None
+                    and dying_monster.get("tile") == (ex, ey)
+                ):
+                    d_age = float(dying_monster.get("age", 0.0))
+                    d_dur = max(0.25, float(dying_monster.get("duration", 0.68)))
+                    d_frac = max(0.0, min(1.0, d_age / d_dur))
+                    reveal = max(0.0, min(1.0, (d_frac - 0.25) / 0.55))
+                if reveal > 0.02:
+                    # Subtle golden treasure-glint halo so the newly uncovered chest catches the eye
+                    pulse = 0.72 + 0.28 * math.sin(self._time * 5.2 + ex)
+                    glow_s = ts + 20
+                    glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                    gc = glow_s // 2
+                    for ring_i in range(5, 0, -1):
+                        rf = ring_i / 5.0
+                        a = int(round((14.0 * ((1.0 - rf) ** 1.45) + 4.0) * pulse * reveal))
+                        if a > 0:
+                            pygame.draw.circle(glow, (246, 196, 78, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
+                    surface.blit(glow, (cx_t - 10, cy_t - 8))
+                    # Grounded drop shadow beneath the ironbound chest
+                    sh_w = max(24, int(ts * 0.68))
+                    sh_h = max(8, int(ts * 0.22))
+                    sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+                    pygame.draw.ellipse(sh, (5, 3, 9, int(round(135 * reveal))), (0, 0, sh_w, sh_h))
+                    surface.blit(sh, (cx_t + (ts - sh_w) // 2, cy_t + ts - sh_h - 3))
+                    chest_spr = self.assets.get_prop("treasure_chest")
+                    if reveal < 0.99:
+                        chest_spr = chest_spr.copy()
+                        chest_spr.set_alpha(int(round(255 * reveal)))
+                    surface.blit(chest_spr, (cx_t, cy_t))
             elif kind == "dying_monster":
                 dm = obj
                 mx, my = self.tile_to_screen(viewport, ex, ey)

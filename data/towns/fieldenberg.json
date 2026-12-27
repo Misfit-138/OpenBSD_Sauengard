@@ -31,7 +31,7 @@
     {
       "id": "black_mountain_crypt",
       "name": "Black Mountain Crypt",
-      "subtitle": "The barred iron gateway descending into the dungeons beneath Fieldenberg",
+      "subtitle": "The ancient stone archway descending into the dungeons beneath the Black Mountain",
       "sprite": "bldg_crypt_entrance",
       "action": "dungeon",
       "x": 10,
@@ -41,10 +41,10 @@
       "door_tiles": [[11, 6], [12, 6]],
       "exit_tile": [12, 7],
       "accent_rgb": [224, 96, 84],
-      "light_rgb": [245, 140, 62],
+      "light_rgb": [235, 138, 66],
       "light_offset_tiles": [0.5, 0.72],
-      "render_scale": 1.18,
-      "render_offset_y_px": 12,
+      "render_scale": 1.32,
+      "render_offset_y_px": 14,
       "enter_sfx": "door_crypt",
       "ambient_sfx": "ambient_crypt_draft"
     },

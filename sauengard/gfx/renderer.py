@@ -942,11 +942,24 @@ class DungeonRenderer:
                 # Subtle crimson engagement ring beneath the active enemy
                 pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
                 mon_flip = (p.x < ex)
+                m_pose = ""
                 m_rx = m_ry = 0
                 if combat_anim is not None:
-                    m_rx, m_ry, _ = combat_anim.monster_impact_offset()
+                    if hasattr(combat_anim, "monster_pose_and_offset"):
+                        m_pose, m_rx, m_ry = combat_anim.monster_pose_and_offset()
+                    else:
+                        m_rx, m_ry, _ = combat_anim.monster_impact_offset()
                 self._draw_monster_token(
-                    surface, mx, my, m, flip_x=mon_flip, phase_seed=0.4, in_combat=True, anim_dx=m_rx, anim_dy=m_ry
+                    surface,
+                    mx,
+                    my,
+                    m,
+                    flip_x=mon_flip,
+                    phase_seed=0.4,
+                    in_combat=True,
+                    anim_dx=m_rx,
+                    anim_dy=m_ry,
+                    combat_pose=m_pose,
                 )
             elif kind == "dying_monster":
                 dm = obj
@@ -1100,9 +1113,14 @@ class DungeonRenderer:
         anim_dx: int = 0,
         anim_dy: int = 0,
         alpha: int = 255,
+        combat_pose: str = "",
     ) -> None:
-        """Draw a dungeon monster token with profile-authentic float, hover, grounded breathing, & webbing."""
-        from sauengard.gfx.monster_motion import motion_profile_for_monster, sample_monster_idle_motion
+        """Draw a dungeon monster token with profile-authentic float, hover, grounded breathing, combat pose, & webbing."""
+        from sauengard.gfx.monster_motion import (
+            apply_monster_combat_pose,
+            motion_profile_for_monster,
+            sample_monster_idle_motion,
+        )
 
         ts = self.ts
         profile = motion_profile_for_monster(monster_or_key)
@@ -1126,9 +1144,12 @@ class DungeonRenderer:
 
         tok = (
             self.assets.get_monster_sprite(monster_or_key, flip_x=flip_x, breath_px=pose.breath_px)
-            if pose.breath_px > 0
+            if (pose.breath_px > 0 and not combat_pose)
             else base_tok
         )
+        pose_dx = pose_dy = 0
+        if combat_pose:
+            tok, pose_dx, pose_dy = apply_monster_combat_pose(tok, combat_pose, flip_x=flip_x)
         is_webbed = bool(getattr(monster_or_key, "webbed_turns", 0) > 0)
         if is_webbed:
             tok = self._apply_webbed_overlay(tok)
@@ -1138,8 +1159,8 @@ class DungeonRenderer:
         surface.blit(
             tok,
             (
-                sx + (ts - tok.get_width()) // 2 + anim_dx,
-                sy + ts - tok.get_height() + pose.offset_y + anim_dy,
+                sx + (ts - tok.get_width()) // 2 + anim_dx + pose_dx,
+                sy + ts - tok.get_height() + pose.offset_y + anim_dy + pose_dy,
             ),
         )
 

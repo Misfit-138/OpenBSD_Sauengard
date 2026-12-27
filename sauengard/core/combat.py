@@ -885,16 +885,51 @@ def pick_monster_defense_feedback(monster: MonsterInstance, *, total: int) -> tu
     return ("armor_leather", f"Your blow glances off the {m}'s tough hide ({total} vs AC {ac})!", "DEFLECTED")
 
 
+def classify_monster_attack_anim(phrase: str, *, is_quantum: bool = False) -> str:
+    """Classify any of Sauengard's 505 monster attack phrases into a visual animation family.
+
+    Wave 1 physical melee families:
+      - `mon_tail`   : tails, whips, tentacles, stingers
+      - `mon_bite`   : bites, fangs, jaws, teeth, beaks, mandibles
+      - `mon_claw`   : claws, talons, rakes, rends
+      - `mon_slam`   : slams, fists, crushes, stomps, gores, horns, clubs, maces, hammers
+      - `mon_thrust` : spears, javelins, pikes, daggers, stabs, thrusts
+      - `mon_chop`   : axes, cleavers, halberds, scythes, heavy cleaves
+      - `mon_slash`  : swords, blades, scimitars, glaives, generic physical strikes
+    Forward-compatible Wave 2 tag:
+      - `mon_quantum`: arcane / breath / lightning / void quantum attacks
+    """
+    if is_quantum:
+        return "mon_quantum"
+    import re
+
+    p = (phrase or "").lower()
+    if re.search(r"\b(?:tail\w*|whip\w*|tentacle\w*|lash(?:es|ed|ing)?|stinger\w*)\b", p):
+        return "mon_tail"
+    if re.search(r"\b(?:bit(?:e|es|ing|ten)|fang\w*|teeth|tooth|jaw\w*|gnaw\w*|chomp\w*|maw\w*|beak\w*|sting(?:s|ing)?|mandible\w*|sink(?:s|ing)?)\b", p):
+        return "mon_bite"
+    if re.search(r"\b(?:claw\w*|talon\w*|rak(?:e|es|ing)|rend\w*|rip(?:s|ping)?|tear(?:s|ing)?|scratch\w*|swip(?:e|es|ing))\b", p):
+        return "mon_claw"
+    if re.search(r"\b(?:slam\w*|bash\w*|crush\w*|stomp\w*|fist\w*|punch\w*|gor(?:e|es|ing)|horn\w*|charg(?:e|es|ing)|ram(?:s|ming)?|trampl\w*|smash\w*|pound\w*|kick\w*|headbutt\w*|bludgeon\w*|club\w*|mace\w*|hammer\w*|boulder\w*)\b", p):
+        return "mon_slam"
+    if re.search(r"\b(?:spear\w*|javelin\w*|pike\w*|stab\w*|thrust\w*|pierc\w*|dagger\w*|lance\w*|dart\w*|impal\w*)\b", p):
+        return "mon_thrust"
+    if re.search(r"\b(?:axe\w*|battleaxe\w*|greataxe\w*|cleaver\w*|halberd\w*|scythe\w*|chop\w*|cleav\w*)\b", p):
+        return "mon_chop"
+    return "mon_slash"
+
+
 def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)
+    anim_id = classify_monster_attack_anim(phrase, is_quantum=False)
     roll = rng.d20()
     if roll == 1:
         def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=1, nat1=True)
         def_eff = "shield_block" if ("shield" in def_sfx) else ("parry" if "sword" in def_sfx else "armor_absorb")
         events.append(AudioEvent("sfx", def_sfx, loop=False))
         events.append(LogEvent(def_msg, "combat"))
-        events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=def_eff))
+        events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=f"{def_eff}:{anim_id}"))
         return events
 
     total = roll + monster.dexterity_modifier + monster.to_hit_bonus + monster.evil_bonus
@@ -913,24 +948,24 @@ def _monster_melee_attack(monster: MonsterInstance, player: PlayerState, rng: Di
             if phrase:
                 events.append(LogEvent(phrase, "combat"))
             events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
-            events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}", source="monster", effect_id="melee_hit"))
+            events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}", source="monster", effect_id=anim_id))
         else:
             def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=total, absorbed=True)
             def_eff = "shield_block" if ("shield" in def_sfx) else "armor_absorb"
             events.append(AudioEvent("sfx", def_sfx, loop=False))
             events.append(LogEvent(def_msg, "combat"))
-            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=def_eff))
+            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=f"{def_eff}:{anim_id}"))
     else:
         if total >= 10:
             def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=total)
             def_eff = "shield_block" if ("shield" in def_sfx) else ("parry" if "sword" in def_sfx else "armor_absorb")
             events.append(AudioEvent("sfx", def_sfx, loop=False))
             events.append(LogEvent(def_msg, "combat"))
-            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=def_eff))
+            events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=f"{def_eff}:{anim_id}"))
         else:
             events.append(AudioEvent("sfx", "sword_miss", loop=False))
             events.append(LogEvent(f"The {monster.display_name} misses you ({total} vs AC {player.armor_class}).", "combat"))
-            events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "MISS", source="monster", effect_id="melee_miss"))
+            events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "MISS", source="monster", effect_id=f"melee_miss:{anim_id}"))
     return events
 
 
@@ -1101,7 +1136,7 @@ def monster_turn_vs_allies(
                         (240, 82, 82),
                         f"-{dmg}",
                         source="monster",
-                        effect_id="melee_hit",
+                        effect_id=classify_monster_attack_anim(phrase, is_quantum=False),
                     )
                 )
 

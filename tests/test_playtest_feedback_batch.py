@@ -600,5 +600,70 @@ def test_tiered_victory_audio_and_left_panel_gold_slain() -> None:
     assert "gong" in _sfx_for_kill("regular", monster_id="CrimsonGhost", hp_frac=1.0)
 
 
+def test_wave1_monster_combat_animations_and_all_physical_families() -> None:
+    """All 87 monsters' physical attack phrases classify cleanly and drive monster poses + 5 melee VFX families."""
+    from sauengard.core.combat import classify_monster_attack_anim
+    from sauengard.core.events import CombatFxEvent
+    from sauengard.gfx.combat_anim import CombatAnimManager, _MONSTER_PHYSICAL_FAMILIES
+    from sauengard.gfx.monster_motion import apply_monster_combat_pose
+
+    app = SauengardApp(width=1280, height=760)
+    # Representative phrase checks across every Wave-1 family
+    assert classify_monster_attack_anim("It strikes with gnarled and hairy claws..") == "mon_claw"
+    assert classify_monster_attack_anim("It thrusts forward, jaws gaping..") == "mon_bite"
+    assert classify_monster_attack_anim("It whips its tail!") == "mon_tail"
+    assert classify_monster_attack_anim("It strikes with both dry, bony fists.") == "mon_slam"
+    assert classify_monster_attack_anim("He thrusts mightily forward with its javelin!..") == "mon_thrust"
+    assert classify_monster_attack_anim("It cleaves downward with its battleaxe!") == "mon_chop"
+    assert classify_monster_attack_anim("It slashes cleanly with a rusted sword!") == "mon_slash"
+    assert classify_monster_attack_anim("Arcane lightning", is_quantum=True) == "mon_quantum"
+
+    # Every physical attack phrase across all 87 monsters maps cleanly into a valid Wave-1 family
+    seen_families: set[str] = set()
+    for m in app.data.monsters_data["monsters"].values():
+        for slot in m.get("attacks", []):
+            fam = classify_monster_attack_anim(slot.get("phrase", ""), is_quantum=False)
+            assert fam in _MONSTER_PHYSICAL_FAMILIES
+            seen_families.add(fam)
+    assert seen_families == _MONSTER_PHYSICAL_FAMILIES
+
+    # Each family queues a monster_attack beat, drives windup -> strike poses, and renders VFX with zero errors
+    surf = pygame.Surface((240, 180), pygame.SRCALPHA)
+    for eff in sorted(_MONSTER_PHYSICAL_FAMILIES):
+        anim = CombatAnimManager()
+        anim.enqueue_from_events(
+            [CombatFxEvent("damage", "player", 12, (220, 50, 50), "-12", source="monster", effect_id=eff)],
+            player_tile=(1, 1),
+            monster_tile=(2, 1),
+        )
+        assert any(b.kind == "monster_attack" and b.effect_id == eff for b in anim.beats)
+        assert anim.is_blocking_input()
+        anim.update(0.05)
+        p_wind, _, _ = anim.monster_pose_and_offset()
+        assert p_wind in ("windup", "slam_up")
+        anim.update(0.16)
+        p_strike, mdx, _ = anim.monster_pose_and_offset()
+        assert p_strike in ("lunge", "bite", "tail_whip", "slam_down")
+        assert mdx < 0  # Lunging left from tile (2,1) toward player at (1,1)
+        anim.draw_world_vfx(surf, lambda tx, ty: (int(tx * 56), int(ty * 56)), 56)
+
+    # Blocked attacks ALSO trigger monster_attack + delayed player_block!
+    anim_blk = CombatAnimManager()
+    anim_blk.enqueue_from_events(
+        [CombatFxEvent("miss", "player", 0, (195, 208, 225), "BLOCKED", source="monster", effect_id="shield_block:mon_claw")],
+        player_tile=(1, 1),
+        monster_tile=(2, 1),
+    )
+    assert any(b.kind == "monster_attack" and b.effect_id == "mon_claw" for b in anim_blk.beats)
+    assert any(b.kind == "player_block" and b.effect_id == "shield_block" for b in anim_blk.beats)
+
+    # All monster combat poses transform sprites cleanly with zero exceptions
+    gnoll = app.assets.get_monster_sprite("Gnoll", flip_x=True)
+    for pose_name in ("windup", "lunge", "bite", "tail_whip", "slam_up", "slam_down", "hit_flash"):
+        posed, _, _ = apply_monster_combat_pose(gnoll, pose_name, flip_x=True)
+        assert posed.get_width() > 0 and posed.get_height() > 0
+
+
+
 
 

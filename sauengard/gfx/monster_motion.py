@@ -184,3 +184,78 @@ def apply_planted_breath(surf: pygame.Surface, breath_px: int) -> pygame.Surface
     upper_rect = pygame.Rect(0, 0, w, split_y)
     out.blit(surf, (0, 0), upper_rect)
     return out
+
+
+def apply_monster_combat_pose(
+    surf: pygame.Surface,
+    combat_pose: str,
+    *,
+    flip_x: bool = False,
+) -> tuple[pygame.Surface, int, int]:
+    """Synthesize a crisp monster combat pose (`windup`, `lunge`, `bite`, `tail_whip`, `slam_up`, `slam_down`, `hit_flash`).
+
+    Returns `(posed_surface, extra_dx_px, extra_dy_px)` anchored cleanly to the sprite's foot baseline.
+    `flip_x=False` faces viewer-right (forward lean is CW negative angle); `flip_x=True` faces viewer-left
+    (forward lean is CCW positive angle).
+    """
+    pose = (combat_pose or "").strip()
+    if not pose:
+        return surf, 0, 0
+
+    w, h = surf.get_size()
+    if w < 8 or h < 8:
+        return surf, 0, 0
+
+    # `sign` = +1 when facing right (forward = CW negative), -1 when facing left (forward = CCW positive)
+    sign = -1.0 if flip_x else 1.0
+
+    if pose == "hit_flash":
+        out = surf.copy()
+        out.fill((255, 195, 195, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        # Bright crisp rim highlight via gentle additive boost
+        rim = surf.copy()
+        rim.fill((55, 28, 28, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        out.blit(rim, (0, 0), special_flags=pygame.BLEND_RGBA_MAX)
+        return out, 0, 0
+
+    if pose == "windup":
+        # Coil back away from target, tensing muscles slightly downward
+        comp_h = max(8, int(round(h * 0.95)))
+        comp = pygame.transform.smoothscale(surf, (w, comp_h))
+        rot = pygame.transform.rotozoom(comp, 8.0 * sign, 1.0)
+        return rot, int(round(-3.0 * sign)), 2
+
+    if pose == "lunge":
+        # Aggressive forward weapon/claw lunge toward target
+        rot = pygame.transform.rotozoom(surf, -11.5 * sign, 1.04)
+        return rot, int(round(4.0 * sign)), 0
+
+    if pose == "bite":
+        # Predatory forward jaw snap: stretched forward & leaning boldly into the chomp
+        stretch_w = max(8, int(round(w * 1.07)))
+        stretched = pygame.transform.smoothscale(surf, (stretch_w, h))
+        rot = pygame.transform.rotozoom(stretched, -14.0 * sign, 1.02)
+        return rot, int(round(5.0 * sign)), 1
+
+    if pose == "tail_whip":
+        # Whipping body pivot that snaps the hindquarters/tail through the arc
+        rot = pygame.transform.rotozoom(surf, 12.5 * sign, 1.03)
+        return rot, int(round(3.0 * sign)), 0
+
+    if pose == "slam_up":
+        # Heavy menacing rear-up / jump lift before slamming down
+        tall_h = max(8, int(round(h * 1.06)))
+        lifted = pygame.transform.smoothscale(surf, (w, tall_h))
+        rot = pygame.transform.rotozoom(lifted, 6.5 * sign, 1.0)
+        return rot, int(round(-2.0 * sign)), -7
+
+    if pose == "slam_down":
+        # Heavy ground-shaking slam squash on impact
+        sq_w = max(8, int(round(w * 1.09)))
+        sq_h = max(8, int(round(h * 0.90)))
+        squashed = pygame.transform.smoothscale(surf, (sq_w, sq_h))
+        rot = pygame.transform.rotozoom(squashed, -6.0 * sign, 1.0)
+        return rot, int(round(3.0 * sign)), 3
+
+    return surf, 0, 0
+

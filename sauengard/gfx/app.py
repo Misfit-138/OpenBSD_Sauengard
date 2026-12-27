@@ -524,8 +524,37 @@ class SauengardApp:
 
             # Diablo 1 continuous point-and-hold Left Mouse Button steering
             if self._mouse_hold_active and self._mouse_hold_moved:
-                m_dir = self._mouse_hold_direction(pygame.mouse.get_pos())
+                cur_mpos = pygame.mouse.get_pos()
+                target_tile, target_is_monster = self.renderer.pick_world_target(self.viewport, cur_mpos, self.engine)
+                if target_is_monster and target_tile is not None:
+                    m_path = self.engine.compute_path_to(target_tile)
+                    if m_path:
+                        nx, ny = m_path[0]
+                        self._blocked_hold_dir = None
+                        res = self.engine.step_to_tile(nx, ny)
+                        self._consume_result(res)
+                        if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
+                            self.renderer.update(self.engine, leftover_dt)
+                        return
+                m_dir = self._mouse_hold_direction(cur_mpos)
                 if m_dir is not None:
+                    can_direct = self.engine.can_step_direction(m_dir) or (
+                        m_dir in _DIAG_COMPONENTS
+                        and (
+                            self.engine.can_step_direction(_DIAG_COMPONENTS[m_dir][0])
+                            or self.engine.can_step_direction(_DIAG_COMPONENTS[m_dir][1])
+                        )
+                    )
+                    if not can_direct and target_tile is not None:
+                        fallback_path = self.engine.compute_path_to(target_tile)
+                        if fallback_path:
+                            nx, ny = fallback_path[0]
+                            self._blocked_hold_dir = None
+                            res = self.engine.step_to_tile(nx, ny)
+                            self._consume_result(res)
+                            if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
+                                self.renderer.update(self.engine, leftover_dt)
+                            return
                     self._step_held_direction(m_dir, is_repeat=True)
                     if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
                         self.renderer.update(self.engine, leftover_dt)
@@ -597,13 +626,14 @@ class SauengardApp:
         if self.engine.mode == GameMode.TOWN or (self.engine.player and self.engine.player.in_town and self.engine.mode == GameMode.PROMPT):
             self.modals.draw_town_hub(self.screen, self.viewport, self.engine, mouse_pos)
         else:
-            hover_tile = self.renderer.screen_to_tile(self.viewport, mouse_pos)
+            hover_tile, hover_is_monster = self.renderer.pick_world_target(self.viewport, mouse_pos, self.engine)
             self.renderer.draw(
                 self.screen,
                 self.viewport,
                 self.engine,
                 path_queue=self.path_queue,
                 hover_tile=hover_tile,
+                hover_is_monster=hover_is_monster,
                 show_automap=self.show_automap,
                 floating_fx=self.floating_fx,
                 combat_anim=self.combat_anim,
@@ -938,7 +968,7 @@ class SauengardApp:
             self._mouse_hold_moved = False
             self._mouse_press_pos = pos
             self._blocked_hold_dir = None
-            tile = self.renderer.screen_to_tile(self.viewport, pos)
+            tile, _is_monster = self.renderer.pick_world_target(self.viewport, pos, self.engine)
             if tile is not None:
                 path = self.engine.compute_path_to(tile)
                 if path:

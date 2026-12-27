@@ -600,6 +600,73 @@ class DungeonRenderer:
         sy = int(round(ty * self.ts - self.cam_y + viewport.centery))
         return sx, sy
 
+    def _visible_identified_monsters(self, engine: GameEngine) -> list[tuple[int, int, Any]]:
+        """Return all currently visible, identified non-combat monsters as `(tx, ty, monster_or_id)`."""
+        if engine.player is None or engine.floor is None:
+            return []
+        floor = engine.floor
+        p = engine.player
+        visible = engine.visible_tiles
+        discovered = set(p.discovered_interactives)
+        active_gpos = engine.active_guardian_pos if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) else None
+        entries: list[tuple[int, int, Any]] = []
+
+        for lkey in ("elite_monster", "legendary_monster", "wicked_queen"):
+            pos = floor.landmarks.get(lkey)
+            if pos is None or pos not in visible:
+                continue
+            tag = "wicked_queen" if lkey == "wicked_queen" else f"level {floor.level} {'elite' if lkey == 'elite_monster' else 'legendary'}"
+            if tag in discovered or not engine.is_tile_identified(*pos):
+                continue
+            if lkey == "wicked_queen":
+                m_key: Any = "WickedQueenJannbrielle"
+            else:
+                m_key = floor.landmark_monsters.get(lkey) or ("AdultBlackDragon" if lkey == "legendary_monster" else "OrcWarrior")
+            entries.append((pos[0], pos[1], m_key))
+
+        for (gx, gy), ginfo in floor.guardians.items():
+            if (gx, gy) not in visible or (gx, gy) == active_gpos:
+                continue
+            if engine.is_tile_identified(gx, gy):
+                entries.append((gx, gy, ginfo.get("monster_id") or "orc_warrior"))
+
+        if engine.pursuer is not None and engine.mode != GameMode.COMBAT:
+            px_m, py_m = engine.pursuer["pos"]
+            if (px_m, py_m) in visible and engine.is_tile_identified(px_m, py_m):
+                entries.append((px_m, py_m, engine.pursuer["monster"]))
+
+        # Sort front-to-back (southern-most row first) to match 2.5D painter's order
+        entries.sort(key=lambda item: (-item[1], item[0]))
+        return entries
+
+    def pick_world_target(
+        self,
+        viewport: pygame.Rect,
+        screen_pos: tuple[int, int],
+        engine: GameEngine,
+    ) -> tuple[tuple[int, int] | None, bool]:
+        """Resolve mouse screen position to `(tile, is_identified_monster)` using pixel-accurate 2.5D monster hitboxes."""
+        if not viewport.collidepoint(screen_pos):
+            return None, False
+        if engine.player is not None and engine.floor is not None:
+            p = engine.player
+            ts = self.ts
+            mx_px, my_px = screen_pos
+            for gx, gy, m_key in self._visible_identified_monsters(engine):
+                sx, sy = self.tile_to_screen(viewport, gx, gy)
+                # Direct hit on the monster's base floor tile
+                if sx <= mx_px < sx + ts and sy <= my_px < sy + ts:
+                    return (gx, gy), True
+                # Pixel-accurate hit on the monster's tall 2.5D upper body / head / wings above its base tile
+                tok = self.assets.get_monster_sprite(m_key, flip_x=(p.x < gx))
+                tw, th = tok.get_size()
+                spr_x = sx + (ts - tw) // 2
+                spr_y = sy + ts - th
+                if spr_x <= mx_px < spr_x + tw and spr_y <= my_px < spr_y + th:
+                    if tok.get_at((mx_px - spr_x, my_px - spr_y)).a > 24:
+                        return (gx, gy), True
+        return self.screen_to_tile(viewport, screen_pos), False
+
     def draw(
         self,
         surface: pygame.Surface,
@@ -608,6 +675,7 @@ class DungeonRenderer:
         *,
         path_queue: list[tuple[int, int]] | None = None,
         hover_tile: tuple[int, int] | None = None,
+        hover_is_monster: bool = False,
         show_automap: bool = False,
         floating_fx: list[dict[str, Any]] | None = None,
         combat_anim: Any = None,
@@ -696,15 +764,23 @@ class DungeonRenderer:
                         self._shade_scratch.fill((8, 6, 10, int(255 * shade_ratio)))
                         surface.blit(self._shade_scratch, (sx, sy))
 
-        # 2. Draw Hover Reticle & Queued 4-Way A* Path Dots (Exploration only)
+        # 2. Draw Hover Reticle & Queued 8-Way A* Path Dots (Exploration only)
         if engine.mode == GameMode.EXPLORING:
-            if hover_tile is not None and hover_tile in (explored | visible) and floor.is_walkable(*hover_tile):
+            if (
+                hover_tile is not None
+                and not hover_is_monster
+                and hover_tile in (explored | visible)
+                and floor.is_walkable(*hover_tile)
+            ):
                 hx, hy = self.tile_to_screen(viewport, hover_tile[0], hover_tile[1])
                 pygame.draw.rect(surface, (195, 165, 105), (hx + 3, hy + 3, ts - 6, ts - 6), 2, border_radius=4)
             if path_queue:
-                for px_t, py_t in path_queue:
+                mon_tiles = {(gx, gy) for gx, gy, _ in self._visible_identified_monsters(engine)}
+                for idx_p, (px_t, py_t) in enumerate(path_queue):
                     sx, sy = self.tile_to_screen(viewport, px_t, py_t)
-                    pygame.draw.circle(surface, (215, 185, 115), (sx + ts // 2, sy + ts // 2), 4)
+                    is_mon_dest = (idx_p == len(path_queue) - 1) and ((px_t, py_t) in mon_tiles)
+                    dot_col = (225, 62, 68) if is_mon_dest else (215, 185, 115)
+                    pygame.draw.circle(surface, dot_col, (sx + ts // 2, sy + ts // 2), 5 if is_mon_dest else 4)
 
         # 3. Draw Landmarks / Props (only if explored or visible)
         discovered = set(p.discovered_interactives)
@@ -827,6 +903,23 @@ class DungeonRenderer:
                 else:
                     shimmer = int(round(math.sin(self._time * 2.4 + px_m) * 1))
                     surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
+
+        # 4c. Foreground Crimson Engagement Reticle when hovering an identified monster (never hidden beneath sprite!)
+        if engine.mode == GameMode.EXPLORING and hover_is_monster and hover_tile is not None:
+            hx, hy = self.tile_to_screen(viewport, hover_tile[0], hover_tile[1])
+            pulse = 0.78 + 0.22 * math.sin(self._time * 6.5)
+            rim_col = (min(255, int(225 * pulse)), int(52 * pulse), int(58 * pulse))
+            pygame.draw.ellipse(surface, rim_col, (hx + 4, hy + ts - 17, ts - 8, 12), 2)
+            c_len = max(8, ts // 5)
+            x0, y0, x1, y1 = hx + 3, hy + 3, hx + ts - 4, hy + ts - 4
+            for cx, cy, dx_c, dy_c in (
+                (x0, y0, c_len, c_len),
+                (x1, y0, -c_len, c_len),
+                (x0, y1, c_len, -c_len),
+                (x1, y1, -c_len, -c_len),
+            ):
+                pygame.draw.line(surface, rim_col, (cx, cy), (cx + dx_c, cy), 2)
+                pygame.draw.line(surface, rim_col, (cx, cy), (cx, cy + dy_c), 2)
 
         # 5. Draw Player & Active Allies & Single Active Combat Monster
         psx, psy = self.tile_to_screen(viewport, self.visual_x, self.visual_y)

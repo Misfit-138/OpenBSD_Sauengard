@@ -1103,6 +1103,94 @@ def test_sad_cello_plays_from_launch_through_welcome_to_fall_of_tinbar(monkeypat
     assert app.audio._current_music_id == "sad_cello"
 
 
+def test_mouse_navigation_targets_and_moves_to_monsters(monkeypatch) -> None:
+    """Pointing/clicking/holding on a monster (including its upper body over a wall) targets and walks to engage it."""
+    eng = _new_playtest_engine(seed=55)
+    assert eng.player is not None and eng.floor is not None
+    app = SauengardApp(width=1280, height=760, engine=eng)
+    app.splash_active = False
+
+    # Find a walkable tile with a wall directly north so a tall monster's head overlaps the wall tile!
+    floor = eng.floor
+    target_pair = None
+    for y in range(2, floor.height - 2):
+        for x in range(2, floor.width - 3):
+            if (
+                floor.is_walkable(x, y)
+                and floor.is_walkable(x + 1, y)
+                and floor.is_walkable(x + 2, y)
+                and not floor.is_walkable(x + 2, y - 1)
+            ):
+                target_pair = ((x, y), (x + 2, y))
+                break
+        if target_pair is not None:
+            break
+    assert target_pair is not None
+    (px, py), (gx, gy) = target_pair
+
+    eng.player.x, eng.player.y = px, py
+    floor.guardians.clear()
+    floor.landmarks = {k: v for k, v in floor.landmarks.items() if v not in ((px, py), (px + 1, py), (gx, gy))}
+    floor.guardians[(gx, gy)] = {"monster_id": "FrostGiant", "kind": "regular", "bonus_chest": False}
+    eng._update_fov()
+    eng._perception_rolls[(floor.floor_key, gx, gy)] = True
+    app.renderer.snap_to_player(eng)
+    app.render_frame()
+
+    # 1. Pick a screen pixel on the tall monster's upper body overlapping the WALL tile (gx, gy - 1)
+    sx, sy = app.renderer.tile_to_screen(app.viewport, gx, gy)
+    tok = app.assets.get_monster_sprite("FrostGiant", flip_x=(px < gx))
+    tw, th = tok.get_size()
+    spr_x = sx + (app.renderer.ts - tw) // 2
+    spr_y = sy + app.renderer.ts - th
+    # Find an opaque pixel strictly above the base tile (inside wall tile gy - 1)
+    head_pos = None
+    for ly in range(0, max(1, sy - spr_y)):
+        for lx in range(tw):
+            if tok.get_at((lx, ly)).a > 128:
+                head_pos = (spr_x + lx, spr_y + ly)
+                break
+        if head_pos is not None:
+            break
+    assert head_pos is not None, "Expected tall FrostGiant sprite to extend above its base tile onto the northern wall"
+    assert app.renderer.screen_to_tile(app.viewport, head_pos) == (gx, gy - 1)
+
+    # pick_world_target must lock onto (gx, gy) with is_monster=True even though raw tile is a wall!
+    picked_tile, is_mon = app.renderer.pick_world_target(app.viewport, head_pos, eng)
+    assert picked_tile == (gx, gy)
+    assert is_mon is True
+
+    # Hover rendering with crimson target reticle succeeds cleanly
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: head_pos)
+    app.render_frame()
+
+    # 2. Left-clicking the monster's upper body queues an A* path directly to (gx, gy) and engages the monster!
+    app._handle_left_click(head_pos)
+    assert app.path_queue and app.path_queue[-1] == (gx, gy)
+    monkeypatch.setattr(pygame.mouse, "get_pressed", lambda _n=3: (False, False, False))
+    for _ in range(30):
+        app.update(0.05)
+        if eng.active_monster is not None:
+            break
+    assert eng.active_monster is not None
+    assert eng.mode in (GameMode.COMBAT, GameMode.PROMPT)
+
+    # 3. Unidentified distant shadow_unknown monster must NOT leak is_monster=True
+    eng.active_monster = None
+    eng.active_guardian_pos = None
+    eng.current_prompt = None
+    eng.mode = GameMode.EXPLORING
+    eng.player.x, eng.player.y = px, py
+    floor.guardians[(gx, gy)] = {"monster_id": "FrostGiant", "kind": "regular", "bonus_chest": False}
+    monkeypatch.setattr(eng, "is_tile_identified", lambda _x, _y: False)
+    app.renderer.snap_to_player(eng)
+    base_center = (sx + app.renderer.ts // 2, sy + app.renderer.ts // 2)
+    picked_unid, is_mon_unid = app.renderer.pick_world_target(app.viewport, base_center, eng)
+    assert picked_unid == (gx, gy)
+    assert is_mon_unid is False
+
+
+
 
 
 

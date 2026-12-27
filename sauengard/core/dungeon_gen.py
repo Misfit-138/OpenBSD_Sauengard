@@ -946,8 +946,6 @@ def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> st
                         f"To the {dname}, rusted iron bars and heavy chains hang into the pit — an ancient cage hoist leading upward."
                     )
                     break
-    if floor.landmarks.get("elevator_landing") == (x, y) and not floor.is_pit:
-        extras.append("An iron cage shaft drops into blackness nearby.")
     if any(floor.landmarks.get("exit") == (x + dx, y + dy) for _, dx, dy in CARDINAL_DIRS):
         extras.append("A cold draft blows from an adjacent exit staircase descending deeper!")
 

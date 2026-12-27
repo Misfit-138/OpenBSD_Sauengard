@@ -1009,10 +1009,11 @@ def test_staircase_zork_level1_ascent_levels2_to_19_and_level20_lockin() -> None
     eng = _new_playtest_engine(seed=33)
     assert eng.player is not None and eng.floor is not None
 
-    # 1. Level 1 keeps Zork-1 barred & chained door prose and does NOT offer an ascent prompt
+    # 1. Level 1 keeps Zork-1 barred & chained door prose and does NOT offer an ascent prompt (nor bogus iron cage prose)
     sx1, sy1 = eng.floor.landmarks["staircase"]
     d1 = describe_location(eng.data, eng.floor, sx1, sy1)
     assert "barred" in d1.lower() and "chained" in d1.lower()
+    assert "iron cage" not in d1.lower()
     eng.player.x, eng.player.y = sx1, sy1
     res1 = eng.wait_turn()
     assert eng.current_prompt is None or eng.current_prompt.kind != "staircase_ascend"

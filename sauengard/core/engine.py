@@ -3519,65 +3519,86 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _stat_gut_feeling(self, stat_value: int, *, aspect: str = "mind") -> str:
-        """Return randomized, grimdark diegetic intuition scaled to a hero's stat.
+        """Return clear, plain-spoken grimdark intuition scaled to a hero's stat.
 
-        Replaces awkward mechanical spoilers (like 'd20 > 12' or 'INT > 14') with
-        evocative OSR instincts that dynamically reflect how formidable the hero is.
+        Replaces raw mechanical spoilers (like 'd20 > 12' or 'INT > 14') with
+        grounded instincts that honestly tell the player their odds.
         """
         if aspect == "might":
             if stat_value <= 9:
                 pool = (
-                    "The dark masonry looks unforgivingly thick — forcing it could be very risky.",
-                    "Your arms ache just measuring the obsidian mass; breaking it looks perilous.",
-                    "This monolith demands brute strength you may not have to spare.",
+                    "The stone looks thick and solid — trying to smash it could end badly.",
+                    "This slab is heavy obsidian; breaking it will take more strength than you have.",
+                    "Trying to shatter this stonework looks like a hard, risky fight.",
                 )
             elif stat_value <= 13:
                 pool = (
-                    "The stone is stubborn and heavy — smashing it might work, though it could be risky.",
-                    "With a hard blow you might crack it, though the clamor could draw grim attention.",
-                    "You judge you have a fighting chance of shattering the slab, if fortune holds.",
+                    "The stone is heavy, but a solid swing might crack it — though the noise could draw trouble.",
+                    "You might be able to break it apart if you hit it right.",
+                    "Cracking this slab looks doable, though it's still a gamble.",
                 )
             elif stat_value <= 16:
                 pool = (
-                    "You test the heft of your grip — with your strength, this slab looks ready to splinter.",
-                    "The heavy stone holds little terror for arms as strong as yours, noisy though it will be.",
-                    "A single thunderous strike from you could likely reduce this stonework to rubble.",
+                    "You're strong enough to smash this stone apart, though it won't be quiet.",
+                    "With your strength, a heavy blow should split this slab wide open.",
+                    "The stonework looks thick, but you feel confident you can break it.",
                 )
             else:
                 pool = (
-                    "To your immense strength, this obsidian slab feels no sturdier than dry bone.",
-                    "You could shatter this unholy stone with contemptuous ease, whatever stirs in the dark.",
+                    "With your strength, you could smash this slab to rubble in one blow.",
+                    "Heavy stone or not, this altar won't hold up against your strength.",
+                )
+        elif aspect == "climb":
+            if stat_value <= 9:
+                pool = (
+                    "The wet stone looks steep and unforgiving — climbing out will be very risky.",
+                    "Your grip feels shaky on the damp hemp; this climb looks treacherous.",
+                )
+            elif stat_value <= 13:
+                pool = (
+                    "It's a rough, slick climb, though you think you have a fair shot at making the top.",
+                    "The shaft is steep and damp, but with steady footing you might pull yourself clear.",
+                )
+            elif stat_value <= 16:
+                pool = (
+                    "Your grip is solid — steep as it is, you feel confident you can haul yourself up.",
+                    "You size up the ledges and the rope; tough climb, but well within your reach.",
+                )
+            else:
+                pool = (
+                    "With your strength and balance, you feel ready to haul yourself straight out of this pit.",
+                    "Slick rock or not, you have the muscle and nerve to make this climb.",
                 )
         elif aspect == "luck":
             pool = (
-                "The loose jewels glitter in hair-trigger iron settings — prying them could be risky.",
-                "A cold chill warns that disturbed royal relics rarely surrender their wealth quietly.",
-                "Something unseen seems to watch the gems; greedy fingers may pay a steep price.",
-                "The jewels look tempting, yet a faint tremor in the stone hints this could be risky.",
+                "The gems sit in tight iron settings — prying them loose looks risky.",
+                "The loose jewels are tempting, though disturbing this throne could trigger trouble.",
+                "Something feels off about the throne's gems; prying them out is a gamble.",
+                "The jewels gleam in the dark, but the hairline cracks around them look like a trap.",
             )
         else:  # "mind" — INT / WIS arcane & ward intuition
             if stat_value <= 9:
                 pool = (
-                    "The ancient sigils swim before your eyes — meddling here could be very risky.",
-                    "A cold knot twists in your gut; these wards feel treacherous and far beyond your ken.",
-                    "Every instinct warns you off — one careless move could awaken something lethal.",
+                    "The markings make little sense to you — tampering with them looks very risky.",
+                    "You can't make out these runes; one wrong move could set something off.",
+                    "Your gut says leave the markings alone — they look dangerous and unfamiliar.",
                 )
             elif stat_value <= 13:
                 pool = (
-                    "You catch fragments of the ward's pattern, though a single slip could be risky.",
-                    "The markings are cunning and hazardous, yet not wholly beyond a careful eye.",
-                    "Your instincts whisper caution — cleverness might prevail, or rouse the dead.",
+                    "You recognize a few of the markings, but tampering with them is still a gamble.",
+                    "The runes are tricky and dangerous, though a careful hand might work them out.",
+                    "You can follow parts of the pattern, but one slip could end badly.",
                 )
             elif stat_value <= 16:
                 pool = (
-                    "Your keen mind traces the flow of the ancient ward — dangerous, yet well within your grasp.",
-                    "Sharp instincts cut through the gloom; you feel confident you can outwit this mechanism.",
-                    "The glyphs yield their logic to your practiced eye, though arrogance kills down here.",
+                    "You can follow the pattern of the runes — risky, but well within your reach.",
+                    "The markings make sense to you; you feel confident you can handle them.",
+                    "You spot how the trap is wired, though it still pays to be careful.",
                 )
             else:
                 pool = (
-                    "Such crude wards barely veil their secrets from a mind as formidable as yours.",
-                    "You read the occult currents like an open ledger — few could match your command here.",
+                    "You read the markings effortlessly — these wards hold few surprises for you.",
+                    "You see right through the mechanism; handling it should be straightforward.",
                 )
         return self.rng.choice(pool)
 
@@ -5530,7 +5551,7 @@ class GameEngine:
         rappelled = f"level {floor.level} pit rappelled" in p.discovered_interactives
         climb_dc = 14 if rappelled else 16
         best_stat = max(p.strength, p.dexterity)
-        gut = self._stat_gut_feeling(best_stat, aspect="might")
+        gut = self._stat_gut_feeling(best_stat, aspect="climb")
 
         if rappelled:
             body = (

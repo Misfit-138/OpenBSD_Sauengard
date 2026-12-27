@@ -46,10 +46,11 @@ class DungeonRenderer:
         self._prev_player_x: int | None = None
         self._prev_player_y: int | None = None
 
-        # Single-file companion breadcrumb trail & smooth per-ally positions/facing/walk cadence
+        # Single-file companion breadcrumb trail & smooth per-ally positions/8-way facing/walk cadence
         self._hero_trail: list[tuple[int, int]] = []
         self._ally_visual_pos: dict[str, list[float]] = {}
         self._ally_facing_left: dict[str, bool] = {}
+        self._ally_facing_dir: dict[str, str] = {}
         self._ally_walk_phase: dict[str, float] = {}
         self._ally_walk_grace: dict[str, float] = {}
 
@@ -103,6 +104,14 @@ class DungeonRenderer:
             (-1, 0): "w",
             (-1, -1): "nw",
         }.get((sx, sy))
+
+    @staticmethod
+    def _float_delta_to_dir8(dx: float, dy: float) -> str | None:
+        """Convert any continuous world-space vector `(dx, dy)` into an 8-way compass facing."""
+        if math.hypot(dx, dy) < 0.05:
+            return None
+        octant = int(round(math.degrees(math.atan2(dy, dx)) / 45.0)) % 8
+        return ("e", "se", "s", "sw", "w", "nw", "n", "ne")[octant]
 
     def _set_facing(self, direction: str | None) -> None:
         if not direction:
@@ -351,14 +360,19 @@ class DungeonRenderer:
         self._seed_trail_behind_player(engine)
         self._ally_visual_pos.clear()
         self._ally_facing_left.clear()
+        self._ally_facing_dir.clear()
         self._ally_walk_phase.clear()
         self._ally_walk_grace.clear()
         targets = self._compute_ally_targets(engine, None)
+        prev_pt = (float(engine.player.x), float(engine.player.y))
         for idx, (aid, (tx, ty)) in enumerate(targets.items()):
             self._ally_visual_pos[aid] = [float(tx), float(ty)]
-            self._ally_facing_left[aid] = self.facing_left
+            d8 = self._float_delta_to_dir8(prev_pt[0] - tx, prev_pt[1] - ty) or self.facing_dir
+            self._ally_facing_dir[aid] = d8
+            self._ally_facing_left[aid] = d8 in ("w", "nw", "sw")
             self._ally_walk_phase[aid] = (idx * 0.23) % 1.0
             self._ally_walk_grace[aid] = 0.0
+            prev_pt = (float(tx), float(ty))
 
     def is_gliding(self, engine: GameEngine) -> bool:
         """Return True while the hero sprite is actively gliding toward the current logical tile."""
@@ -426,6 +440,7 @@ class DungeonRenderer:
         allies = engine.player.active_allies()
         if not allies:
             self._ally_visual_pos.clear()
+            self._ally_facing_dir.clear()
             self._ally_walk_phase.clear()
             self._ally_walk_grace.clear()
             return
@@ -439,6 +454,7 @@ class DungeonRenderer:
         for stale in [k for k in self._ally_visual_pos if k not in active_ids]:
             self._ally_visual_pos.pop(stale, None)
             self._ally_facing_left.pop(stale, None)
+            self._ally_facing_dir.pop(stale, None)
             self._ally_walk_phase.pop(stale, None)
             self._ally_walk_grace.pop(stale, None)
 
@@ -447,6 +463,7 @@ class DungeonRenderer:
             if ally.id not in self._ally_visual_pos:
                 self._ally_visual_pos[ally.id] = [float(tx), float(ty)]
                 self._ally_facing_left[ally.id] = self.facing_left
+                self._ally_facing_dir[ally.id] = self.facing_dir
                 self._ally_walk_phase[ally.id] = (idx * 0.23) % 1.0
                 self._ally_walk_grace[ally.id] = 0.0
                 continue
@@ -457,13 +474,19 @@ class DungeonRenderer:
             if adist > 4.5:
                 pos[0], pos[1] = float(tx), float(ty)
                 self._ally_walk_grace[ally.id] = 0.0
+                self._ally_facing_dir[ally.id] = self.facing_dir
             elif adist > 1e-4:
-                # Advance companion's individual walking stride cadence while moving!
+                # Advance companion's individual walking stride cadence & true 8-way travel facing!
                 stride_rate = self.walk_cycles_per_sec * (1.18 if m_tile is not None else 1.0)
                 self._ally_walk_phase[ally.id] = (self._ally_walk_phase.get(ally.id, idx * 0.23) + dt * stride_rate) % 1.0
                 self._ally_walk_grace[ally.id] = 0.09
-                if abs(adx) > 0.05:
-                    self._ally_facing_left[ally.id] = (adx < 0.0)
+                move_dir = self._float_delta_to_dir8(adx, ady)
+                if move_dir is not None:
+                    self._ally_facing_dir[ally.id] = move_dir
+                    if move_dir in ("w", "nw", "sw"):
+                        self._ally_facing_left[ally.id] = True
+                    elif move_dir in ("e", "ne", "se"):
+                        self._ally_facing_left[ally.id] = False
                 if adist <= step:
                     pos[0], pos[1] = float(tx), float(ty)
                 else:
@@ -471,9 +494,29 @@ class DungeonRenderer:
                     pos[1] += (ady / adist) * step
             else:
                 self._ally_walk_grace[ally.id] = max(0.0, self._ally_walk_grace.get(ally.id, 0.0) - dt)
+                if m_tile is None:
+                    # Face the hero or companion directly ahead in the single-file line after rounding a corner
+                    if idx == 0:
+                        lead_x, lead_y = float(engine.player.x), float(engine.player.y)
+                    else:
+                        prev_id = allies[idx - 1].id
+                        prev_p = self._ally_visual_pos.get(prev_id, [float(engine.player.x), float(engine.player.y)])
+                        lead_x, lead_y = prev_p[0], prev_p[1]
+                    look_dir = self._float_delta_to_dir8(lead_x - pos[0], lead_y - pos[1])
+                    if look_dir is not None:
+                        self._ally_facing_dir[ally.id] = look_dir
+                        if look_dir in ("w", "nw", "sw"):
+                            self._ally_facing_left[ally.id] = True
+                        elif look_dir in ("e", "ne", "se"):
+                            self._ally_facing_left[ally.id] = False
             if m_tile is not None:
-                if abs(m_tile[0] - pos[0]) > 0.05:
-                    self._ally_facing_left[ally.id] = (m_tile[0] < pos[0])
+                c_dir = self._float_delta_to_dir8(m_tile[0] - pos[0], m_tile[1] - pos[1])
+                if c_dir is not None:
+                    self._ally_facing_dir[ally.id] = c_dir
+                    if c_dir in ("w", "nw", "sw"):
+                        self._ally_facing_left[ally.id] = True
+                    elif c_dir in ("e", "ne", "se"):
+                        self._ally_facing_left[ally.id] = False
 
     def update(self, engine: GameEngine, dt: float) -> float:
         """Advance constant-velocity glide, walk cycle, single-file allies, wall-bump cushion, and locked camera.
@@ -795,6 +838,7 @@ class DungeonRenderer:
                     tx, ty = ally_targets.get(ally.id, (p.x, p.y))
                     self._ally_visual_pos[ally.id] = [float(tx), float(ty)]
                     self._ally_facing_left[ally.id] = self.facing_left
+                    self._ally_facing_dir[ally.id] = self.facing_dir
 
         # Pre-query active companion combat poses/offsets so darting corridor allies depth-sort naturally
         ally_anim_map: dict[str, tuple[str, int, int]] = {}
@@ -849,9 +893,11 @@ class DungeonRenderer:
                     a_pose = "recovering"
                 a_walk_f = 0 if a_pose else self.current_ally_walk_frame(ally.id)
                 a_flip = self._ally_facing_left.get(ally.id, self.facing_left)
+                a_dir = self._ally_facing_dir.get(ally.id, self.facing_dir)
                 spr = self.assets.get_ally_sprite(
                     ally.id,
                     flip_x=a_flip,
+                    direction=a_dir,
                     walk_frame=a_walk_f,
                     combat_pose=a_pose,
                 )

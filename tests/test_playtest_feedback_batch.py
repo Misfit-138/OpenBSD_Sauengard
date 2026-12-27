@@ -506,3 +506,53 @@ def test_ally_battle_animations_corridor_dash_and_crimson_ghost_recovery() -> No
     app.render_frame()
 
 
+def test_allies_have_8dir_sprites_and_face_north_when_walking_up_hallway() -> None:
+    """All 4 companions load dedicated 8-way directional sprites and turn their backs when marching North."""
+    app = SauengardApp(width=1280, height=760)
+    comp_dir = app.data.root / "assets" / "sprites" / "companions"
+
+    for aid in ("magnus", "torbron", "sikira", "vozzbozz"):
+        for d in ("n", "ne", "e", "s"):
+            assert (comp_dir / f"{aid}_{d}.png").is_file(), f"Missing {aid}_{d}.png"
+        # All 5 base views + mirrored W/NW/SW produce distinct visual sprites
+        n_bytes = pygame.image.tobytes(app.assets.get_ally_sprite(aid, direction="n"), "RGBA")
+        s_bytes = pygame.image.tobytes(app.assets.get_ally_sprite(aid, direction="s"), "RGBA")
+        e_bytes = pygame.image.tobytes(app.assets.get_ally_sprite(aid, direction="e"), "RGBA")
+        w_bytes = pygame.image.tobytes(app.assets.get_ally_sprite(aid, direction="w"), "RGBA")
+        se_bytes = pygame.image.tobytes(app.assets.get_ally_sprite(aid, direction="se"), "RGBA")
+        assert len({n_bytes, s_bytes, e_bytes, w_bytes, se_bytes}) == 5
+
+    # Marching North turns companions North ('n') so they show their backs instead of moonwalking
+    eng = _new_playtest_engine(seed=42)
+    eng.playtest_action("recruit_allies")
+    assert eng.player is not None and eng.floor is not None
+    p = eng.player
+    floor = eng.floor
+    start = None
+    for y in range(6, floor.height - 2):
+        for x in range(2, floor.width - 2):
+            if all(floor.is_walkable(x, y - k) for k in range(6)):
+                start = (x, y)
+                break
+        if start:
+            break
+    assert start is not None
+    p.x, p.y = start
+    eng._update_fov()
+    app.engine = eng
+    app.renderer.snap_to_player(eng)
+
+    for _ in range(4):
+        eng.move("n")
+        for _ in range(12):
+            app.renderer.update(eng, 1 / 30.0)
+    # Let trailing allies settle onto the vertical line
+    for _ in range(20):
+        app.renderer.update(eng, 1 / 30.0)
+
+    assert app.renderer.facing_dir == "n"
+    for a in p.active_allies():
+        assert app.renderer._ally_facing_dir.get(a.id) == "n", f"{a.id} facing {app.renderer._ally_facing_dir.get(a.id)}"
+
+
+

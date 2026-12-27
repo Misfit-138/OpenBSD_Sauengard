@@ -21,6 +21,27 @@ import pygame
 
 ALLY_WALK_FRAMES: int = 8
 
+# Map any 8-way compass facing onto one of our 5 native pre-rendered 3D views + horizontal mirror
+_DIR_TO_BASE_FLIP: dict[str, tuple[str, bool]] = {
+    "n":  ("n",  False),
+    "ne": ("ne", False),
+    "e":  ("e",  False),
+    "se": ("se", False),
+    "s":  ("s",  False),
+    "sw": ("se", True),
+    "w":  ("e",  True),
+    "nw": ("ne", True),
+}
+
+
+def resolve_ally_base_dir_and_flip(direction: str | None, flip_x: bool = False) -> tuple[str, bool]:
+    """Resolve an optional 8-way compass facing (`n,ne,e,se,s,sw,w,nw`) to `(base_dir, eff_flip_x)`."""
+    if direction:
+        d = direction.strip().lower()
+        if d in _DIR_TO_BASE_FLIP:
+            return _DIR_TO_BASE_FLIP[d]
+    return ("se", bool(flip_x))
+
 # Tuned against male hero visible height (67px on 56px tile):
 # Each companion PNG occupies ~95.8% of its 192x192 height, so height_scale * 56 * 0.958 = visible px.
 ALLY_SPRITE_SPECS: dict[str, dict[str, Any]] = {
@@ -105,6 +126,7 @@ def _compose_walk_frame(
     raw: pygame.Surface,
     spec: dict[str, Any],
     walk_frame: int,
+    base_dir: str = "se",
 ) -> pygame.Surface:
     """Build one smooth articulated walking frame on a padded 224x224 canvas from a 192x192 token."""
     rw, rh = raw.get_size()
@@ -123,7 +145,7 @@ def _compose_walk_frame(
     robed = bool(spec.get("robed", False))
 
     torso_dy = int(round(-abs(math.cos(theta)) * bob_px + bob_px * 0.22))
-    torso_dx = int(round(stride * 2.2))
+    torso_dx = int(round(-stride * 2.4)) if base_dir in ("n", "s") else int(round(stride * 2.2))
 
     y_hip = int(round(rh * hip_ratio))
     y_upper_end = min(rh, y_hip + 8)  # 8px waist/belt overlap hides the hip pivot cleanly
@@ -131,19 +153,52 @@ def _compose_walk_frame(
 
     if robed:
         # Robed caster (Vozzbozz): flowing lower-robe ripple & gentle stride sway without splitting the robe!
+        amp = stride_px * (0.65 if base_dir in ("n", "s") else 1.0)
         for dy_row in range(0, rh - y_hip, 2):
             sh = min(2, (rh - y_hip) - dy_row)
             y = y_hip + dy_row
             t = dy_row / leg_span
-            sway = (stride * stride_px * (t ** 1.35)) + math.sin(theta - 1.6 * t) * 2.2 * t
+            sway = (stride * amp * (t ** 1.35)) + math.sin(theta - 1.6 * t) * 2.0 * t
             lift = -abs(stride) * 2.8 * (t ** 1.2)
             out.blit(
                 raw,
                 (pad + int(round(torso_dx * (1.0 - t) + sway)), pad + y + int(round(lift))),
                 pygame.Rect(0, y, rw, sh),
             )
+    elif base_dir in ("n", "s"):
+        # Rear (N) and Front (S) views: alternating knee-lift & foreshortened foot raise + natural hip sway!
+        cx = _find_ally_leg_cleft_x(raw, y_hip)
+        leg_h = max(8, rh - y_hip)
+        left_half = raw.subsurface(pygame.Rect(0, y_hip, cx, leg_h))
+        right_half = raw.subsurface(pygame.Rect(cx, y_hip, rw - cx, leg_h))
+
+        lh_h = max(8, int(round(leg_h * (1.0 - lift_a * 0.14))))
+        lh_surf = pygame.transform.smoothscale(left_half, (cx, lh_h))
+        lh_dy = int(round(-lift_a * 4.5 + lift_b * 1.6))
+        lh_dx = int(round(lift_a * 1.5))
+        out.blit(lh_surf, (pad + lh_dx, pad + y_hip + lh_dy))
+
+        rh_h = max(8, int(round(leg_h * (1.0 - lift_b * 0.14))))
+        rh_surf = pygame.transform.smoothscale(right_half, (rw - cx, rh_h))
+        rh_dy = int(round(-lift_b * 4.5 + lift_a * 1.6))
+        rh_dx = int(round(-lift_b * 1.5))
+        out.blit(rh_surf, (pad + cx + rh_dx, pad + y_hip + rh_dy))
+    elif base_dir == "e":
+        # Strict side profile (E/W): smooth two-leg scissoring shear (depth-shaded far leg + crisp near leg)!
+        leg_src = raw.subsurface(pygame.Rect(0, y_hip, rw, rh - y_hip))
+        far_leg = _tint_rgb(leg_src, (186, 182, 194))
+        for dy_row in range(0, rh - y_hip, 2):
+            sh = min(2, (rh - y_hip) - dy_row)
+            t = dy_row / leg_span
+            src_r = pygame.Rect(0, dy_row, rw, sh)
+            out.blit(far_leg, (pad + int(round(-stride * stride_px * t)), pad + y_hip + dy_row + int(round(-lift_a * 5.0 * t))), src_r)
+        for dy_row in range(0, rh - y_hip, 2):
+            sh = min(2, (rh - y_hip) - dy_row)
+            t = dy_row / leg_span
+            src_r = pygame.Rect(0, dy_row, rw, sh)
+            out.blit(leg_src, (pad + int(round(stride * stride_px * t)), pad + y_hip + dy_row + int(round(-lift_b * 5.0 * t))), src_r)
     else:
-        # Warriors & Shadow-Blade (Magnus, Tor'Bron, Si'Kira): parted alternating two-leg stride!
+        # 3/4 views (SE/SW/NE/NW): parted alternating two-leg stride along inter-leg cleft!
         cx = _find_ally_leg_cleft_x(raw, y_hip)
         for dy_row in range(0, rh - y_hip, 2):
             sh = min(2, (rh - y_hip) - dy_row)
@@ -178,6 +233,7 @@ def _compose_combat_pose(
     raw: pygame.Surface,
     ally_id: str,
     combat_pose: str,
+    base_dir: str = "se",
 ) -> pygame.Surface:
     """Build a crisp high-res combat pose on a padded 224x224 canvas (native right-facing orientation).
 
@@ -212,13 +268,15 @@ def _compose_combat_pose(
     if combat_pose == "cast_channel":
         # Arcane casting poise: subtle lift + glowing purple/gold Quantum rings behind staff & hand!
         aura = pygame.Surface((cw, ch), pygame.SRCALPHA)
-        # Vozzbozz staff crystal (~left-upper) & glowing casting hand (~right-mid)
-        hx, hy = int(cw * 0.78), int(ch * 0.42)
-        sx, sy = int(cw * 0.24), int(ch * 0.24)
-        for cx_a, cy_a, r_max, col in (
-            (hx, hy, 34, (195, 125, 255)),
-            (sx, sy, 26, (230, 175, 255)),
-        ):
+        if base_dir == "n":
+            orb_pts = ((int(cw * 0.78), int(ch * 0.24), 28, (230, 175, 255)), (int(cw * 0.22), int(ch * 0.44), 32, (195, 125, 255)))
+        elif base_dir == "ne":
+            orb_pts = ((int(cw * 0.78), int(ch * 0.24), 28, (230, 175, 255)), (int(cw * 0.72), int(ch * 0.44), 26, (195, 125, 255)))
+        elif base_dir == "e":
+            orb_pts = ((int(cw * 0.72), int(ch * 0.24), 28, (230, 175, 255)), (int(cw * 0.74), int(ch * 0.44), 30, (195, 125, 255)))
+        else:
+            orb_pts = ((int(cw * 0.78), int(ch * 0.42), 34, (195, 125, 255)), (int(cw * 0.24), int(ch * 0.24), 26, (230, 175, 255)))
+        for cx_a, cy_a, r_max, col in orb_pts:
             for step in range(5, 0, -1):
                 r = int(r_max * (step / 5.0))
                 alpha = int(28 + (5 - step) * 24)
@@ -270,10 +328,11 @@ def render_ally_sprite(
     *,
     tile_size: int = 56,
     flip_x: bool = False,
+    base_dir: str = "se",
     walk_frame: int = 0,
     combat_pose: str = "",
 ) -> pygame.Surface:
-    """Render an aspect-scaled, articulated companion sprite with walking & combat poses.
+    """Render an aspect-scaled, articulated 8-directional companion sprite with walking & combat poses.
 
     Always returns a 100% opaque (per-pixel alpha cutout) Surface sized cleanly for bottom-aligned
     blitting onto a `tile_size` dungeon tile.
@@ -290,9 +349,9 @@ def render_ally_sprite(
     wf = 0 if cpose else ((((int(walk_frame) - 1) % ALLY_WALK_FRAMES) + 1) if int(walk_frame) > 0 else 0)
 
     if cpose:
-        composed = _compose_combat_pose(raw_token, ally_id, cpose)
+        composed = _compose_combat_pose(raw_token, ally_id, cpose, base_dir=base_dir)
     elif wf > 0:
-        composed = _compose_walk_frame(raw_token, spec, wf)
+        composed = _compose_walk_frame(raw_token, spec, wf, base_dir=base_dir)
     else:
         composed = pygame.Surface((cw, ch), pygame.SRCALPHA)
         composed.blit(raw_token, (pad, pad))

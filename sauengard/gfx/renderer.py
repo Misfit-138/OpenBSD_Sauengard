@@ -868,12 +868,63 @@ class DungeonRenderer:
                     surface.blit(shaft, (sx, sy))
                     rope_used = f"level {floor.level} pit rope used" in discovered
                     if not rope_used:
-                        # Dangling knotted hemp rope descending from above (1-time bailout cue!)
-                        sway = int(round(math.sin(self._time * 2.1 + lx) * 1.5))
-                        pygame.draw.line(surface, (158, 128, 86), (cx_p, sy + 2), (cx_p + sway, cy_p + 10), 3)
-                        pygame.draw.line(surface, (205, 174, 124), (cx_p - 1, sy + 2), (cx_p + sway - 1, cy_p + 10), 1)
-                        for knot_y in (sy + 14, sy + 28, cy_p + 6):
-                            pygame.draw.circle(surface, (132, 102, 64), (cx_p + (sway // 2), knot_y), 3)
+                        # Swinging braided hemp rope descending from the pit shaft overhead (zero round knobs!)
+                        phase = self._time * 1.75 + lx * 0.7
+                        swing = math.sin(phase) * 8.5
+                        tail_lag = math.sin(phase - 0.68) * 3.6
+                        top_y = sy - int(ts * 0.85)
+                        bot_y = cy_p + 8
+                        rope_h = max(12, bot_y - top_y)
+                        segs = 12
+                        pts: list[tuple[int, int]] = []
+                        for si in range(segs + 1):
+                            u = si / float(segs)
+                            rx = cx_p + swing * (u ** 1.35) + tail_lag * (u ** 2.45)
+                            ry = top_y + rope_h * u - abs(swing) * 0.14 * (u ** 1.6)
+                            pts.append((int(round(rx)), int(round(ry))))
+
+                        # Soft swaying ground shadow on the pit floor beneath the dangling rope tip
+                        tip_x, tip_y = pts[-1]
+                        rsh = pygame.Surface((22, 10), pygame.SRCALPHA)
+                        pygame.draw.ellipse(rsh, (8, 6, 10, 95), (0, 0, 22, 10))
+                        surface.blit(rsh, (tip_x - 11, cy_p + 10))
+
+                        # Draw rope onto a small alpha overlay so the top fades naturally into the overhead shaft gloom
+                        pad = 24
+                        min_x = min(p[0] for p in pts) - pad
+                        max_x = max(p[0] for p in pts) + pad
+                        min_y = top_y - 6
+                        max_y = bot_y + 18
+                        rw = max(8, max_x - min_x)
+                        rh = max(8, max_y - min_y)
+                        rsurf = pygame.Surface((rw, rh), pygame.SRCALPHA)
+                        lpts = [(px - min_x, py - min_y) for px, py in pts]
+
+                        for si in range(segs):
+                            p0 = lpts[si]
+                            p1 = lpts[si + 1]
+                            u_mid = (si + 0.5) / float(segs)
+                            # Fade smoothly out of darkness at the very top of the pit shaft
+                            alpha = int(255 * min(1.0, u_mid * 3.4))
+                            pygame.draw.line(rsurf, (46, 33, 20, alpha), p0, p1, 5)
+                            pygame.draw.line(rsurf, (156, 124, 80, alpha), p0, p1, 3)
+                            # Subtle alternating diagonal hemp twist highlight (authentic braided grain, no round knobs)
+                            mx = (p0[0] + p1[0]) // 2
+                            my = (p0[1] + p1[1]) // 2
+                            twist_col = (210, 178, 128, alpha) if (si % 2 == 0) else (120, 92, 56, alpha)
+                            pygame.draw.line(rsurf, twist_col, (mx - 1, my - 1), (mx + 1, my + 1), 1)
+
+                        # Frayed swinging hemp tassel strands at the free bottom tip
+                        tx_l, ty_l = lpts[-1]
+                        for fi, (fdx, fdy, fcol) in enumerate((
+                            (-3, 6, (148, 118, 76, 225)),
+                            (0, 8, (194, 162, 114, 240)),
+                            (3, 6, (132, 102, 64, 220)),
+                        )):
+                            whip = int(round(tail_lag * 0.45))
+                            pygame.draw.line(rsurf, fcol, (tx_l, ty_l), (tx_l + fdx + whip, ty_l + fdy), 1)
+
+                        surface.blit(rsurf, (min_x, min_y))
                     else:
                         # Severed hemp coil on the flagstones after the 1-time climb was spent
                         pygame.draw.arc(surface, (112, 88, 58), (cx_p - 10, cy_p + 2, 20, 10), 0.2, 5.4, 2)

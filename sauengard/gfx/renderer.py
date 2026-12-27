@@ -760,10 +760,15 @@ class DungeonRenderer:
             is_town_stairs = (lkey == "town_staircase")
             if lkey == "staircase" or is_open_exit or is_town_stairs or engine.is_tile_identified(lx, ly):
                 if is_open_exit:
-                    pulse = 0.55 + 0.45 * math.sin(self._time * 3.8)
-                    glow = pygame.Surface((ts, ts), pygame.SRCALPHA)
-                    pygame.draw.circle(glow, (105, 230, 245, int(60 + 55 * pulse)), (ts // 2, ts // 2), ts // 2 - 4, 2)
-                    surface.blit(glow, (sx, sy))
+                    pulse = 0.72 + 0.18 * math.sin(self._time * 5.8) + 0.10 * math.cos(self._time * 10.7)
+                    glow_s = ts + 26
+                    glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                    gc = glow_s // 2
+                    for ring_i in range(6, 0, -1):
+                        rf = ring_i / 6.0
+                        a = int(round((13.0 * ((1.0 - rf) ** 1.5) + 4.0) * pulse))
+                        pygame.draw.circle(glow, (242, 140, 42, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
+                    surface.blit(glow, (sx - 13, sy - 13))
                 elif is_town_stairs:
                     # Smooth flickering warm amber torchlight emanating from the arched stone entrance
                     pulse = 0.74 + 0.16 * math.sin(self._time * 6.4) + 0.10 * math.cos(self._time * 11.3)

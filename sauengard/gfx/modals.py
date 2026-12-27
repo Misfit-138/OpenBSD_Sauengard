@@ -79,12 +79,14 @@ class ModalRenderer:
         self._bestiary_cache: list[BestiaryEntry] | None = None
         self._bestiary_cache_source_id: int = 0
 
-        # Scrollable prompt option list state (e.g., unlimited Equipment & Pack manager)
+        # Scrollable & pointer-driven prompt list state (Inventory, Blacksmith, Chemist, controller-ready focus)
         self.prompt_list_scroll: int = 0
         self.prompt_list_max_scroll: int = 0
         self.prompt_list_visible_rows: int = 8
         self.prompt_list_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self.prompt_focus_idx: int = -1
         self._last_prompt_kind: str = ""
+        self._last_prompt_title: str = ""
 
         self.name_input: str = ""
         self.custom_stats_mode: bool = False
@@ -626,15 +628,18 @@ class ModalRenderer:
         is_theft = prompt.kind in ("theft_spotted", "theft_vanished")
         is_combat_danger = (prompt.kind == "combat_beat") and bool(ctx.get("danger"))
         is_scrollable = bool(ctx.get("scrollable"))
+        is_pointer_menu = bool(ctx.get("pointer_menu"))
         is_crimson = is_death or is_encounter or is_theft or is_combat_danger
         frame_rim = 14 if is_bottom_dock else 22
         box_w = (viewport.width - (frame_rim * 2 + 16)) if is_bottom_dock else min(706 if has_scene_bg else 656, viewport.width - (frame_rim * 2 + 16))
 
-        if prompt.kind != self._last_prompt_kind:
+        if prompt.kind != self._last_prompt_kind or prompt.title != self._last_prompt_title:
             self._last_prompt_kind = prompt.kind
+            self._last_prompt_title = prompt.title
             self.prompt_list_scroll = 0
+            self.prompt_focus_idx = -1
 
-        if is_scrollable and len(prompt.options) > 1:
+        if is_scrollable and len(prompt.options) >= 1:
             scroll_opts = prompt.options[:-1]
             footer_opt = prompt.options[-1]
         else:
@@ -832,7 +837,7 @@ class ModalRenderer:
         opt_y = max(by + 10, (content_top + art.get_height() + 10) if art is not None else by + 10)
 
         if is_scrollable and footer_opt is not None:
-            # Scrollable Pack List Pane (unlimited items!) with scrollbar & pinned Exit button
+            # Scrollable List Pane (unlimited items!) with scrollbar & pinned Back/Exit button
             footer_h = 36
             footer_y = box.bottom - footer_h - 14
             list_top = min(opt_y, footer_y - 68)
@@ -841,7 +846,7 @@ class ModalRenderer:
             self.prompt_list_rect = list_rect
             draw_stone_panel(surface, list_rect, bg=PANEL_INNER, border=BORDER_IRON)
 
-            # Header strip inside pack pane showing item range & scroll hint
+            # Header strip inside list pane showing item range & mouse/controller hint
             row_step = btn_h + gap
             hdr_h = 20
             inner_h = max(row_step, list_rect.height - hdr_h - 10)
@@ -851,23 +856,33 @@ class ModalRenderer:
             max_scroll = max(0, total_items - vis_rows)
             self.prompt_list_max_scroll = max_scroll
             self.prompt_list_scroll = max(0, min(max_scroll, self.prompt_list_scroll))
+            if self.prompt_focus_idx >= len(prompt.options):
+                self.prompt_focus_idx = max(-1, len(prompt.options) - 1)
+
+            list_label = str(ctx.get("list_label", "Pack Items"))
+            empty_text = str(ctx.get("empty_text", "Your pack is currently empty."))
+            action_hint = str(ctx.get("action_hint", "Click to select"))
 
             if total_items == 0:
-                empty_s = self.fonts.small.render("Your pack is currently empty.", True, TEXT_MUTED)
+                empty_s = self.fonts.small.render(empty_text, True, TEXT_MUTED)
                 surface.blit(empty_s, (list_rect.x + 12, list_rect.y + 12))
             else:
                 start_i = self.prompt_list_scroll
                 end_i = min(total_items, start_i + vis_rows)
-                hdr_left = f"Pack Items ({start_i + 1}-{end_i} of {total_items})"
-                hdr_right = "Mouse Wheel / Up / Down to scroll" if max_scroll > 0 else "Click or press number to equip"
+                hdr_left = f"{list_label} ({start_i + 1}-{end_i} of {total_items})"
+                if is_pointer_menu:
+                    hdr_right = f"{action_hint}  •  Wheel / ↑↓ to scroll" if max_scroll > 0 else f"{action_hint}  •  ↑↓ + Enter"
+                else:
+                    hdr_right = "Mouse Wheel / Up / Down to scroll" if max_scroll > 0 else "Click to select"
                 surface.blit(self.fonts.micro.render(hdr_left, True, TEXT_GOLD), (list_rect.x + 10, list_rect.y + 4))
                 hr_s = self.fonts.micro.render(hdr_right, True, TEXT_MUTED)
                 surface.blit(hr_s, (list_rect.right - hr_s.get_width() - 16, list_rect.y + 4))
 
                 bar_pad = 18 if max_scroll > 0 else 10
                 ry = list_rect.y + hdr_h + 4
-                for opt in scroll_opts[start_i:end_i]:
-                    hk_label = opt.key.upper()
+                for offset, opt in enumerate(scroll_opts[start_i:end_i]):
+                    opt_idx = start_i + offset
+                    hk_label = "" if is_pointer_menu else opt.key.upper()
                     btn = UIButton(
                         pygame.Rect(list_rect.x + 8, ry, list_rect.width - 8 - bar_pad, btn_h),
                         f"prompt:{opt.key}",
@@ -877,10 +892,16 @@ class ModalRenderer:
                         accent=BORDER_GOLD if opt.enabled else BORDER_IRON,
                     )
                     self.buttons.append(btn)
-                    draw_button(surface, btn, self.fonts, mouse_pos)
+                    draw_button(
+                        surface,
+                        btn,
+                        self.fonts,
+                        mouse_pos,
+                        focused=(is_pointer_menu and self.prompt_focus_idx == opt_idx),
+                    )
                     ry += row_step
 
-                # Crisp vertical scrollbar thumb when pack exceeds visible rows
+                # Crisp vertical scrollbar thumb when list exceeds visible rows
                 if max_scroll > 0:
                     track = pygame.Rect(list_rect.right - 10, list_rect.y + hdr_h + 4, 5, list_rect.height - hdr_h - 10)
                     pygame.draw.rect(surface, (28, 25, 34), track, border_radius=2)
@@ -888,20 +909,29 @@ class ModalRenderer:
                     thumb_y = track.y + int((track.height - thumb_h) * (self.prompt_list_scroll / max(1, max_scroll)))
                     pygame.draw.rect(surface, BORDER_GOLD, (track.x, thumb_y, track.width, thumb_h), border_radius=2)
 
+            footer_idx = len(prompt.options) - 1
             f_btn = UIButton(
                 pygame.Rect(box.x + 22, footer_y, box.width - 44, footer_h),
                 f"prompt:{footer_opt.key}",
                 footer_opt.label,
                 enabled=footer_opt.enabled,
-                hotkey=footer_opt.key.upper(),
+                hotkey="" if is_pointer_menu else footer_opt.key.upper(),
                 accent=BORDER_IRON,
             )
             self.buttons.append(f_btn)
-            draw_button(surface, f_btn, self.fonts, mouse_pos)
+            draw_button(
+                surface,
+                f_btn,
+                self.fonts,
+                mouse_pos,
+                focused=(is_pointer_menu and self.prompt_focus_idx == footer_idx),
+            )
             return
 
         self.prompt_list_rect = pygame.Rect(0, 0, 0, 0)
         self.prompt_list_max_scroll = 0
+        if self.prompt_focus_idx >= len(prompt.options):
+            self.prompt_focus_idx = max(-1, len(prompt.options) - 1)
         # Ensure ALL non-scrollable options always fit cleanly inside box bottom without clipping!
         n_btn = max(1, n_opts)
         avail_h = max(32, box.bottom - 14 - opt_y)
@@ -910,8 +940,11 @@ class ModalRenderer:
         options_block_actual = n_btn * (btn_h + gap) - gap
         max_opt_start = box.bottom - options_block_actual - 14
         opt_y = min(opt_y, max_opt_start)
-        for opt in prompt.options:
-            hk_label = "Enter" if opt.key.lower() == "enter" else opt.key.upper()
+        for opt_idx, opt in enumerate(prompt.options):
+            if is_pointer_menu:
+                hk_label = ""
+            else:
+                hk_label = "Enter" if opt.key.lower() == "enter" else opt.key.upper()
             btn = UIButton(
                 pygame.Rect(box.x + 22, opt_y, box.width - 44, btn_h),
                 f"prompt:{opt.key}",
@@ -921,12 +954,56 @@ class ModalRenderer:
                 accent=(BLOOD_BRIGHT if is_crimson else BORDER_GOLD) if opt.enabled else BORDER_IRON,
             )
             self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
+            draw_button(
+                surface,
+                btn,
+                self.fonts,
+                mouse_pos,
+                focused=(is_pointer_menu and self.prompt_focus_idx == opt_idx),
+            )
             opt_y += btn_h + gap
 
     def scroll_prompt_list(self, delta: int) -> None:
-        """Scroll the active scrollable prompt list (e.g., Equipment Manager) within bounds."""
+        """Scroll the active scrollable prompt list (Equipment, Blacksmith Buy/Sell) within bounds."""
         self.prompt_list_scroll = max(0, min(self.prompt_list_max_scroll, self.prompt_list_scroll + delta))
+
+    def step_prompt_focus(self, prompt: PendingPrompt, delta: int) -> None:
+        """Move keyboard/controller focus across enabled buttons and keep scrollable rows in view."""
+        opts = prompt.options
+        if not opts:
+            self.prompt_focus_idx = -1
+            return
+        enabled_indices = [i for i, o in enumerate(opts) if o.enabled]
+        if not enabled_indices:
+            self.prompt_focus_idx = -1
+            return
+        if self.prompt_focus_idx not in enabled_indices:
+            new_idx = enabled_indices[0] if delta >= 0 else enabled_indices[-1]
+        else:
+            pos = enabled_indices.index(self.prompt_focus_idx)
+            new_idx = enabled_indices[(pos + delta) % len(enabled_indices)]
+        self.prompt_focus_idx = new_idx
+
+        # Keep focused scrollable row cleanly inside the visible scroll window
+        if (prompt.context or {}).get("scrollable") and len(opts) > 1:
+            scroll_count = len(opts) - 1
+            if 0 <= new_idx < scroll_count:
+                vis = max(1, self.prompt_list_visible_rows)
+                if new_idx < self.prompt_list_scroll:
+                    self.prompt_list_scroll = new_idx
+                elif new_idx >= self.prompt_list_scroll + vis:
+                    self.prompt_list_scroll = new_idx - vis + 1
+                self.prompt_list_scroll = max(0, min(self.prompt_list_max_scroll, self.prompt_list_scroll))
+
+    def focused_prompt_key(self, prompt: PendingPrompt) -> str | None:
+        """Return the active focused option key if valid & enabled (or sole enabled option)."""
+        opts = prompt.options
+        if 0 <= self.prompt_focus_idx < len(opts) and opts[self.prompt_focus_idx].enabled:
+            return opts[self.prompt_focus_idx].key
+        enabled = [o for o in opts if o.enabled]
+        if len(enabled) == 1:
+            return enabled[0].key
+        return None
 
     # -----------------------------------------------------------------------
     # 5. Full-Screen Grimdark Cutscene / Lore Scroll Viewer

@@ -316,12 +316,13 @@ def test_town_interiors_npc_portraits_and_merchant_banter(tmp_path: Path) -> Non
         app._dispatch_button("prompt:p")
         assert engine.current_prompt.kind == "tavern_bar"
         app.render_frame()
+        assert all(b.hotkey == "" for b in app.modals.buttons)
         expected_patrons = [
-            ("1", "portrait.jenna"),
-            ("2", "portrait.torbron"),
-            ("3", "portrait.magnus"),
-            ("4", "portrait.vozzbozz"),
-            ("5", "portrait.sikira"),
+            ("talk:jenna", "portrait.jenna"),
+            ("talk:torbron", "portrait.torbron"),
+            ("talk:magnus", "portrait.magnus"),
+            ("talk:vozzbozz", "portrait.vozzbozz"),
+            ("talk:sikira", "portrait.sikira"),
         ]
         for key, portrait_id in expected_patrons:
             app._dispatch_button(f"prompt:{key}")
@@ -331,10 +332,10 @@ def test_town_interiors_npc_portraits_and_merchant_banter(tmp_path: Path) -> Non
             app.render_frame()
             assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
             app._dispatch_button("prompt:p")
-        app._dispatch_button("prompt:b")  # back to tavern root
+        app._dispatch_button("prompt:back")  # back to tavern root
         app._dispatch_button("prompt:e")  # exit tavern
 
-        # 4. Lucino's Blacksmith: portrait, forge backdrop, browse/buy/sell/liquidate small talk, zero overflow
+        # 4. Lucino's Blacksmith: portrait, forge backdrop, browse/buy/sell/liquidate small talk, zero overflow, zero numbering
         app._consume_result(engine.open_blacksmith())
         assert engine.current_prompt is not None
         assert engine.current_prompt.portrait == "portrait.lucino"
@@ -342,37 +343,41 @@ def test_town_interiors_npc_portraits_and_merchant_banter(tmp_path: Path) -> Non
         assert "Lucino:" in engine.current_prompt.body
         app.render_frame()
         assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
+        assert all(b.hotkey == "" for b in app.modals.buttons)
 
-        # Browse & buy a Short Axe from Weapons catalog (10 buttons total)
-        app._dispatch_button("prompt:1")
+        # Browse & buy a Short Axe from Weapons catalog (scrollable clickable buttons, zero numbering)
+        app._dispatch_button("prompt:buy:weapons")
         assert engine.current_prompt.kind == "blacksmith_buy"
         app.render_frame()
         assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
-        app._dispatch_button("prompt:1")  # buy Short Axe (5 GP)
+        assert all(b.hotkey == "" for b in app.modals.buttons)
+        first_weapon_key = engine.current_prompt.options[0].key
+        app._dispatch_button(f"prompt:{first_weapon_key}")  # buy cheapest weapon
         assert "Lucino:" in engine.current_prompt.body
         assert len(engine.player.pack["Weapons"]) == 1
 
         # Sell individual item to Lucino
-        app._dispatch_button("prompt:b")
-        app._dispatch_button("prompt:s")
+        app._dispatch_button("prompt:back")
+        app._dispatch_button("prompt:sell")
         assert engine.current_prompt.kind == "blacksmith_sell"
         app.render_frame()
         assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
-        app._dispatch_button("prompt:1")  # sell Short Axe
+        assert all(b.hotkey == "" for b in app.modals.buttons)
+        app._dispatch_button("prompt:sell:0")  # sell first pack item
         assert len(engine.player.pack["Weapons"]) == 0
         assert "Lucino:" in engine.current_prompt.body
 
         # Buy again & liquidate entire pack
-        app._dispatch_button("prompt:b")
-        app._dispatch_button("prompt:1")
-        app._dispatch_button("prompt:1")
-        app._dispatch_button("prompt:b")
-        app._dispatch_button("prompt:l")
+        app._dispatch_button("prompt:back")
+        app._dispatch_button("prompt:buy:weapons")
+        app._dispatch_button(f"prompt:{first_weapon_key}")
+        app._dispatch_button("prompt:back")
+        app._dispatch_button("prompt:liquidate")
         assert len(engine.player.pack["Weapons"]) == 0
         assert "Lucino:" in engine.current_prompt.body
-        app._dispatch_button("prompt:e")
+        app._dispatch_button("prompt:exit")
 
-        # 5. Jahns' Quantum Chemist: Jack Lemmon portrait, apothecary backdrop, buy & sell small talk
+        # 5. Jahns' Quantum Chemist: custom portrait, apothecary backdrop, buy & sell small talk, zero numbering
         app._consume_result(engine.open_chemist())
         assert engine.current_prompt is not None
         assert engine.current_prompt.portrait == "portrait.jahns"
@@ -380,19 +385,21 @@ def test_town_interiors_npc_portraits_and_merchant_banter(tmp_path: Path) -> Non
         assert "Jahns:" in engine.current_prompt.body
         app.render_frame()
         assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
+        assert all(b.hotkey == "" for b in app.modals.buttons)
         prev_pots = engine.player.potions_of_healing
-        app._dispatch_button("prompt:1")  # buy healing potion
+        app._dispatch_button("prompt:buy:healingpotion")  # buy healing potion
         assert engine.player.potions_of_healing == prev_pots + 1
         assert "Jahns:" in engine.current_prompt.body
-        app._dispatch_button("prompt:s")  # sell menu
+        app._dispatch_button("prompt:sell")  # sell menu
         assert engine.current_prompt.kind == "chemist_sell"
         app.render_frame()
         assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
-        app._dispatch_button("prompt:1")  # sell healing potion
+        assert all(b.hotkey == "" for b in app.modals.buttons)
+        app._dispatch_button("prompt:sell:healingpotion")  # sell healing potion
         assert engine.player.potions_of_healing == prev_pots
         assert "Jahns:" in engine.current_prompt.body
-        app._dispatch_button("prompt:b")
-        app._dispatch_button("prompt:e")
+        app._dispatch_button("prompt:back")
+        app._dispatch_button("prompt:exit")
 
         # 6. Tavern story hint cutscenes render cleanly with Tavern backdrop & companion portraits
         for flag_attr, expected_port in (

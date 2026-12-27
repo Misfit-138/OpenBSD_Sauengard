@@ -103,27 +103,29 @@ def test_paralyze_separates_companion_sweep_and_paginates_beats() -> None:
 
 
 def test_unlimited_scrollable_equipment_manager_no_slot_8_cycling() -> None:
-    """Equipment Manager exposes all >8 pack items and swaps equipped gear in-place without slot cycling."""
+    """Equipment Manager exposes all >8 pack items via unnumbered clickable buttons and swaps equipped gear in-place."""
     eng = _new_playtest_engine(seed=11)
     assert eng.player is not None
     eng.open_equipment_manager()
     assert eng.current_prompt is not None
     assert eng.current_prompt.kind == "equipment"
     assert eng.current_prompt.context.get("scrollable") is True
-    # Playtest pack has 26 items — all of them must appear (not capped at 8!) + 1 Exit option
-    item_opts = [o for o in eng.current_prompt.options if o.key.isdigit()]
+    assert eng.current_prompt.context.get("pointer_menu") is True
+    # Playtest pack has 26 items — all of them must appear (not capped at 8!) with zero numeric keys
+    item_opts = [o for o in eng.current_prompt.options if o.key.startswith("equip:")]
     assert len(item_opts) >= 20
+    assert not any(o.key.isdigit() for o in eng.current_prompt.options)
 
-    # Equip slot 8 (Elvish Great Axe, unique) then swap with slot 10 so slot 10 holds Elvish Great Axe in-place!
-    eng.respond("8")
+    # Equip slot index 7 (Elvish Great Axe, unique) then swap with slot index 9 so slot 9 holds Elvish Great Axe in-place!
+    eng.respond("equip:7")
     assert eng.player.wielded_weapon.name == "Elvish Great Axe"
     assert eng.current_prompt is not None
-    opts_after_8 = [o for o in eng.current_prompt.options if o.key.isdigit()]
+    opts_after_8 = [o for o in eng.current_prompt.options if o.key.startswith("equip:")]
     slot10_before = opts_after_8[9].label
     slot11_before = opts_after_8[10].label
-    eng.respond("10")
+    eng.respond("equip:9")
     assert eng.current_prompt is not None
-    new_opts = [o for o in eng.current_prompt.options if o.key.isdigit()]
+    new_opts = [o for o in eng.current_prompt.options if o.key.startswith("equip:")]
     assert "Elvish Great Axe" in new_opts[9].label
     assert new_opts[10].label == slot11_before
     assert new_opts[9].label != slot10_before
@@ -1432,6 +1434,71 @@ def test_doppelganger_midbattle_shapeshift_rendering_vfx_and_reversion() -> None
         isinstance(e, LogEvent) and "dissolves into blackened water" in e.text and "true, hideous corpse" in e.text
         for e in vic_evs
     )
+
+
+def test_inventory_and_shops_mouse_clickable_zero_numbering_and_controller_focus() -> None:
+    """Inventory & Shops have zero numbered badges, ignore digit keys, respond to direct mouse clicks, and support Up/Down+Enter focus."""
+    app = SauengardApp(width=1280, height=760)
+    app.splash_active = False
+    eng = _new_playtest_engine(seed=404)
+    app.engine = eng
+    assert eng.player is not None
+    p = eng.player
+    p.gold = 5000
+
+    # 1. Equipment & Pack: zero hotkey badges, digit keys ignored, mouse-clicking a button equips it directly
+    app._consume_result(eng.open_equipment_manager())
+    app.render_frame()
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "equipment"
+    assert len(app.modals.buttons) >= 2
+    assert all(b.hotkey == "" for b in app.modals.buttons)
+    prev_weapon = p.wielded_weapon.name
+    # Pressing '1' must do nothing (numbering system removed!)
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_1, mod=0, unicode="1"))
+    assert p.wielded_weapon.name == prev_weapon
+    # Mouse-click the first pack button directly by screen rect
+    first_btn = app.modals.buttons[0]
+    app._handle_left_click(first_btn.rect.center)
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "equipment"
+
+    # Controller-ready Down + Enter equips via focus cursor, and Escape exits cleanly
+    app.render_frame()
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0, unicode=""))
+    assert app.modals.prompt_focus_idx == 0
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0, unicode=""))
+    assert app.modals.prompt_focus_idx == 1
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode="\r"))
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
+    assert eng.current_prompt is None
+
+    # 2. Lucino's Blacksmith Sell: unlimited (>8) pack items exposed as scrollable clickable buttons (zero numbering!)
+    app._consume_result(eng.open_blacksmith())
+    app.render_frame()
+    assert all(b.hotkey == "" for b in app.modals.buttons)
+    sell_btn = next(b for b in app.modals.buttons if b.action_id == "prompt:sell")
+    app._handle_left_click(sell_btn.rect.center)
+    app.render_frame()
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "blacksmith_sell"
+    assert eng.current_prompt.context.get("scrollable") is True
+    sell_opts = [o for o in eng.current_prompt.options if o.key.startswith("sell:")]
+    assert len(sell_opts) > 8, "Blacksmith Sell must expose all pack items without an 8-slot cap!"
+    assert all(b.hotkey == "" for b in app.modals.buttons)
+    gold_before = p.gold
+    app._handle_left_click(app.modals.buttons[0].rect.center)
+    assert p.gold > gold_before
+
+    # 3. Jahns' Quantum Chemist: zero numbering, direct mouse click buys potion, reworked portrait loads cleanly
+    app._consume_result(eng.open_chemist())
+    app.render_frame()
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "chemist"
+    assert all(b.hotkey == "" for b in app.modals.buttons)
+    jahns_art = app.assets.get_artwork("portrait.jahns", 200, 260)
+    assert jahns_art is not None and jahns_art.get_width() > 100
+    pots_before = p.potions_of_healing
+    heal_btn = next(b for b in app.modals.buttons if b.action_id == "prompt:buy:healingpotion")
+    app._handle_left_click(heal_btn.rect.center)
+    assert p.potions_of_healing == pots_before + 1
+
 
 
 

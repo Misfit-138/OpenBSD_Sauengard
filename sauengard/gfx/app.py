@@ -1381,7 +1381,47 @@ class SauengardApp:
             # Wait for killing-blow swing/spell animation to complete before accepting Victory prompt dismissal
             if self._defer_prompt_timer > 0.0:
                 return
-            if self.engine.current_prompt.context.get("scrollable"):
+            pr = self.engine.current_prompt
+            pr_ctx = pr.context or {}
+            is_pointer_menu = bool(pr_ctx.get("pointer_menu"))
+            is_scrollable = bool(pr_ctx.get("scrollable"))
+
+            if is_pointer_menu:
+                # Mouse-first & future-controller-ready navigation: Up/Down moves focus, Enter/Space clicks, Esc backs out
+                page_step = max(3, self.modals.prompt_list_visible_rows - 1)
+                if ev.key in (pygame.K_UP, pygame.K_w):
+                    self.modals.step_prompt_focus(pr, -1)
+                    return
+                if ev.key in (pygame.K_DOWN, pygame.K_s):
+                    self.modals.step_prompt_focus(pr, 1)
+                    return
+                if is_scrollable and ev.key == pygame.K_PAGEUP:
+                    self.modals.scroll_prompt_list(-page_step)
+                    return
+                if is_scrollable and ev.key == pygame.K_PAGEDOWN:
+                    self.modals.scroll_prompt_list(page_step)
+                    return
+                if is_scrollable and ev.key == pygame.K_HOME:
+                    self.modals.prompt_list_scroll = 0
+                    return
+                if is_scrollable and ev.key == pygame.K_END:
+                    self.modals.prompt_list_scroll = self.modals.prompt_list_max_scroll
+                    return
+                if ev.key == pygame.K_ESCAPE:
+                    if pr.allow_cancel and pr.options:
+                        self._consume_result(self.engine.respond(pr.options[-1].key))
+                    else:
+                        self._dispatch_button("toggle_system_menu")
+                    return
+                if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                    focused_key = self.modals.focused_prompt_key(pr)
+                    if focused_key is not None:
+                        self._consume_result(self.engine.respond(focused_key))
+                    return
+                # Number keys & letter shortcuts are intentionally disabled in pointer-driven inventory/shop screens
+                return
+
+            if is_scrollable:
                 page_step = max(3, self.modals.prompt_list_visible_rows - 1)
                 if ev.key in (pygame.K_UP, pygame.K_w):
                     self.modals.scroll_prompt_list(-1)
@@ -1402,15 +1442,15 @@ class SauengardApp:
                     self.modals.prompt_list_scroll = self.modals.prompt_list_max_scroll
                     return
             if ev.key == pygame.K_ESCAPE:
-                if self.engine.current_prompt.allow_cancel:
+                if pr.allow_cancel:
                     # Pick last option (exit/ignore/back) cleanly
-                    self._consume_result(self.engine.respond(self.engine.current_prompt.options[-1].key))
+                    self._consume_result(self.engine.respond(pr.options[-1].key))
                 else:
                     # Non-cancelable prompts (e.g. Death Saves) still allow opening the Expedition Menu
                     self._dispatch_button("toggle_system_menu")
                 return
-            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE) and len(self.engine.current_prompt.options) == 1:
-                only = self.engine.current_prompt.options[0]
+            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE) and len(pr.options) == 1:
+                only = pr.options[0]
                 if only.enabled:
                     self._consume_result(self.engine.respond(only.key))
                 return
@@ -1420,7 +1460,7 @@ class SauengardApp:
                 if len(kname) == 1:
                     ch = kname
             if ch:
-                for opt in self.engine.current_prompt.options:
+                for opt in pr.options:
                     if opt.enabled and opt.key.lower() == ch:
                         self._consume_result(self.engine.respond(opt.key))
                         return

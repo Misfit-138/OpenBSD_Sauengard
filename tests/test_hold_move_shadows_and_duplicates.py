@@ -60,20 +60,20 @@ def test_duplicate_equipment_stowed_stacked_sold_and_saved(tmp_path: Path) -> No
 
     # 5. Blacksmith Sell stacks them cleanly as ×3, pops 1 per sale, and Liquidate sells the rest!
     engine2.open_blacksmith()
-    engine2.respond("s")
+    engine2.respond("sell")
     assert engine2.current_prompt is not None and engine2.current_prompt.kind == "blacksmith_sell"
     assert any("×3" in opt.label for opt in engine2.current_prompt.options)
 
     gold_before = engine2.player.gold
     sell_val = b1.sell_price
-    engine2.respond("1")
+    engine2.respond("sell:0")
     assert len(engine2.player.pack["Shields"]) == 2
     assert engine2.player.gold == gold_before + sell_val
     assert engine2.current_prompt is not None and any("×2" in opt.label for opt in engine2.current_prompt.options)
 
     # Back to Forge -> Liquidate sells the remaining 2 copies for 2 * sell_val
-    engine2.respond("b")
-    engine2.respond("l")
+    engine2.respond("back")
+    engine2.respond("liquidate")
     assert len(engine2.player.pack["Shields"]) == 0
     assert engine2.player.gold == gold_before + (3 * sell_val)
 

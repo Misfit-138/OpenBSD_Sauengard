@@ -903,22 +903,23 @@ class GameEngine:
             title="The Slumbering Bear — At the Bar",
             body="Firelight dances across oak stools and pewter tankards. Who do you share a drink with?",
             portrait="portrait.jenna",
-            context={"backdrop": "tavern"},
+            context={"backdrop": "tavern", "pointer_menu": True},
             options=[
-                PromptOption("1", "Talk to Jenna behind the bar"),
-                PromptOption("2", "Drink with Tor'Bron (Barbarian)"),
-                PromptOption("3", "Speak with Magnus (Dwarven Warrior)"),
-                PromptOption("4", "Chat with Vozzbozz (Human Wizard)"),
-                PromptOption("5", sikira_lbl),
-                PromptOption("b", "Back to Tavern Menu"),
+                PromptOption("talk:jenna", "Talk to Jenna behind the bar"),
+                PromptOption("talk:torbron", "Drink with Tor'Bron (Barbarian)"),
+                PromptOption("talk:magnus", "Speak with Magnus (Dwarven Warrior)"),
+                PromptOption("talk:vozzbozz", "Chat with Vozzbozz (Human Wizard)"),
+                PromptOption("talk:sikira", sikira_lbl),
+                PromptOption("back", "Back to Tavern Menu"),
             ],
             allow_cancel=True,
         )
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-            npc_map = {"1": "jenna", "2": "torbron", "3": "magnus", "4": "vozzbozz", "5": "sikira"}
-            if choice in npc_map:
-                return self._show_bar_conversation(npc_map[choice])
+            if choice.startswith("talk:"):
+                npc_id = choice.split(":", 1)[1]
+                if npc_id in ("jenna", "torbron", "magnus", "vozzbozz", "sikira"):
+                    return self._show_bar_conversation(npc_id)
             self._show_tavern_menu()
             return []
 
@@ -1049,37 +1050,37 @@ class GameEngine:
             title="Lucino's Blacksmith",
             body=f"Lucino: \"{line}\"\n\nGold: {p.gold} GP  |  Pack items: {pack_total}",
             portrait="portrait.lucino",
-            context={"backdrop": "blacksmith"},
+            context={"backdrop": "blacksmith", "pointer_menu": True},
             options=[
-                PromptOption("1", "Buy Weapons"),
-                PromptOption("2", "Buy Armor"),
-                PromptOption("3", "Buy Shields"),
-                PromptOption("4", "Buy Boots & Cloaks"),
-                PromptOption("s", f"Sell Individual Pack Items ({pack_total} items)", enabled=(pack_total > 0)),
-                PromptOption("l", f"Liquidate Entire Pack ({pack_total} items)", enabled=(pack_total > 0)),
-                PromptOption("m", "Manage / Equip Gear"),
-                PromptOption("e", "Exit Blacksmith"),
+                PromptOption("buy:weapons", "Buy Weapons"),
+                PromptOption("buy:armor", "Buy Armor"),
+                PromptOption("buy:shields", "Buy Shields"),
+                PromptOption("buy:bootscloaks", "Buy Boots & Cloaks"),
+                PromptOption("sell", f"Sell Individual Pack Items ({pack_total} items)", enabled=(pack_total > 0)),
+                PromptOption("liquidate", f"Liquidate Entire Pack ({pack_total} items)", enabled=(pack_total > 0)),
+                PromptOption("manage", "Manage / Equip Gear"),
+                PromptOption("exit", "Exit Blacksmith"),
             ],
             allow_cancel=True,
         )
 
+        cat_map = {
+            "weapons": "Weapons",
+            "armor": "Armor",
+            "shields": "Shields",
+            "bootscloaks": "BootsCloaks",
+        }
+
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-            if choice == "1":
-                self._show_blacksmith_buy("Weapons")
-                return []
-            if choice == "2":
-                self._show_blacksmith_buy("Armor")
-                return []
-            if choice == "3":
-                self._show_blacksmith_buy("Shields")
-                return []
-            if choice == "4":
-                self._show_blacksmith_buy("BootsCloaks")
-                return []
-            if choice == "s":
+            if choice.startswith("buy:"):
+                cat = cat_map.get(choice.split(":", 1)[1].lower())
+                if cat is not None:
+                    self._show_blacksmith_buy(cat)
+                    return []
+            if choice == "sell":
                 self._show_blacksmith_sell()
                 return []
-            if choice == "l":
+            if choice == "liquidate":
                 earned = 0
                 count = 0
                 for cat in PACK_CATEGORIES:
@@ -1095,7 +1096,7 @@ class GameEngine:
                     LogEvent(f"Liquidated {count} pack items for {earned} GP!", "loot"),
                     LogEvent(f"Lucino: \"{say}\"", "info"),
                 ]
-            if choice == "m":
+            if choice == "manage":
                 self._show_equipment_manager(on_close=self._show_blacksmith_root)
                 return []
             self._clear_prompt(GameMode.TOWN)
@@ -1104,7 +1105,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
 
     def _show_blacksmith_sell(self, *, quip: str | None = None) -> None:
-        """Sell individual pack items to Lucino with live blacksmith banter (groups duplicates cleanly as ×N)."""
+        """Sell individual pack items to Lucino with live blacksmith banter (unlimited scrollable list, duplicates grouped ×N)."""
         assert self.player is not None
         p = self.player
         # Group identical items (same category + stat summary) so duplicate loot stays tidy
@@ -1124,38 +1125,47 @@ class GameEngine:
                     grouped.append((cat, idx, it, 1))
 
         options: list[PromptOption] = []
-        for num, (_cat, _idx, it, cnt) in enumerate(grouped[:8], start=1):
+        for slot_i, (_cat, _idx, it, cnt) in enumerate(grouped):
             qty = f" ×{cnt}" if cnt > 1 else ""
-            options.append(PromptOption(str(num), f"Sell {it.summary()}{qty} (+{it.sell_price} GP)"))
-        options.append(PromptOption("b", "Back to Forge"))
+            options.append(PromptOption(f"sell:{slot_i}", f"Sell {it.summary()}{qty}  (+{it.sell_price} GP)"))
+        options.append(PromptOption("back", "Back to Forge"))
 
         line = quip or self._merchant_quip("lucino", "browse", "Show me what you hauled up from the dark.")
         extra = f"  |  Pack Items: {total_items}" if total_items else ""
-        body = f"Lucino: \"{line}\"\n\nYour Gold: {p.gold} GP{extra}" + ("" if grouped else "\nYour pack has nothing left to sell.")
+        body = f"Lucino: \"{line}\"\n\nYour Gold: {p.gold} GP{extra}"
         prompt = PendingPrompt(
             kind="blacksmith_sell",
             title="Sell Gear to Lucino",
             body=body,
             portrait="portrait.lucino",
-            context={"backdrop": "blacksmith"},
+            context={
+                "backdrop": "blacksmith",
+                "pointer_menu": True,
+                "scrollable": True,
+                "list_label": "Pack Items to Sell",
+                "empty_text": "Your pack has nothing left to sell.",
+                "action_hint": "Click to sell",
+            },
             options=options,
             allow_cancel=True,
         )
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-            if choice.isdigit():
-                pick = int(choice) - 1
-                if 0 <= pick < len(grouped[:8]):
-                    cat, idx, _it, _cnt = grouped[pick]
-                    sold = p.pack[cat].pop(idx)
-                    p.gold += sold.sell_price
-                    say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
-                    self._show_blacksmith_sell(quip=say)
-                    return [
-                        AudioEvent("sfx", "gold_coins", loop=False),
-                        LogEvent(f"Sold {sold.name} to Lucino for {sold.sell_price} GP.", "loot"),
-                        LogEvent(f"Lucino: \"{say}\"", "info"),
-                    ]
+            if choice.startswith("sell:"):
+                raw_i = choice.split(":", 1)[1]
+                if raw_i.isdigit():
+                    pick = int(raw_i)
+                    if 0 <= pick < len(grouped):
+                        cat, idx, _it, _cnt = grouped[pick]
+                        sold = p.pack[cat].pop(idx)
+                        p.gold += sold.sell_price
+                        say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
+                        self._show_blacksmith_sell(quip=say)
+                        return [
+                            AudioEvent("sfx", "gold_coins", loop=False),
+                            LogEvent(f"Sold {sold.name} to Lucino for {sold.sell_price} GP.", "loot"),
+                            LogEvent(f"Lucino: \"{say}\"", "info"),
+                        ]
             self._show_blacksmith_root()
             return []
 
@@ -1172,12 +1182,12 @@ class GameEngine:
         )
 
         options: list[PromptOption] = []
-        for idx, it in enumerate(catalog_items, start=1):
+        for it in catalog_items:
             dup = p.has_duplicate_item(it.item_type, it.name)
             can_buy = (p.gold >= it.buy_price) and (p.level >= it.minimum_level) and (not dup)
             note = "Owned" if dup else f"Lv {it.minimum_level} | {it.buy_price} GP"
-            options.append(PromptOption(str(idx), f"{it.summary()} — {note}", enabled=can_buy))
-        options.append(PromptOption("b", "Back"))
+            options.append(PromptOption(f"purchase:{it.id.lower()}", f"{it.summary()} — {note}", enabled=can_buy))
+        options.append(PromptOption("back", "Back to Forge"))
 
         line = quip or self._merchant_quip("lucino", "browse", "Take your time. Cheap steel gets good folk buried.")
         cat_lbl = "Boots & Cloaks" if category == "BootsCloaks" else category
@@ -1186,19 +1196,28 @@ class GameEngine:
             title=f"Lucino's Forge — {cat_lbl}",
             body=f"Lucino: \"{line}\"\n\nYour Gold: {p.gold} GP  |  Your Level: {p.level}",
             portrait="portrait.lucino",
-            context={"backdrop": "blacksmith"},
+            context={
+                "backdrop": "blacksmith",
+                "pointer_menu": True,
+                "scrollable": True,
+                "list_label": f"{cat_lbl} in Stock",
+                "empty_text": "Nothing currently forged in this category.",
+                "action_hint": "Click to buy",
+            },
             options=options,
             allow_cancel=True,
         )
 
+        by_id = {it.id.lower(): it for it in catalog_items}
+
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-            if choice in ("b", "e", "cancel"):
+            if choice in ("back", "exit", "cancel"):
                 self._show_blacksmith_root()
                 return []
-            if choice.isdigit():
-                idx = int(choice) - 1
-                if 0 <= idx < len(catalog_items):
-                    it = catalog_items[idx]
+            if choice.startswith("purchase:"):
+                iid = choice.split(":", 1)[1].lower()
+                it = by_id.get(iid)
+                if it is not None:
                     if p.has_duplicate_item(it.item_type, it.name):
                         self._show_blacksmith_buy(category, quip="You're already carrying one of those.")
                         return [LogEvent(f"You already own {it.name}.", "warning")]
@@ -1234,11 +1253,11 @@ class GameEngine:
         p = self.player
         aroma = self.rng.choice(CHEMIST_AROMAS)
         stock_map = [
-            ("1", "HealingPotion", "potions_of_healing", "Buy Potion of Healing"),
-            ("2", "StrengthPotion", "potions_of_strength", "Buy Potion of Strength"),
-            ("3", "Antidote", "antidotes", "Buy Vial of Antidote"),
-            ("4", "Elixir", "elixirs", "Buy Clarifying Elixir"),
-            ("5", "TownPortalImplements", "town_portals", "Buy Scroll of Town Portal"),
+            ("buy:healingpotion", "HealingPotion", "potions_of_healing", "Buy Potion of Healing"),
+            ("buy:strengthpotion", "StrengthPotion", "potions_of_strength", "Buy Potion of Strength"),
+            ("buy:antidote", "Antidote", "antidotes", "Buy Vial of Antidote"),
+            ("buy:elixir", "Elixir", "elixirs", "Buy Clarifying Elixir"),
+            ("buy:townportalimplements", "TownPortalImplements", "town_portals", "Buy Scroll of Town Portal"),
         ]
         options: list[PromptOption] = []
         for key, iid, attr, label in stock_map:
@@ -1251,8 +1270,8 @@ class GameEngine:
                     enabled=(p.gold >= it.buy_price),
                 )
             )
-        options.append(PromptOption("s", "Sell Excess Consumables (20-25 GP each)"))
-        options.append(PromptOption("e", "Exit Chemist"))
+        options.append(PromptOption("sell", "Sell Excess Consumables (20-25 GP each)"))
+        options.append(PromptOption("exit", "Exit Chemist"))
 
         line = quip or self._merchant_quip("jahns", "greet", "Welcome, welcome! Try not to inhale near the blue alembic.")
         prompt = PendingPrompt(
@@ -1260,7 +1279,7 @@ class GameEngine:
             title="Jahns — Quantum Chemist",
             body=f"Jahns: \"{line}\"\nThe shop smells faintly of {aroma}.   |   Gold: {p.gold} GP",
             portrait="portrait.jahns",
-            context={"backdrop": "chemist"},
+            context={"backdrop": "chemist", "pointer_menu": True},
             options=options,
             allow_cancel=True,
         )
@@ -1281,7 +1300,7 @@ class GameEngine:
                         LogEvent(f"Bought {it.name} for {it.buy_price} GP.", "loot"),
                         LogEvent(f"Jahns: \"{say}\"", "info"),
                     ]
-            if choice == "s":
+            if choice == "sell":
                 self._show_chemist_sell()
                 return []
             self._clear_prompt(GameMode.TOWN)
@@ -1293,18 +1312,18 @@ class GameEngine:
         assert self.player is not None
         p = self.player
         sell_map = [
-            ("1", "HealingPotion", "potions_of_healing"),
-            ("2", "StrengthPotion", "potions_of_strength"),
-            ("3", "Antidote", "antidotes"),
-            ("4", "Elixir", "elixirs"),
-            ("5", "TownPortalImplements", "town_portals"),
+            ("sell:healingpotion", "HealingPotion", "potions_of_healing"),
+            ("sell:strengthpotion", "StrengthPotion", "potions_of_strength"),
+            ("sell:antidote", "Antidote", "antidotes"),
+            ("sell:elixir", "Elixir", "elixirs"),
+            ("sell:townportalimplements", "TownPortalImplements", "town_portals"),
         ]
         options = []
         for key, iid, attr in sell_map:
             it = Item.from_catalog(self.data, iid)
             cnt = getattr(p, attr)
             options.append(PromptOption(key, f"Sell 1 {it.name} (+{it.sell_price} GP) [Have: {cnt}]", enabled=(cnt > 0)))
-        options.append(PromptOption("b", "Back"))
+        options.append(PromptOption("back", "Back to Chemist"))
 
         line = quip or self._merchant_quip("jahns", "browse_sell", "Always glad to reclaim a good corked phial!")
         prompt = PendingPrompt(
@@ -1312,14 +1331,14 @@ class GameEngine:
             title="Sell to Jahns",
             body=f"Jahns: \"{line}\"\n\nGold: {p.gold} GP",
             portrait="portrait.jahns",
-            context={"backdrop": "chemist"},
+            context={"backdrop": "chemist", "pointer_menu": True},
             options=options,
             allow_cancel=True,
         )
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             for key, iid, attr in sell_map:
-                if choice == key and getattr(p, attr) > 0:
+                if choice == key.lower() and getattr(p, attr) > 0:
                     it = Item.from_catalog(self.data, iid)
                     setattr(p, attr, getattr(p, attr) - 1)
                     p.gold += it.sell_price
@@ -1370,12 +1389,12 @@ class GameEngine:
         )
         options = [
             PromptOption(
-                str(i + 1),
+                f"equip:{i}",
                 f"Equip {it.summary()}{' ×' + str(cnt) if cnt > 1 else ''} [{cat}]",
             )
             for i, (cat, _, it, cnt) in enumerate(grouped)
         ]
-        options.append(PromptOption("e", "Exit Inventory"))
+        options.append(PromptOption("exit", "Exit Inventory"))
 
         prompt = PendingPrompt(
             kind="equipment",
@@ -1383,33 +1402,42 @@ class GameEngine:
             body=body,
             options=options,
             allow_cancel=True,
-            context={"scrollable": True, "total_pack": total_pack},
+            context={
+                "pointer_menu": True,
+                "scrollable": True,
+                "total_pack": total_pack,
+                "list_label": "Pack Items",
+                "empty_text": "Your pack is currently empty.",
+                "action_hint": "Click to equip",
+            },
         )
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-            if choice.isdigit():
-                pick = int(choice) - 1
-                if 0 <= pick < len(grouped):
-                    cat, idx, new_item, _cnt = grouped[pick]
-                    slot_attr = {
-                        "Weapons": "wielded_weapon",
-                        "Armor": "armor",
-                        "Shields": "shield",
-                        "Boots": "boots",
-                        "Cloaks": "cloak",
-                    }[cat]
-                    old_item: Item = getattr(p, slot_attr)
-                    setattr(p, slot_attr, new_item)
-                    if old_item.name not in ("No Shield", "Bare Fists", "No Cloak"):
-                        # Replace in-place so remaining items never jump or cycle unpredictably
-                        p.pack[cat][idx] = old_item
-                    else:
-                        p.pack[cat].pop(idx)
-                    self._show_equipment_manager(on_close=on_close)
-                    return [
-                        AudioEvent("sfx", "equip_gear", loop=False),
-                        LogEvent(f"Equipped {new_item.summary()}. AC is now {p.armor_class}.", "info"),
-                    ]
+            if choice.startswith("equip:"):
+                raw_i = choice.split(":", 1)[1]
+                if raw_i.isdigit():
+                    pick = int(raw_i)
+                    if 0 <= pick < len(grouped):
+                        cat, idx, new_item, _cnt = grouped[pick]
+                        slot_attr = {
+                            "Weapons": "wielded_weapon",
+                            "Armor": "armor",
+                            "Shields": "shield",
+                            "Boots": "boots",
+                            "Cloaks": "cloak",
+                        }[cat]
+                        old_item: Item = getattr(p, slot_attr)
+                        setattr(p, slot_attr, new_item)
+                        if old_item.name not in ("No Shield", "Bare Fists", "No Cloak"):
+                            # Replace in-place so remaining items never jump or cycle unpredictably
+                            p.pack[cat][idx] = old_item
+                        else:
+                            p.pack[cat].pop(idx)
+                        self._show_equipment_manager(on_close=on_close)
+                        return [
+                            AudioEvent("sfx", "equip_gear", loop=False),
+                            LogEvent(f"Equipped {new_item.summary()}. AC is now {p.armor_class}.", "info"),
+                        ]
             if on_close is not None:
                 on_close()
             else:

@@ -92,9 +92,9 @@ def test_progression_augmentation_ring_fusion_and_town_shops(tmp_path: Path) -> 
     engine.open_chemist()
     assert engine.mode == GameMode.PROMPT
     before_potions = p.potions_of_healing
-    engine.respond("1")  # Buy Potion of Healing (50 GP)
+    engine.respond("buy:healingpotion")  # Buy Potion of Healing (50 GP)
     assert p.potions_of_healing == before_potions + 1
-    engine.respond("e")
+    engine.respond("exit")
     assert engine.mode == GameMode.TOWN
 
     p.hit_points = 1

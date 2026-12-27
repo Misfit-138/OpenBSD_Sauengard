@@ -928,14 +928,20 @@ def draw_button(
     btn: UIButton,
     fonts: FontSet,
     mouse_pos: tuple[int, int],
+    *,
+    focused: bool = False,
 ) -> None:
-    """Render a forged grimdark medieval plaque button with embossed hotkey medallion and shadowed lettering."""
-    hovered = btn.enabled and btn.rect.collidepoint(mouse_pos)
+    """Render a forged grimdark medieval plaque button with optional hotkey medallion, focus ring, and shadowed lettering."""
+    hovered = btn.enabled and (btn.rect.collidepoint(mouse_pos) or focused)
     rim, tint = _harmonize_medieval_accent(btn.accent, hovered)
     fg = TEXT_GOLD if hovered else (TEXT_BONE if btn.enabled else (96, 90, 96))
 
     plate = _get_forged_button_plate(btn.rect.width, btn.rect.height, rim, tint, btn.enabled, hovered)
     surface.blit(plate, btn.rect.topleft)
+
+    if focused and btn.enabled:
+        # Subtle burnished gold focus border so keyboard / controller selection reads unmistakably
+        pygame.draw.rect(surface, (242, 206, 126), btn.rect.inflate(-4, -4), 1, border_radius=2)
 
     if btn.hotkey:
         compact = (btn.rect.width <= 120)
@@ -959,17 +965,20 @@ def draw_button(
             (cap_rect.centerx - hk_surf.get_width() // 2, cap_rect.centery - hk_surf.get_height() // 2),
         )
 
-        lbl_surf = fonts.small_bold.render(btn.label, True, fg)
         avail_x = cap_rect.right + (4 if compact else 8)
-        avail_w = btn.rect.right - avail_x - (4 if compact else 10)
+        avail_w = max(24, btn.rect.right - avail_x - (4 if compact else 10))
+        lbl_font = fonts.small_bold if fonts.small_bold.size(btn.label)[0] <= avail_w else fonts.micro
+        lbl_surf = lbl_font.render(btn.label, True, fg)
         tx = avail_x + max(0, (avail_w - lbl_surf.get_width()) // 2)
         ty = btn.rect.centery - lbl_surf.get_height() // 2
-        draw_text_shadow(surface, fonts.small_bold, btn.label, fg, (tx, ty))
+        draw_text_shadow(surface, lbl_font, btn.label, fg, (tx, ty))
     else:
-        lbl_surf = fonts.small_bold.render(btn.label, True, fg)
+        avail_w = max(24, btn.rect.width - 24)
+        lbl_font = fonts.small_bold if fonts.small_bold.size(btn.label)[0] <= avail_w else fonts.micro
+        lbl_surf = lbl_font.render(btn.label, True, fg)
         tx = btn.rect.centerx - lbl_surf.get_width() // 2
         ty = btn.rect.centery - lbl_surf.get_height() // 2
-        draw_text_shadow(surface, fonts.small_bold, btn.label, fg, (tx, ty))
+        draw_text_shadow(surface, lbl_font, btn.label, fg, (tx, ty))
 
 
 def wrap_text(text: str, font: pygame.font.Font, max_width: int) -> list[str]:

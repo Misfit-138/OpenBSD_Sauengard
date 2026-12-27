@@ -365,20 +365,25 @@ class SauengardApp:
                     and ev.track_id == "stairs_descend"
                     and self.engine.mode != GameMode.CUTSCENE
                 ):
-                    is_ascend = (
+                    is_town_ascend = (
                         self.engine.mode == GameMode.TOWN
                         or (self.engine.player is not None and self.engine.player.in_town)
                     )
-                    if is_ascend or self.engine.floor is not None:
+                    is_floor_ascend = any(
+                        "ascend the spiral staircase" in str(getattr(lev, "text", "")).lower()
+                        for lev in res.events
+                    )
+                    is_ascend = is_town_ascend or is_floor_ascend
+                    if is_town_ascend or self.engine.floor is not None:
                         dur = max(1.15, min(2.20, self.audio.sfx_duration("stairs_descend", default=1.35)))
                         self._stairs_transition = {
                             "age": 0.0,
                             "duration": dur,
                             "direction": "ascend" if is_ascend else "descend",
-                            "depth": 0 if is_ascend else int(self.engine.floor.level),
+                            "depth": 0 if is_town_ascend else int(self.engine.floor.level),
                             "floor_name": (
                                 "Returning to the Town of Fieldenberg"
-                                if is_ascend
+                                if is_town_ascend
                                 else str(self.engine.floor.name)
                             ),
                         }
@@ -705,7 +710,10 @@ class SauengardApp:
         )
         depth_num = int(st.get("depth", 1))
         floor_name = str(st.get("floor_name", "The Depths"))
-        t_str = "ASCENDING TO FIELDENBERG" if is_ascend else f"DESCENDING TO DEPTH {depth_num}"
+        if is_ascend:
+            t_str = "ASCENDING TO FIELDENBERG" if depth_num <= 0 else f"ASCENDING TO DEPTH {depth_num}"
+        else:
+            t_str = f"DESCENDING TO DEPTH {depth_num}"
         t_w = self.fonts.title.size(t_str)[0]
         draw_text_shadow(ov, self.fonts.title, t_str, TEXT_GOLD, (band_rect.centerx - t_w // 2, band_rect.y + 12))
         s_w = self.fonts.body.size(floor_name)[0]

@@ -1887,6 +1887,27 @@ class GameEngine:
                 self._prompt_town_staircase()
                 triggered = True
 
+            elif key == "staircase" and not floor.is_pit:
+                if 2 <= floor.level <= 19:
+                    self._prompt_ascend_staircase(floor.level)
+                    triggered = True
+                elif floor.level == 1:
+                    events.append(
+                        LogEvent(
+                            "The heavy doors at the top of the stairs remain barred and chained shut from above.",
+                            "info",
+                        )
+                    )
+                    triggered = True
+                elif floor.level >= 20:
+                    events.append(
+                        LogEvent(
+                            "The iron doors behind you are sealed tight by the Wicked Queen's Wyrdness — there is no retreat!",
+                            "warning",
+                        )
+                    )
+                    triggered = True
+
             elif key == "encounter_deaf_one_1":
                 if "deaf_one_1" not in p.discovered_interactives:
                     events.extend(self._trigger_deaf_one_1())
@@ -2073,13 +2094,19 @@ class GameEngine:
         assert self.player is not None
         p = self.player
         next_lvl = level + 1
+        final_warn = (
+            "\n\nWARNING: Beyond this descent lies the Long Hallway of Wicked Queen Jannbrielle — "
+            "once you descend to Depth 20, the iron doors will seal behind you with no retreat!"
+            if next_lvl >= 20
+            else ""
+        )
         prompt = PendingPrompt(
             kind="exit_descend",
             title=f"Unsealed Exit — Depth {level}",
             body=(
                 f"The exit guardian lies slain and the spiral descent to Depth {next_lvl} stands open.\n\n"
                 f"This exit is now marked on your map — descend whenever you are ready, or remain on Depth {level} "
-                "to keep hunting monsters and gathering spoils."
+                f"to keep hunting monsters and gathering spoils.{final_warn}"
             ),
             options=[
                 PromptOption("d", f"Descend to Depth {next_lvl}"),
@@ -2098,14 +2125,60 @@ class GameEngine:
             new_floor = self._load_current_floor(update_fov=False)
             p.x, p.y = new_floor.landmarks["staircase"]
             self._update_fov()
-            return [
+            out_evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
                 AudioEvent("sfx", "stairs_descend", loop=False),
                 LogEvent(f"You descend to Depth {p.dungeon_level}: {new_floor.name}!", "lore"),
                 AudioEvent("music", "dungeon", loop=True),
             ]
+            if next_lvl >= 20:
+                out_evs.append(
+                    LogEvent(
+                        "Behind you, massive iron doors thunder shut and seal with cold Quantum Wyrdness! There is no turning back from the Wicked Queen.",
+                        "warning",
+                    )
+                )
+            return out_evs
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
         return []
+
+    def _prompt_ascend_staircase(self, level: int) -> None:
+        """Offer to climb the spiral staircase back up to Depth `level - 1` on Levels 2-19."""
+        assert self.player is not None
+        p = self.player
+        prev_lvl = max(1, level - 1)
+        prompt = PendingPrompt(
+            kind="staircase_ascend",
+            title=f"Spiral Staircase — Depth {level}",
+            body=(
+                f"A torchlit spiral stone staircase winds upward back to Depth {prev_lvl}.\n\n"
+                f"Ascend back to Depth {prev_lvl}, or remain on Depth {level}?"
+            ),
+            options=[
+                PromptOption("a", f"Ascend to Depth {prev_lvl}"),
+                PromptOption("r", f"Remain on Depth {level}"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice not in ("a", "y"):
+                return [LogEvent(f"You step away from the stairwell and remain on Depth {level}.", "info")]
+            p.dungeon_level = prev_lvl
+            p.in_a_pit = False
+            self.pursuer = None
+            upper_floor = self._load_current_floor(update_fov=False)
+            # Re-emerge directly at the upper floor's unsealed exit stairwell!
+            p.x, p.y = upper_floor.landmarks.get("exit", upper_floor.landmarks["staircase"])
+            self._update_fov()
+            return [
+                AudioEvent("sfx", "stairs_descend", loop=False),
+                LogEvent(f"You ascend the spiral staircase back to Depth {prev_lvl}: {upper_floor.name}.", "lore"),
+                AudioEvent("music", self._current_ambient_music_track(), loop=True),
+            ]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _stat_gut_feeling(self, stat_value: int, *, aspect: str = "mind") -> str:
         """Return randomized, grimdark diegetic intuition scaled to a hero's stat.

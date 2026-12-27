@@ -1001,6 +1001,60 @@ def test_ssi_splash_screen_forged_iron_and_level12_town_stairs() -> None:
             assert "town_staircase" not in fl.landmarks
 
 
+def test_staircase_zork_level1_ascent_levels2_to_19_and_level20_lockin() -> None:
+    """Level 1 stays barred (Zork 1 homage); Levels 2-19 allow ascending to N-1 with reverse cutscene; Level 20 locks you in."""
+    from sauengard.core.dungeon_gen import describe_location
+
+    app = SauengardApp(width=1280, height=760)
+    eng = _new_playtest_engine(seed=33)
+    assert eng.player is not None and eng.floor is not None
+
+    # 1. Level 1 keeps Zork-1 barred & chained door prose and does NOT offer an ascent prompt
+    sx1, sy1 = eng.floor.landmarks["staircase"]
+    d1 = describe_location(eng.data, eng.floor, sx1, sy1)
+    assert "barred" in d1.lower() and "chained" in d1.lower()
+    eng.player.x, eng.player.y = sx1, sy1
+    res1 = eng.wait_turn()
+    assert eng.current_prompt is None or eng.current_prompt.kind != "staircase_ascend"
+
+    # 2. Level 4 opens a torchlit spiral staircase rising back to Depth 3 (NOT barred!)
+    eng.playtest_action("warp_depth", 4)
+    assert eng.floor is not None and eng.floor.level == 4
+    sx4, sy4 = eng.floor.landmarks["staircase"]
+    d4 = describe_location(eng.data, eng.floor, sx4, sy4)
+    assert "barred" not in d4.lower()
+    assert "depth 3" in d4.lower()
+
+    # Waiting or stepping back onto Depth 4's staircase prompts [A] Ascend to Depth 3
+    eng.player.x, eng.player.y = sx4, sy4
+    eng.wait_turn()
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "staircase_ascend"
+
+    # Choosing 'a' ascends cleanly to Depth 3's exit tile AND triggers reverse-angle ascending staircase cutscene!
+    app.engine = eng
+    app.splash_active = False
+    res_up = eng.respond("a")
+    app._consume_result(res_up)
+    assert eng.floor.level == 3
+    assert (eng.player.x, eng.player.y) == eng.floor.landmarks["exit"]
+    assert app._stairs_transition is not None
+    assert app._stairs_transition["direction"] == "ascend"
+    assert app._stairs_transition["depth"] == 3
+    app.update(0.45)
+    app.render_frame()
+
+    # 3. Level 20 (Wicked Queen Jannbrielle) slams & seals doors behind you — NO ascent prompt!
+    eng.playtest_action("warp_depth", 20)
+    assert eng.floor is not None and eng.floor.level == 20
+    sx20, sy20 = eng.floor.landmarks["staircase"]
+    d20 = describe_location(eng.data, eng.floor, sx20, sy20)
+    assert "sealed" in d20.lower() and "wicked queen" in d20.lower()
+    eng.player.x, eng.player.y = sx20, sy20
+    eng.wait_turn()
+    assert eng.current_prompt is None or eng.current_prompt.kind != "staircase_ascend"
+
+
+
 
 
 

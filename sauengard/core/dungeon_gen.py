@@ -925,7 +925,12 @@ def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> st
     exit_text = ", ".join(exits) if exits else "none"
     extras: list[str] = []
     if floor.landmarks.get("staircase") == (x, y):
-        extras.append("A spiral stone staircase rises behind you, its doors barred shut above.")
+        if floor.level == 1:
+            extras.append("A spiral stone staircase rises behind you, its great doors barred and chained shut above.")
+        elif floor.level >= 20:
+            extras.append("Massive iron doors stand slammed and sealed behind you — there is no turning back from the Wicked Queen!")
+        else:
+            extras.append(f"A torchlit spiral stone staircase winds upward to Depth {floor.level - 1}.")
     if floor.landmarks.get("town_staircase") == (x, y):
         extras.append("A rare, ancient stone stairwell spirals far upward, breathing crisp pine-scented air from Fieldenberg!")
     if floor.landmarks.get("pit_landing") == (x, y) and floor.is_pit:

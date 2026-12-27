@@ -927,8 +927,41 @@ def test_troglodyte_facing_and_spiral_stairs_descent_transition() -> None:
     # Skipping early with Enter dismisses immediately
     app._consume_result(res)
     assert app._stairs_transition is not None
+    assert app._stairs_transition["direction"] == "descend"
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode="\r"))
     assert app._stairs_transition is None
+
+    # Ascending back to the Town of Fieldenberg uses reverse-angle ascending art & direction='ascend'
+    assert "cutscene.stairs_spiral_ascend" in app.assets.manifest.get("cutscenes", {})
+    asc_art = app.assets.get_artwork("cutscene.stairs_spiral_ascend", 640, 360)
+    assert asc_art is not None and asc_art.get_width() > 0
+    eng.mode = GameMode.TOWN
+    assert eng.player is not None
+    eng.player.in_town = True
+    app._consume_result(StepResult(mode=GameMode.TOWN, events=[AudioEvent("sfx", "stairs_descend", loop=False)]))
+    assert app._stairs_transition is not None
+    assert app._stairs_transition["direction"] == "ascend"
+    app.update(0.45)
+    app.render_frame()
+    app.update(1.50)
+    assert app._stairs_transition is None
+
+    # Ghoul collapse uses all-green slime tones (no red droplets!)
+    from sauengard.gfx.monster_motion import death_profile_for_monster, render_monster_death_collapse
+
+    assert death_profile_for_monster("Ghoul") == "ichor_burst"
+    g_surf = pygame.Surface((220, 220), pygame.SRCALPHA)
+    g_tok = pygame.Surface((40, 56), pygame.SRCALPHA)
+    g_tok.fill((60, 90, 55, 255))
+    render_monster_death_collapse(g_surf, g_tok, profile="ichor_burst", frac=0.65, tile_x=80, tile_y=80, ts=56)
+    # Confirm zero bright-red pixels anywhere in the slime splatter output
+    red_px = 0
+    for y in range(g_surf.get_height()):
+        for x in range(g_surf.get_width()):
+            r, g, b, a = g_surf.get_at((x, y))
+            if a > 40 and r > 150 and r > g + 60:
+                red_px += 1
+    assert red_px == 0, f"Expected all-green Ghoul slime, found {red_px} red pixels"
 
 
 

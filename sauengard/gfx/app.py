@@ -361,17 +361,26 @@ class SauengardApp:
                     ev.channel == "sfx"
                     and ev.track_id == "stairs_descend"
                     and self.engine.mode != GameMode.CUTSCENE
-                    and self.engine.floor is not None
                 ):
-                    dur = max(1.15, min(2.20, self.audio.sfx_duration("stairs_descend", default=1.35)))
-                    self._stairs_transition = {
-                        "age": 0.0,
-                        "duration": dur,
-                        "depth": int(self.engine.floor.level),
-                        "floor_name": str(self.engine.floor.name),
-                    }
-                    self._clear_held_movement()
-                    self.path_queue.clear()
+                    is_ascend = (
+                        self.engine.mode == GameMode.TOWN
+                        or (self.engine.player is not None and self.engine.player.in_town)
+                    )
+                    if is_ascend or self.engine.floor is not None:
+                        dur = max(1.15, min(2.20, self.audio.sfx_duration("stairs_descend", default=1.35)))
+                        self._stairs_transition = {
+                            "age": 0.0,
+                            "duration": dur,
+                            "direction": "ascend" if is_ascend else "descend",
+                            "depth": 0 if is_ascend else int(self.engine.floor.level),
+                            "floor_name": (
+                                "Returning to the Town of Fieldenberg"
+                                if is_ascend
+                                else str(self.engine.floor.name)
+                            ),
+                        }
+                        self._clear_held_movement()
+                        self.path_queue.clear()
                 if ev.channel == "sfx" and sfx_index > 0:
                     # Stagger subsequent combat SFX (e.g. enemy counterattack / victory stinger) cleanly
                     self._delayed_audio.append([max(0.38, impact_beat + 0.06) * sfx_index if sfx_index == 1 else 0.38 * sfx_index, ev])
@@ -639,32 +648,40 @@ class SauengardApp:
         ov = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
         ov.fill((8, 6, 10, ov_alpha))
 
-        # Gentle downward descending zoom (1.00 -> 1.15) & spiral depth pan into the torchlit abyss
+        is_ascend = (str(st.get("direction", "descend")) == "ascend")
+        art_key = "cutscene.stairs_spiral_ascend" if is_ascend else "cutscene.stairs_spiral_descend"
+
+        # Gentle camera zoom (1.00 -> 1.15) & spiral depth pan (climbing UP toward light vs plunging DOWN into abyss)
         zoom = 1.00 + 0.15 * u
         base_w = max(64, int(round(viewport.width * 1.18)))
         base_h = max(64, int(round(viewport.height * 1.18)))
-        art = self.assets.get_artwork("cutscene.stairs_spiral_descend", base_w, base_h)
+        art = self.assets.get_artwork(art_key, base_w, base_h)
         if art is not None:
             cur_w = max(viewport.width, int(round(viewport.width * zoom)))
             cur_h = max(viewport.height, int(round(viewport.height * zoom)))
             scaled = pygame.transform.smoothscale(art, (cur_w, cur_h))
-            # Subtle footstep bob & downward plunge into the spiral center
+            # Subtle footstep bob & directional camera climb (upward toward doorway vs downward into abyss)
             step_bob = int(round(abs(math.sin(u * math.pi * 4.0)) * 5.0))
-            pan_x = (viewport.width - cur_w) // 2 + int(round(math.sin(u * math.pi) * 8.0))
-            pan_y = (viewport.height - cur_h) // 2 - int(round(u * 14.0)) + step_bob
+            pan_x = (viewport.width - cur_w) // 2 + int(round(math.sin(u * math.pi) * (-8.0 if is_ascend else 8.0)))
+            pan_y = (
+                (viewport.height - cur_h) // 2 + int(round(u * 18.0)) - step_bob
+                if is_ascend
+                else (viewport.height - cur_h) // 2 - int(round(u * 14.0)) + step_bob
+            )
             if ov_alpha < 255:
                 scaled = scaled.copy()
                 scaled.set_alpha(ov_alpha)
             ov.blit(scaled, (pan_x, pan_y))
 
-        # Warm flickering amber torchlight wash + deep chiaroscuro edges
+        # Warm flickering amber torchlight wash (with subtle surface daylight lift when ascending!)
         flicker = int(round((14.0 + 9.0 * math.sin(age * 17.0) + 5.0 * math.cos(age * 29.0)) * alpha_f))
         if flicker > 0:
             warm = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
-            warm.fill((215, 118, 36, max(0, min(42, flicker))))
+            wash_col = (232, 198, 132) if is_ascend else (215, 118, 36)
+            warm.fill((*wash_col, max(0, min(42, flicker))))
             ov.blit(warm, (0, 0))
 
-        # Crisp Eye-of-the-Beholder bottom title strip announcing target depth & biome
+        # Crisp Eye-of-the-Beholder bottom title strip announcing target destination
         band_h = 84
         band_rect = pygame.Rect(24, viewport.height - band_h - 18, viewport.width - 48, band_h)
         draw_ornate_medieval_frame(
@@ -677,7 +694,7 @@ class SauengardApp:
         )
         depth_num = int(st.get("depth", 1))
         floor_name = str(st.get("floor_name", "The Depths"))
-        t_str = f"DESCENDING TO DEPTH {depth_num}"
+        t_str = "ASCENDING TO FIELDENBERG" if is_ascend else f"DESCENDING TO DEPTH {depth_num}"
         t_w = self.fonts.title.size(t_str)[0]
         draw_text_shadow(ov, self.fonts.title, t_str, TEXT_GOLD, (band_rect.centerx - t_w // 2, band_rect.y + 12))
         s_w = self.fonts.body.size(floor_name)[0]

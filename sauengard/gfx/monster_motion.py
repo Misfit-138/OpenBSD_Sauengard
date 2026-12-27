@@ -588,32 +588,43 @@ def render_monster_death_collapse(
         return
 
     if profile == "ichor_burst":
-        # Visceral downward slump-squash + corrupted emerald/crimson ichor splatter & rising rot fumes!
+        # Visceral downward slump-squash + all-green corrupted slime splatter, dripping streaks & bubbling ooze pool!
         if u < 0.78:
             su = u / 0.78
             sq_w = max(4, int(round(w * (1.0 + su * 0.28))))
             sq_h = max(4, int(round(h * max(0.18, 1.0 - su * 0.76))))
             tok = pygame.transform.smoothscale(base_tok, (sq_w, sq_h))
-            tok.fill((178, 220, 162, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            tok.fill((158, 224, 134, 255), special_flags=pygame.BLEND_RGBA_MULT)
             tok.set_alpha(max(0, int(round(255 * (1.0 - su * 0.85)))))
             surface.blit(tok, (anchor_cx - sq_w // 2, anchor_bot - sq_h))
 
-        pa = int(round(235 * (1.0 - max(0.0, (u - 0.50) / 0.50))))
-        # Dark ichor pool expanding on the floor
-        prx = int(round(10 + u * 26))
-        pry = int(round(4 + u * 10))
-        pygame.draw.ellipse(ov, (62, 132, 46, max(0, int(pa * 0.62))), (ocx - prx, ocy - pry, prx * 2, pry * 2))
-        pygame.draw.ellipse(ov, (132, 212, 76, max(0, int(pa * 0.75))), (ocx - prx, ocy - pry, prx * 2, pry * 2), 2)
-        # 14 splattering ichor droplets
+        pa = int(round(238 * (1.0 - max(0.0, (u - 0.50) / 0.50))))
+        # Dark viscous green slime puddle spreading on the flagstones
+        prx = int(round(12 + u * 28))
+        pry = int(round(5 + u * 11))
+        pygame.draw.ellipse(ov, (44, 112, 34, max(0, int(pa * 0.72))), (ocx - prx, ocy - pry, prx * 2, pry * 2))
+        pygame.draw.ellipse(ov, (118, 206, 62, max(0, int(pa * 0.82))), (ocx - prx, ocy - pry, prx * 2, pry * 2), 2)
+        # Organic dripping green slime splatters & viscous streaks (zero red!)
+        slime_palette = ((132, 218, 64), (86, 174, 44), (168, 234, 88), (64, 146, 36))
         for k in range(14):
             a = -math.pi * 0.90 + (k / 13.0) * (math.pi * 0.80)
             spd = 18.0 + (k % 4) * 10.0
-            dx_i = ocx + math.cos(a) * spd * u
-            dy_i = ocy - h * 0.35 + (math.sin(a) * spd - 12.0) * u + 62.0 * (u * u)
+            vx = math.cos(a) * spd
+            vy = math.sin(a) * spd - 12.0
+            dx_i = ocx + vx * u
+            dy_i = ocy - h * 0.34 + vy * u + 64.0 * (u * u)
             if dy_i > ocy + 4:
                 dy_i = ocy + 4
-            col = (146, 224, 72) if k % 2 == 0 else (184, 38, 48)
-            pygame.draw.circle(ov, (*col, pa), (int(dx_i), int(dy_i)), 3 if k % 3 == 0 else 2)
+            col = slime_palette[k % len(slime_palette)]
+            # Trailing viscous slime streak behind each glob
+            prev_u = max(0.0, u - 0.08)
+            px_i = ocx + vx * prev_u
+            py_i = min(ocy + 4, ocy - h * 0.34 + vy * prev_u + 64.0 * (prev_u * prev_u))
+            pygame.draw.line(ov, (*col, max(0, int(pa * 0.75))), (px_i, py_i), (dx_i, dy_i), 2)
+            # Irregular flattened slime splat blob
+            rx_s = 4 if k % 3 == 0 else 3
+            ry_s = 2 if dy_i >= ocy else 3
+            pygame.draw.ellipse(ov, (*col, pa), (int(dx_i) - rx_s, int(dy_i) - ry_s, rx_s * 2, ry_s * 2))
         surface.blit(ov, (anchor_cx - ocx, anchor_bot - ocy))
         return
 

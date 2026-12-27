@@ -586,6 +586,7 @@ class PlayerState:
 
     # Story & discovery tracking
     discovered_interactives: list[str] = field(default_factory=list)
+    fountain_drinks: dict[str, int] = field(default_factory=dict)  # fountain_tag -> drinks taken before drying up
     encountered_monsters: list[str] = field(default_factory=list)  # canonical monster IDs already met this run
     cleared_rooms: dict[str, list[int]] = field(default_factory=dict)  # floor_key -> list of room IDs
     explored_tiles: dict[str, list[list[int]]] = field(default_factory=dict)  # floor_key -> [[x, y], ...]
@@ -942,6 +943,7 @@ class PlayerState:
             "first_descent_done": self.first_descent_done,
             "steps_since_wandering_check": self.steps_since_wandering_check,
             "discovered_interactives": list(self.discovered_interactives),
+            "fountain_drinks": {str(k): int(v) for k, v in self.fountain_drinks.items()},
             "encountered_monsters": list(self.encountered_monsters),
             "cleared_rooms": {k: list(v) for k, v in self.cleared_rooms.items()},
             "explored_tiles": {k: [list(pt) for pt in v] for k, v in self.explored_tiles.items()},
@@ -976,6 +978,12 @@ class PlayerState:
         d.setdefault("town_x", 12)
         d.setdefault("town_y", 11)
         d.setdefault("encountered_monsters", [])
+        raw_fountains = d.get("fountain_drinks")
+        d["fountain_drinks"] = (
+            {str(k): int(v) for k, v in raw_fountains.items()}
+            if isinstance(raw_fountains, dict)
+            else {}
+        )
         d.setdefault("is_playtest", False)
         d.setdefault("invulnerable", False)
         raw_stash = d.get("town_stash")

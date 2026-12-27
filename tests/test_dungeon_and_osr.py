@@ -783,6 +783,80 @@ def test_wave2_encounter_sfx_grid_expansion_town_stairs_and_appearance():
     assert any("quietly walk away" in getattr(e, "text", "").lower() for e in res_ign.events)
 
 
+def test_osr_fountain_depletion_and_persistence() -> None:
+    """Dungeon fountains use an OSR escalating 1d6 depletion roll (max 5 drinks), diegetic tells, and dry-basin lockout."""
+    from sauengard.core.models import PlayerState
+
+    data = load_game_data()
+
+    # Across 20 seeds, every fountain must dry up within at most 5 drinks and show escalating OSR tension
+    drink_counts: list[int] = []
+    for seed in range(1, 21):
+        eng = GameEngine(data=data, rng=DiceRoller(seed=seed))
+        eng.new_game("OSRDelver", world_seed=seed, skip_intro=True)
+        eng.enter_dungeon()
+        eng.dismiss_cutscene()
+        assert eng.player is not None and eng.floor is not None
+        p = eng.player
+        ftag = "level 1 fountain"
+        if "fountain" in eng.floor.landmarks:
+            fx, fy = eng.floor.landmarks["fountain"]
+        else:
+            occupied = set(eng.floor.landmarks.values())
+            fx, fy = next(
+                (x, y)
+                for y in range(eng.floor.height)
+                for x in range(eng.floor.width)
+                if eng.floor.is_walkable(x, y) and (x, y) not in occupied
+            )
+            eng.floor.landmarks["fountain"] = (fx, fy)
+
+        turns_before = p.steps_since_wandering_check
+        drinks_taken = 0
+        seen_bodies: list[str] = []
+        while ftag not in p.discovered_interactives and drinks_taken < 10:
+            evs, trig = eng._handle_landmarks(eng.floor, fx, fy)
+            assert trig is True and eng.current_prompt is not None and eng.current_prompt.kind == "fountain"
+            seen_bodies.append(eng.current_prompt.body)
+            res = eng.respond("d")
+            drinks_taken += 1
+            # Dismiss outcome card cleanly
+            if eng.current_prompt is not None:
+                eng.respond("enter")
+            assert any(
+                "drains dry" in getattr(e, "text", "").lower()
+                or "water level drops" in getattr(e, "text", "").lower()
+                or "only shallow dregs" in getattr(e, "text", "").lower()
+                for e in res.events
+            )
+
+        assert ftag in p.discovered_interactives, f"Seed {seed}: fountain never dried up!"
+        assert 1 <= drinks_taken <= 5, f"Seed {seed}: expected 1..5 drinks, got {drinks_taken}"
+        assert p.fountain_drinks[ftag] == drinks_taken
+        assert p.steps_since_wandering_check >= turns_before + 2 * drinks_taken
+        drink_counts.append(drinks_taken)
+
+        # Once dry, walking onto the fountain does NOT open a drink modal, and re-interacting logs parched stone
+        evs_walk, trig_walk = eng._handle_landmarks(eng.floor, fx, fy, reinteract=False)
+        assert trig_walk is False and eng.current_prompt is None
+        evs_check, trig_check = eng._handle_landmarks(eng.floor, fx, fy, reinteract=True)
+        assert trig_check is False and eng.current_prompt is None
+        assert any("parched" in getattr(e, "text", "").lower() for e in evs_check)
+
+        # Verify backwards-compatible save/load round-trip
+        if seed == 1:
+            saved = p.to_dict()
+            assert saved["fountain_drinks"][ftag] == drinks_taken
+            restored = PlayerState.from_dict(saved)
+            assert restored.fountain_drinks[ftag] == drinks_taken
+            legacy = dict(saved)
+            legacy.pop("fountain_drinks", None)
+            assert PlayerState.from_dict(legacy).fountain_drinks == {}
+
+    # Escalating 1d6 should produce organic OSR variance across seeds (not all identical!)
+    assert len(set(drink_counts)) >= 2, f"Expected OSR variance in fountain dry-up counts, got {drink_counts}"
+
+
 
 
 

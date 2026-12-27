@@ -641,7 +641,9 @@ class DungeonRenderer:
         for lkey in hit:
             if lkey not in prop_landmarks:
                 continue
-            if lkey in ("throne", "fountain"):
+            if lkey == "throne":
+                return True
+            if lkey == "fountain" and f"level {floor.level} {pit_pfx}fountain" not in discovered:
                 return True
             if lkey == "treasure_chest" and f"level {floor.level} {pit_pfx}treasure chest" not in discovered:
                 return True
@@ -1126,7 +1128,12 @@ class DungeonRenderer:
                     surface.blit(glow, (sx - 9, sy - 9))
 
                 prop_surf = self.assets.get_prop("staircase" if is_town_stairs else lkey)
-                surface.blit(prop_surf, (sx, sy))
+                if lkey == "fountain" and f"level {floor.level} {pit_pfx}fountain" in discovered:
+                    dry_surf = prop_surf.copy()
+                    dry_surf.fill((128, 122, 118, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                    surface.blit(dry_surf, (sx, sy))
+                else:
+                    surface.blit(prop_surf, (sx, sy))
             else:
                 shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))

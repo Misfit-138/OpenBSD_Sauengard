@@ -3146,8 +3146,18 @@ class GameEngine:
                 triggered = True
 
             elif key == "fountain":
-                self._prompt_fountain()
-                triggered = True
+                ftag = f"level {floor.level} {pit_pfx}fountain"
+                if ftag in p.discovered_interactives:
+                    if reinteract:
+                        events.append(
+                            LogEvent(
+                                "The stone fountain stands parched and silent, its cracked basin encrusted with pale mineral salt.",
+                                "info",
+                            )
+                        )
+                else:
+                    self._prompt_fountain(ftag)
+                    triggered = True
 
             elif key == "teleporter":
                 tp_tag = f"level {floor.level} teleporter"
@@ -4167,14 +4177,32 @@ class GameEngine:
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
-    def _prompt_fountain(self) -> None:
+    def _prompt_fountain(self, tag: str | None = None) -> None:
         assert self.player is not None
         p = self.player
-        color = self.rng.choice(FOUNTAIN_COLORS)
+        if tag is None:
+            if self.floor is not None:
+                pit_pfx = "pit " if self.floor.is_pit else ""
+                tag = f"level {self.floor.level} {pit_pfx}fountain"
+            else:
+                tag = f"level {p.dungeon_level} fountain"
+        # Deterministic eerie water hue per fountain so returning to the same basin stays consistent across saves
+        color_idx = (int(p.world_seed) + sum((i + 1) * ord(ch) for i, ch in enumerate(tag))) % len(FOUNTAIN_COLORS)
+        color = FOUNTAIN_COLORS[color_idx]
+        drinks = int(p.fountain_drinks.get(tag, 0))
+        if drinks <= 0:
+            body = f"A cracked stone basin brims with {color} water, fed by a steady subterranean trickle. Dare you drink?"
+        elif drinks == 1:
+            body = f"The {color} water sits noticeably lower in the cracked basin, its trickle faltering. Dare you drink again?"
+        elif drinks == 2:
+            body = f"Only a shallow pool of {color} water remains; the stone pipe coughs and sputters. Dare you tempt fate once more?"
+        else:
+            body = f"Barely a cupped handful of {color} dregs clings to the bottom of the cracked basin. Dare you drink the last?"
+
         prompt = PendingPrompt(
             kind="fountain",
             title="Eerie Dungeon Fountain",
-            body=f"A cracked stone basin brims with {color} water. Dare you drink?",
+            body=body,
             options=[
                 PromptOption("d", "Drink from the fountain"),
                 PromptOption("i", "Ignore"),
@@ -4222,6 +4250,27 @@ class GameEngine:
                 evs = [AudioEvent("sfx", "spell_buff", loop=False)] + self._adjust_lowest_ability(1)
             else:
                 evs = [AudioEvent("sfx", "status_necrotic", loop=False)] + self._adjust_lowest_ability(-1)
+
+            # Classic OSR escalating depletion roll (1-in-6, 2-in-6, 3-in-6, 4-in-6, dry by 5th drink)
+            # plus dungeon-turn clock pressure for lingering at the spring.
+            new_drinks = int(p.fountain_drinks.get(tag, 0)) + 1
+            p.fountain_drinks[tag] = new_drinks
+            p.steps_since_wandering_check += 2
+            deplete_roll = self.rng.randint(1, 6)
+            if new_drinks >= 5 or deplete_roll <= new_drinks:
+                if tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(tag)
+                evs.append(
+                    LogEvent(
+                        "With a hollow, rattling gasp from the stonework below, the subterranean spring fails—the basin drains dry.",
+                        "warning",
+                    )
+                )
+            elif new_drinks == 1:
+                evs.append(LogEvent("The water level drops noticeably inside the cracked basin.", "info"))
+            else:
+                evs.append(LogEvent("The stone pipe coughs and slows—only shallow dregs remain.", "info"))
+
             self._queue_outcome_prompt(
                 "Waters of the Fountain",
                 [e.text for e in evs if isinstance(e, LogEvent)],

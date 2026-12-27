@@ -210,6 +210,148 @@
           "My glassware's been rattling since dusk—something ancient's awake down there."
         ]
       }
+    },
+    {
+      "id": "crypt_watchman",
+      "name": "Bramwell",
+      "title": "Old Crypt Watchman",
+      "sprite": "npc_watchman",
+      "x": 9,
+      "y": 6,
+      "action": "npc:crypt_watchman",
+      "talk_tiles": [[9, 7], [10, 7]],
+      "facing_left": true,
+      "accent_rgb": [218, 166, 94],
+      "barks": {
+        "idle": [
+          "Forty-seven went down since frost. Nine walked back up.",
+          "Check your lantern oil and your bootlaces before that gate.",
+          "Hear the draft? Means the lower doors aren't shut.",
+          "Still got all ten fingers? You're ahead of most."
+        ],
+        "low_hp": [
+          "Hah—you crawled back out in one piece. Go drink at the well.",
+          "Look at that blood on your mail. Don't die on my doorstep."
+        ],
+        "portal": [
+          "Fancy blue doorway in the square. Saves wear on my iron steps.",
+          "Keep an eye on that portal—cold wind's blowing out of it."
+        ],
+        "deep": [
+          "Never seen Wyrd mist climb this high before. Gods keep you down there.",
+          "The iron portcullis was vibrating at midnight. Something big's awake."
+        ]
+      }
+    },
+    {
+      "id": "tinbar_refugee",
+      "name": "Maren",
+      "title": "Refugee of Fallen Tinbar",
+      "sprite": "npc_refugee",
+      "x": 13,
+      "y": 14,
+      "action": "npc:tinbar_refugee",
+      "talk_tiles": [[13, 13], [14, 14], [13, 15]],
+      "facing_left": false,
+      "accent_rgb": [146, 178, 214],
+      "barks": {
+        "idle": [
+          "Before the smoke took Tinbar, the evening bells rang across the valley...",
+          "Stay warm by the coals a moment, friend.",
+          "Jenna slipped me a loaf this morning. Good folk here in Fieldenberg.",
+          "Do you ever dream of Tinbar's old market square?"
+        ],
+        "low_hp": [
+          "Mercy—you're hurt! Rest at the Slumbering Bear or drink from the well.",
+          "Please don't go back down there bleeding like that..."
+        ],
+        "portal": [
+          "That blue light in the square... it looks like winter lightning.",
+          "Every time that portal opens, I pray someone comes back through."
+        ],
+        "deep": [
+          "They whisper you're hunting the Wicked Queen herself. Bring peace to Tinbar.",
+          "The chill off the mountain's sharper tonight, but you give us hope."
+        ]
+      }
+    }
+  ],
+  "ally_spots": [
+    {
+      "ally_id": "sikira",
+      "x": 8,
+      "y": 9,
+      "facing_dir": "se",
+      "facing_left": false,
+      "subtitle": "Shadow Elf Ally — Resting in the Inn's lantern shadow",
+      "accent_rgb": [174, 142, 224],
+      "barks": [
+        "Quiet night in Fieldenberg. Too quiet.",
+        "My daggers are oiled. Say the word and we descend.",
+        "I watch the alleys while you rest. Old habit."
+      ],
+      "chat_lines": [
+        "Si'Kira leans effortlessly against the damp timber shadows beside the Inn. \"Fieldenberg smells of pine resin and mutton stew—better than the rot below. When you step back through the gate, I'll be right at your flank.\"",
+        "\"That shaggy hound Barnaby knows every footstep in the square,\" Si'Kira murmurs with a rare, faint smile. \"Good instincts. We could use more of those down in the Catacombs.\"",
+        "Si'Kira tests the balance of her dark steel blade. \"Stock your potions with Jahns and check your cloak. The deeper halls don't forgive loud footsteps.\""
+      ]
+    },
+    {
+      "ally_id": "torbron",
+      "x": 14,
+      "y": 7,
+      "facing_dir": "sw",
+      "facing_left": true,
+      "subtitle": "Barbarian Ally — Standing sentry by the Crypt steps",
+      "accent_rgb": [228, 122, 82],
+      "barks": [
+        "Ha! Mountain air puts fire back in the lungs!",
+        "Bramwell says nothing came up the stairs last night. Pity.",
+        "My axe grows restless waiting on cobbles."
+      ],
+      "chat_lines": [
+        "Tor'Bron rests one broad hand on his massive weapon and grins toward the Black Mountain Crypt. \"Let the townsfolk huddle by the hearth! I'll stand watch right here until you're ready to crack more skulls.\"",
+        "\"Bramwell tried to scare me with his tally of dead delvers,\" Tor'Bron chuckles deeply. \"Told him he'll need a bigger chalk-slate for the monsters we've felled!\"",
+        "\"Heal up, sharpen up, and grab a flagon from Jenna if you want one,\" Tor'Bron says, rolling his shoulders. \"The moment you step down those stairs, I'm right behind you.\""
+      ]
+    },
+    {
+      "ally_id": "magnus",
+      "x": 16,
+      "y": 11,
+      "facing_dir": "nw",
+      "facing_left": true,
+      "subtitle": "Dwarven Ally — Admiring Lucino's forge & stonework",
+      "accent_rgb": [232, 178, 96],
+      "barks": [
+        "Not bad temper on Lucino's steel—for surface work!",
+        "Smell that coal-smoke? Almost feels like home.",
+        "Ready whenever your pack is sorted, friend."
+      ],
+      "chat_lines": [
+        "Magnus strokes his braided beard while eyeing Lucino's blazing hearth. \"Good bellows, honest iron, and a smith who doesn't water down his quench-oil. I could listen to that anvil all evening!\"",
+        "\"Don't skimp on armor or a sturdy shield down in the tunnels,\" Magnus rumbles, tapping his thick breastplate. \"Stone hits hard, and giants hit harder.\"",
+        "Magnus lifts his warhammer cleanly across one shoulder. \"Say the word and we march back into the mountain—my boots are itching for proper granite.\""
+      ]
+    },
+    {
+      "ally_id": "vozzbozz",
+      "x": 10,
+      "y": 15,
+      "facing_dir": "ne",
+      "facing_left": false,
+      "subtitle": "Quantum Wizard Ally — Debating Wyrdness near Jahns's shop",
+      "accent_rgb": [156, 128, 255],
+      "barks": [
+        "Jahns distills his elixirs three degrees too warm!",
+        "The Wyrd harmonics beneath this square are... troubling.",
+        "My staff is charged. Whenever you are ready to weave."
+      ],
+      "chat_lines": [
+        "Vozzbozz gestures irritably toward the glowing apothecary windows. \"Bright fellow, that Jahns—truly! Yet he insists on corking Quantum condensates in ordinary lime-glass. Still, his Town Portal scrolls are impeccably inked.\"",
+        "\"Feel the faint hum under these cobblestones?\" Vozzbozz asks softly, eyes gleaming. \"Queen Jannbrielle's Wyrdness reaches even the roots of Fieldenberg. We must end her reign below.\"",
+        "Vozzbozz taps the ferrule of his staff against the damp stone. \"Replenish your Quantum Units at the well or Inn before we return—the deep sanctums demand every spark we can muster.\""
+      ]
     }
   ],
   "critters": [
@@ -279,6 +421,7 @@
     }
   ],
   "props": [
+    {"kind": "brazier", "x": 12, "y": 14, "blocking": true},
     {"kind": "lantern", "x": 9, "y": 8, "blocking": true},
     {"kind": "lantern", "x": 15, "y": 8, "blocking": true},
     {"kind": "lantern", "x": 9, "y": 13, "blocking": true},

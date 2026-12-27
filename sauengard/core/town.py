@@ -192,10 +192,39 @@ class TownCritter:
 
 
 @dataclass(frozen=True)
-class TownProp:
-    """Decorative or light-emitting outdoor prop (pine trees, street lanterns, fences, etc.)."""
+class TownAllySpot:
+    """Data-driven outdoor spot where a recruited companion relaxes while on the surface in town."""
 
-    kind: str  # "pine", "lantern", "boulder"
+    ally_id: str  # "sikira", "torbron", "magnus", "vozzbozz"
+    x: int
+    y: int
+    facing_dir: str = "s"
+    facing_left: bool = False
+    subtitle: str = ""
+    accent_rgb: tuple[int, int, int] = (212, 174, 96)
+    barks: tuple[str, ...] = ()
+    chat_lines: tuple[str, ...] = ()
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> "TownAllySpot":
+        return cls(
+            ally_id=str(raw["ally_id"]),
+            x=int(raw["x"]),
+            y=int(raw["y"]),
+            facing_dir=str(raw.get("facing_dir", "s")),
+            facing_left=bool(raw.get("facing_left", False)),
+            subtitle=str(raw.get("subtitle", "")),
+            accent_rgb=tuple(int(c) for c in raw.get("accent_rgb", [212, 174, 96])),  # type: ignore[arg-type]
+            barks=tuple(str(s) for s in raw.get("barks", [])),
+            chat_lines=tuple(str(s) for s in raw.get("chat_lines", [])),
+        )
+
+
+@dataclass(frozen=True)
+class TownProp:
+    """Decorative or light-emitting outdoor prop (pine trees, street lanterns, fire braziers, etc.)."""
+
+    kind: str  # "pine", "lantern", "brazier", "boulder"
     x: int
     y: int
     blocking: bool = True
@@ -229,6 +258,7 @@ class TownMap:
     npcs: list[TownNPC] = field(default_factory=list)
     props: list[TownProp] = field(default_factory=list)
     critters: list[TownCritter] = field(default_factory=list)
+    ally_spots: dict[str, TownAllySpot] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self._blocked: set[tuple[int, int]] = set()
@@ -267,6 +297,11 @@ class TownMap:
         sp = raw["spawn_tile"]
         pt = raw["portal_tile"]
         pr = raw.get("portal_return_tile", sp)
+        spots_raw = raw.get("ally_spots", [])
+        spots: dict[str, TownAllySpot] = {}
+        for item in spots_raw:
+            sp_obj = TownAllySpot.from_dict(item)
+            spots[sp_obj.ally_id] = sp_obj
         return cls(
             id=str(raw["id"]),
             name=str(raw["name"]),
@@ -281,7 +316,22 @@ class TownMap:
             npcs=[TownNPC.from_dict(n) for n in raw.get("npcs", [])],
             props=[TownProp.from_dict(p) for p in raw.get("props", [])],
             critters=[TownCritter.from_dict(c) for c in raw.get("critters", [])],
+            ally_spots=spots,
         )
+
+    def ally_spot(self, ally_id: str) -> TownAllySpot | None:
+        return self.ally_spots.get(ally_id)
+
+    def nearest_adjacent_tile(self, tx: int, ty: int, origin: tuple[int, int]) -> tuple[int, int]:
+        """Return the closest walkable tile adjacent to `(tx, ty)` (for chatting with a relaxing companion)."""
+        valid = []
+        for _, dx, dy in ALL_DIRS:
+            cand = (tx + dx, ty + dy)
+            if self.is_walkable(cand[0], cand[1]):
+                valid.append(cand)
+        if not valid:
+            return self.spawn_tile
+        return min(valid, key=lambda t: abs(t[0] - origin[0]) + abs(t[1] - origin[1]))
 
     def active_critters(self, depth: int = 1) -> list[TownCritter]:
         """Return wildlife present in town at the hero's current deepest/active dungeon level."""
@@ -296,14 +346,7 @@ class TownMap:
     def nearest_critter_tile(self, critter: TownCritter, origin: tuple[int, int]) -> tuple[int, int]:
         if self.is_walkable(critter.x, critter.y):
             return (critter.x, critter.y)
-        valid = []
-        for _, dx, dy in ALL_DIRS:
-            cand = (critter.x + dx, critter.y + dy)
-            if self.is_walkable(cand[0], cand[1]):
-                valid.append(cand)
-        if not valid:
-            return self.spawn_tile
-        return min(valid, key=lambda t: abs(t[0] - origin[0]) + abs(t[1] - origin[1]))
+        return self.nearest_adjacent_tile(critter.x, critter.y, origin)
 
     def in_bounds(self, x: int, y: int) -> bool:
         return 0 <= x < self.width and 0 <= y < self.height

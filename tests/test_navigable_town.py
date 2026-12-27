@@ -297,3 +297,83 @@ def test_wave1_sensory_footsteps_door_foley_wildlife_barks_and_depth_mood(
         assert any(cr.id == "crypt_raven" for _, cr in app.town_renderer._critter_rects)
     finally:
         pygame.quit()
+
+
+def test_wave2_watchman_refugee_brazier_and_relaxing_companions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Bramwell, Maren, plaza brazier, and recruited companions relaxing at signature Fieldenberg spots."""
+    eng = GameEngine(rng=DiceRoller(seed=101))
+    eng.new_game("Aldric", skip_intro=True)
+    p = eng.player
+    assert p is not None
+
+    # 1. Data-driven NPCs, brazier prop, and all 4 companion relaxation spots loaded cleanly
+    npc_ids = {n.id for n in eng.town.npcs}
+    assert {"lucino", "jahns", "crypt_watchman", "tinbar_refugee"}.issubset(npc_ids)
+    assert any(pr.kind == "brazier" for pr in eng.town.props)
+    assert set(eng.town.ally_spots.keys()) == {"sikira", "torbron", "magnus", "vozzbozz"}
+    for aid, spot in eng.town.ally_spots.items():
+        assert eng.town.is_walkable(spot.x, spot.y), f"Ally spot for {aid} must be clear"
+
+    # 2. Bramwell (Old Crypt Watchman) reactive dialogue: biome advice + kill tally
+    p.dungeon_level = 5
+    p.vanquished_foes = 24
+    eng.town_action("npc:crypt_watchman")
+    assert eng.mode == GameMode.PROMPT and eng.current_prompt is not None
+    assert eng.current_prompt.kind == "town_npc_watchman"
+    assert eng.current_prompt.portrait == "portrait.watchman"
+    assert "24" in eng.current_prompt.body
+    eng.respond("depths")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "town_npc_watchman"
+    eng.respond("tally")
+    assert "24" in eng.current_prompt.body
+    eng.respond("leave")
+    assert eng.mode == GameMode.TOWN
+
+    # 3. Maren (Tinbar Refugee) reactive dialogue recognizes hero's name & Tinbar memories
+    eng.town_action("npc:tinbar_refugee")
+    assert eng.mode == GameMode.PROMPT and eng.current_prompt is not None
+    assert eng.current_prompt.kind == "town_npc_refugee"
+    assert eng.current_prompt.portrait == "portrait.refugee"
+    assert "Aldric" in eng.current_prompt.body
+    eng.respond("tinbar")
+    assert "Tinbar" in eng.current_prompt.body
+    eng.respond("village")
+    assert eng.current_prompt is not None
+    eng.respond("leave")
+    assert eng.mode == GameMode.TOWN
+
+    # 4. Recruited companions relax at their spots, bark when approached, and open portrait chat when clicked
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1366, height=768)
+    try:
+        app.engine.new_game("Aldric", skip_intro=True)
+        app.splash_active = False
+        ap = app.engine.player
+        assert ap is not None
+        ap.sikira_ally = True
+        ap.torbron_ally = True
+        ap.magnus_ally = True
+        ap.vozzbozz_ally = True
+        # Stand near Magnus at Lucino's forge -> Magnus relaxes at his signature spot & clicks cleanly
+        mag_spot = app.engine.town.ally_spot("magnus")
+        assert mag_spot is not None
+        ap.town_x, ap.town_y = mag_spot.x - 1, mag_spot.y
+        app.town_renderer.snap_to_player(app.engine)
+        app.town_renderer.update(app.engine, 0.30)
+        assert app.town_renderer._ally_visual_pos["magnus"] == [float(mag_spot.x), float(mag_spot.y)]
+        app.render_frame()
+        mag_rect = next(r for r, a in app.town_renderer._ally_rects if a.id == "magnus")
+        app._handle_left_click(mag_rect.center)
+        assert app.engine.mode == GameMode.PROMPT
+        assert app.engine.current_prompt is not None
+        assert app.engine.current_prompt.kind == "town_ally_chat"
+        assert app.engine.current_prompt.portrait == "portrait.magnus"
+        app.engine.respond("chat")
+        assert app.engine.current_prompt is not None and app.engine.current_prompt.kind == "town_ally_chat"
+        app.engine.respond("leave")
+        assert app.engine.mode == GameMode.TOWN
+    finally:
+        pygame.quit()

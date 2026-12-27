@@ -1622,6 +1622,18 @@ class SauengardApp:
                         self.path_queue = path
                         self._pending_town_action = hobj.action
                 return
+            if hkind == "ally" and hobj is not None:
+                spot = self.engine.town.ally_spot(hobj.id)
+                ax, ay = (spot.x, spot.y) if spot is not None else origin
+                chat_tile = self.engine.town.nearest_adjacent_tile(ax, ay, origin)
+                if origin == chat_tile or max(abs(origin[0] - ax), abs(origin[1] - ay)) <= 1:
+                    self._consume_result(self.engine.town_action(f"ally:{hobj.id}"))
+                else:
+                    path = self.engine.compute_path_to(chat_tile)
+                    if path:
+                        self.path_queue = path
+                        self._pending_town_action = f"ally:{hobj.id}"
+                return
             if hkind == "critter" and hobj is not None:
                 c_tile = self.engine.town.nearest_critter_tile(hobj, origin)
                 if origin == c_tile or max(abs(origin[0] - hobj.x), abs(origin[1] - hobj.y)) <= 1:

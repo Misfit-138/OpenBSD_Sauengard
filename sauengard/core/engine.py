@@ -837,6 +837,10 @@ class GameEngine:
 
         if act.startswith("critter:"):
             return self.interact_town_critter(act.split(":", 1)[1])
+        if act.startswith("npc:"):
+            return self.talk_to_town_npc(act.split(":", 1)[1])
+        if act.startswith("ally:"):
+            return self.talk_to_town_ally(act.split(":", 1)[1])
         if act in ("d", "descend", "e", "enter", "dungeon"):
             return self.enter_dungeon()
         if act == "crypt":
@@ -868,6 +872,236 @@ class GameEngine:
         if act in ("i", "inventory", "m", "manage"):
             return self.open_equipment_manager()
         return self._finish([LogEvent("Walk to a building doorway or click any structure in Fieldenberg.", "info")])
+
+    def talk_to_town_npc(self, npc_id: str) -> StepResult:
+        """Open a reactive outdoor conversation with a Fieldenberg townsfolk NPC."""
+        if self.player is None:
+            return self._finish([])
+        if npc_id == "crypt_watchman":
+            return self._prompt_watchman_dialogue()
+        if npc_id == "tinbar_refugee":
+            return self._prompt_refugee_dialogue()
+        return self._finish([])
+
+    def _prompt_watchman_dialogue(self, *, reply_note: str | None = None) -> StepResult:
+        """Old Crypt Watchman Bramwell — counts delvers, tracks your kill tally, & warns of the current biome."""
+        assert self.player is not None
+        p = self.player
+        _, bcfg = self.data.biome_for_floor(p.dungeon_level, in_pit=False)
+        biome_name = str(bcfg.get("name", "the Catacombs"))
+        hurt = p.hit_points < max(1, int(p.maximum_hit_points * 0.55)) or p.poisoned or p.necrotic
+
+        if reply_note:
+            body = reply_note
+        elif hurt:
+            body = (
+                "Bramwell lifts his flickering lantern-staff, squinting at the blood and soot on your gear.\n\n"
+                "\"Hah—you're still vertical, at least. Don't bleed out on my cobbles, friend. "
+                "The village well's clean and free, or Jenna's got a warm bed at the Slumbering Bear.\""
+            )
+        elif p.dungeon_level >= 10:
+            body = (
+                "Bramwell lowers his hood as pale mist curls past the iron portcullis behind him.\n\n"
+                f"\"Depth {p.dungeon_level}—{biome_name}. Forty winters I've kept watch on this gate, {p.name}, "
+                "and never seen the stone sweat Wyrd frost like tonight. Whatever waits beneath, finish it.\""
+            )
+        elif p.vanquished_foes >= 20:
+            body = (
+                "Bramwell taps a notched slate hanging from his belt and lets out a dry chuckle.\n\n"
+                f"\"{p.vanquished_foes} beasts put down in the dark—and you still walk out under your own steam. "
+                f"Down at Depth {p.dungeon_level} ({biome_name}), eh? You're tougher iron than most.\""
+            )
+        else:
+            body = (
+                "The weathered watchman leans on his tall iron lantern-staff beside the Black Mountain Crypt.\n\n"
+                "\"Name's Bramwell. I count who goes beneath the portcullis, and I count who climbs back up. "
+                "Second column's always shorter. Keep your torch dry and your wits sharp.\""
+            )
+
+        prompt = PendingPrompt(
+            kind="town_npc_watchman",
+            title="BRAMWELL — OLD CRYPT WATCHMAN",
+            body=body,
+            portrait="portrait.watchman",
+            options=[
+                PromptOption("depths", f"Ask about Depth {p.dungeon_level} ({biome_name})"),
+                PromptOption("tally", "Ask about his tally of delvers"),
+                PromptOption("leave", "Bid Bramwell farewell"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True, "accent": [218, 166, 94]},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice in ("depths", "d"):
+                if p.dungeon_level <= 3:
+                    pool = [
+                        "\"The upper Catacombs look simple till a pack of goblins corners you or a pit drops out from under your boots. Check the corners—and watch for old stairs leading back up.\"",
+                        "\"Hear whispers in the mist on Level 1 or 2? Don't chase every shadow blind. Some hoards guard iron safes, and some shadows bite back.\"",
+                    ]
+                elif p.dungeon_level <= 6:
+                    pool = [
+                        "\"The Dwarf Tunnels below Depth 4? Heavy stone, heavier brutes. Dark dwarves, trolls, and hobgoblin captains hit like cart-horses. Lucino's best steel pays for itself down there.\"",
+                        "\"Watch the old dwarven forges and shimmering cubes in those tunnels. Half the relics down there will bless your sword; the other half will chew your fingers off.\"",
+                    ]
+                elif p.dungeon_level <= 10:
+                    pool = [
+                        "\"Deep Realms—where the dark elves weave Quantum traps and giants shake the ceilings. Keep a Scroll of Town Portal dry on your belt. Pride doesn't carry a corpse up ten flights.\"",
+                        "\"Folks say a Crimson Ghost haunts the lower halls now and then. If you see a grinning red skull floating out of the dark, hit it with everything you've got.\"",
+                    ]
+                else:
+                    pool = [
+                        "\"Past Depth 10, the Granite Sanctums belong to Queen Jannbrielle's court. Bring every ally who'll stand beside you—and don't hesitate when the final door locks behind you.\"",
+                        "\"Ancient dragons, morbid kings, and Wyrdness thick enough to taste like copper. If anyone can break the Wicked Queen's hold on these hills, it's you.\"",
+                    ]
+                line = self._pick_fresh_line(f"bramwell_depths_{min(4, (p.dungeon_level - 1) // 3)}", pool)
+                self._prompt_watchman_dialogue(reply_note=line)
+                return [LogEvent(f"Bramwell: {line}", "lore")]
+            if choice in ("tally", "t"):
+                if p.vanquished_foes == 0:
+                    tally_line = (
+                        "Bramwell holds up his chalk-slate. \"Forty-seven delvers went down since first frost. "
+                        "Nine came back up. You haven't bloodied your blade below yet—make sure you're number ten.\""
+                    )
+                else:
+                    allies_n = len(p.active_allies())
+                    ally_note = (
+                        f" Having {allies_n} loyal {'companion' if allies_n == 1 else 'companions'} at your back tilts the odds nicely."
+                        if allies_n > 0
+                        else " If you haven't talked to the wanderers in the Slumbering Bear yet, do it—solo heroes fill the cairn fastest."
+                    )
+                    tally_line = (
+                        f"Bramwell scratches a neat mark onto his slate. \"Level {p.level}, {p.vanquished_foes} monsters laid low, "
+                        f"and you're still breathing mountain air.{ally_note}\""
+                    )
+                self._prompt_watchman_dialogue(reply_note=tally_line)
+                return [LogEvent(tally_line, "lore")]
+            self._clear_prompt(GameMode.TOWN)
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_refugee_dialogue(self, *, reply_note: str | None = None) -> StepResult:
+        """Tinbar Refugee Maren — remembers Tinbar before the fall & reflects hope back to the hero."""
+        assert self.player is not None
+        p = self.player
+        hurt = p.hit_points < max(1, int(p.maximum_hit_points * 0.55)) or p.poisoned or p.necrotic
+        hints_found = sum(1 for flag in (p.boss_hint_1, p.boss_hint_2, p.boss_hint_3) if flag)
+
+        if reply_note:
+            body = reply_note
+        elif hurt:
+            body = (
+                "Maren draws her patched blue shawl tighter and looks up from the glowing brazier in alarm.\n\n"
+                f"\"{p.name}! You're pale as birch-ash and bleeding through your armor. "
+                "Please—drink from the village well or let Jenna tend you before you go near that mountain again.\""
+            )
+        elif p.dungeon_level >= 10 or hints_found >= 2:
+            body = (
+                "Firelight dances across Maren's tired eyes as she warms her hands above the iron brazier.\n\n"
+                f"\"Word travels fast around Fieldenberg, {p.name} of Tinbar. Folk say you've uncovered the Wicked Queen's "
+                "trail deep beneath the Black Mountain. Even the widows are lighting candles in their windows tonight.\""
+            )
+        else:
+            body = (
+                "Maren stands beside the crackling iron brazier, holding her hands over the amber coals.\n\n"
+                f"\"Warm yourself a moment, {p.name}. There aren't many of us left who still remember the smell of "
+                "Tinbar's bakeries before the black smoke rolled down the ridge.\""
+            )
+
+        prompt = PendingPrompt(
+            kind="town_npc_refugee",
+            title="MAREN — REFUGEE OF FALLEN TINBAR",
+            body=body,
+            portrait="portrait.refugee",
+            options=[
+                PromptOption("tinbar", "Remember Tinbar together"),
+                PromptOption("village", "Ask how Fieldenberg is holding up"),
+                PromptOption("leave", "Share a warm word and step away"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True, "accent": [146, 178, 214]},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice in ("tinbar", "t"):
+                pool = [
+                    "\"On autumn evenings in Tinbar, the bell-tower chimed at dusk and children raced past the stone fountain with lanterns. We never imagined Queen Jannbrielle's shadow could cross the river in a single night.\"",
+                    "\"My husband kept a carpenter's stall near Tinbar's north gate. All I managed to carry out through the ash was this wool shawl and a brass thimble. Still—we're alive, and someone finally walked up the Black Mountain to answer back.\"",
+                    "\"When the wind blows south off the pines, I almost think I hear Tinbar's old mill-wheel turning. Bring an end to the Wyrdness below, and maybe we'll rebuild along the river someday.\"",
+                ]
+                line = self._pick_fresh_line("maren_tinbar", pool)
+                self._prompt_refugee_dialogue(reply_note=line)
+                return [LogEvent(f"Maren: {line}", "lore")]
+            if choice in ("village", "v"):
+                if p.dungeon_level >= 6:
+                    pool = [
+                        "\"The nights have grown colder since the mist started spilling out of the Crypt. Even Barnaby sleeps closer to the Inn door now—though Lucino's forge fire keeps everyone's spirits up.\"",
+                        "\"Jahns says the water in the square well still tastes pure, thank the stars. Everyone in Fieldenberg knows your name now—just promise you'll come back up those stairs.\"",
+                    ]
+                else:
+                    pool = [
+                        "\"Fieldenberg's a rough little mountain hamlet, but it has a warm heart. Jenna shares extra stew with the folk who lost everything in Tinbar, and Lucino fixes broken hinges for free between forging blades.\"",
+                        "\"You've met Barnaby by the Inn porch, haven't you? That old hound walked all the way up from the valley with the first refugees. Give him a scratch behind the ears—it brings good luck before a delve.\"",
+                    ]
+                line = self._pick_fresh_line("maren_village", pool)
+                self._prompt_refugee_dialogue(reply_note=line)
+                return [LogEvent(f"Maren: {line}", "lore")]
+            self._clear_prompt(GameMode.TOWN)
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def talk_to_town_ally(self, ally_id: str) -> StepResult:
+        """Chat with a recruited companion relaxing at their signature spot in Fieldenberg."""
+        if self.player is None:
+            return self._finish([])
+        p = self.player
+        ally = next((a for a in p.active_allies() if a.id == ally_id), None)
+        if ally is None:
+            return self._finish([])
+        spot = self.town.ally_spot(ally.id)
+        pool = list(spot.chat_lines) if (spot and spot.chat_lines) else [
+            f"{ally.name} nods steadily. \"Whenever you're ready to descend, I'm right behind you.\""
+        ]
+        accent = list(spot.accent_rgb) if spot is not None else [212, 174, 96]
+        subtitle = spot.subtitle if spot is not None else f"Lv {ally.level} Companion"
+
+        def _open_chat(line: str) -> None:
+            body = (
+                f"{line}\n\n"
+                f"Readiness: HP {ally.hit_points}/{ally.maximum_hit_points}  •  "
+                f"AC {ally.armor_class}  •  Weapon: {ally.wielded_weapon.name}\n"
+                "Will automatically rejoin your party formation the moment you descend."
+            )
+            prompt = PendingPrompt(
+                kind="town_ally_chat",
+                title=f"{ally.name.upper()} — {subtitle.split('—')[0].strip().upper()}",
+                body=body,
+                portrait=ally.portrait,
+                options=[
+                    PromptOption("chat", "Talk a while longer"),
+                    PromptOption("leave", "See you at the gate"),
+                ],
+                allow_cancel=True,
+                context={"pointer_menu": True, "accent": accent},
+            )
+
+            def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                if choice in ("chat", "c", "t"):
+                    nxt = self._pick_fresh_line(f"town_ally:{ally.id}", pool)
+                    _open_chat(nxt)
+                    return [LogEvent(nxt, "lore")]
+                self._clear_prompt(GameMode.TOWN)
+                return []
+
+            self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+        first_line = self._pick_fresh_line(f"town_ally:{ally.id}", pool)
+        _open_chat(first_line)
+        return self._finish([LogEvent(first_line, "lore")])
 
     def _prompt_crypt_entrance(self) -> StepResult:
         """Show the grimdark Black Mountain Crypt archway confirmation prompt before descending."""

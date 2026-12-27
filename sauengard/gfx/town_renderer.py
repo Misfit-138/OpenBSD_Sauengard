@@ -77,6 +77,7 @@ class TownRenderer:
         self._building_rects: list[tuple[pygame.Rect, TownBuilding]] = []
         self._npc_rects: list[tuple[pygame.Rect, TownNPC]] = []
         self._critter_rects: list[tuple[pygame.Rect, TownCritter]] = []
+        self._ally_rects: list[tuple[pygame.Rect, Any]] = []
         self._portal_rect: pygame.Rect | None = None
 
         # Wave 1 Sensory Life: overhead barks, critter reactions, positional ambient audio, & alpine flurries
@@ -198,6 +199,11 @@ class TownRenderer:
                     if pt not in candidates and town.is_walkable(pt[0], pt[1]):
                         candidates.append(pt)
         for ally in allies:
+            spot = town.ally_spot(ally.id)
+            if spot is not None:
+                targets[ally.id] = (spot.x, spot.y)
+                used.add((spot.x, spot.y))
+                continue
             picked = (p.town_x, p.town_y)
             for pt in candidates:
                 if pt not in used:
@@ -208,7 +214,7 @@ class TownRenderer:
         return targets
 
     def update(self, engine: GameEngine, dt: float) -> float:
-        """Advance smooth hero glide, ally trail, and ambient town clock; returns leftover dt."""
+        """Advance smooth hero glide, relaxing/trailing allies, and ambient town clock; returns leftover dt."""
         self._time += dt
         if self._bump_timer > 0.0:
             self._bump_timer = max(0.0, self._bump_timer - dt)
@@ -216,7 +222,8 @@ class TownRenderer:
             return 0.0
 
         p = engine.player
-        if self._last_town_id != engine.town.id:
+        town = engine.town
+        if self._last_town_id != town.id:
             self.snap_to_player(engine)
             return 0.0
 
@@ -265,15 +272,16 @@ class TownRenderer:
         self.cam_x = target_cx
         self.cam_y = target_cy
 
-        # Update trailing allies
+        # Update recruited allies (relaxing at signature Fieldenberg spots, turning to face hero when nearby!)
         ally_targets = self._compute_ally_targets(engine)
         for ally in p.active_allies():
             tx, ty = ally_targets.get(ally.id, (p.town_x, p.town_y))
+            spot = town.ally_spot(ally.id)
             pos = self._ally_visual_pos.get(ally.id)
             if pos is None:
                 self._ally_visual_pos[ally.id] = [float(tx), float(ty)]
-                self._ally_facing_dir[ally.id] = self.facing_dir
-                self._ally_facing_left[ally.id] = self.facing_left
+                self._ally_facing_dir[ally.id] = spot.facing_dir if spot is not None else self.facing_dir
+                self._ally_facing_left[ally.id] = spot.facing_left if spot is not None else self.facing_left
                 self._ally_walk_phase[ally.id] = 0.0
                 continue
             adx = float(tx) - pos[0]
@@ -293,6 +301,21 @@ class TownRenderer:
                 self._ally_walk_phase[ally.id] = (self._ally_walk_phase.get(ally.id, 0.0) + dt * 11.0) % 4.0
             else:
                 self._ally_walk_phase[ally.id] = 0.0
+                if spot is not None:
+                    # Turn politely toward the hero when standing nearby, else relax in default direction
+                    hdx = self.visual_x - pos[0]
+                    hdy = self.visual_y - pos[1]
+                    if math.hypot(hdx, hdy) <= 2.6:
+                        hdir = self._delta_to_dir8(hdx, hdy)
+                        if hdir:
+                            self._ally_facing_dir[ally.id] = hdir
+                            if hdir in ("w", "nw", "sw"):
+                                self._ally_facing_left[ally.id] = True
+                            elif hdir in ("e", "ne", "se"):
+                                self._ally_facing_left[ally.id] = False
+                    else:
+                        self._ally_facing_dir[ally.id] = spot.facing_dir
+                        self._ally_facing_left[ally.id] = spot.facing_left
 
         self._update_sensory_life(engine, dt)
         return leftover_dt
@@ -376,7 +399,7 @@ class TownRenderer:
             else:
                 self._critter_react_timers[cid] = rem
 
-        # 2. Quiet Tristram-style proximity barks when walking near Lucino / Jahns
+        # 2. Quiet Tristram-style proximity barks when walking near Lucino, Jahns, Bramwell, Maren, or relaxing allies
         if len(self._active_barks) < 2:
             for npc in town.npcs:
                 if not npc.barks or npc.id in self._active_barks or self._bark_cooldowns.get(npc.id, 0.0) > 0.0:
@@ -395,6 +418,28 @@ class TownRenderer:
                             "y_offset_px": -88,
                         }
                         self._bark_cooldowns[npc.id] = self._rng.uniform(16.0, 24.0)
+                        break
+
+        if len(self._active_barks) < 2:
+            for ally in p.active_allies():
+                spot = town.ally_spot(ally.id)
+                bkey = f"ally:{ally.id}"
+                if spot is None or not spot.barks or bkey in self._active_barks or self._bark_cooldowns.get(bkey, 0.0) > 0.0:
+                    continue
+                dist = math.hypot(self.visual_x - spot.x, self.visual_y - spot.y)
+                if dist <= 3.4:
+                    line = self._pick_bark_line(bkey, spot.barks)
+                    if line:
+                        self._active_barks[bkey] = {
+                            "text": line,
+                            "age": 0.05,
+                            "ttl": 4.2,
+                            "accent": spot.accent_rgb,
+                            "world_x": float(spot.x),
+                            "world_y": float(spot.y),
+                            "y_offset_px": -84,
+                        }
+                        self._bark_cooldowns[bkey] = self._rng.uniform(18.0, 26.0)
                         break
 
         # 3. Wildlife proximity reactions (Barnaby tail-thump & whisper, ravens flutter & quiet caw)
@@ -479,7 +524,7 @@ class TownRenderer:
         pos: tuple[int, int],
         engine: GameEngine,
     ) -> tuple[tuple[int, int] | None, str, Any]:
-        """Pixel-accurate hit-testing for Town Portal, NPCs, Wildlife Critters, Buildings, or walkable tiles."""
+        """Pixel-accurate hit-testing for Town Portal, NPCs, Relaxing Allies, Wildlife Critters, Buildings, or tiles."""
         if not viewport.collidepoint(pos) or engine.player is None:
             return None, "none", None
         town = engine.town
@@ -494,12 +539,19 @@ class TownRenderer:
             if rect.collidepoint(pos):
                 return (npc.x, npc.y), "npc", npc
 
-        # 3. Interactive town wildlife (e.g. Barnaby the Tavern Hound, perched ravens)
+        # 3. Recruited Companions relaxing around Fieldenberg
+        for rect, ally in reversed(self._ally_rects):
+            if rect.collidepoint(pos):
+                spot = town.ally_spot(ally.id)
+                at = (spot.x, spot.y) if spot is not None else (p.town_x, p.town_y)
+                return at, "ally", ally
+
+        # 4. Interactive town wildlife (e.g. Barnaby the Tavern Hound, perched ravens)
         for rect, cr in reversed(self._critter_rects):
             if rect.collidepoint(pos):
                 return (cr.x, cr.y), "critter", cr
 
-        # 4. Interactive buildings & landmarks (front-to-back order)
+        # 5. Interactive buildings & landmarks (front-to-back order)
         for rect, bldg in reversed(self._building_rects):
             if rect.collidepoint(pos):
                 return town.nearest_walkable_door(bldg, (p.town_x, p.town_y)), "building", bldg
@@ -634,6 +686,64 @@ class TownRenderer:
         pygame.draw.rect(surface, flame_col, (lx - 4, ly, 8, 10))
         pygame.draw.rect(surface, (42, 40, 44), (lx - 4, ly, 8, 10), 1)
         pygame.draw.circle(surface, (255, 245, 200), (lx, ly + 5), 2)
+
+    def _draw_brazier(self, surface: pygame.Surface, sx: int, sy: int) -> None:
+        """Render a flickering wrought-iron Fieldenberg plaza fire brazier with embers and warm floor spill."""
+        ts = self.ts
+        cx = sx + ts // 2
+        base_y = sy + ts - 6
+        t = self._time
+        flick = 0.88 + 0.12 * math.sin(t * 11.4 + sx * 0.13)
+
+        # Warm glowing orange-amber light pool on cobblestones & nearby refugee Maren
+        lrad = int(ts * (2.25 + 0.16 * flick))
+        light = self._get_radial_light((255, 146, 56), lrad)
+        surface.blit(light, (cx - lrad, base_y - lrad - 10), special_flags=pygame.BLEND_RGB_ADD)
+
+        # Ground contact shadow
+        sh = pygame.Surface((38, 14), pygame.SRCALPHA)
+        pygame.draw.ellipse(sh, (5, 4, 8, 145), (0, 0, 38, 14))
+        surface.blit(sh, (cx - 19, base_y - 7))
+
+        # Carved stone base & splayed wrought-iron tripod legs
+        pygame.draw.ellipse(surface, (48, 46, 44), (cx - 14, base_y - 8, 28, 10))
+        pygame.draw.line(surface, (28, 30, 34), (cx - 11, base_y - 4), (cx - 8, base_y - 22), 3)
+        pygame.draw.line(surface, (28, 30, 34), (cx + 11, base_y - 4), (cx + 8, base_y - 22), 3)
+        pygame.draw.line(surface, (38, 40, 46), (cx, base_y - 2), (cx, base_y - 21), 3)
+
+        # Hammered iron fire-bowl & glowing red-hot coal bed
+        bowl_y = base_y - 26
+        pygame.draw.ellipse(surface, (30, 32, 36), (cx - 15, bowl_y, 30, 14))
+        pygame.draw.ellipse(surface, (68, 64, 60), (cx - 15, bowl_y, 30, 14), 2)
+        pygame.draw.ellipse(surface, (186, 56, 20), (cx - 11, bowl_y + 2, 22, 8))
+        pygame.draw.ellipse(surface, (246, 132, 34), (cx - 8, bowl_y + 3, 16, 6))
+
+        # Dancing multi-layer flame tongues
+        for fi, (ox, h_base, w_base, col) in enumerate((
+            (-5, 16, 6, (238, 98, 24)),
+            (5, 14, 5, (242, 114, 28)),
+            (0, 21, 7, (255, 178, 56)),
+            (0, 12, 4, (255, 242, 174)),
+        )):
+            sway = math.sin(t * (10.5 + fi * 2.1) + fi * 1.4) * 2.4
+            fh = int(h_base * (0.86 + 0.22 * math.sin(t * 13.0 + fi * 2.2)))
+            pts = [
+                (cx + ox - w_base, bowl_y + 5),
+                (cx + ox + w_base, bowl_y + 5),
+                (int(cx + ox + sway), bowl_y + 5 - fh),
+            ]
+            pygame.draw.polygon(surface, col, pts)
+
+        # Rising tiny orange embers
+        for ei in range(4):
+            ph = (t * 0.85 + ei * 0.25) % 1.0
+            ex = cx + int(math.sin(t * 4.2 + ei * 2.3) * (6 + ph * 8))
+            ey = bowl_y - int(ph * 34)
+            ea = int((1.0 - ph) * 220)
+            if ea > 20:
+                es = pygame.Surface((4, 4), pygame.SRCALPHA)
+                pygame.draw.circle(es, (255, 198, 84, ea), (2, 2), 1 if ph > 0.5 else 2)
+                surface.blit(es, (ex - 2, ey - 2))
 
     def _draw_nameplate(
         self,
@@ -809,7 +919,9 @@ class TownRenderer:
         if p.town_portal_exists:
             draw_queue.append((float(pty) + 0.12, 6, "portal", None))
         for idx, ally in enumerate(p.active_allies()):
-            apos = self._ally_visual_pos.get(ally.id, [float(p.town_x), float(p.town_y)])
+            spot = town.ally_spot(ally.id)
+            default_pos = [float(spot.x), float(spot.y)] if spot is not None else [float(p.town_x), float(p.town_y)]
+            apos = self._ally_visual_pos.get(ally.id, default_pos)
             draw_queue.append((apos[1] + 0.20, 9 + idx, "ally", (ally, apos[0], apos[1])))
         draw_queue.append((self.visual_y + 0.22, 20, "player", None))
 
@@ -818,6 +930,7 @@ class TownRenderer:
         self._building_rects = []
         self._npc_rects = []
         self._critter_rects = []
+        self._ally_rects = []
         self._portal_rect = None
         nameplate_queue: list[tuple[int, int, str, str, tuple[int, int, int], bool]] = []
 
@@ -911,6 +1024,8 @@ class TownRenderer:
                 psx_p, psy_p = self.tile_to_screen(viewport, town, pr.x, pr.y)
                 if pr.kind == "lantern":
                     self._draw_street_lantern(surface, psx_p, psy_p)
+                elif pr.kind == "brazier":
+                    self._draw_brazier(surface, psx_p, psy_p)
                 elif pr.kind == "pine":
                     tw = int(round(ts * 1.95 * pr.scale))
                     th = int(round(ts * 3.10 * pr.scale))
@@ -942,6 +1057,13 @@ class TownRenderer:
                 nsx, nsy = self.tile_to_screen(viewport, town, npc.x, npc.y)
                 is_hov = (hover_kind == "npc" and hover_obj is npc)
                 bob = int(round(math.sin(self._time * 2.5 + npc.x) * 1.2))
+                if npc.id == "crypt_watchman":
+                    # Warm flickering halo from Bramwell's raised iron lantern-staff
+                    flick = 0.88 + 0.12 * math.sin(self._time * 8.6 + 1.4)
+                    lrad = int(ts * 1.45 * flick)
+                    light = self._get_radial_light((255, 174, 78), lrad)
+                    lx_off = int(ts * (0.78 if npc.facing_left else 0.22))
+                    surface.blit(light, (nsx + lx_off - lrad, nsy - 14 - lrad), special_flags=pygame.BLEND_RGB_ADD)
                 spr = self.assets.get_town_sprite(
                     npc.sprite, int(ts * 1.35), int(ts * 1.68), flip_x=npc.facing_left
                 )
@@ -956,7 +1078,9 @@ class TownRenderer:
                 else:
                     nrect = pygame.Rect(nsx + 8, nsy + 4, ts - 16, ts - 8)
                     pygame.draw.ellipse(surface, npc.accent_rgb, nrect)
-                self._npc_rects.append((nrect, npc))
+                vis_npc = nrect.clip(viewport)
+                if vis_npc.width > 0 and vis_npc.height > 0:
+                    self._npc_rects.append((vis_npc, npc))
                 if is_hov:
                     nameplate_queue.append((
                         nsx + ts // 2,
@@ -1014,8 +1138,10 @@ class TownRenderer:
             elif kind == "ally":
                 ally, ax, ay = obj
                 asx, asy = self.tile_to_screen(viewport, town, ax, ay)
-                a_dir = self._ally_facing_dir.get(ally.id, self.facing_dir)
-                a_flip = self._ally_facing_left.get(ally.id, self.facing_left)
+                spot = town.ally_spot(ally.id)
+                is_hov = (hover_kind == "ally" and hover_obj is ally)
+                a_dir = self._ally_facing_dir.get(ally.id, spot.facing_dir if spot is not None else self.facing_dir)
+                a_flip = self._ally_facing_left.get(ally.id, spot.facing_left if spot is not None else self.facing_left)
                 a_wf = int(self._ally_walk_phase.get(ally.id, 0.0)) % 4
                 spr = self.assets.get_ally_sprite(ally.id, flip_x=a_flip, direction=a_dir, walk_frame=a_wf)
                 sh_scale = 0.66 if ally.id in ("magnus", "torbron") else 0.56
@@ -1023,7 +1149,21 @@ class TownRenderer:
                 pygame.draw.ellipse(sh, (6, 4, 10, 128), (0, 0, sh.get_width(), sh.get_height()))
                 surface.blit(sh, (asx + (ts - sh.get_width()) // 2, asy + ts - sh.get_height() - 3))
                 foot_pad = int(round(spr.get_height() * (16.0 / 224.0)))
-                surface.blit(spr, (asx + (ts - spr.get_width()) // 2, asy + ts - spr.get_height() + foot_pad - 2))
+                dx = asx + (ts - spr.get_width()) // 2
+                dy = asy + ts - spr.get_height() + foot_pad - 2
+                surface.blit(spr, (dx, dy))
+                arect = pygame.Rect(dx - 4, dy - 4, spr.get_width() + 8, spr.get_height() + 8).clip(viewport)
+                if arect.width > 0 and arect.height > 0:
+                    self._ally_rects.append((arect, ally))
+                if is_hov:
+                    nameplate_queue.append((
+                        asx + ts // 2,
+                        dy + 4,
+                        ally.name,
+                        spot.subtitle if spot is not None else f"Lv {ally.level} Companion",
+                        spot.accent_rgb if spot is not None else BORDER_GOLD,
+                        True,
+                    ))
 
             elif kind == "player":
                 hsx, hsy = self.tile_to_screen(viewport, town, self.visual_x, self.visual_y)
@@ -1072,28 +1212,30 @@ class TownRenderer:
         for cx_n, ty_n, ttl, sub, acc, prom in sorted(nameplate_queue, key=lambda n: int(n[5])):
             self._draw_nameplate(surface, viewport, cx_n, ty_n, ttl, sub, accent=acc, prominent=prom)
 
-        # 8. Quiet Tristram-style overhead NPC & wildlife barks floating gently above heads
-        for bdata in self._active_barks.values():
-            age = float(bdata["age"])
-            ttl = float(bdata["ttl"])
-            if age < 0.25:
-                fade = age / 0.25
-            elif age > ttl - 0.70:
-                fade = max(0.0, (ttl - age) / 0.70)
-            else:
-                fade = 1.0
-            if fade <= 0.04:
-                continue
-            bsx, bsy = self.tile_to_screen(viewport, town, bdata["world_x"], bdata["world_y"])
-            self._draw_overhead_bark(
-                surface,
-                viewport,
-                bsx + ts // 2,
-                bsy + int(bdata.get("y_offset_px", -82)),
-                str(bdata["text"]),
-                accent=tuple(bdata.get("accent", BORDER_GOLD)),  # type: ignore[arg-type]
-                alpha_scale=fade,
-            )
+        # 8. Quiet Tristram-style overhead NPC, companion, & wildlife barks (only while strolling outdoors)
+        from sauengard.core.events import GameMode
+        if engine.mode == GameMode.TOWN:
+            for bdata in self._active_barks.values():
+                age = float(bdata["age"])
+                ttl = float(bdata["ttl"])
+                if age < 0.25:
+                    fade = age / 0.25
+                elif age > ttl - 0.70:
+                    fade = max(0.0, (ttl - age) / 0.70)
+                else:
+                    fade = 1.0
+                if fade <= 0.12:
+                    continue
+                bsx, bsy = self.tile_to_screen(viewport, town, bdata["world_x"], bdata["world_y"])
+                self._draw_overhead_bark(
+                    surface,
+                    viewport,
+                    bsx + ts // 2,
+                    bsy + int(bdata.get("y_offset_px", -82)),
+                    str(bdata["text"]),
+                    accent=tuple(bdata.get("accent", BORDER_GOLD)),  # type: ignore[arg-type]
+                    alpha_scale=fade,
+                )
 
         surface.set_clip(prev_clip)
 

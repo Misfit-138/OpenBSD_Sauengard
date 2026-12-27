@@ -3851,10 +3851,20 @@ class GameEngine:
             elif trap_kind == "powder":
                 dmg = max(2, self.rng.roll(max(1, level), 6) + level)
                 p.hit_points -= dmg
-                evs.append(AudioEvent("sfx", "spell_fire", loop=False))
-                note = f"A black-powder flash charge detonates inside the clasp for {dmg} scorching damage!"
+                evs.append(AudioEvent("sfx", "powder_blast", loop=False))
+                note = f"BOOM! A black-powder charge detonates inside the chest clasp for {dmg} scorching damage!"
                 evs.append(LogEvent(note, "damage"))
-                evs.append(CombatFxEvent("damage", "player", dmg, (240, 120, 50), f"BLAST -{dmg}"))
+                evs.append(
+                    CombatFxEvent(
+                        "damage",
+                        "player",
+                        dmg,
+                        (255, 146, 52),
+                        f"BLAST -{dmg}",
+                        source="trap",
+                        effect_id="powder_blast",
+                    )
+                )
             elif trap_kind == "dart":
                 dmg = max(2, self.rng.roll(max(1, level), 6))
                 p.hit_points -= dmg

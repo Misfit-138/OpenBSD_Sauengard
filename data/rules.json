@@ -220,6 +220,7 @@
     "ambient_hearth": "assets/sfx/ambient_hearth.ogg",
     "ambient_alembic": "assets/sfx/ambient_alembic.ogg",
     "ambient_crypt_draft": "assets/sfx/ambient_crypt_draft.ogg",
-    "bell_toll": "assets/sfx/bell_toll.ogg"
+    "bell_toll": "assets/sfx/bell_toll.ogg",
+    "powder_blast": "assets/sfx/powder_blast.ogg"
   }
 }

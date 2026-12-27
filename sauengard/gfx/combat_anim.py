@@ -458,6 +458,33 @@ class CombatAnimManager:
                 )
                 ally_hit_delay += 0.14
 
+            elif src == "trap" and eff == "powder_blast":
+                self.beats.append(
+                    CombatAnimBeat(
+                        kind="powder_explosion",
+                        effect_id="powder_blast",
+                        outcome=ev.kind,
+                        src_tile=player_tile,
+                        dst_tile=player_tile,
+                        delay=0.0,
+                        duration=0.95,
+                        color=(255, 146, 52),
+                    )
+                )
+                self.beats.append(
+                    CombatAnimBeat(
+                        kind="player_hit",
+                        effect_id="powder_blast",
+                        outcome="damage",
+                        src_tile=player_tile,
+                        dst_tile=player_tile,
+                        delay=0.06,
+                        duration=0.28,
+                        color=(255, 130, 48),
+                    )
+                )
+                self._lock_timer = max(self._lock_timer, 0.55)
+
         # Wave 3: Multi-Attack Boss Party Sweep — if a monster struck 2+ distinct party members
         # (hero + allies, or multiple allies) in the same turn, fuse their individual `monster_attack`
         # beats into one dramatic wide party-sweep beat (`monster_sweep`) spanning every victim!
@@ -710,6 +737,19 @@ class CombatAnimManager:
                     return (int(round((dx / mag) * k)), int(round((dy / mag) * k)), u < 0.45)
         return (0, 0, False)
 
+    def blast_shake_offset(self) -> tuple[int, int]:
+        """Return a crisp, damped camera jolt during the concussive impact of a black-powder explosion."""
+        for b in self.beats:
+            if b.active and b.kind == "powder_explosion":
+                u = b.progress
+                if u < 0.36:
+                    decay = (1.0 - (u / 0.36)) ** 1.6
+                    amp = 8.5 * decay
+                    sx = int(round(math.sin(u * 95.0) * amp))
+                    sy = int(round(math.cos(u * 118.0) * amp * 0.85))
+                    return (sx, sy)
+        return (0, 0)
+
     def draw_world_vfx(
         self,
         surface: pygame.Surface,
@@ -737,12 +777,156 @@ class CombatAnimManager:
                 self._draw_monster_sweep_vfx(surface, b, p0, target_pts, ts=ts)
             elif b.kind == "monster_morph":
                 self._draw_monster_morph_vfx(surface, b, p0, ts=ts)
+            elif b.kind == "powder_explosion":
+                self._draw_powder_explosion_vfx(surface, b, p0, ts=ts)
             elif b.kind in ("player_spell", "ally_spell"):
                 self._draw_spell_vfx(surface, b, p0, p1)
             elif b.kind == "player_block":
                 self._draw_block_sparks(surface, b, p1)
             elif b.kind in ("player_hit", "ally_hit"):
                 self._draw_hit_flash(surface, b, p1)
+
+    def _draw_powder_explosion_vfx(
+        self,
+        surface: pygame.Surface,
+        b: CombatAnimBeat,
+        p0: tuple[int, int],
+        *,
+        ts: int = 56,
+    ) -> None:
+        """Organic grimdark black-powder detonation: additive fire bloom, billowing flame clouds, sparks, & rolling soot smoke."""
+        u = max(0.0, min(1.0, b.progress))
+        cx, cy = p0
+        max_r = int(ts * 2.4)
+        dim = max_r * 2 + 24
+        fx = pygame.Surface((dim, dim), pygame.SRCALPHA)
+        glow = pygame.Surface((dim, dim))
+        glow.fill((0, 0, 0))
+        ocx, ocy = dim // 2, dim // 2
+
+        # 1. Charred soot scorch mark spreading across the flagstones beneath the chest
+        if u > 0.04:
+            sc_u = min(1.0, (u - 0.04) / 0.22)
+            sc_fade = 1.0 - max(0.0, (u - 0.55) / 0.45)
+            sc_rx = int(ts * (0.48 + 0.62 * sc_u))
+            sc_ry = int(sc_rx * 0.62)
+            sc_a = int(145 * sc_fade)
+            if sc_a > 6:
+                pygame.draw.ellipse(fx, (14, 10, 8, sc_a), (ocx - sc_rx, ocy + 8 - sc_ry // 2, sc_rx * 2, sc_ry))
+
+        # 2. Thick rolling charcoal-grey gunpowder smoke billows rising & expanding outward
+        if u > 0.08:
+            sm_u = (u - 0.08) / 0.92
+            sm_fade = (math.sin(min(1.0, sm_u) * math.pi) ** 0.70)
+            smoke_puffs = (
+                (0.0, 0.0, 0.48, 0.55, 42),
+                (0.42, -0.25, 0.44, 0.72, 34),
+                (-0.46, -0.18, 0.46, 0.68, 38),
+                (0.28, 0.34, 0.40, 0.44, 30),
+                (-0.34, 0.30, 0.42, 0.48, 36),
+                (0.75, -0.05, 0.36, 0.60, 48),
+                (-0.72, 0.08, 0.38, 0.52, 44),
+                (0.10, -0.62, 0.44, 0.92, 52),
+                (-0.22, -0.58, 0.40, 0.88, 46),
+                (0.54, 0.22, 0.34, 0.42, 40),
+                (-0.56, -0.36, 0.36, 0.76, 50),
+            )
+            for idx_s, (ux, uy, rad_f, rise_f, shade) in enumerate(smoke_puffs):
+                spread = 0.28 + 1.15 * (sm_u ** 0.65)
+                px = ocx + int(ux * ts * spread)
+                py = ocy + int(uy * ts * spread * 0.80 - sm_u * ts * rise_f)
+                pr = int(ts * rad_f * (0.65 + 0.85 * sm_u))
+                sa = int(max(0, min(205, (175 if idx_s < 5 else 138) * sm_fade)))
+                if sa > 6 and pr > 2:
+                    pygame.draw.circle(fx, (shade, shade - 2, shade - 4, sa), (px, py), pr)
+                    # Subtle lighter ash-grey billow highlight along upper rim of smoke puffs
+                    ha = int(sa * 0.42)
+                    if ha > 6:
+                        pygame.draw.circle(fx, (shade + 32, shade + 28, shade + 24, ha), (px - pr // 5, py - pr // 5), max(2, int(pr * 0.55)))
+
+        # 3. Organic billowing fireball (layered crimson, roaring orange, and molten gold lobes)
+        if u < 0.56:
+            fb_u = u / 0.56
+            fb_grow = math.sin(min(1.0, fb_u * 1.45) * (math.pi * 0.5))
+            fb_fade = max(0.0, (1.0 - fb_u) ** 1.25)
+
+            # Smooth multi-step radial additive firelight illuminating the dungeon room
+            outer_g = int(ts * 2.15 * (0.45 + 0.68 * fb_grow))
+            for step in range(10, 0, -1):
+                sf = step / 10.0
+                rr = max(2, int(outer_g * sf))
+                inten = ((1.0 - sf) ** 1.45) * 0.62 * fb_fade
+                gr = int(min(255, 255 * inten))
+                gg = int(min(255, 138 * inten))
+                gb = int(min(255, 36 * inten))
+                if gr > 2:
+                    pygame.draw.circle(glow, (gr, gg, gb), (ocx, ocy), rr)
+
+            # Organic multi-lobe turbulent fire billows (NOT a geometric star!)
+            flame_lobes = (
+                (0.0, 0.0, 0.64),
+                (0.44, -0.22, 0.48),
+                (-0.46, -0.18, 0.50),
+                (0.32, 0.30, 0.44),
+                (-0.36, 0.28, 0.46),
+                (0.12, -0.48, 0.42),
+                (-0.18, -0.44, 0.40),
+                (0.60, 0.06, 0.34),
+                (-0.58, 0.04, 0.36),
+            )
+            for li, (lx, ly, rf) in enumerate(flame_lobes):
+                exp_f = 0.25 + 1.02 * (fb_grow ** 0.85)
+                px = ocx + int(lx * ts * exp_f + math.sin(u * 22.0 + li * 1.7) * 3.0)
+                py = ocy + int(ly * ts * exp_f * 0.84 - fb_u * ts * 0.22)
+                # Deep crimson outer flame billow
+                r_out = int(ts * rf * (0.55 + 0.75 * fb_grow))
+                a_out = int(225 * fb_fade)
+                if a_out > 8 and r_out > 2:
+                    pygame.draw.circle(fx, (186, 38, 12, a_out), (px, py), r_out)
+                # Blazing orange mid flame lobe
+                r_mid = max(2, int(r_out * 0.74))
+                a_mid = int(240 * fb_fade)
+                if a_mid > 8:
+                    pygame.draw.circle(fx, (248, 118, 22, a_mid), (px, py - 2), r_mid)
+                # Incandescent yellow-white molten core inside inner lobes
+                if li < 5 and u < 0.38:
+                    c_fade = max(0.0, 1.0 - (u / 0.38))
+                    r_core = max(2, int(r_out * 0.46))
+                    pygame.draw.circle(
+                        glow,
+                        (int(215 * c_fade), int(188 * c_fade), int(95 * c_fade)),
+                        (px, py - 2),
+                        r_core,
+                    )
+
+        # 4. Blazing black-powder embers & chaotic hot spark streaks flying outward on ballistic arcs
+        if 0.01 < u < 0.88:
+            sp_u = (u - 0.01) / 0.87
+            sp_fade = max(0.0, 1.0 - (sp_u ** 1.15))
+            for ki in range(24):
+                # Deterministic chaotic burst angles & speeds
+                ang = (ki / 24.0) * math.tau + (((ki * 31 + 7) % 11) - 5) * 0.055
+                spd = 0.62 + ((ki * 37 + 3) % 13) / 11.0
+                dist = ts * (0.18 + 1.95 * spd * (sp_u ** 0.62))
+                grav = (sp_u * sp_u) * ts * 0.92
+                sx_k = ocx + int(math.cos(ang) * dist)
+                sy_k = ocy + int(math.sin(ang) * dist * 0.76 - ts * 0.28 * sp_u + grav)
+                tail_d = max(0.0, dist - ts * (0.34 if ki % 3 == 0 else 0.22) * (1.0 - sp_u * 0.55))
+                tx_k = ocx + int(math.cos(ang) * tail_d)
+                ty_k = ocy + int(math.sin(ang) * tail_d * 0.76 - ts * 0.22 * sp_u + grav * 0.72)
+                sa = int(250 * sp_fade)
+                if sa > 10:
+                    scol = (255, 196, 72, sa) if (ki % 3 == 0) else (246, 114, 28, sa)
+                    pygame.draw.line(fx, scol, (tx_k, ty_k), (sx_k, sy_k), 2 if ki % 4 == 0 else 1)
+                    pygame.draw.circle(
+                        glow,
+                        (int(235 * sp_fade), int(210 * sp_fade), int(128 * sp_fade)),
+                        (sx_k, sy_k),
+                        2 if ki % 3 == 0 else 1,
+                    )
+
+        surface.blit(fx, (cx - ocx, cy - ocy))
+        surface.blit(glow, (cx - ocx, cy - ocy), special_flags=pygame.BLEND_RGB_ADD)
 
     def _draw_monster_morph_vfx(
         self,

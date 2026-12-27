@@ -763,6 +763,11 @@ class DungeonRenderer:
 
         old_clip = surface.get_clip()
         surface.set_clip(viewport)
+        saved_cam_x, saved_cam_y = self.cam_x, self.cam_y
+        if combat_anim is not None and hasattr(combat_anim, "blast_shake_offset"):
+            bsx, bsy = combat_anim.blast_shake_offset()
+            self.cam_x += bsx
+            self.cam_y += bsy
         backdrop = self.assets.get_backdrop(active_biome_id, viewport.width, viewport.height)
         if backdrop is not None:
             surface.blit(backdrop, viewport.topleft)
@@ -1450,6 +1455,7 @@ class DungeonRenderer:
         if engine.pursuer is not None:
             self._draw_pursuit_indicator(surface, viewport, engine, hud_top_y)
 
+        self.cam_x, self.cam_y = saved_cam_x, saved_cam_y
         surface.set_clip(old_clip)
 
     def _get_web_pattern(self, w: int, h: int) -> pygame.Surface:

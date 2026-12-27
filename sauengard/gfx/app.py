@@ -424,6 +424,13 @@ class SauengardApp:
             ):
                 self._defer_prompt_timer = 0.46
 
+            # Let a black-powder chest trap explosion blast outward cleanly before the spoils/outcome card opens!
+            if any(
+                isinstance(ev, CombatFxEvent) and ev.effect_id == "powder_blast"
+                for ev in res.events
+            ):
+                self._defer_prompt_timer = max(self._defer_prompt_timer, 0.88)
+
         if self.engine.pending_teleporter_fx is not None:
             tp_fx = dict(self.engine.pending_teleporter_fx)
             self.engine.pending_teleporter_fx = None

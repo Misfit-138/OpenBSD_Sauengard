@@ -846,7 +846,7 @@ class GameEngine:
                 PromptOption("r", f"Rent a Room ({cost} GP)", enabled=(needs_rest and p.gold >= cost), detail="Full HP, QU & cure afflictions"),
                 PromptOption("t", "Talk to Jenna", enabled=True),
                 PromptOption("b", "Sit at the Bar (Tor'Bron, Magnus, Vozzbozz, Si'Kira)", enabled=True),
-                PromptOption("s", "Save Character (JSON)", enabled=True),
+                PromptOption("s", "Save Character to Disk", enabled=True),
                 PromptOption("e", "Exit Tavern", enabled=True),
             ],
             allow_cancel=True,

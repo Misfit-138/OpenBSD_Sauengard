@@ -501,7 +501,7 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
     if eng.current_prompt is not None:
         eng.respond("leave")
 
-    # 5. Roadside Tinbar Bell Shrine: 15 GP Omen (AC, Stealth, To-Hit) + Free Bell Toll + Delve Expiry
+    # 5. Tinbar Wyrd-Bell Pillar: strictly 1 Wyrd tuning per delve (15 GP), zero religious wording, + Free Bell Strike
     p.gold = 100
     p.sikira_ally = True
     p.allies["sikira"].hit_points = 5
@@ -510,34 +510,33 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
 
     eng.town_action("shrine")
     assert eng.current_prompt is not None and eng.current_prompt.kind == "town_shrine"
-    # Bulwark (+1 AC)
-    res_omen = eng.respond("omen_bulwark")
+    assert "WYRD" in eng.current_prompt.title.upper()
+    assert "shrine" not in eng.current_prompt.title.lower()
+    assert "shrine" not in eng.current_prompt.body.lower()
+    assert "omen" not in eng.current_prompt.body.lower()
+
+    # Tune Shell Resonance (+1 AC) -> locks all 3 tunings until next delve return!
+    res_tune = eng.respond("omen_bulwark")
     assert p.gold == 85
     assert p.armor_class == base_ac + 1
-    assert any(isinstance(e, AudioEvent) and e.track_id == "cube_chime" for e in res_omen.events)
+    assert any(isinstance(e, AudioEvent) and e.track_id == "cube_chime" for e in res_tune.events)
+    assert all(not o.enabled for o in eng.current_prompt.options if o.key.startswith("omen_"))
+    assert any("[ATTUNED]" in o.label for o in eng.current_prompt.options)
 
-    # Shroud (+2 Stealth)
+    # Attempting a second tuning in the same delve is strictly blocked (no gold spent, AC preserved!)
     eng.respond("omen_shroud")
-    assert p.gold == 70
-    assert p.armor_class == base_ac
-    assert p.stealth == base_stealth + 2
+    assert p.gold == 85
+    assert p.armor_class == base_ac + 1
+    assert p.stealth == base_stealth
 
-    # Blade (+1 To-Hit) & verify combat.player_melee reads shrine_to_hit_bonus cleanly
-    eng.respond("omen_blade")
-    assert p.gold == 55
-    assert p.shrine_to_hit_bonus == 1
-    gob = MonsterInstance.spawn(data, "Goblin", DiceRoller(seed=1))
-    _, melee_ev = player_melee(p, gob, DiceRoller(seed=2))
-    assert melee_ev
-
-    # Free Cracked Bell Toll -> bell_toll SFX, rallies injured allies, sets pending_town_bell_ring
+    # Free Cracked Bell Strike -> bell_toll SFX, rallies injured allies, sets pending_town_bell_ring
     res_bell = eng.respond("ring_bell")
     assert any(isinstance(e, AudioEvent) and e.track_id == "bell_toll" for e in res_bell.events)
     assert p.allies["sikira"].hit_points == p.allies["sikira"].maximum_hit_points
     assert eng.pending_town_bell_ring is True
     eng.respond("leave")
 
-    # Shrine blessing expires cleanly upon returning from a dungeon delve via Scroll of Town Portal
+    # Wyrd tuning dissipates cleanly upon returning from a dungeon delve via Scroll of Town Portal
     p.first_descent_done = True
     eng.enter_dungeon()
     assert eng.mode == GameMode.EXPLORING
@@ -546,7 +545,25 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
     eng.use_consumable("p")
     assert eng.mode == GameMode.TOWN
     assert p.shrine_blessing is None
-    assert p.shrine_to_hit_bonus == 0
+    assert p.armor_class == base_ac
+
+    # Basin is unlocked again for the next delve — verify Phase (+2 Stealth) and Edge (+1 To-Hit)
+    eng.town_action("shrine")
+    assert all(o.enabled for o in eng.current_prompt.options if o.key.startswith("omen_"))
+    eng.respond("omen_shroud")
+    assert p.gold == 70
+    assert p.stealth == base_stealth + 2
+    eng.respond("leave")
+
+    p.shrine_blessing = None  # Simulate next delve reset for Edge Resonance check
+    eng.town_action("shrine")
+    eng.respond("omen_blade")
+    assert p.gold == 55
+    assert p.shrine_to_hit_bonus == 1
+    gob = MonsterInstance.spawn(data, "Goblin", DiceRoller(seed=1))
+    _, melee_ev = player_melee(p, gob, DiceRoller(seed=2))
+    assert melee_ev
+    eng.respond("leave")
 
     # 6. Headless rendering smoke test for Cairn embers, Bounty ready beacon, & Bell Shrine ripple
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")

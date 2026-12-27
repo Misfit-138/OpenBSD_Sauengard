@@ -164,8 +164,8 @@
     },
     {
       "id": "tinbar_shrine",
-      "name": "Roadside Tinbar Bell Shrine",
-      "subtitle": "Offer 15 GP for a Tinbar Omen or toll the cracked bell to rally allies",
+      "name": "Tinbar Wyrd-Bell Pillar",
+      "subtitle": "Feed 15 GP to the resonant basin (1 Wyrd tuning per delve) or strike the cracked bell",
       "sprite": "prop_tinbar_shrine",
       "action": "shrine",
       "x": 18,

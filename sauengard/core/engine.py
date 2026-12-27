@@ -1355,14 +1355,14 @@ class GameEngine:
         ]
 
     def _expire_shrine_blessing_on_town_return(self) -> list[LogEvent]:
-        """Clear a 1-delve Tinbar Bell Shrine omen cleanly upon returning from the dungeon."""
+        """Clear a 1-delve Tinbar Wyrd-Bell tuning cleanly upon returning from the dungeon."""
         if self.player is None or not isinstance(self.player.shrine_blessing, dict):
             return []
-        name = str(self.player.shrine_blessing.get("name") or "Tinbar Omen")
+        name = str(self.player.shrine_blessing.get("name") or "Wyrd Resonance")
         self.player.shrine_blessing = None
         return [
             LogEvent(
-                f"Your {name} fades gently as you return to the cold mountain air of Fieldenberg.",
+                f"Your {name} dissipates into faint static as you return to the mountain air of Fieldenberg.",
                 "lore",
             )
         ]
@@ -1455,7 +1455,7 @@ class GameEngine:
                         "SCRAWLED IN CHARCOAL: 'Lucino pays fair coin for dungeon iron. Jahns buys spare vials and sells Scrolls of Town Portal.'",
                         "FADED PARCHMENT: 'Four wanderers drink at the Slumbering Bear when dusk falls—ask Jenna who lingers in the corner booths.'",
                         "NAILED WITH AN IRON SPIKE: 'Queen Jannbrielle's Wyrdness thickens beneath Depth 10. Bring cold steel and allies.'",
-                        "TINBAR SHRINE NOTICE: 'Drop fifteen gold at the east Bell Shrine for a delver's omen, or toll the cracked bell to rally companions.'",
+                        "TINBAR PILLAR NOTICE: 'Drop fifteen gold into the east Wyrd-Bell basin for a single delve's Quantum tuning, or strike the cracked bell to rally companions.'",
                     ],
                 )
                 self._prompt_memorial_cairn(status_note=notice)
@@ -1814,14 +1814,14 @@ class GameEngine:
         return self._finish([])
 
     def _prompt_tinbar_shrine(self, *, status_note: str | None = None) -> StepResult:
-        """Roadside Tinbar Bell Shrine — 15 GP single-delve Tinbar Omen or free cracked bell toll."""
+        """Tinbar Wyrd-Bell Pillar — strictly 1 Quantum Wyrd tuning per delve (15 GP) or free cracked bell strike."""
         assert self.player is not None
         p = self.player
-        omen_cost = 15
-        omens: dict[str, dict[str, Any]] = {
+        tune_cost = 15
+        tunings: dict[str, dict[str, Any]] = {
             "omen_blade": {
                 "id": "blade",
-                "name": "Blade of Tinbar",
+                "name": "Edge Resonance",
                 "to_hit": 1,
                 "ac": 0,
                 "stealth": 0,
@@ -1829,7 +1829,7 @@ class GameEngine:
             },
             "omen_bulwark": {
                 "id": "bulwark",
-                "name": "Bulwark of Tinbar",
+                "name": "Shell Resonance",
                 "to_hit": 0,
                 "ac": 1,
                 "stealth": 0,
@@ -1837,7 +1837,7 @@ class GameEngine:
             },
             "omen_shroud": {
                 "id": "shroud",
-                "name": "Shroud of Tinbar",
+                "name": "Phase Resonance",
                 "to_hit": 0,
                 "ac": 0,
                 "stealth": 2,
@@ -1845,36 +1845,46 @@ class GameEngine:
             },
         }
 
+        already_attuned = isinstance(p.shrine_blessing, dict)
+        active_id = str(p.shrine_blessing.get("id", "")) if already_attuned else ""
         active_line = (
-            f"Active Omen: {p.shrine_blessing.get('name')} ({p.shrine_blessing.get('summary')})"
-            if isinstance(p.shrine_blessing, dict)
-            else "Active Omen: None (lasts for your next dungeon delve)"
+            f"Active Wyrd Tuning: {p.shrine_blessing.get('name')} ({p.shrine_blessing.get('summary')}) — basin spent until next return"
+            if already_attuned
+            else "Active Wyrd Tuning: None (1 tuning per delve; dissipates upon returning to town)"
         )
         body = (
-            "On the mossy eastern rise of Fieldenberg stands a weathered granite wayside shrine salvaged from "
-            "the ruins of Fallen Tinbar. Twin beeswax candles gutter beside its offering basin beneath a "
-            "verdigris-streaked bronze bell.\n\n"
+            "On the mossy eastern rise of Fieldenberg stands a weathered granite pillar hauled up from the "
+            "ruins of Fallen Tinbar. Faint Quantum static hums over its rainwater basin beneath a cracked, "
+            "verdigris-streaked bronze bell—still thrumming with stray Wyrdness from the mountain below.\n\n"
             f"Your Gold: {p.gold} GP  •  {active_line}"
         )
         if status_note:
             body += f"\n\n{status_note}"
 
-        can_afford = p.gold >= omen_cost
+        can_tune = (not already_attuned) and (p.gold >= tune_cost)
         allies_count = len(p.active_allies())
         bell_label = (
-            f"Ring the Cracked Tinbar Bell (Free — Rally {allies_count} {'Ally' if allies_count == 1 else 'Allies'})"
+            f"Strike the Cracked Tinbar Bell (Free — Rally {allies_count} {'Ally' if allies_count == 1 else 'Allies'})"
             if allies_count > 0
-            else "Ring the Cracked Tinbar Bell (Free — Sound across the Valley)"
+            else "Strike the Cracked Tinbar Bell (Free — Send Resonance Across the Valley)"
         )
+
+        def _tune_label(key: str, stat_txt: str) -> str:
+            t = tunings[key]
+            if already_attuned and t["id"] == active_id:
+                return f"[ATTUNED] {t['name']} ({stat_txt})"
+            if already_attuned:
+                return f"{t['name']} ({stat_txt}) — 1 Per Delve"
+            return f"Drop {tune_cost} GP — {t['name']} ({stat_txt})"
 
         prompt = PendingPrompt(
             kind="town_shrine",
-            title="ROADSIDE TINBAR BELL SHRINE",
+            title="TINBAR WYRD-BELL PILLAR",
             body=body,
             options=[
-                PromptOption("omen_blade", f"Offer {omen_cost} GP — Blade of Tinbar (+1 To-Hit)", enabled=can_afford),
-                PromptOption("omen_bulwark", f"Offer {omen_cost} GP — Bulwark of Tinbar (+1 AC)", enabled=can_afford),
-                PromptOption("omen_shroud", f"Offer {omen_cost} GP — Shroud of Tinbar (+2 Stealth)", enabled=can_afford),
+                PromptOption("omen_blade", _tune_label("omen_blade", "+1 To-Hit"), enabled=can_tune),
+                PromptOption("omen_bulwark", _tune_label("omen_bulwark", "+1 AC"), enabled=can_tune),
+                PromptOption("omen_shroud", _tune_label("omen_shroud", "+2 Stealth"), enabled=can_tune),
                 PromptOption("ring_bell", bell_label),
                 PromptOption("leave", "Step Away"),
             ],
@@ -1886,23 +1896,28 @@ class GameEngine:
         )
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-            if choice in omens:
-                if p.gold < omen_cost:
-                    self._prompt_tinbar_shrine(status_note=f"You need {omen_cost} GP to lay an offering in the basin.")
-                    return [LogEvent("Not enough gold for a Tinbar offering.", "warning")]
-                chosen = dict(omens[choice])
-                p.gold -= omen_cost
+            if choice in tunings:
+                if isinstance(p.shrine_blessing, dict):
+                    self._prompt_tinbar_shrine(
+                        status_note="The resonant basin is already spent—only one Wyrd tuning holds per delve. Return from below to tune it anew."
+                    )
+                    return [LogEvent("The Wyrd-Bell basin only holds one tuning per delve.", "warning")]
+                if p.gold < tune_cost:
+                    self._prompt_tinbar_shrine(status_note=f"You need {tune_cost} GP to seed the resonant basin.")
+                    return [LogEvent("Not enough gold to seed the Wyrd-Bell basin.", "warning")]
+                chosen = dict(tunings[choice])
+                p.gold -= tune_cost
                 p.shrine_blessing = chosen
                 self._prompt_tinbar_shrine(
                     status_note=(
-                        f"Your coins clink softly into the rain-filled basin. Warm candlelight flares—the "
-                        f"{chosen['name']} ({chosen['summary']}) settles upon you for your next delve."
+                        f"Your gold sinks into the dark basin with a crisp Quantum hum. Blue-green static crawls "
+                        f"up your gauntlets—{chosen['name']} ({chosen['summary']}) locks in for your next delve."
                     )
                 )
                 return [
                     AudioEvent("sfx", "gold_coins", loop=False),
                     AudioEvent("sfx", "cube_chime", loop=False),
-                    LogEvent(f"Tinbar Bell Shrine granted {chosen['name']} ({chosen['summary']}).", "quantum"),
+                    LogEvent(f"Tinbar Wyrd-Bell Pillar attuned {chosen['name']} ({chosen['summary']}).", "quantum"),
                 ]
             if choice == "ring_bell":
                 self.pending_town_bell_ring = True
@@ -1913,12 +1928,12 @@ class GameEngine:
                 if rallied > 0:
                     note = (
                         "A deep, resonant bronze tone rolls through the pines of Fieldenberg! "
-                        f"Ravens wheel upward from the rooftops as your {rallied} "
-                        f"{'companion rallies' if rallied == 1 else 'companions rally'} at full strength and spirit."
+                        f"Ravens wheel upward from the rooftops as the Wyrd harmonic steadies your {rallied} "
+                        f"{'companion' if rallied == 1 else 'companions'} back to full strength."
                     )
                 else:
                     note = (
-                        "The cracked bronze bell tolls once across the cold valley—a solemn echo of Fallen Tinbar "
+                        "The cracked bronze bell rings once across the cold valley—a hollow harmonic of Fallen Tinbar "
                         "that startles the mountain ravens into flight."
                     )
                 self._prompt_tinbar_shrine(status_note=note)

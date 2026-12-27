@@ -416,8 +416,8 @@ def _generate_procedural_floor(
     if level >= 2:
         special_slots.append(("quantum_treasure_chest", "."))
         special_slots.append(("throne", "."))
+        special_slots.append(("quantum_cube", "."))
     if level >= 3:
-        special_slots.append(("teleporter", "T"))
         special_slots.append(("elite_monster", "."))
     if level >= 8:
         special_slots.append(("legendary_monster", "."))
@@ -428,6 +428,41 @@ def _generate_procedural_floor(
         rm = free_rooms.pop()
         rm.stock_type = "special"
         landmarks[key] = _claim_tile(rm, marker)
+
+    # Hidden Teleporter (Depth 2+): placed stealthily in a natural corridor/doorway chokepoint
+    # (never on start/exit/other landmarks) so players genuinely step onto it organically!
+    if level >= 2:
+        occupied_pts = set(landmarks.values())
+        sx0, sy0 = landmarks["staircase"]
+        ex0, ey0 = landmarks["exit"]
+        corridor_tiles: list[tuple[int, int]] = []
+        for ty in range(2, height - 2):
+            for tx in range(2, width - 2):
+                if grid[ty][tx] != "." or (tx, ty) in occupied_pts:
+                    continue
+                if abs(tx - sx0) + abs(ty - sy0) <= 4 or abs(tx - ex0) + abs(ty - ey0) <= 3:
+                    continue
+                # True corridor / doorway chokepoint: open opposite sides, walls on the perpendicular sides
+                n_open = grid[ty - 1][tx] != "#"
+                s_open = grid[ty + 1][tx] != "#"
+                e_open = grid[ty][tx + 1] != "#"
+                w_open = grid[ty][tx - 1] != "#"
+                is_ns_hall = n_open and s_open and (not e_open) and (not w_open)
+                is_ew_hall = e_open and w_open and (not n_open) and (not s_open)
+                if is_ns_hall or is_ew_hall:
+                    # Ensure it's not inside the start or exit room rectangle
+                    in_reserved = any(
+                        r.x <= tx < r.x + r.w and r.y <= ty < r.y + r.h
+                        for r in (start_room, exit_room)
+                    )
+                    if not in_reserved:
+                        corridor_tiles.append((tx, ty))
+        if corridor_tiles:
+            landmarks["teleporter"] = rng.choice(corridor_tiles)
+        elif len(free_rooms) > 2:
+            tp_rm = free_rooms.pop()
+            tp_rm.stock_type = "special"
+            landmarks["teleporter"] = _claim_tile(tp_rm, ".")
 
     # Rare & random ancient escape staircase leading back up to the Town of Fieldenberg!
     # Restricted strictly to Levels 1 and 2 (classic Telengard escalation — deeper levels demand Scrolls of Town Portal).
@@ -948,6 +983,8 @@ def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> st
                         f"To the {dname}, rusted iron bars and heavy chains hang into the pit — an ancient cage hoist leading upward."
                     )
                     break
+    if floor.landmarks.get("quantum_cube") == (x, y):
+        extras.append("A hovering multicolored obsidian cube drifts silently before you, its runes pulsing with crimson, emerald, violet, and gold.")
     if any(floor.landmarks.get("exit") == (x + dx, y + dy) for _, dx, dy in CARDINAL_DIRS):
         down_phrase = biome_cfg.get("stairs_down_phrase", "a steep stone stairway descends deeper")
         extras.append(f"A cold draft rises from an adjacent archway where {down_phrase}!")

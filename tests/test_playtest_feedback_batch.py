@@ -282,21 +282,39 @@ def test_elite_and_legendary_landmarks_are_wysiwyg_and_never_morph() -> None:
 
 
 def test_teleporter_shows_main_screen_pause_modal_and_safe_landing() -> None:
-    """Stepping on a teleporter warps player to a guardian-free landing room and pauses on a main-screen modal."""
+    """First step on a hidden teleporter springs automatically with an unmissable centered modal; returning opens a Waypoint choice."""
     eng = _new_playtest_engine(seed=17)
     eng.playtest_action("warp_depth", "3")
     assert eng.floor is not None and eng.player is not None
     tp_pos = eng.floor.landmarks["teleporter"]
     landing = eng.floor.landmarks["teleporter_landing"]
     assert landing not in eng.floor.guardians
+    assert "level 3 teleporter" not in eng.player.discovered_interactives
 
+    # Hidden before stepping on it: never shows up as a misty shadow
+    eng.visible_tiles.add(tp_pos)
+    assert tp_pos not in eng.visible_misty_shadows()
+
+    # First step springs the trap, marks it discovered, lands safely, and shows an unmissable centered modal
+    eng.player.x, eng.player.y = tp_pos
     eng._handle_landmarks(eng.floor, tp_pos[0], tp_pos[1])
-    assert (eng.player.x, eng.player.y) == landing
+    assert "level 3 teleporter" in eng.player.discovered_interactives
+    assert eng.floor is not None and (eng.player.x, eng.player.y) not in eng.floor.guardians
     assert eng.mode == GameMode.PROMPT
     assert eng.current_prompt is not None
     assert eng.current_prompt.kind == "teleporter_warp"
-    assert eng.current_prompt.title == "Quantum Teleporter!"
+    assert "QUANTUM TELEPORTER" in eng.current_prompt.title
+    assert eng.current_prompt.context.get("dock") != "bottom"
     eng.respond("enter")
+    assert eng.mode == GameMode.EXPLORING
+
+    # Returning to a revealed teleporter opens a clickable Waypoint choice instead of auto-warping
+    eng.playtest_action("warp_depth", "3")
+    assert eng.floor is not None
+    tp_pos3 = eng.floor.landmarks["teleporter"]
+    eng._handle_landmarks(eng.floor, tp_pos3[0], tp_pos3[1])
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "teleporter_waypoint"
+    eng.respond("leave")
     assert eng.mode == GameMode.EXPLORING
 
 
@@ -1498,6 +1516,95 @@ def test_inventory_and_shops_mouse_clickable_zero_numbering_and_controller_focus
     heal_btn = next(b for b in app.modals.buttons if b.action_id == "prompt:buy:healingpotion")
     app._handle_left_click(heal_btn.rect.center)
     assert p.potions_of_healing == pots_before + 1
+
+
+def test_hidden_teleporter_vfx_level_shift_and_multicolored_cube_34_33_33() -> None:
+    """Verify 2-phase Teleporter VFX, ±1 depth warp modals, and Multicolored Cube (prop art, Study, 34/33/33 outcomes)."""
+    from sauengard.core.events import AudioEvent, StepResult
+
+    app = SauengardApp(width=1280, height=760)
+    app.splash_active = False
+    eng = _new_playtest_engine(seed=777)
+    app.engine = eng
+    assert eng.player is not None
+    p = eng.player
+
+    # 1. Depth 3 has both a hidden teleporter and a Multicolored Cube prop; bespoke SFX & prop PNG exist
+    eng.playtest_action("warp_depth", "3")
+    assert eng.floor is not None
+    assert "teleporter" in eng.floor.landmarks
+    assert "quantum_cube" in eng.floor.landmarks
+    assert (app.data.root / "assets" / "props" / "quantum_cube.png").is_file()
+    assert (app.data.root / "assets" / "sfx" / "teleporter_trap.ogg").is_file()
+    assert (app.data.root / "assets" / "sfx" / "cube_chime.ogg").is_file()
+
+    # 2. ±1 level warps (down to Depth 4, then up to Depth 3) trigger 2-phase VFX, teleporter_trap SFX, & unmissable centered modal
+    for delta, expected_lvl, expected_phrase in (
+        (1, 4, "DRAGGED TO DEPTH 4"),
+        (-1, 3, "FLUNG UPWARD TO DEPTH 3"),
+    ):
+        evs = eng._execute_teleporter_warp(
+            (p.x, p.y),
+            allow_level_shift=True,
+            source_label="Quantum Teleporter",
+            revealed_now=True,
+            forced_level_delta=delta,
+        )
+        assert eng.floor is not None and eng.floor.level == expected_lvl
+        assert p.dungeon_level == expected_lvl
+        assert any(isinstance(e, AudioEvent) and e.track_id == "teleporter_trap" for e in evs)
+        assert eng.current_prompt is not None and eng.current_prompt.kind == "teleporter_warp"
+        assert expected_phrase in eng.current_prompt.title
+        assert eng.current_prompt.context.get("dock") != "bottom"
+        # Feed through SauengardApp to verify 2-phase Departure & Arrival VFX rendering + deferred modal reveal
+        app._consume_result(StepResult(mode=eng.mode, events=evs, prompt=eng.current_prompt))
+        assert app._teleporter_fx is not None
+        app.update(0.30)  # Phase 1 Departure vortex
+        app.render_frame()
+        app.update(0.55)  # Phase 2 Arrival implosion
+        app.render_frame()
+        app.update(0.80)  # Animation finishes & unmissable modal renders cleanly
+        assert app._teleporter_fx is None
+        app.render_frame()
+        eng.respond("enter")
+        assert eng.mode == GameMode.EXPLORING
+
+    # 3. Multicolored Cube: Study button reveals resonance & disables re-study; cube renders while hovering
+    eng.playtest_action("warp_depth", "4")
+    assert eng.floor is not None
+    cube_pos = eng.floor.landmarks["quantum_cube"]
+    p.x, p.y = cube_pos
+    eng._update_fov()
+    app.render_frame()  # Renders hovering multicolored cube + prismatic glow + automap marker cleanly!
+
+    evs_cube, trig_cube = eng._handle_landmarks(eng.floor, cube_pos[0], cube_pos[1])
+    assert trig_cube is True
+    assert any(isinstance(e, AudioEvent) and e.track_id == "cube_chime" for e in evs_cube)
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "quantum_cube"
+    assert eng.current_prompt.context.get("pointer_menu") is True
+    app.render_frame()
+    assert all(b.hotkey == "" for b in app.modals.buttons)
+
+    # Study facets -> disables the Study option while leaving Touch & Leave active
+    eng.respond("study")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "quantum_cube"
+    study_opt = next(o for o in eng.current_prompt.options if o.key == "study")
+    assert study_opt.enabled is False
+
+    # Touching consumes the cube permanently on this floor
+    eng.respond("touch")
+    assert "level 4 quantum cube" in p.discovered_interactives
+    app.render_frame()
+
+    # 4. Verify 34% Boon / 33% Twist / 33% Bane statistical distribution cleanly
+    counts = {"boon": 0, "twist": 0, "bane": 0}
+    for i in range(600):
+        res_bucket = eng._get_cube_resonance(f"sim_floor_{i}")
+        counts[res_bucket] += 1
+    assert 160 <= counts["boon"] <= 255, f"Unexpected boon count: {counts}"
+    assert 155 <= counts["twist"] <= 250, f"Unexpected twist count: {counts}"
+    assert 155 <= counts["bane"] <= 250, f"Unexpected bane count: {counts}"
+
 
 
 

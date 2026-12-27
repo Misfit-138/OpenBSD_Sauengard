@@ -162,6 +162,11 @@ class GameEngine:
         self._bar_chat_turns: dict[str, int] = {}
         self._last_bar_line: dict[str, str] = {}
 
+        # 2-phase Teleporter animation payload & Multicolored Cube per-floor resonance/study memory
+        self.pending_teleporter_fx: dict[str, Any] | None = None
+        self._cube_resonance: dict[str, str] = {}
+        self._cube_studied: dict[str, str | None] = {}
+
         # Persistent recent adventure log (last 200 entries)
         self.log_history: list[LogEvent] = []
 
@@ -359,7 +364,7 @@ class GameEngine:
 
         poi_tiles: set[tuple[int, int]] = set(floor.guardians.keys())
         for name, pos in floor.landmarks.items():
-            if name not in ("staircase", "pit_landing", "elevator_landing", "teleporter_landing"):
+            if name not in ("staircase", "pit_landing", "elevator_landing", "teleporter_landing", "teleporter"):
                 poi_tiles.add(pos)
 
         for tx, ty in poi_tiles:
@@ -415,7 +420,7 @@ class GameEngine:
             "encounter_sikira": "encounter_sikira",
             "encounter_the_party": "encounter_the_party",
         }
-        skip_landmarks = {"teleporter_landing", "elevator_landing", "pit_landing", "deaf_one_portal_gate"}
+        skip_landmarks = {"teleporter", "teleporter_landing", "elevator_landing", "pit_landing", "deaf_one_portal_gate"}
 
         for lkey, (lx, ly) in floor.landmarks.items():
             if lkey in skip_landmarks or (lx, ly) not in visible:
@@ -425,6 +430,8 @@ class GameEngine:
             if lkey == "quantum_treasure_chest" and f"level {floor.level} quantum treasure chest" in discovered:
                 continue
             if lkey == "altar" and f"level {floor.level} altar" in discovered:
+                continue
+            if lkey == "quantum_cube" and f"level {floor.level} quantum cube" in discovered:
                 continue
             if lkey in story_tag_map:
                 if story_tag_map[lkey] not in discovered:
@@ -1883,25 +1890,31 @@ class GameEngine:
                 self._prompt_fountain()
                 triggered = True
 
-            elif key == "teleporter" and not reinteract:
-                landing = floor.landmarks.get("teleporter_landing", floor.landmarks["staircase"])
-                p.x, p.y = landing
-                self._update_fov()
-                events.append(AudioEvent("sfx", "portal_warp", loop=False))
-                warp_msg = "A blinding flash of Quantum Wyrdness tears space apart and hurls you across the dungeon!"
-                events.append(LogEvent(warp_msg, "quantum"))
-                loc_summary = describe_location(self.data, floor, p.x, p.y)
-                tp_body = f"{warp_msg}\n\nWhen the violet afterimage clears, you find yourself in a distant chamber.\n{loc_summary}"
-                tp_prompt = PendingPrompt(
-                    kind="teleporter_warp",
-                    title="Quantum Teleporter!",
-                    body=tp_body,
-                    options=[PromptOption("enter", "Continue")],
-                    allow_cancel=True,
-                    context={"dock": "bottom"},
-                )
-                self._set_prompt(tp_prompt, lambda _c: (self._clear_prompt(GameMode.EXPLORING) or []), return_mode=GameMode.EXPLORING)
-                triggered = True
+            elif key == "teleporter":
+                tp_tag = f"level {floor.level} teleporter"
+                if tp_tag not in p.discovered_interactives:
+                    if not reinteract:
+                        p.discovered_interactives.append(tp_tag)
+                        events.extend(
+                            self._execute_teleporter_warp(
+                                (p.x, p.y),
+                                allow_level_shift=True,
+                                source_label="Quantum Teleporter",
+                                revealed_now=True,
+                            )
+                        )
+                        triggered = True
+                else:
+                    self._prompt_teleporter_waypoint()
+                    triggered = True
+
+            elif key == "quantum_cube":
+                cube_tag = f"level {floor.level} quantum cube"
+                if cube_tag not in p.discovered_interactives:
+                    if not reinteract:
+                        events.append(AudioEvent("sfx", "cube_chime", loop=False))
+                    self._prompt_quantum_cube(cube_tag)
+                    triggered = True
 
             elif key == "pit" and not floor.is_pit:
                 events.extend(self._trigger_pit(floor, safe_edge=reinteract))
@@ -2858,6 +2871,527 @@ class GameEngine:
             return evs
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    # -----------------------------------------------------------------------
+    # Hidden Ambush / Waypoint Teleporter (±1 Level Shift & 2-Phase Warp FX)
+    # -----------------------------------------------------------------------
+
+    def _safe_floor_landing(self, floor: DungeonFloor, *, avoid: tuple[int, int] | None = None) -> tuple[int, int]:
+        """Choose a guardian-free walkable landing tile for teleporter arrivals."""
+        for lkey in ("teleporter_landing", "staircase"):
+            cand = floor.landmarks.get(lkey)
+            if cand is not None and cand != avoid and cand not in floor.guardians and floor.is_walkable(cand[0], cand[1]):
+                return cand
+        for rm in floor.rooms:
+            c = rm.center
+            if c != avoid and c not in floor.guardians and floor.is_walkable(c[0], c[1]):
+                return c
+        return floor.landmarks["staircase"]
+
+    def _execute_teleporter_warp(
+        self,
+        from_pos: tuple[int, int],
+        *,
+        allow_level_shift: bool = True,
+        source_label: str = "Quantum Teleporter",
+        revealed_now: bool = False,
+        forced_level_delta: int | None = None,
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Execute a Quantum Teleporter warp (same floor or ±1 dungeon depth) with 2-phase VFX & unmissable event card."""
+        assert self.player is not None and self.floor is not None
+        p = self.player
+        old_floor = self.floor
+        from_level = old_floor.level
+        from_floor_key = old_floor.floor_key
+
+        # Determine floor delta: ~14% deeper (+1, up to Depth 19), ~10% upward (-1, down to Depth 1), ~76% same floor
+        # Never bypasses or escapes the locked Depth 20 Queen Jannbrielle sanctum.
+        level_delta = 0
+        if forced_level_delta is not None:
+            cand_lvl = from_level + forced_level_delta
+            if 1 <= cand_lvl <= 19 and from_level < 20:
+                level_delta = forced_level_delta
+        elif allow_level_shift and not old_floor.is_pit and from_level < 20:
+            shift_roll = self.rng.randint(1, 100)
+            if shift_roll <= 14 and from_level < 19:
+                level_delta = 1
+            elif shift_roll <= 24 and from_level > 1:
+                level_delta = -1
+
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            AudioEvent("sfx", "teleporter_trap", loop=False),
+        ]
+
+        if level_delta != 0:
+            p.dungeon_level = from_level + level_delta
+            p.in_a_pit = False
+            new_floor = self._load_current_floor(update_fov=False)
+            landing = self._safe_floor_landing(new_floor)
+            p.x, p.y = landing
+            self._update_fov()
+            events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
+        else:
+            new_floor = old_floor
+            landing = self._safe_floor_landing(new_floor, avoid=from_pos)
+            p.x, p.y = landing
+            self._update_fov()
+
+        self.pending_teleporter_fx = {
+            "from_pos": from_pos,
+            "to_pos": (p.x, p.y),
+            "from_level": from_level,
+            "to_level": new_floor.level,
+            "level_delta": level_delta,
+            "from_floor_key": from_floor_key,
+            "to_floor_key": new_floor.floor_key,
+            "source_label": source_label,
+        }
+
+        loc_summary = describe_location(self.data, new_floor, p.x, p.y)
+        self.current_location_note = loc_summary
+
+        if level_delta > 0:
+            title = f"{source_label.upper()} — DRAGGED TO DEPTH {new_floor.level}!"
+            lead = (
+                f"SPACE RIPS OPEN BENEATH YOUR BOOTS! Blinding violet Quantum Wyrdness wrenches you "
+                f"DOWNWARD from Depth {from_level} into DEPTH {new_floor.level}: {new_floor.name}!"
+            )
+            banner_line = f"SHIFTED DEEPER: Depth {from_level}  →  Depth {new_floor.level} ({new_floor.name})"
+            log_cat = "warning"
+        elif level_delta < 0:
+            title = f"{source_label.upper()} — FLUNG UPWARD TO DEPTH {new_floor.level}!"
+            lead = (
+                f"SPACE RIPS OPEN BENEATH YOUR BOOTS! Searing cyan-violet Quantum Wyrdness hurls you "
+                f"UPWARD from Depth {from_level} back to DEPTH {new_floor.level}: {new_floor.name}!"
+            )
+            banner_line = f"SHIFTED UPWARD: Depth {from_level}  →  Depth {new_floor.level} ({new_floor.name})"
+            log_cat = "quantum"
+        else:
+            title = f"{source_label.upper()} — SPATIAL DISPLACEMENT!"
+            opener = (
+                "Hidden runes flare violently beneath your boots! "
+                if revealed_now
+                else "The Quantum sigils flare in a blinding vortex! "
+            )
+            lead = f"{opener}Space folds inward and hurls you into a distant chamber on Depth {new_floor.level}."
+            banner_line = f"DISPLACED ACROSS DEPTH {new_floor.level}: {new_floor.name}"
+            log_cat = "quantum"
+
+        waypoint_note = (
+            "\n\nThe teleporter sigil behind you is now permanently revealed — you may use it as a waypoint or walk past it."
+            if revealed_now and level_delta == 0
+            else (
+                f"\n\nThe teleporter back on Depth {from_level} is now permanently revealed on your map."
+                if revealed_now
+                else ""
+            )
+        )
+
+        events.append(LogEvent(f"[{banner_line}] {lead}", log_cat))
+        tp_body = f"{banner_line}\n\n{lead}{waypoint_note}\n\n{loc_summary}"
+        tp_prompt = PendingPrompt(
+            kind="teleporter_warp",
+            title=title,
+            body=tp_body,
+            options=[PromptOption("enter", "Continue")],
+            allow_cancel=True,
+            context={
+                "teleporter_event": True,
+                "level_delta": level_delta,
+                "danger": (level_delta > 0),
+            },
+        )
+        self._set_prompt(
+            tp_prompt,
+            lambda _c: (self._clear_prompt(GameMode.EXPLORING) or []),
+            return_mode=GameMode.EXPLORING,
+        )
+        return events
+
+    def _prompt_teleporter_waypoint(self) -> None:
+        """Let the player choose whether to activate a revealed Teleporter waypoint or keep exploring."""
+        assert self.player is not None and self.floor is not None
+        p = self.player
+        floor = self.floor
+        prompt = PendingPrompt(
+            kind="teleporter_waypoint",
+            title="Revealed Quantum Teleporter",
+            body=(
+                f"Pulsing violet sigils hum softly in the carved stone of Depth {floor.level}.\n\n"
+                "Now that this teleporter is revealed, you may step deliberately into its rift — "
+                "which may fling you across this floor or wrench you up or down one dungeon depth — "
+                "or step past it and continue exploring."
+            ),
+            options=[
+                PromptOption("warp", "Step into the Quantum Teleporter"),
+                PromptOption("leave", "Step past and continue exploring"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            self._clear_prompt(GameMode.EXPLORING)
+            if choice == "warp":
+                return self._execute_teleporter_warp(
+                    (p.x, p.y),
+                    allow_level_shift=True,
+                    source_label="Quantum Teleporter",
+                    revealed_now=False,
+                )
+            return [LogEvent("You skirt carefully around the pulsing teleporter sigils.", "info")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    # -----------------------------------------------------------------------
+    # The Multicolored Cube (Telengard Homage — Study + 34% Boon / 33% Twist / 33% Bane)
+    # -----------------------------------------------------------------------
+
+    def _get_cube_resonance(self, floor_key: str) -> str:
+        """Return (and cache per floor) this cube's exact 34% Boon / 33% Twist / 33% Bane resonance."""
+        existing = self._cube_resonance.get(floor_key)
+        if existing is not None:
+            return existing
+        roll = self.rng.randint(1, 100)
+        if roll <= 34:
+            res = "boon"
+        elif roll <= 67:
+            res = "twist"
+        else:
+            res = "bane"
+        self._cube_resonance[floor_key] = res
+        return res
+
+    def _prompt_quantum_cube(self, cube_tag: str, *, study_note: str = "") -> None:
+        """Present the hovering Multicolored Cube with Study, Reach In, and Step Back clickable buttons."""
+        assert self.player is not None and self.floor is not None
+        floor = self.floor
+        fkey = floor.floor_key
+        resonance = self._get_cube_resonance(fkey)
+        studied_state = self._cube_studied.get(fkey)
+
+        base_desc = (
+            "Suspended motionless in midair before you hovers a palm-sized cube of smoked obsidian glass "
+            "bound in tarnished iron runes. Within its faceted core, jewel-toned light shifts endlessly "
+            "between crimson, emerald, violet, molten gold, and sapphire."
+        )
+        if study_note:
+            body = f"{base_desc}\n\n{study_note}"
+        elif studied_state == "success":
+            body = f"{base_desc}\n\n{self._cube_study_reading(resonance)}"
+        elif studied_state == "fail":
+            body = f"{base_desc}\n\nThe kaleidoscopic facets dazzle your eyes, concealing the cube's true nature."
+        else:
+            body = f"{base_desc}\n\nAn ancient Telengard-era relic of raw Quantum Wyrdness. Do you dare touch it?"
+
+        prompt = PendingPrompt(
+            kind="quantum_cube",
+            title="The Multicolored Cube",
+            body=body,
+            options=[
+                PromptOption("touch", "Reach into the Multicolored Cube"),
+                PromptOption("study", "Study its Shifting Facets (INT / WIS)", enabled=(studied_state is None)),
+                PromptOption("leave", "Step back and leave it alone"),
+            ],
+            allow_cancel=True,
+            context={"pointer_menu": True},
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None and self.floor is not None
+            p = self.player
+            if choice == "study" and self._cube_studied.get(fkey) is None:
+                stat_mod = max(p.intelligence_modifier, p.wisdom_modifier)
+                dc = 11 + (self.floor.level // 3)
+                d20 = self.rng.d20()
+                ok = (d20 == 20) or (d20 != 1 and (d20 + stat_mod) >= dc)
+                if ok:
+                    self._cube_studied[fkey] = "success"
+                    reading = self._cube_study_reading(resonance)
+                    note = (
+                        f"STUDY SUCCESS (rolled {d20 + stat_mod} vs DC {dc}, +2 Insight if touched):\n{reading}"
+                    )
+                    self._prompt_quantum_cube(cube_tag, study_note=note)
+                    return [
+                        AudioEvent("sfx", "cube_chime", loop=False),
+                        LogEvent(f"You study the Multicolored Cube ({d20 + stat_mod} vs DC {dc}): {reading}", "quantum"),
+                    ]
+                self._cube_studied[fkey] = "fail"
+                fail_msg = "The shifting prismatic facets dazzle your mind — crimson bleeds into gold and violet, yielding no certainty."
+                self._prompt_quantum_cube(cube_tag, study_note=f"STUDY FAILED (rolled {d20 + stat_mod} vs DC {dc}):\n{fail_msg}")
+                return [LogEvent(fail_msg, "info")]
+
+            if choice == "touch":
+                self._clear_prompt(GameMode.EXPLORING)
+                studied_ok = (self._cube_studied.get(fkey) == "success")
+                return self._resolve_quantum_cube_touch(cube_tag, resonance, studied_ok=studied_ok)
+
+            self._clear_prompt(GameMode.EXPLORING)
+            return [LogEvent("You step carefully away from the hovering Multicolored Cube.", "info")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
+
+    @staticmethod
+    def _cube_study_reading(resonance: str) -> str:
+        if resonance == "boon":
+            return (
+                "Through the smoked crystal, a warm chord of emerald and molten gold harmonizes within the iron runes — "
+                "this cube hums with benevolent, restorative power."
+            )
+        if resonance == "twist":
+            return (
+                "Violet and sapphire fractals fold inward like an endless hall of mirrors — "
+                "space, fate, and form itself bend chaotically inside this cube."
+            )
+        return (
+            "Jagged crimson static and void-black fractures spit behind the glass panes — "
+            "this cube reeks of volatile malice and peril!"
+        )
+
+    def _resolve_quantum_cube_touch(
+        self,
+        cube_tag: str,
+        resonance: str,
+        *,
+        studied_ok: bool = False,
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Resolve touching the Multicolored Cube (34% Boon / 33% Wild Twist / 33% Bane) and consume it."""
+        assert self.player is not None and self.floor is not None
+        p = self.player
+        floor = self.floor
+        if cube_tag not in p.discovered_interactives:
+            p.discovered_interactives.append(cube_tag)
+
+        insight = 2 if studied_ok else 0
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+
+        if resonance == "boon":
+            pick = self.rng.randint(1, 4)
+            if pick == 1:
+                # 1. Prismatic Surge: Permanent +1 stat (or +10 Max HP if capped)
+                events.append(AudioEvent("sfx", "spell_buff", loop=False))
+                events.extend(self._adjust_random_ability(1))
+                title = "Multicolored Cube — Prismatic Surge!"
+                lead = "Golden-emerald warmth floods up your arm as the cube dissolves into radiant sparks!"
+            elif pick == 2:
+                # 2. Quantum Epiphany: Big XP burst + full QU refill
+                xp_gain = max(120, floor.level * 140)
+                aug_pts, lvl_logs = apply_xp_and_level_up(self.data, p, xp_gain, 0, self.rng)
+                p.quantum_units = p.maximum_quantum_units
+                if aug_pts > 0:
+                    self._queue_augmentation(aug_pts)
+                events.append(AudioEvent("sfx", "cube_chime", loop=False))
+                events.append(LogEvent(f"Quantum Epiphany! Forgotten battle-lore floods your mind (+{xp_gain} XP) and your Quantum Units refill to {p.maximum_quantum_units}!", "quantum"))
+                events.extend(lvl_logs)
+                title = "Multicolored Cube — Quantum Epiphany!"
+                lead = "A blinding prism of ancient memory unspools inside your skull before the cube vanishes in a chime."
+            elif pick == 3:
+                # 3. Alchemical Transmutation: Gold hoard + +1 enchant on equipped gear (or magic treasure)
+                gold_gain = self.rng.randint(35, 75) * max(1, floor.level)
+                p.gold += gold_gain
+                events.append(AudioEvent("sfx", "gold_coins", loop=False))
+                enchanted_msg = ""
+                enchant_targets: list[tuple[str, Item]] = []
+                if p.wielded_weapon.name != "Bare Fists" and p.wielded_weapon.weapon_bonus < 5:
+                    enchant_targets.append(("weapon", p.wielded_weapon))
+                if p.armor.armor_bonus < 5:
+                    enchant_targets.append(("armor", p.armor))
+                if p.shield.name != "No Shield" and p.shield.armor_bonus < 5:
+                    enchant_targets.append(("shield", p.shield))
+                if enchant_targets:
+                    kind_e, it_e = self.rng.choice(enchant_targets)
+                    if kind_e == "weapon":
+                        it_e.weapon_bonus += 1
+                    else:
+                        it_e.armor_bonus += 1
+                    enchanted_msg = f" Molten gold light gilds your {it_e.name}, permanently enchanting it ({it_e.summary()})!"
+                events.append(LogEvent(f"Alchemical Transmutation! The cube bursts into {gold_gain} Gold Pieces!{enchanted_msg}", "loot"))
+                title = "Multicolored Cube — Alchemical Transmutation!"
+                lead = "The iron filigree melts into shimmering bullion as prismatic fire tempers your war-gear."
+            else:
+                # 4. Emerald Restoration: Full HP & QU, cure afflictions, +2 AC Protection ward
+                p.hit_points = p.maximum_hit_points
+                p.quantum_units = p.maximum_quantum_units
+                p.poisoned = False
+                p.poisoned_turns = 0
+                p.necrotic = False
+                p.necrotic_turns = 0
+                p.protection_effect = True
+                p.protection_effect_value = max(p.protection_effect_value, 2)
+                p.protection_effect_uses = max(p.protection_effect_uses, 8)
+                events.append(AudioEvent("sfx", "spell_heal", loop=False))
+                events.append(LogEvent("Emerald Restoration! Your HP & Quantum Units are fully RESTORED, all afflictions CURED, and a +2 AC Quantum Ward surrounds you!", "heal"))
+                title = "Multicolored Cube — Emerald Restoration!"
+                lead = "Cool emerald mist envelopes your body, knitting wounds closed and sheathing you in warded light."
+
+            lines = [lead, ""] + [e.text for e in events if isinstance(e, LogEvent)]
+            self._queue_outcome_prompt(title, lines, kind="cube_outcome")
+            return events
+
+        if resonance == "twist":
+            pick = self.rng.randint(1, 3)
+            if pick == 1:
+                # 5. Dimensional Fold: Full 2-phase teleporter warp (can shift floors ±1!)
+                return self._execute_teleporter_warp(
+                    (p.x, p.y),
+                    allow_level_shift=True,
+                    source_label="Multicolored Cube",
+                    revealed_now=False,
+                )
+            if pick == 2:
+                # 6. Chaotic Bargain: -1 to one attribute in exchange for +2 to another!
+                stats = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]
+                drain_pool = [s for s in stats if getattr(p, s) > 6]
+                drain_s = self.rng.choice(drain_pool) if drain_pool else self.rng.choice(stats)
+                gain_pool = [s for s in stats if s != drain_s and getattr(p, s) < 20]
+                gain_s = self.rng.choice(gain_pool) if gain_pool else next(s for s in stats if s != drain_s)
+                old_d = getattr(p, drain_s)
+                new_d = max(6, old_d - 1)
+                setattr(p, drain_s, new_d)
+                old_g = getattr(p, gain_s)
+                new_g = min(20, old_g + 2)
+                overflow = (old_g + 2) - new_g
+                setattr(p, gain_s, new_g)
+                hp_extra = ""
+                if overflow > 0:
+                    bonus_hp = overflow * 5
+                    p.maximum_hit_points += bonus_hp
+                    p.hit_points = min(p.maximum_hit_points, p.hit_points + bonus_hp)
+                    hp_extra = f" (+{bonus_hp} Max HP from stat overflow!)"
+                events.append(AudioEvent("sfx", "spell_mind", loop=False))
+                events.append(
+                    LogEvent(
+                        f"Chaotic Bargain! Your {drain_s.capitalize()} DECREASES ({old_d} → {new_d}), "
+                        f"while your {gain_s.capitalize()} INCREASES ({old_g} → {new_g})!{hp_extra}",
+                        "quantum",
+                    )
+                )
+                self._queue_outcome_prompt(
+                    "Multicolored Cube — Chaotic Bargain!",
+                    [
+                        "Violet and gold arcs twist through your veins, trading one facet of your being for another!",
+                        "",
+                        events[-1].text,
+                    ],
+                    kind="cube_outcome",
+                )
+                return events
+
+            # 7. Prismatic Whisper: Rare consumables + cryptic lore
+            p.town_portals += 1
+            extra_pick = self.rng.choice(("strength", "elixir", "heal"))
+            if extra_pick == "strength":
+                p.potions_of_strength += 1
+                extra_name = "a Potion of Strength"
+            elif extra_pick == "elixir":
+                p.elixirs += 1
+                extra_name = "a Clarifying Elixir"
+            else:
+                p.potions_of_healing += 1
+                extra_name = "a Potion of Healing"
+            events.append(AudioEvent("sfx", "cube_chime", loop=False))
+            events.append(
+                LogEvent(
+                    f"The cube chimes and dissolves into rainbow dust, leaving behind a Scroll of Town Portal and {extra_name}!",
+                    "loot",
+                )
+            )
+            self._queue_outcome_prompt(
+                "Multicolored Cube — Prismatic Whisper",
+                [
+                    "A chorus of glass bells echoes through the dark as the cube unravels into pale starlight.",
+                    "",
+                    events[-1].text,
+                ],
+                kind="cube_outcome",
+            )
+            return events
+
+        # resonance == "bane" (33%)
+        pick = self.rng.randint(1, 3)
+        if pick == 1:
+            # 8. Crimson Backlash: Volatile Quantum arc (WIS/CON save for half)
+            save_mod = max(p.wisdom_modifier, p.constitution_modifier) + insight
+            dc = 11 + (floor.level // 2)
+            d20 = self.rng.d20()
+            saved = (d20 == 20) or (d20 != 1 and (d20 + save_mod) >= dc)
+            raw_dmg = self.rng.roll(max(1, floor.level // 2 + 1), 6) + floor.level
+            dmg = max(1, raw_dmg // 2) if saved else raw_dmg
+            # Never cheaply instakill a healthy (>50% HP) hero from a single cube shock
+            if p.hit_points > max(1, p.maximum_hit_points // 2) and dmg >= p.hit_points:
+                dmg = max(1, p.hit_points - 1)
+            p.hit_points -= dmg
+            if p.invulnerable and p.hit_points <= 0:
+                p.hit_points = 1
+            events.append(AudioEvent("sfx", "quantum_zap", loop=False))
+            save_txt = f"You brace against the blast (save {d20 + save_mod} vs DC {dc}, half damage)" if saved else f"You fail to recoil in time (save {d20 + save_mod} vs DC {dc})"
+            events.append(LogEvent(f"Crimson Backlash! {save_txt} — searing prismatic arcs sear you for {dmg} damage!", "damage"))
+            if p.hit_points <= 0:
+                events.extend(self._begin_death_saves())
+                return events
+            self._queue_outcome_prompt(
+                "Multicolored Cube — Crimson Backlash!",
+                ["The obsidian facets fracture in a violent flare of ruby lightning!", "", events[-1].text],
+                kind="cube_outcome",
+            )
+            return events
+
+        if pick == 2:
+            # 9. Void Siphon: Drains QU + inflicts Poison/Necrosis (save resists affliction; nat 1 drains -1 stat)
+            qu_lost = max(1, p.quantum_units // 2) if p.quantum_units > 0 else 0
+            p.quantum_units = max(0, p.quantum_units - qu_lost)
+            save_mod = max(p.wisdom_modifier, p.constitution_modifier) + insight
+            dc = 11 + (floor.level // 2)
+            d20 = self.rng.d20()
+            saved = (d20 == 20) or (d20 != 1 and (d20 + save_mod) >= dc)
+            events.append(AudioEvent("sfx", "status_necrotic", loop=False))
+            parts: list[str] = []
+            if qu_lost > 0:
+                parts.append(f"Void Siphon drains {qu_lost} Quantum Units!")
+            else:
+                parts.append("Cold void-fire claws painfully at your mind!")
+            if not saved:
+                if self.rng.chance(0.5):
+                    p.poisoned = True
+                    p.poisoned_turns = 0
+                    p.dot_multiplier = max(1, floor.level)
+                    p.dot_turns = self.rng.randint(2, 4)
+                    parts.append("Venomous prismatic mist seeps into your veins — you are POISONED!")
+                else:
+                    p.necrotic = True
+                    p.necrotic_turns = 0
+                    p.dot_multiplier = max(1, floor.level)
+                    p.dot_turns = self.rng.randint(2, 4)
+                    parts.append("Withering black-violet rot clings to your flesh — you are afflicted by NECROSIS!")
+                if d20 == 1:
+                    stat_evs = self._adjust_random_ability(-1)
+                    events.extend(stat_evs)
+                    parts.extend(e.text for e in stat_evs if isinstance(e, LogEvent))
+            else:
+                parts.append(f"You steel your will ({d20 + save_mod} vs DC {dc}) and shrug off the cube's lingering curse!")
+            msg = " ".join(parts)
+            events.append(LogEvent(msg, "status"))
+            self._queue_outcome_prompt(
+                "Multicolored Cube — Void Siphon!",
+                ["The cube turns pitch-black and drinks greedily from your life-force before crumbling to ash.", "", msg],
+                kind="cube_outcome",
+            )
+            return events
+
+        # 10. Rift Ambush: Cube shatters, summoning a Doppelganger or Elite/tough foe with bonus loot!
+        events.append(AudioEvent("sfx", "spell_void", loop=False))
+        events.append(
+            LogEvent(
+                "RIFT AMBUSH! The Multicolored Cube shatters violently in midair, tearing open a jagged portal as a hostile creature lunges from the shards!",
+                "warning",
+            )
+        )
+        if floor.level >= 3 and self.rng.chance(0.45):
+            enc_evs = self._start_encounter("regular", monster_id="Doppelganger", bonus_chest=True)
+        else:
+            enc_evs = self._start_encounter("elite", bonus_chest=True)
+        events.extend(enc_evs)
+        return events
 
     def _trigger_pit(self, floor: DungeonFloor, *, safe_edge: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None

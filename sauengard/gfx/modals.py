@@ -729,7 +729,10 @@ class ModalRenderer:
                 box_y = min(viewport.bottom - box_h - (frame_rim + 10), box_y + min(28, (viewport.height - box_h) // 5))
             box_y = max(viewport.top + frame_rim + 8, min(viewport.bottom - box_h - frame_rim - 8, box_y))
         box = pygame.Rect(viewport.centerx - box_w // 2, box_y, box_w, box_h)
-        border = BLOOD_BRIGHT if is_crimson else BORDER_GOLD
+        is_teleporter_event = bool(ctx.get("teleporter_event"))
+        is_cube_event = prompt.kind in ("quantum_cube", "cube_outcome")
+        is_level_drop = is_teleporter_event and int(ctx.get("level_delta", 0)) > 0
+        border = BLOOD_BRIGHT if (is_crimson or is_level_drop) else (QUANTUM_BRIGHT if (is_teleporter_event or is_cube_event) else BORDER_GOLD)
 
         if is_bottom_dock:
             panel_bg = (26, 11, 16) if (is_theft or is_combat_danger) else (13, 10, 16)
@@ -753,22 +756,28 @@ class ModalRenderer:
                 show_crest=True,
             )
         else:
-            panel_bg = (30, 12, 16) if is_boss_enc else ((24, 13, 17) if is_encounter else PANEL_DARK)
+            if is_level_drop:
+                panel_bg = (30, 12, 24)
+            elif is_teleporter_event or is_cube_event:
+                panel_bg = (18, 12, 28)
+            else:
+                panel_bg = (30, 12, 16) if is_boss_enc else ((24, 13, 17) if is_encounter else PANEL_DARK)
             draw_ornate_medieval_frame(
                 surface,
                 box,
                 bg=panel_bg,
-                alpha=202,
+                alpha=212 if (is_teleporter_event or is_cube_event) else 202,
                 border_gold=border,
                 rim=frame_rim,
                 show_crest=True,
             )
-            if is_boss_enc:
-                # Extra gold inner trim around Stairway Guardians, Throne Monarchs, and Dread Bosses!
+            if is_boss_enc or is_teleporter_event or is_cube_event:
+                # Extra gold inner trim around Bosses, Quantum Teleporter shifts, and Multicolored Cube events!
                 pygame.draw.rect(surface, BORDER_GOLD, box.inflate(-8, -8), 1, border_radius=3)
 
-        draw_text_shadow(surface, self.fonts.heading, prompt.title, BLOOD_BRIGHT if is_crimson else TEXT_GOLD, (box.x + 22, box.y + 15))
-        draw_divider(surface, box.x + 22, box.y + 47, box.width - 44, BORDER_GOLD if is_boss_enc else border)
+        title_col = BLOOD_BRIGHT if (is_crimson or is_level_drop) else (QUANTUM_BRIGHT if (is_teleporter_event or is_cube_event) else TEXT_GOLD)
+        draw_text_shadow(surface, self.fonts.heading, prompt.title, title_col, (box.x + 22, box.y + 15))
+        draw_divider(surface, box.x + 22, box.y + 47, box.width - 44, BORDER_GOLD if (is_boss_enc or is_teleporter_event or is_cube_event) else border)
 
         content_top = box.y + 58
         text_x = box.x + 22

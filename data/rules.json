@@ -179,6 +179,8 @@
     "status_paralyze": "assets/sfx/status_paralyze.ogg",
     "potion_drink": "assets/sfx/potion_drink.ogg",
     "portal_warp": "assets/sfx/portal_warp.ogg",
+    "teleporter_trap": "assets/sfx/teleporter_trap.ogg",
+    "cube_chime": "assets/sfx/cube_chime.ogg",
     "spell_missile": "assets/sfx/spell_missile.ogg",
     "spell_fire": "assets/sfx/spell_fire.ogg",
     "spell_lightning": "assets/sfx/spell_lightning.ogg",

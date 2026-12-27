@@ -26,7 +26,8 @@
     "fountain": "assets/props/fountain.png",
     "pit": "assets/props/pit.png",
     "elevator": "assets/props/elevator.png",
-    "teleporter": "assets/props/teleporter.png"
+    "teleporter": "assets/props/teleporter.png",
+    "quantum_cube": "assets/props/quantum_cube.png"
   },
   "entities": {
     "player": "assets/sprites/hero/male/cloth_shirt.png",

@@ -118,6 +118,7 @@ class SauengardApp:
         self._dying_monster_ghost: dict[str, Any] | None = None
         self._defer_prompt_timer: float = 0.0
         self._stairs_transition: dict[str, Any] | None = None
+        self._teleporter_fx: dict[str, Any] | None = None
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
         self._wall_bump_sfx_cd: float = 0.0  # Smooth rate-limit so rapid wall taps never machine-gun thuds
         # Diablo 1 style point-and-hold Left Mouse Button steering state
@@ -302,6 +303,8 @@ class SauengardApp:
         self._dying_monster_ghost = None
         self._defer_prompt_timer = 0.0
         self._stairs_transition = None
+        self._teleporter_fx = None
+        self.engine.pending_teleporter_fx = None
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
@@ -355,6 +358,17 @@ class SauengardApp:
         ):
             self._dying_monster_ghost = None
             self._defer_prompt_timer = 0.0
+
+        if self.engine.pending_teleporter_fx is not None:
+            tp_fx = dict(self.engine.pending_teleporter_fx)
+            self.engine.pending_teleporter_fx = None
+            dur = max(1.10, min(1.50, self.audio.sfx_duration("teleporter_trap", default=1.30)))
+            tp_fx["age"] = 0.0
+            tp_fx["duration"] = dur
+            self._teleporter_fx = tp_fx
+            self._defer_prompt_timer = max(self._defer_prompt_timer, dur * 0.84)
+            self._clear_held_movement()
+            self.path_queue.clear()
 
         for ev in res.events:
             if isinstance(ev, AudioEvent):
@@ -466,6 +480,10 @@ class SauengardApp:
             self._stairs_transition["age"] += dt
             if self._stairs_transition["age"] >= self._stairs_transition["duration"]:
                 self._stairs_transition = None
+        if self._teleporter_fx is not None:
+            self._teleporter_fx["age"] += dt
+            if self._teleporter_fx["age"] >= self._teleporter_fx["duration"]:
+                self._teleporter_fx = None
         self.combat_anim.update(dt)
         leftover_dt = self.renderer.update(self.engine, dt)
         self.hud.update(dt)
@@ -491,6 +509,7 @@ class SauengardApp:
         can_explore = (
             self.engine.mode == GameMode.EXPLORING
             and self._stairs_transition is None
+            and self._teleporter_fx is None
             and not self.modals.grimoire_open
             and not self.modals.system_menu_open
             and not self.modals.bestiary_open
@@ -690,10 +709,134 @@ class SauengardApp:
             and self._defer_prompt_timer <= 0.0
         ):
             self.modals.draw_prompt(self.screen, self.viewport, self.engine.current_prompt, mouse_pos)
+        elif self._teleporter_fx is not None:
+            self._draw_teleporter_fx(self.viewport)
         elif self._stairs_transition is not None:
             self._draw_stairs_transition(self.viewport)
 
         pygame.display.flip()
+
+    def _draw_teleporter_fx(self, viewport: pygame.Rect) -> None:
+        """Render the 2-phase Quantum Teleporter vortex (departure ignition -> dimensional flash -> arrival implosion)."""
+        from sauengard.gfx.ui_theme import BLOOD_BRIGHT, BORDER_GOLD, QUANTUM_BRIGHT, TEXT_GOLD, draw_text_shadow
+
+        tfx = self._teleporter_fx
+        if tfx is None:
+            return
+        age = float(tfx.get("age", 0.0))
+        dur = max(0.35, float(tfx.get("duration", 1.30)))
+        u = max(0.0, min(1.0, age / dur))
+        delta = int(tfx.get("level_delta", 0))
+        to_lvl = int(tfx.get("to_level", 1))
+
+        # Anchor vortex right over the hero's center on screen (fallback to viewport center)
+        if self.engine.player is not None:
+            hx, hy = self.renderer.tile_to_screen(viewport, self.renderer.visual_x, self.renderer.visual_y)
+            cx = hx + self.renderer.ts // 2
+            cy = hy + self.renderer.ts // 2
+        else:
+            cx, cy = viewport.centerx, viewport.centery
+
+        ov = pygame.Surface(viewport.size, pygame.SRCALPHA)
+        lcx, lcy = cx - viewport.x, cy - viewport.y
+
+        # Primary palette: crimson-violet if dragged deeper, cyan-violet if flung upward, royal violet-gold on same floor
+        if delta > 0:
+            ring_col = (232, 72, 132)
+            arc_col = (255, 138, 178)
+            flash_col = (242, 175, 220)
+            banner_txt = f"QUANTUM RIFT — DRAGGED DEEPER TO DEPTH {to_lvl}!"
+            banner_col = BLOOD_BRIGHT
+        elif delta < 0:
+            ring_col = (94, 212, 248)
+            arc_col = (182, 242, 255)
+            flash_col = (196, 244, 255)
+            banner_txt = f"QUANTUM RIFT — FLUNG UPWARD TO DEPTH {to_lvl}!"
+            banner_col = (146, 234, 255)
+        else:
+            ring_col = (182, 108, 255)
+            arc_col = (224, 186, 255)
+            flash_col = (232, 206, 255)
+            banner_txt = "QUANTUM TELEPORTER TRIGGERED!"
+            banner_col = QUANTUM_BRIGHT
+
+        # Subtle dark atmospheric dim so the glowing rift pops dramatically
+        dim_a = int(148 * math.sin(u * math.pi))
+        ov.fill((8, 4, 16, max(0, min(180, dim_a))))
+
+        if u < 0.54:
+            # Phase 1: Departure — expanding ignited rune circles & spiraling rising energy arcs
+            p1 = u / 0.54
+            for ri in range(3):
+                rp = max(0.0, min(1.0, (p1 - ri * 0.12) / 0.88))
+                if rp <= 0.0:
+                    continue
+                rad_x = int(28 + 118 * rp)
+                rad_y = max(12, int(rad_x * 0.48))
+                a = int(225 * (1.0 - rp * 0.35))
+                pygame.draw.ellipse(ov, (*ring_col, a), (lcx - rad_x, lcy - rad_y + 12, rad_x * 2, rad_y * 2), 3)
+            # Spiraling vertical Quantum vortex ribbons
+            for ai in range(4):
+                ang0 = p1 * 11.0 + ai * (math.tau / 4.0)
+                pts: list[tuple[int, int]] = []
+                for s in range(9):
+                    tf = s / 8.0
+                    ang = ang0 + tf * 2.4
+                    rx = (52 - 22 * tf) * (1.0 - 0.35 * p1)
+                    px = int(lcx + math.cos(ang) * rx)
+                    py = int(lcy + 26 - tf * (115 + 65 * p1))
+                    pts.append((px, py))
+                pygame.draw.lines(ov, (*arc_col, int(215 * p1)), False, pts, 3)
+            # Rising particle motes
+            for mi in range(18):
+                ang = mi * (math.tau / 18.0) + p1 * 4.2
+                rad = 18 + 44 * (1.0 - p1 * 0.4)
+                mx = int(lcx + math.cos(ang) * rad)
+                my = int(lcy + 18 - p1 * (90 + (mi % 5) * 28))
+                pygame.draw.circle(ov, (*flash_col, int(220 * p1)), (mx, my), 3 if mi % 2 == 0 else 2)
+        else:
+            # Phase 2: Arrival — reverse implosion shockwave rings converging & scattering sparks
+            p2 = (u - 0.54) / 0.46
+            fade = max(0.0, 1.0 - p2)
+            for ri in range(3):
+                rp = max(0.0, min(1.0, p2 + ri * 0.14))
+                rad = max(8, int(145 * (1.0 - rp) + 18))
+                a = int(215 * fade)
+                pygame.draw.circle(ov, (*ring_col, a), (lcx, lcy), rad, 3)
+            for mi in range(16):
+                ang = mi * (math.tau / 16.0) - p2 * 3.0
+                dist = 18 + p2 * (110 + (mi % 4) * 22)
+                mx = int(lcx + math.cos(ang) * dist)
+                my = int(lcy + math.sin(ang) * dist * 0.72)
+                pygame.draw.circle(ov, (*arc_col, int(210 * fade)), (mx, my), 3 if mi % 3 == 0 else 2)
+
+        # Blinding violet-white dimensional flash peak bridging Departure -> Arrival
+        flash_dist = abs(u - 0.52)
+        if flash_dist < 0.18:
+            fu = 1.0 - (flash_dist / 0.18)
+            fa = int(205 * (fu ** 1.4))
+            flash_s = pygame.Surface(viewport.size, pygame.SRCALPHA)
+            flash_s.fill((*flash_col, max(0, min(225, fa))))
+            ov.blit(flash_s, (0, 0))
+
+        self.screen.blit(ov, viewport.topleft)
+
+        # Unmissable animated banner across upper-middle viewport during the warp
+        if 0.12 <= u <= 0.94:
+            bw_surf = self.fonts.heading.render(banner_txt, True, banner_col)
+            pad_w = bw_surf.get_width() + 44
+            bar_r = pygame.Rect(viewport.centerx - pad_w // 2, viewport.y + 52, pad_w, 42)
+            bar_ov = pygame.Surface(bar_r.size, pygame.SRCALPHA)
+            bar_ov.fill((14, 8, 22, 218))
+            pygame.draw.rect(bar_ov, (*BORDER_GOLD, 235), bar_ov.get_rect(), 2, border_radius=4)
+            self.screen.blit(bar_ov, bar_r.topleft)
+            draw_text_shadow(
+                self.screen,
+                self.fonts.heading,
+                banner_txt,
+                banner_col if delta != 0 else TEXT_GOLD,
+                (bar_r.centerx - bw_surf.get_width() // 2, bar_r.centery - bw_surf.get_height() // 2),
+            )
 
     def _draw_stairs_transition(self, viewport: pygame.Rect) -> None:
         """Render an Eye of the Beholder-style animated straight staircase cutscene synced to stairs_descend.ogg."""

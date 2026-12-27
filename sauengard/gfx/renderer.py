@@ -789,12 +789,16 @@ class DungeonRenderer:
                 continue
             if (lx, ly) not in (visible | explored):
                 continue
-            # Hide already-opened chests / demolished altars / vanquished one-time bosses
+            # Hide already-opened chests / demolished altars / consumed cubes / undiscovered hidden teleporters
             if lkey == "treasure_chest" and f"level {floor.level} {'pit ' if floor.is_pit else ''}treasure chest" in discovered:
                 continue
             if lkey == "quantum_treasure_chest" and f"level {floor.level} quantum treasure chest" in discovered:
                 continue
             if lkey == "altar" and f"level {floor.level} altar" in discovered:
+                continue
+            if lkey == "quantum_cube" and f"level {floor.level} quantum cube" in discovered:
+                continue
+            if lkey == "teleporter" and f"level {floor.level} teleporter" not in discovered:
                 continue
             if lkey in ("encounter_deaf_one_1", "encounter_deaf_one_2", "encounter_sikira", "encounter_the_party"):
                 tag_map = {
@@ -834,7 +838,8 @@ class DungeonRenderer:
             sx, sy = self.tile_to_screen(viewport, lx, ly)
             is_open_exit = (lkey == "exit" and engine.is_exit_cleared(floor.level))
             is_town_stairs = (lkey == "town_staircase")
-            if lkey == "staircase" or is_open_exit or is_town_stairs or engine.is_tile_identified(lx, ly):
+            is_revealed_tp = (lkey == "teleporter")
+            if lkey == "staircase" or is_open_exit or is_town_stairs or is_revealed_tp or engine.is_tile_identified(lx, ly):
                 if is_open_exit:
                     pulse = 0.72 + 0.18 * math.sin(self._time * 5.8) + 0.10 * math.cos(self._time * 10.7)
                     glow_s = ts + 26
@@ -866,6 +871,54 @@ class DungeonRenderer:
                         a = int(round((10.0 * ((1.0 - rf) ** 1.5) + 3.0) * pulse))
                         pygame.draw.circle(glow, (236, 138, 40, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
                     surface.blit(glow, (sx - 9, sy - 9))
+                elif is_revealed_tp:
+                    # Pulsing violet-cyan Quantum waypoint glow once sprung & revealed!
+                    pulse = 0.65 + 0.35 * math.sin(self._time * 4.4 + lx)
+                    glow_s = ts + 20
+                    glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                    gc = glow_s // 2
+                    for ring_i in range(5, 0, -1):
+                        rf = ring_i / 5.0
+                        a = int(round((14.0 * ((1.0 - rf) ** 1.4) + 3.0) * pulse))
+                        pygame.draw.circle(glow, (168, 92, 246, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
+                    surface.blit(glow, (sx - 10, sy - 10))
+                elif lkey == "quantum_cube":
+                    # Hovering Telengard Multicolored Cube: anchored floor shadow + shifting prismatic halo + gentle levitation!
+                    bob = int(round(math.sin(self._time * 2.9 + lx * 0.7) * 4.0))
+                    sh_w = max(18, int(ts * 0.54) - max(0, -bob))
+                    sh_h = max(7, int(ts * 0.19))
+                    sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+                    pygame.draw.ellipse(sh, (5, 3, 9, 138), (0, 0, sh_w, sh_h))
+                    surface.blit(sh, (sx + (ts - sh_w) // 2, sy + ts - sh_h - 4))
+                    prism_cols = (
+                        (218, 66, 86),
+                        (62, 206, 132),
+                        (176, 98, 250),
+                        (236, 186, 72),
+                        (74, 188, 240),
+                    )
+                    c_f = (self._time * 1.15 + lx * 0.4) % len(prism_cols)
+                    c0 = prism_cols[int(c_f)]
+                    c1 = prism_cols[(int(c_f) + 1) % len(prism_cols)]
+                    mix = c_f - int(c_f)
+                    pr_col = (
+                        int(c0[0] + (c1[0] - c0[0]) * mix),
+                        int(c0[1] + (c1[1] - c0[1]) * mix),
+                        int(c0[2] + (c1[2] - c0[2]) * mix),
+                    )
+                    glow_s = ts + 18
+                    glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                    gc = glow_s // 2
+                    for ring_i in range(4, 0, -1):
+                        rf = ring_i / 4.0
+                        a = int(round(14.0 * ((1.0 - rf) ** 1.4) + 5.0))
+                        pygame.draw.circle(glow, (*pr_col, a), (gc, gc), max(4, int(round((gc - 4) * rf))))
+                    surface.blit(glow, (sx - 9, sy - 11 + bob))
+                    surface.blit(self.assets.get_prop("quantum_cube"), (sx, sy - 3 + bob))
+                    if (lx, ly) not in visible:
+                        surface.blit(dim_overlay, (sx, sy))
+                    continue
+
                 prop_surf = self.assets.get_prop("staircase" if is_town_stairs else lkey)
                 surface.blit(prop_surf, (sx, sy))
             else:
@@ -1482,6 +1535,18 @@ class DungeonRenderer:
                 pygame.draw.polygon(surface, (245, 215, 115), diamond, 1)
             else:
                 pygame.draw.rect(surface, (105, 220, 235), (ox + ex * cell, oy + ey * cell, cell, cell))
+        discovered_map = set(p.discovered_interactives)
+        if "teleporter" in floor.landmarks and f"level {floor.level} teleporter" in discovered_map:
+            tpx, tpy = floor.landmarks["teleporter"]
+            if (tpx, tpy) in explored:
+                tcx = ox + tpx * cell + cell // 2
+                tcy = oy + tpy * cell + cell // 2
+                pygame.draw.circle(surface, (192, 118, 255), (tcx, tcy), max(2, cell // 2 + 1), 1)
+                pygame.draw.rect(surface, (158, 92, 240), (ox + tpx * cell, oy + tpy * cell, cell, cell))
+        if "quantum_cube" in floor.landmarks and f"level {floor.level} quantum cube" not in discovered_map:
+            qcx, qcy = floor.landmarks["quantum_cube"]
+            if (qcx, qcy) in explored:
+                pygame.draw.rect(surface, (238, 194, 92), (ox + qcx * cell, oy + qcy * cell, cell, cell))
         pygame.draw.rect(surface, (240, 65, 65), (ox + p.x * cell, oy + p.y * cell, cell, cell))
 
         if exit_cleared and "exit" in floor.landmarks:

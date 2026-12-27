@@ -2094,6 +2094,8 @@ class GameEngine:
         assert self.player is not None
         p = self.player
         next_lvl = level + 1
+        _, bcfg = self.data.biome_for_floor(level, in_pit=False)
+        down_phrase = bcfg.get("stairs_down_phrase", "a steep stone stairway descends deeper")
         final_warn = (
             "\n\nWARNING: Beyond this descent lies the Long Hallway of Wicked Queen Jannbrielle — "
             "once you descend to Depth 20, the iron doors will seal behind you with no retreat!"
@@ -2104,7 +2106,7 @@ class GameEngine:
             kind="exit_descend",
             title=f"Unsealed Exit — Depth {level}",
             body=(
-                f"The exit guardian lies slain and the spiral descent to Depth {next_lvl} stands open.\n\n"
+                f"The exit guardian lies slain. Beyond the open archway, {down_phrase} toward Depth {next_lvl}.\n\n"
                 f"This exit is now marked on your map — descend whenever you are ready, or remain on Depth {level} "
                 f"to keep hunting monsters and gathering spoils.{final_warn}"
             ),
@@ -2143,15 +2145,18 @@ class GameEngine:
         return []
 
     def _prompt_ascend_staircase(self, level: int) -> None:
-        """Offer to climb the spiral staircase back up to Depth `level - 1` on Levels 2-19."""
+        """Offer to climb the floor's straight stone stairway back up to Depth `level - 1` on Levels 2-19."""
         assert self.player is not None
         p = self.player
         prev_lvl = max(1, level - 1)
+        _, bcfg = self.data.biome_for_floor(level, in_pit=False)
+        stairs_title = bcfg.get("stairs_title", "Stone Stairway")
+        up_phrase = bcfg.get("stairs_up_phrase", "a torchlit stone stairway climbs upward")
         prompt = PendingPrompt(
             kind="staircase_ascend",
-            title=f"Spiral Staircase — Depth {level}",
+            title=f"{stairs_title} — Depth {level}",
             body=(
-                f"A torchlit spiral stone staircase winds upward back to Depth {prev_lvl}.\n\n"
+                f"Through the torchlit archway, {up_phrase} back to Depth {prev_lvl}.\n\n"
                 f"Ascend back to Depth {prev_lvl}, or remain on Depth {level}?"
             ),
             options=[
@@ -2164,17 +2169,17 @@ class GameEngine:
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             self._clear_prompt(GameMode.EXPLORING)
             if choice not in ("a", "y"):
-                return [LogEvent(f"You step away from the stairwell and remain on Depth {level}.", "info")]
+                return [LogEvent(f"You step away from the stairway and remain on Depth {level}.", "info")]
             p.dungeon_level = prev_lvl
             p.in_a_pit = False
             self.pursuer = None
             upper_floor = self._load_current_floor(update_fov=False)
-            # Re-emerge directly at the upper floor's unsealed exit stairwell!
+            # Re-emerge directly at the upper floor's unsealed exit stairway!
             p.x, p.y = upper_floor.landmarks.get("exit", upper_floor.landmarks["staircase"])
             self._update_fov()
             return [
                 AudioEvent("sfx", "stairs_descend", loop=False),
-                LogEvent(f"You ascend the spiral staircase back to Depth {prev_lvl}: {upper_floor.name}.", "lore"),
+                LogEvent(f"You ascend the {stairs_title.lower()} back to Depth {prev_lvl}: {upper_floor.name}.", "lore"),
                 AudioEvent("music", self._current_ambient_music_track(), loop=True),
             ]
 
@@ -2935,14 +2940,14 @@ class GameEngine:
         return [LogEvent(msg, "info"), AudioEvent("music", "dungeon", loop=True)]
 
     def _prompt_town_staircase(self) -> None:
-        """Offer safe ascent back to the Town of Fieldenberg via a rare ancient stairwell."""
+        """Offer safe ascent back to the Town of Fieldenberg via a rare ancient surface stairway."""
         assert self.player is not None
         p = self.player
         prompt = PendingPrompt(
             kind="town_staircase",
-            title="Ancient Stairwell to Fieldenberg",
+            title="Ancient Stairway to Fieldenberg",
             body=(
-                "A narrow, half-collapsed spiral stairwell winds far upward through the cold rock. "
+                "A narrow, moss-draped stone stairway climbs straight upward through the cold rock. "
                 "A faint draft of pine-scented surface air drifts down from Fieldenberg above.\n\n"
                 "Do you wish to ascend safely back to town, or remain in the dungeon?"
             ),
@@ -2964,12 +2969,12 @@ class GameEngine:
                     AudioEvent("sfx", "stairs_descend", loop=False),
                     AudioEvent("music", "town", loop=True),
                     LogEvent(
-                        "You climb the long, forgotten stairwell and emerge into the chill mountain air of Fieldenberg!",
+                        "You climb the long, forgotten stairway and emerge into the chill mountain air of Fieldenberg!",
                         "lore",
                     ),
                 ]
             self._clear_prompt(GameMode.EXPLORING)
-            return [LogEvent("You quietly walk away from the surface stairwell and keep exploring.", "info")]
+            return [LogEvent("You quietly walk away from the surface stairway and keep exploring.", "info")]
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 

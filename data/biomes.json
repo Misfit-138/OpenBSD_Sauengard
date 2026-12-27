@@ -16,6 +16,9 @@
       "barrier_name_plural": "walls of tombs",
       "corridor_phrase": "This is a corridor of ancient masonry.",
       "large_atrium_phrase": "You are standing in a large, vaulted atrium.",
+      "stairs_title": "Catacomb Stairway",
+      "stairs_up_phrase": "a vaulted flight of crumbling crypt steps climbs upward",
+      "stairs_down_phrase": "a steep stone stairway descends through a tomb-lined arch",
       "palette": {
         "bg": [10, 10, 14],
         "floor": [46, 44, 48],
@@ -42,6 +45,9 @@
       "barrier_name_plural": "walls of cut volcanic rock",
       "corridor_phrase": "This is a corridor of Dwarven masonry.",
       "large_atrium_phrase": "You are standing in a large, vaulted atrium built by the Dwarves long ago.",
+      "stairs_title": "Dwarven Stairway",
+      "stairs_up_phrase": "a broad, chisel-hewn Dwarven stairway climbs toward the upper tunnels",
+      "stairs_down_phrase": "a steep, iron-braced flight of volcanic stone steps plunges deeper",
       "palette": {
         "bg": [12, 9, 10],
         "floor": [52, 42, 40],
@@ -68,6 +74,9 @@
       "barrier_name_plural": "walls of eroded limestone",
       "corridor_phrase": "This is a naturally formed passage.",
       "large_atrium_phrase": "You are standing in a vast, naturally-formed cavity.",
+      "stairs_title": "Limestone Stairway",
+      "stairs_up_phrase": "a slick, torchlit flight of rough-cut limestone steps ascends into the cavern above",
+      "stairs_down_phrase": "a steep, water-worn stairway carved straight into the dripping limestone drops deeper",
       "palette": {
         "bg": [8, 12, 14],
         "floor": [36, 48, 52],
@@ -94,6 +103,9 @@
       "barrier_name_plural": "walls of gleaming dark granite",
       "corridor_phrase": "This is a torchlit corridor of ancient granite.",
       "large_atrium_phrase": "You are standing in a shadowed sanctum of obsidian and granite.",
+      "stairs_title": "Granite Stairway",
+      "stairs_up_phrase": "a solemn flight of dark-granite steps ascends beneath a torchlit vault",
+      "stairs_down_phrase": "a precipitous stairway of gleaming black granite descends into the deeper sanctums",
       "palette": {
         "bg": [14, 8, 12],
         "floor": [48, 38, 46],
@@ -120,6 +132,9 @@
       "barrier_name_plural": "walls of granite",
       "corridor_phrase": "This is a long corridor.",
       "large_atrium_phrase": "You are standing in a large, vaulted atrium.",
+      "stairs_title": "Sanctum Stairway",
+      "stairs_up_phrase": "a grand obsidian-and-granite stairway rises behind sealed iron doors",
+      "stairs_down_phrase": "a monumental stairway of polished dark granite descends ahead",
       "palette": {
         "bg": [14, 7, 9],
         "floor": [56, 42, 46],
@@ -146,6 +161,9 @@
       "barrier_name_plural": "walls of moist earth",
       "corridor_phrase": "Slime covers the ground beneath your feet, and a putrid mist fills the air.",
       "large_atrium_phrase": "You are standing in a large, open cavity.",
+      "stairs_title": "Stone Stairway",
+      "stairs_up_phrase": "a damp stone stairway climbs upward",
+      "stairs_down_phrase": "a steep stone stairway descends deeper",
       "palette": {
         "bg": [8, 12, 8],
         "floor": [42, 46, 32],

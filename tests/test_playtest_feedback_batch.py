@@ -891,21 +891,24 @@ def test_wave3_boss_party_sweeps_and_archetype_death_collapses() -> None:
 
 
 def test_troglodyte_facing_and_spiral_stairs_descent_transition() -> None:
-    """Verify Troglodyte/normalized sprites exist and the 1.35s Eye of the Beholder spiral stairs cutscene works & skips cleanly."""
-    from sauengard.core.events import AudioEvent, StepResult
+    """Verify Troglodyte/normalized sprites and all 3 Eye of the Beholder straight-staircase cutscenes (down, up-level, up-town)."""
+    from sauengard.core.dungeon_gen import describe_location
+    from sauengard.core.events import AudioEvent, LogEvent, StepResult
 
     app = SauengardApp(width=1280, height=760)
-    assert "cutscene.stairs_spiral_descend" in app.assets.manifest.get("cutscenes", {})
-    stairs_art = app.assets.get_artwork("cutscene.stairs_spiral_descend", 640, 360)
-    assert stairs_art is not None and stairs_art.get_width() > 0
+    for ckey in ("cutscene.stairs_descend", "cutscene.stairs_ascend_level", "cutscene.stairs_ascend_town"):
+        assert ckey in app.assets.manifest.get("cutscenes", {}), f"Missing {ckey}"
+        art = app.assets.get_artwork(ckey, 640, 360)
+        assert art is not None and art.get_width() > 0
 
     # AudioManager exposes sfx_duration synced to stairs_descend.ogg (~1.35s)
     dur = app.audio.sfx_duration("stairs_descend", default=1.35)
     assert 1.1 <= dur <= 2.2
 
-    # Enter dungeon & trigger a stairs_descend AudioEvent -> launches _stairs_transition cleanly
+    # 1. Descending a level -> transition_kind='descend'
     eng = _new_playtest_engine(seed=21)
     app.engine = eng
+    app.splash_active = False
     app.renderer.snap_to_player(eng)
     res = StepResult(
         mode=GameMode.EXPLORING,
@@ -913,6 +916,7 @@ def test_troglodyte_facing_and_spiral_stairs_descent_transition() -> None:
     )
     app._consume_result(res)
     assert app._stairs_transition is not None
+    assert app._stairs_transition["transition_kind"] == "descend"
     assert app._stairs_transition["depth"] == eng.floor.level
 
     # Mid-transition renders cleanly with zero exceptions and pauses movement
@@ -931,16 +935,36 @@ def test_troglodyte_facing_and_spiral_stairs_descent_transition() -> None:
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode="\r"))
     assert app._stairs_transition is None
 
-    # Ascending back to the Town of Fieldenberg uses reverse-angle ascending art & direction='ascend'
-    assert "cutscene.stairs_spiral_ascend" in app.assets.manifest.get("cutscenes", {})
-    asc_art = app.assets.get_artwork("cutscene.stairs_spiral_ascend", 640, 360)
-    assert asc_art is not None and asc_art.get_width() > 0
+    # 2. Ascending a dungeon floor (e.g. Depth 8 Dwarf Tunnels -> Depth 7) uses ascend_level & biome prose (zero 'spiral'!)
+    eng.playtest_action("warp_depth", 8)
+    sx8, sy8 = eng.floor.landmarks["staircase"]
+    d8 = describe_location(eng.data, eng.floor, sx8, sy8)
+    assert "spiral" not in d8.lower()
+    assert "dwarven" in d8.lower()
+    res_up_lvl = StepResult(
+        mode=GameMode.EXPLORING,
+        events=[
+            AudioEvent("sfx", "stairs_descend", loop=False),
+            LogEvent("You ascend the dwarven stairway back to Depth 7: The Abandoned Dwarf Tunnels (Depth 7).", "lore"),
+        ],
+    )
+    app._consume_result(res_up_lvl)
+    assert app._stairs_transition is not None
+    assert app._stairs_transition["direction"] == "ascend"
+    assert app._stairs_transition["transition_kind"] == "ascend_level"
+    app.update(0.45)
+    app.render_frame()
+    app.update(1.50)
+    assert app._stairs_transition is None
+
+    # 3. Ascending back to the Town of Fieldenberg uses ascend_town (sunlit surface portal) & direction='ascend'
     eng.mode = GameMode.TOWN
     assert eng.player is not None
     eng.player.in_town = True
     app._consume_result(StepResult(mode=GameMode.TOWN, events=[AudioEvent("sfx", "stairs_descend", loop=False)]))
     assert app._stairs_transition is not None
     assert app._stairs_transition["direction"] == "ascend"
+    assert app._stairs_transition["transition_kind"] == "ascend_town"
     app.update(0.45)
     app.render_frame()
     app.update(1.50)

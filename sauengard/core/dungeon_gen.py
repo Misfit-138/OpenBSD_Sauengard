@@ -513,7 +513,7 @@ def _generate_procedural_floor(
 
     if level == 1:
         intro = (
-            "Pressing onward, you soon come to a domed, circular chamber, with a large, spiral staircase at the center.\n"
+            "Pressing onward, you soon come to a domed stone vestibule where a wide, crumbling stairway descends into the earth.\n"
             "You descend the steep, crumbling steps, finding yourself in a dense, dark atmosphere more oppressive\n"
             "than any you have ever known. Taking a moment to adjust to the thick gloom, you hear a disturbance\n"
             "from above, as the great doors are slammed and barred shut! As the echoes throughout the emptiness linger,\n"
@@ -525,7 +525,8 @@ def _generate_procedural_floor(
     else:
         intro = (
             f"You descend into Level {level} — {biome_cfg['name']}.\n"
-            f"The heavy iron door slams and bars shut above you. {biome_cfg['corridor_phrase']}\n"
+            f"Above you, {biome_cfg.get('stairs_up_phrase', 'a torchlit stone stairway climbs upward')}. "
+            f"{biome_cfg['corridor_phrase']}\n"
             f"Your torchlight barely pierces the suffocating gloom."
         )
         floor_name = f"{biome_cfg['name']} (Depth {level})"
@@ -926,13 +927,14 @@ def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> st
     extras: list[str] = []
     if floor.landmarks.get("staircase") == (x, y):
         if floor.level == 1:
-            extras.append("A spiral stone staircase rises behind you, its great doors barred and chained shut above.")
+            extras.append("A wide stone stairway rises behind you through a vaulted crypt arch, its great doors barred and chained shut above.")
         elif floor.level >= 20:
-            extras.append("Massive iron doors stand slammed and sealed behind you — there is no turning back from the Wicked Queen!")
+            extras.append("Massive iron doors stand slammed and sealed behind you at the foot of the dark-granite stairway — there is no turning back from the Wicked Queen!")
         else:
-            extras.append(f"A torchlit spiral stone staircase winds upward to Depth {floor.level - 1}.")
+            up_phrase = biome_cfg.get("stairs_up_phrase", "a torchlit stone stairway climbs upward")
+            extras.append(f"Through a torchlit stone archway, {up_phrase} toward Depth {floor.level - 1}.")
     if floor.landmarks.get("town_staircase") == (x, y):
-        extras.append("A rare, ancient stone stairwell spirals far upward, breathing crisp pine-scented air from Fieldenberg!")
+        extras.append("A rare, moss-draped stone stairway climbs straight upward, breathing crisp pine-scented air from Fieldenberg!")
     if floor.landmarks.get("pit_landing") == (x, y) and floor.is_pit:
         extras.append("Far above, a jagged shaft of gloom marks the mouth of the pit.")
     if floor.is_pit and "elevator" in floor.landmarks:
@@ -947,7 +949,8 @@ def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> st
                     )
                     break
     if any(floor.landmarks.get("exit") == (x + dx, y + dy) for _, dx, dy in CARDINAL_DIRS):
-        extras.append("A cold draft blows from an adjacent exit staircase descending deeper!")
+        down_phrase = biome_cfg.get("stairs_down_phrase", "a steep stone stairway descends deeper")
+        extras.append(f"A cold draft rises from an adjacent archway where {down_phrase}!")
 
     coord_label = f"({x}, {y})" if not floor.is_pit else "Uncharted Pit"
     parts = [f"[{floor.name} {coord_label}] {shape} Passages: {exit_text}."]

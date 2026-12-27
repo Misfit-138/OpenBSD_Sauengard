@@ -344,18 +344,196 @@ def draw_stone_panel(
             pygame.draw.circle(surface, BRASS_RIVET, (rx, ry), 2)
 
 
-def draw_divider(surface: pygame.Surface, x: int, y: int, width: int, color: tuple[int, int, int] = BORDER_IRON) -> None:
-    """Draw a subtle gothic horizontal divider with a centered diamond."""
+def draw_divider(surface: pygame.Surface, x: int, y: int, width: int, color: tuple[int, int, int] = BORDER_GOLD) -> None:
+    """Draw a tapered grimdark gothic filigree divider with flanking pips and a central lozenge crest."""
+    if width < 24:
+        pygame.draw.line(surface, color, (x, y), (x + width, y), 1)
+        return
     mid = x + width // 2
-    pygame.draw.line(surface, color, (x, y), (mid - 8, y), 1)
-    pygame.draw.line(surface, color, (mid + 8, y), (x + width, y), 1)
-    pts = [(mid, y - 4), (mid + 4, y), (mid, y + 4), (mid - 4, y)]
-    pygame.draw.polygon(surface, BRASS_RIVET, pts)
+    half = width // 2
+    taper = max(12, min(48, half // 3))
+    dim_col = (max(12, color[0] // 2), max(10, color[1] // 2), max(12, color[2] // 2))
+    bright_col = (min(255, color[0] + 34), min(255, color[1] + 28), min(255, color[2] + 20))
+
+    # Subtle dark carved groove beneath the brass filigree
+    pygame.draw.line(surface, (8, 7, 11), (x + 4, y + 1), (x + width - 4, y + 1), 1)
+    # Tapered outer wings
+    pygame.draw.line(surface, dim_col, (x, y), (x + taper, y), 1)
+    pygame.draw.line(surface, dim_col, (x + width - taper, y), (x + width, y), 1)
+    # Core forged brass bar
+    pygame.draw.line(surface, color, (x + taper, y), (mid - 14, y), 1)
+    pygame.draw.line(surface, color, (mid + 14, y), (x + width - taper, y), 1)
+    # Delicate parallel inner hairlines near the crest
+    inner_span = min(72, max(16, half - taper - 18))
+    if inner_span > 18:
+        pygame.draw.line(surface, dim_col, (mid - 14 - inner_span, y - 2), (mid - 18, y - 2), 1)
+        pygame.draw.line(surface, dim_col, (mid + 18, y - 2), (mid + 14 + inner_span, y - 2), 1)
+    # Flanking brass diamond pips
+    for px in (mid - 14, mid + 14):
+        pip = [(px, y - 2), (px + 2, y), (px, y + 2), (px - 2, y)]
+        pygame.draw.polygon(surface, bright_col, pip)
+    # Central engraved obsidian & gold lozenge crest
+    outer = [(mid, y - 5), (mid + 7, y), (mid, y + 5), (mid - 7, y)]
+    inner = [(mid, y - 3), (mid + 4, y), (mid, y + 3), (mid - 4, y)]
+    pygame.draw.polygon(surface, (20, 14, 22), outer)
+    pygame.draw.polygon(surface, bright_col, outer, 1)
+    pygame.draw.polygon(surface, (124, 28, 38), inner)
+
+
+def draw_ornate_banner_title(
+    surface: pygame.Surface,
+    centerx: int,
+    y: int,
+    title: str,
+    title_font: pygame.font.Font,
+    *,
+    subtitle: str = "",
+    subtitle_font: pygame.font.Font | None = None,
+    max_width: int = 520,
+    title_color: tuple[int, int, int] = TEXT_GOLD,
+    accent_color: tuple[int, int, int] = BORDER_GOLD,
+    gem_color: tuple[int, int, int] = (128, 28, 38),
+) -> int:
+    """Draw a regal medieval banner header with flanking filigree crests, subtitle, and divider. Returns bottom Y."""
+    tw, th = title_font.size(title)
+    tx = centerx - tw // 2
+    # Deep double shadow + warm forged gold lettering
+    s_deep = title_font.render(title, True, (4, 3, 6))
+    surface.blit(s_deep, (tx + 2, y + 2))
+    draw_text_shadow(surface, title_font, title, title_color, (tx, y))
+
+    # Flanking heraldic lance-scrollwork & crimson-gold diamonds when space permits
+    cy = y + th // 2
+    half_limit = max_width // 2 - 14
+    flank_gap = 16
+    if tw // 2 + flank_gap + 14 <= half_limit:
+        bright_acc = (min(255, accent_color[0] + 32), min(255, accent_color[1] + 26), min(255, accent_color[2] + 18))
+        for sign in (-1, 1):
+            dx = centerx + sign * (tw // 2 + flank_gap)
+            dia = [(dx, cy - 5), (dx + 6, cy), (dx, cy + 5), (dx - 6, cy)]
+            pygame.draw.polygon(surface, gem_color, dia)
+            pygame.draw.polygon(surface, bright_acc, dia, 1)
+            wing_len = min(38, max(8, half_limit - (tw // 2 + flank_gap + 10)))
+            if wing_len >= 10:
+                wx0 = dx + sign * 8
+                wx1 = dx + sign * (8 + wing_len)
+                pygame.draw.line(surface, accent_color, (wx0, cy), (wx1, cy), 1)
+                pygame.draw.line(
+                    surface,
+                    (max(14, accent_color[0] // 2), max(12, accent_color[1] // 2), max(12, accent_color[2] // 2)),
+                    (wx0, cy + 2),
+                    (wx0 + sign * (wing_len * 2 // 3), cy + 2),
+                    1,
+                )
+
+    cur_y = y + th + 2
+    if subtitle and subtitle_font is not None:
+        sw, sh = subtitle_font.size(subtitle)
+        draw_text_shadow(surface, subtitle_font, subtitle, TEXT_SOFT, (centerx - sw // 2, cur_y))
+        cur_y += sh + 8
+    else:
+        cur_y += 6
+
+    div_w = max(80, max_width - 28)
+    draw_divider(surface, centerx - div_w // 2, cur_y, div_w, accent_color)
+    return cur_y + 10
+
+
+def draw_ornate_input_field(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    text: str,
+    font: pygame.font.Font,
+    *,
+    border_color: tuple[int, int, int] = BORDER_GOLD,
+    alpha: int = 198,
+) -> None:
+    """Draw a forged recessed iron-and-brass nameplate cartouche instead of a flat web input box."""
+    well = pygame.Surface(rect.size, pygame.SRCALPHA)
+    # Recessed dark forged-iron interior gradient (darker at top to convey physical depth)
+    for row in range(rect.height):
+        t = row / max(1, rect.height - 1)
+        r = int(10 + 9 * t)
+        g = int(9 + 8 * t)
+        b = int(13 + 10 * t)
+        pygame.draw.line(well, (r, g, b, alpha), (2, row), (rect.width - 3, row))
+    # Subtle warm ember bottom bevel
+    pygame.draw.line(well, (118, 96, 62, 110), (4, rect.height - 3), (rect.width - 5, rect.height - 3), 1)
+    # Outer obsidian groove & double tarnished-gold rim
+    pygame.draw.rect(well, (6, 5, 8, 235), well.get_rect(), 2, border_radius=4)
+    pygame.draw.rect(well, (*border_color, 235), well.get_rect().inflate(-2, -2), 1, border_radius=3)
+    pygame.draw.rect(well, (64, 52, 38, 185), well.get_rect().inflate(-6, -6), 1, border_radius=2)
+    # Four tiny forged brass corner rivets + side diamond clasps
+    for rx, ry in ((6, 6), (rect.width - 7, 6), (6, rect.height - 7), (rect.width - 7, rect.height - 7)):
+        pygame.draw.circle(well, (6, 5, 8, 220), (rx + 1, ry + 1), 2)
+        pygame.draw.circle(well, (206, 172, 102, 235), (rx, ry), 2)
+    mid_y = rect.height // 2
+    for sx in (2, rect.width - 3):
+        dia = [(sx, mid_y - 4), (sx + 3, mid_y), (sx, mid_y + 4), (sx - 3, mid_y)]
+        pygame.draw.polygon(well, (*border_color, 235), dia)
+    surface.blit(well, rect.topleft)
+
+    txt_surf = font.render(text, True, TEXT_GOLD)
+    ty = rect.centery - txt_surf.get_height() // 2
+    draw_text_shadow(surface, font, text, TEXT_GOLD, (rect.x + 16, ty))
 
 
 _ORNATE_FRAME_RAW: pygame.Surface | None = None
 _ORNATE_FRAME_TRIED: bool = False
 _ORNATE_FRAME_9SLICE_CACHE: dict[tuple[int, int, int, bool], pygame.Surface] = {}
+_SMOKED_CARD_CACHE: dict[tuple[int, int, tuple[int, int, int], int], pygame.Surface] = {}
+
+
+def _get_smoked_obsidian_card(
+    width: int,
+    height: int,
+    bg: tuple[int, int, int],
+    alpha: int,
+) -> pygame.Surface:
+    """Build and cache a translucent smoked-obsidian carved stone interior with subtle candlelight & patina."""
+    key = (max(8, int(width)), max(8, int(height)), bg, max(0, min(255, int(alpha))))
+    cached = _SMOKED_CARD_CACHE.get(key)
+    if cached is not None:
+        return cached
+    if len(_SMOKED_CARD_CACHE) > 48:
+        _SMOKED_CARD_CACHE.clear()
+
+    w, h = key[0], key[1]
+    card = pygame.Surface((w, h), pygame.SRCALPHA)
+    br, bg_c, bb = bg
+
+    # Vertical smoked-stone gradient: slightly richer near edges, airy translucent center so background art breathes
+    for row in range(h):
+        t = row / max(1, h - 1)
+        # Subtle warm hearth glow near top (0..0.18), deep cool obsidian toward bottom
+        warm = max(0.0, 1.0 - t / 0.24)
+        edge_v = 1.0 + 0.14 * (abs(t - 0.5) * 2.0) ** 2
+        ra = min(255, int(round(alpha * min(1.12, edge_v))))
+        rr = min(255, int(br + 18 * warm))
+        rg = min(255, int(bg_c + 13 * warm))
+        rb = min(255, int(bb + 7 * warm))
+        pygame.draw.line(card, (rr, rg, rb, ra), (0, row), (w - 1, row))
+
+    # Subtle carved masonry / dark parchment patina grain (deterministic, ultra-low-contrast — zero visual clutter!)
+    step = 18
+    for gy in range(8, h - 8, step):
+        row_shift = (gy // step) % 2
+        for gx in range(8 + row_shift * (step // 2), w - 8, step):
+            hval = ((gx * 37 + gy * 73) ^ (gx * gy)) & 31
+            if hval < 5:
+                card.fill((min(255, br + 24), min(255, bg_c + 20), min(255, bb + 16), min(32, alpha // 7)), (gx, gy, 3, 2))
+            elif hval > 27:
+                card.fill((4, 3, 6, min(38, alpha // 6)), (gx, gy, 4, 2))
+
+    # Subtle inner edge vignette so the wrought-iron frame sits over a physically recessed glass/stone recess
+    vig_band = min(18, w // 10, h // 10)
+    for i in range(vig_band):
+        va = int(round(46 * ((1.0 - i / max(1, vig_band)) ** 1.6)))
+        if va > 1:
+            pygame.draw.rect(card, (4, 3, 6, va), pygame.Rect(i, i, w - 2 * i, h - 2 * i), 1)
+
+    _SMOKED_CARD_CACHE[key] = card
+    return card
 
 
 def _load_ornate_frame_raw() -> pygame.Surface | None:
@@ -473,35 +651,64 @@ def _get_ornate_frame_surface(
     return out
 
 
+def _draw_inner_gothic_filigree(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    accent: tuple[int, int, int],
+) -> None:
+    """Draw delicate recessed gold-and-iron corner filigree scrollwork inside an ornate panel."""
+    if rect.width < 120 or rect.height < 90:
+        return
+    tarnished = (max(48, int(accent[0] * 0.58)), max(40, int(accent[1] * 0.54)), max(30, int(accent[2] * 0.50)))
+    bright = (min(255, int(accent[0] * 1.12)), min(255, int(accent[1] * 1.10)), min(255, int(accent[2] * 1.05)))
+    # Double recessed hairline moulding inside the stone frame
+    m_rect = rect.inflate(-10, -10)
+    pygame.draw.rect(surface, tarnished, m_rect, 1, border_radius=2)
+    arm = min(22, rect.width // 14, rect.height // 10)
+    for cx, cy, sx, sy in (
+        (m_rect.left, m_rect.top, 1, 1),
+        (m_rect.right - 1, m_rect.top, -1, 1),
+        (m_rect.left, m_rect.bottom - 1, 1, -1),
+        (m_rect.right - 1, m_rect.bottom - 1, -1, -1),
+    ):
+        pygame.draw.line(surface, bright, (cx, cy), (cx + sx * arm, cy), 1)
+        pygame.draw.line(surface, bright, (cx, cy), (cx, cy + sy * arm), 1)
+        # Inner diagonal filigree notch + miniature brass diamond
+        pygame.draw.line(surface, tarnished, (cx + sx * 4, cy + sy * 4), (cx + sx * 10, cy + sy * 4), 1)
+        pygame.draw.line(surface, tarnished, (cx + sx * 4, cy + sy * 4), (cx + sx * 4, cy + sy * 10), 1)
+        dx, dy = cx + sx * 7, cy + sy * 7
+        dia = [(dx, dy - 2), (dx + 2, dy), (dx, dy + 2), (dx - 2, dy)]
+        pygame.draw.polygon(surface, bright, dia)
+
+
 def draw_ornate_medieval_frame(
     surface: pygame.Surface,
     rect: pygame.Rect,
     *,
     bg: tuple[int, int, int] = (14, 12, 18),
-    alpha: int = 232,
+    alpha: int = 212,
     border_gold: tuple[int, int, int] = BORDER_GOLD,
     rim: int = 26,
     show_crest: bool = True,
 ) -> None:
-    """Draw an ornate grimdark medieval frame using 9-sliced wrought-iron gothic stonework (with procedural fallback)."""
+    """Draw an ornate grimdark medieval frame using translucent smoked-obsidian glass & 9-sliced gothic ironwork."""
     eff_rim = max(11, min(int(rim), rect.width // 4, rect.height // 3))
 
-    # 1. Soft dark drop-shadow behind plaque
-    shadow_rect = rect.inflate(eff_rim * 2 + 10, eff_rim * 2 + 10).move(3, 5)
+    # 1. Soft dark drop-shadow behind plaque (scales gently with translucency so background art breathes!)
+    shadow_rect = rect.inflate(eff_rim * 2 + 12, eff_rim * 2 + 12).move(3, 5)
     sh = pygame.Surface(shadow_rect.size, pygame.SRCALPHA)
-    pygame.draw.rect(sh, (0, 0, 0, 145), sh.get_rect(), border_radius=8)
+    sh_alpha = max(65, min(145, int(round(alpha * 0.62))))
+    pygame.draw.rect(sh, (0, 0, 0, sh_alpha), sh.get_rect(), border_radius=8)
     surface.blit(sh, shadow_rect.topleft)
 
-    # 2. Recessed dark stone interior with subtle top lantern glow gradient
-    card = pygame.Surface(rect.size, pygame.SRCALPHA)
-    pygame.draw.rect(card, (*bg, alpha), card.get_rect(), border_radius=4)
-    glow_h = min(56, rect.height // 4)
-    for row in range(glow_h):
-        a = int(26 * (1.0 - row / max(1, glow_h)))
-        pygame.draw.line(card, (165, 130, 72, a), (4, 3 + row), (rect.width - 5, 3 + row))
+    # 2. Translucent smoked-obsidian stone interior with subtle hearth glow & patina
+    card = _get_smoked_obsidian_card(rect.width, rect.height, bg, alpha)
     surface.blit(card, rect.topleft)
 
-    # 3. 9-sliced gothic stone, wrought-iron & crimson-ruby border overlay wrapping cleanly OUTSIDE `rect`
+    # 3. Delicate inner gothic filigree corner scrollwork & tarnished moulding
+    _draw_inner_gothic_filigree(surface, rect, border_gold)
+
+    # 4. 9-sliced gothic stone, wrought-iron & crimson-ruby border overlay wrapping cleanly OUTSIDE `rect`
     frame_rect = rect.inflate(eff_rim * 2, eff_rim * 2)
     ornate_surf = _get_ornate_frame_surface(
         frame_rect.width,
@@ -516,7 +723,7 @@ def draw_ornate_medieval_frame(
         surface.blit(ornate_surf, frame_rect.topleft)
         return
 
-    # 4. Crisp procedural fallback if ornate_frame.png is unavailable
+    # 5. Crisp procedural fallback if ornate_frame.png is unavailable
     dark_iron = (26, 22, 30)
     tarnished = (98, 82, 54)
     bright_gold = (212, 178, 108)
@@ -527,7 +734,6 @@ def draw_ornate_medieval_frame(
     inner_b = rect.inflate(-14, -14)
     pygame.draw.rect(surface, (46, 39, 52), inner_b, 1, border_radius=2)
 
-    # 4. Ornate medieval L-shaped gothic corner brackets with spiked finials and rivets
     arm = min(34, rect.width // 10, rect.height // 10)
     corners = (
         (rect.left, rect.top, 1, 1),
@@ -536,7 +742,6 @@ def draw_ornate_medieval_frame(
         (rect.right - 1, rect.bottom - 1, -1, -1),
     )
     for cx, cy, sx, sy in corners:
-        # Outer dark iron backing plate
         pts_outer = [
             (cx - sx * 2, cy - sy * 2),
             (cx + sx * arm, cy - sy * 2),
@@ -547,20 +752,16 @@ def draw_ornate_medieval_frame(
         ]
         pygame.draw.polygon(surface, (28, 23, 32), pts_outer)
         pygame.draw.polygon(surface, border_gold, pts_outer, 2)
-        # Inner gold filigree L-accent & pointed spear tip
         pygame.draw.line(surface, bright_gold, (cx + sx * 3, cy + sy * 3), (cx + sx * (arm - 5), cy + sy * 3), 1)
         pygame.draw.line(surface, bright_gold, (cx + sx * 3, cy + sy * 3), (cx + sx * 3, cy + sy * (arm - 5)), 1)
-        # Corner filigree fleur diamond
         fx, fy = cx + sx * 10, cy + sy * 10
         fleur = [(fx, fy - 4), (fx + 4, fy), (fx, fy + 4), (fx - 4, fy)]
         pygame.draw.polygon(surface, (22, 18, 26), fleur)
         pygame.draw.polygon(surface, bright_gold, fleur, 1)
-        # Brass boss rivet at the exact corner knuckle
         rx, ry = cx + sx * 4, cy + sy * 4
         pygame.draw.circle(surface, BORDER_SHADOW, (rx + 1, ry + 1), 3)
         pygame.draw.circle(surface, bright_gold, (rx, ry), 2)
 
-    # 5. Top & bottom centered gothic keystone crest medallions
     mx = rect.centerx
     for ky, kdir in ((rect.top, 1), (rect.bottom - 1, -1)):
         crest = [
@@ -584,7 +785,6 @@ def draw_ornate_medieval_frame(
         pygame.draw.polygon(surface, (118, 24, 34) if kdir > 0 else (72, 60, 42), inner_gem)
         pygame.draw.polygon(surface, bright_gold, inner_gem, 1)
 
-    # 6. Side mid-span wrought-iron lance studs
     my = rect.centery
     for sx_pos, sdir in ((rect.left, 1), (rect.right - 1, -1)):
         stud = [
@@ -616,7 +816,6 @@ def draw_resource_bar(
     if fill_w > 0:
         fill_rect = pygame.Rect(rect.x + 1, rect.y + 1, fill_w, rect.height - 2)
         pygame.draw.rect(surface, fill_color, fill_rect, border_radius=3)
-        # Subtle top sheen for polish
         sheen_h = max(3, (rect.height - 2) // 3)
         sheen = (min(255, fill_color[0] + 35), min(255, fill_color[1] + 28), min(255, fill_color[2] + 28))
         pygame.draw.rect(surface, sheen, (rect.x + 2, rect.y + 2, max(0, fill_w - 2), sheen_h), border_radius=2)
@@ -628,44 +827,149 @@ def draw_resource_bar(
     draw_text_shadow(surface, font, label, TEXT_BONE, (tx, ty))
 
 
+def _harmonize_medieval_accent(accent: tuple[int, int, int], hovered: bool) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """Convert raw button accent into a rich antique-forged rim color and subtle forged-body tint."""
+    r, g, b = accent
+    # Detect thematic family (blood/crimson, arcane/quantum, cold steel/save, antique gold, or iron)
+    if r >= 180 and g < 100 and b < 100:
+        # Deep forged blood-bronze / crimson enamel
+        rim = (224, 96, 86) if hovered else (164, 62, 58)
+        tint = (44, 18, 22) if hovered else (30, 15, 19)
+    elif b >= 190 and r >= 140:
+        # Antique royal amethyst-iron (Quantum)
+        rim = (196, 154, 240) if hovered else (136, 102, 176)
+        tint = (38, 26, 52) if hovered else (24, 18, 34)
+    elif b >= 180 and r < 140:
+        # Tarnished cold steel-sapphire (Save / System)
+        rim = (158, 196, 214) if hovered else (104, 136, 154)
+        tint = (24, 34, 42) if hovered else (18, 24, 30)
+    elif r >= 165 and g >= 120 and b < 110:
+        # Burnished antique brass-gold
+        rim = (234, 198, 118) if hovered else (172, 138, 78)
+        tint = (46, 36, 24) if hovered else (30, 24, 20)
+    else:
+        # Hammered dark wrought-iron
+        rim = (212, 178, 110) if hovered else (112, 98, 84)
+        tint = (42, 36, 44) if hovered else (24, 21, 28)
+    return rim, tint
+
+
+_FORGED_BTN_CACHE: dict[tuple[int, int, tuple[int, int, int], tuple[int, int, int], bool, bool], pygame.Surface] = {}
+
+
+def _get_forged_button_plate(
+    w: int,
+    h: int,
+    rim: tuple[int, int, int],
+    tint: tuple[int, int, int],
+    enabled: bool,
+    hovered: bool,
+) -> pygame.Surface:
+    """Build and cache a forged medieval iron-and-brass button plaque with bevels and corner rivets."""
+    key = (max(8, w), max(8, h), rim, tint, enabled, hovered)
+    cached = _FORGED_BTN_CACHE.get(key)
+    if cached is not None:
+        return cached
+    if len(_FORGED_BTN_CACHE) > 96:
+        _FORGED_BTN_CACHE.clear()
+
+    surf = pygame.Surface((key[0], key[1]), pygame.SRCALPHA)
+    bw, bh = key[0], key[1]
+    base_alpha = 236 if hovered else (206 if enabled else 155)
+    tr, tg, tb = tint if enabled else (16, 14, 20)
+
+    # 1. Hammered metallic top-to-bottom forged gradient
+    for row in range(bh):
+        frac = row / max(1, bh - 1)
+        if frac < 0.38:
+            lift = 1.0 - frac / 0.38
+            rr = min(255, int(tr + (22 if hovered else 13) * lift))
+            rg = min(255, int(tg + (18 if hovered else 11) * lift))
+            rb = min(255, int(tb + (14 if hovered else 9) * lift))
+        else:
+            drop = (frac - 0.38) / 0.62
+            rr = max(6, int(tr - 9 * drop))
+            rg = max(5, int(tg - 8 * drop))
+            rb = max(7, int(tb - 8 * drop))
+        pygame.draw.line(surf, (rr, rg, rb, base_alpha), (2, row), (bw - 3, row))
+
+    # 2. Outer dark iron shadow, forged bevel rim, and recessed inner specular highlight
+    pygame.draw.rect(surf, (6, 5, 8, 230), pygame.Rect(0, 0, bw, bh), 1, border_radius=3)
+    rim_col = rim if enabled else (52, 46, 54)
+    pygame.draw.rect(surf, (*rim_col, 240 if hovered else 210), pygame.Rect(1, 1, bw - 2, bh - 2), 1, border_radius=3)
+
+    if enabled and bh >= 16 and bw >= 24:
+        spec = (min(255, rim_col[0] + 35), min(255, rim_col[1] + 28), min(255, rim_col[2] + 20), 125 if hovered else 70)
+        pygame.draw.line(surf, spec, (5, 2), (bw - 6, 2), 1)
+        pygame.draw.line(surf, (6, 5, 8, 165), (5, bh - 3), (bw - 6, bh - 3), 1)
+
+    # 3. Subtle inner antique hairline + corner forged brass rivets + side clasps on full-size buttons
+    if enabled and bh >= 28 and bw >= 76:
+        inner_col = (*rim_col, 88 if hovered else 46)
+        pygame.draw.rect(surf, inner_col, pygame.Rect(4, 4, bw - 8, bh - 8), 1, border_radius=2)
+        riv_col = (224, 190, 118, 225) if hovered else (152, 126, 82, 185)
+        for rx, ry in ((5, 5), (bw - 6, 5), (5, bh - 6), (bw - 6, bh - 6)):
+            pygame.draw.circle(surf, (6, 5, 8, 200), (rx + 1, ry + 1), 1)
+            surf.set_at((rx, ry), riv_col)
+            if bw >= 140:
+                pygame.draw.circle(surf, riv_col, (rx, ry), 2)
+        if bw >= 160 and bh >= 32:
+            my = bh // 2
+            for sx in (2, bw - 3):
+                dia = [(sx, my - 3), (sx + 2, my), (sx, my + 3), (sx - 2, my)]
+                pygame.draw.polygon(surf, (*rim_col, 220), dia)
+
+    _FORGED_BTN_CACHE[key] = surf
+    return surf
+
+
 def draw_button(
     surface: pygame.Surface,
     btn: UIButton,
     fonts: FontSet,
     mouse_pos: tuple[int, int],
 ) -> None:
-    """Render a beveled gothic button with optional distinct hotkey keycap badge."""
+    """Render a forged grimdark medieval plaque button with embossed hotkey medallion and shadowed lettering."""
     hovered = btn.enabled and btn.rect.collidepoint(mouse_pos)
-    bg = BTN_HOVER if hovered else (BTN_BG if btn.enabled else BTN_DISABLED)
-    border = BORDER_GOLD if hovered else (btn.accent if btn.enabled else (46, 42, 50))
-    fg = TEXT_BONE if btn.enabled else (92, 86, 92)
+    rim, tint = _harmonize_medieval_accent(btn.accent, hovered)
+    fg = TEXT_GOLD if hovered else (TEXT_BONE if btn.enabled else (96, 90, 96))
 
-    pygame.draw.rect(surface, bg, btn.rect, border_radius=4)
-    if btn.enabled and btn.rect.height > 12:
-        top_edge = (min(255, bg[0] + 14), min(255, bg[1] + 12), min(255, bg[2] + 16))
-        pygame.draw.line(surface, top_edge, (btn.rect.x + 3, btn.rect.y + 2), (btn.rect.right - 4, btn.rect.y + 2), 1)
-    pygame.draw.rect(surface, border, btn.rect, 2 if hovered else 1, border_radius=4)
+    plate = _get_forged_button_plate(btn.rect.width, btn.rect.height, rim, tint, btn.enabled, hovered)
+    surface.blit(plate, btn.rect.topleft)
 
     if btn.hotkey:
-        hk_surf = fonts.micro.render(btn.hotkey, True, TEXT_GOLD if btn.enabled else (84, 78, 84))
-        cap_w = max(22, hk_surf.get_width() + 10)
-        cap_h = min(22, btn.rect.height - 8)
-        cap_rect = pygame.Rect(btn.rect.x + 6, btn.rect.centery - cap_h // 2, cap_w, cap_h)
-        pygame.draw.rect(surface, KEYCAP_BG, cap_rect, border_radius=3)
-        pygame.draw.rect(surface, BORDER_IRON if btn.enabled else (40, 36, 44), cap_rect, 1, border_radius=3)
-        surface.blit(hk_surf, (cap_rect.centerx - hk_surf.get_width() // 2, cap_rect.centery - hk_surf.get_height() // 2))
+        compact = (btn.rect.width <= 120)
+        hk_col = (246, 212, 134) if hovered else (TEXT_GOLD if btn.enabled else (88, 82, 88))
+        hk_surf = fonts.micro.render(btn.hotkey, True, hk_col)
+        cap_w = max(20 if compact else 24, hk_surf.get_width() + (8 if compact else 12))
+        cap_h = min(22, max(16, btn.rect.height - 10))
+        cap_rect = pygame.Rect(btn.rect.x + (5 if compact else 9), btn.rect.centery - cap_h // 2, cap_w, cap_h)
+        cap = pygame.Surface(cap_rect.size, pygame.SRCALPHA)
+        cap.fill((12, 10, 15, 225))
+        cap_rim = (218, 182, 108, 235) if hovered else ((*rim, 185) if btn.enabled else (48, 44, 52, 160))
+        pygame.draw.rect(cap, cap_rim, cap.get_rect(), 1, border_radius=2)
+        if btn.enabled:
+            pygame.draw.line(cap, (190, 160, 100, 90), (2, 1), (cap_rect.width - 3, 1), 1)
+        surface.blit(cap, cap_rect.topleft)
+        draw_text_shadow(
+            surface,
+            fonts.micro,
+            btn.hotkey,
+            hk_col,
+            (cap_rect.centerx - hk_surf.get_width() // 2, cap_rect.centery - hk_surf.get_height() // 2),
+        )
 
         lbl_surf = fonts.small_bold.render(btn.label, True, fg)
-        avail_x = cap_rect.right + 8
-        avail_w = btn.rect.right - avail_x - 6
+        avail_x = cap_rect.right + (4 if compact else 8)
+        avail_w = btn.rect.right - avail_x - (4 if compact else 10)
         tx = avail_x + max(0, (avail_w - lbl_surf.get_width()) // 2)
         ty = btn.rect.centery - lbl_surf.get_height() // 2
-        surface.blit(lbl_surf, (tx, ty))
+        draw_text_shadow(surface, fonts.small_bold, btn.label, fg, (tx, ty))
     else:
         lbl_surf = fonts.small_bold.render(btn.label, True, fg)
         tx = btn.rect.centerx - lbl_surf.get_width() // 2
         ty = btn.rect.centery - lbl_surf.get_height() // 2
-        surface.blit(lbl_surf, (tx, ty))
+        draw_text_shadow(surface, fonts.small_bold, btn.label, fg, (tx, ty))
 
 
 def wrap_text(text: str, font: pygame.font.Font, max_width: int) -> list[str]:

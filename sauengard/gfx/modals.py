@@ -41,6 +41,8 @@ from sauengard.gfx.ui_theme import (
     UIButton,
     draw_button,
     draw_divider,
+    draw_ornate_banner_title,
+    draw_ornate_input_field,
     draw_ornate_medieval_frame,
     draw_rich_line,
     draw_stone_panel,
@@ -225,14 +227,20 @@ class ModalRenderer:
         w, h = surface.get_size()
         surface.fill(BG_ABYSS)
 
-        art = self.assets.get_artwork("cutscene.title_splash", w, h)
+        # Cover-scale crumbling, burning Tinbar edge-to-edge with only a whisper-light atmospheric tint
+        # so the moon, ravaged spires, blazing braziers, and great iron gates shine vividly!
+        art = self.assets.get_artwork("cutscene.title_splash", w + 160, h + 160)
         if art is not None:
-            surface.blit(art, ((w - art.get_width()) // 2, (h - art.get_height()) // 2))
+            scale = max(w / max(1, art.get_width()), h / max(1, art.get_height()))
+            sw = max(w, int(round(art.get_width() * scale)))
+            sh = max(h, int(round(art.get_height() * scale)))
+            bg_scaled = pygame.transform.smoothscale(art, (sw, sh))
+            surface.blit(bg_scaled, ((w - sw) // 2, (h - sh) // 2))
             shade = pygame.Surface((w, h), pygame.SRCALPHA)
-            shade.fill((8, 6, 10, 170))
+            shade.fill((8, 6, 10, 44))
             surface.blit(shade, (0, 0))
 
-        # Top-right Title controls: [BESTIARY] [M MUTE] [F11 FULL/WIN] [QUIT]
+        # Top-right forged medieval utility buttons: [BESTIARY] [M MUTE] [F11 FULL/WIN] [QUIT]
         quit_btn = UIButton(pygame.Rect(w - 104, 14, 90, 32), "quit_app", "QUIT", accent=BLOOD_BRIGHT)
         fs_btn = UIButton(
             pygame.Rect(w - 216, 14, 104, 32),
@@ -258,37 +266,49 @@ class ModalRenderer:
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
 
-        box_h = 564
-        box = pygame.Rect((w - 640) // 2, max(68, (h - box_h) // 2 + 12), 640, box_h)
-        draw_ornate_medieval_frame(surface, box, bg=(18, 15, 22), alpha=238, border_gold=BORDER_GOLD)
+        saves = list_saves(save_dir=engine.save_dir)[:4]
+        save_block_h = (len(saves) * 38 + 42) if saves else 58
+        stat_block_h = 128 if self.custom_stats_mode else 108
+        box_w = min(612, w - 88)
+        box_h = min(h - 110, 260 + stat_block_h + save_block_h)
+        box = pygame.Rect((w - box_w) // 2, max(64, (h - box_h) // 2 + 12), box_w, box_h)
+        # Translucent smoked-obsidian plaque so crumbling Tinbar & its iron gates remain visible right through!
+        draw_ornate_medieval_frame(surface, box, bg=(12, 10, 16), alpha=146, border_gold=BORDER_GOLD, rim=28)
 
-        title = self.fonts.title.render("S A U E N G A R D", True, TEXT_GOLD)
-        draw_text_shadow(surface, self.fonts.title, "S A U E N G A R D", TEXT_GOLD, (box.centerx - title.get_width() // 2, box.y + 22))
-        sub = self.fonts.body_bold.render("Welcome to Sauengard", True, TEXT_SOFT)
-        surface.blit(sub, (box.centerx - sub.get_width() // 2, box.y + 64))
-        draw_divider(surface, box.x + 40, box.y + 90, box.width - 80, BORDER_GOLD)
+        y = draw_ornate_banner_title(
+            surface,
+            box.centerx,
+            box.y + 18,
+            "S A U E N G A R D",
+            self.fonts.title,
+            subtitle="Welcome to Sauengard",
+            subtitle_font=self.fonts.body_bold,
+            max_width=box.width - 44,
+            title_color=TEXT_GOLD,
+            accent_color=BORDER_GOLD,
+        )
+        y += 4
 
-        y = box.y + 102
-        surface.blit(self.fonts.body_bold.render("Hero Name:", True, TEXT_BONE), (box.x + 36, y))
+        pad_x = 34
+        inner_w = box.width - pad_x * 2
+        draw_text_shadow(surface, self.fonts.small_bold, "INSCRIBE YOUR NAME:", TEXT_GOLD, (box.x + pad_x, y))
         trimmed_name = self.name_input.strip()
         if (0 < len(trimmed_name) <= 2) or (getattr(self, "name_too_short_error", False) and len(trimmed_name) <= 2):
-            warn = self.fonts.small_bold.render("At least 3 letters required.", True, BLOOD_BRIGHT)
-            surface.blit(warn, (box.x + 150, y + 2))
-        y += 24
-        inp_rect = pygame.Rect(box.x + 36, y, box.width - 72, 36)
-        pygame.draw.rect(surface, PANEL_INNER, inp_rect, border_radius=4)
-        pygame.draw.rect(surface, BORDER_GOLD, inp_rect, 2, border_radius=4)
-        surface.blit(self.fonts.body_bold.render(self.name_input + "_", True, TEXT_GOLD), (inp_rect.x + 12, inp_rect.y + 8))
-        y += 46
+            draw_text_shadow(surface, self.fonts.small_bold, "At least 3 letters required.", BLOOD_BRIGHT, (box.x + pad_x + 178, y))
+        y += 22
 
-        # Simple Male / Female choice right on character creation (dungeon sprite evolves with armor, weapons & helms!)
+        inp_rect = pygame.Rect(box.x + pad_x, y, inner_w, 38)
+        draw_ornate_input_field(surface, inp_rect, self.name_input + "_", self.fonts.body_bold, border_color=BORDER_GOLD, alpha=184)
+        y += 48
+
+        # Male / Female forged choice plaques (dungeon sprite evolves with armor, weapons & helms!)
         cur_build = self.appearance.get("build", "warrior")
         sex_gap = 12
-        sex_w = (box.width - 72 - sex_gap) // 2
+        sex_w = (inner_w - sex_gap) // 2
         for idx, (bid, blbl) in enumerate((("warrior", "Male"), ("valkyrie", "Female"))):
             selected = (cur_build == bid)
             sbtn = UIButton(
-                pygame.Rect(box.x + 36 + idx * (sex_w + sex_gap), y, sex_w, 36),
+                pygame.Rect(box.x + pad_x + idx * (sex_w + sex_gap), y, sex_w, 36),
                 f"set_app:build:{bid}",
                 blbl,
                 accent=BLOOD_BRIGHT if selected else BORDER_IRON,
@@ -296,16 +316,35 @@ class ModalRenderer:
             self.buttons.append(sbtn)
             draw_button(surface, sbtn, self.fonts, mouse_pos)
             if selected:
-                pygame.draw.rect(surface, TEXT_GOLD, sbtn.rect.inflate(-4, -4), 1, border_radius=3)
-        y += 50
+                pygame.draw.rect(surface, TEXT_GOLD, sbtn.rect.inflate(-6, -6), 1, border_radius=2)
+        y += 48
 
         if not self.custom_stats_mode:
+            # Six forged brass-rimmed medieval attribute shields instead of a plain text line
             defs = engine.data.rules["starting_stats"]["defaults"]
-            st_txt = f"Default Stats: STR {defs['strength']}  DEX {defs['dexterity']}  CON {defs['constitution']}  INT {defs['intelligence']}  WIS {defs['wisdom']}  CHA {defs['charisma']}"
-            surface.blit(self.fonts.small.render(st_txt, True, TEXT_SOFT), (box.x + 36, y))
-            y += 24
+            stat_keys = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
+            chip_gap = 8
+            chip_w = (inner_w - chip_gap * 5) // 6
+            for i_st, sk in enumerate(stat_keys):
+                cx = box.x + pad_x + i_st * (chip_w + chip_gap)
+                crect = pygame.Rect(cx, y, chip_w, 36)
+                chip = pygame.Surface(crect.size, pygame.SRCALPHA)
+                chip.fill((14, 12, 18, 178))
+                pygame.draw.rect(chip, (132, 108, 68, 200), chip.get_rect(), 1, border_radius=3)
+                pygame.draw.line(chip, (206, 172, 104, 90), (3, 1), (chip_w - 4, 1), 1)
+                surface.blit(chip, crect.topleft)
+                k_txt = sk[:3].upper()
+                v_txt = str(defs[sk])
+                kw = self.fonts.micro.size(k_txt)[0]
+                vw = self.fonts.small_bold.size(v_txt)[0]
+                draw_text_shadow(surface, self.fonts.micro, k_txt, TEXT_MUTED, (crect.centerx - kw // 2, crect.y + 3))
+                draw_text_shadow(surface, self.fonts.small_bold, v_txt, TEXT_GOLD, (crect.centerx - vw // 2, crect.y + 16))
+            y += 46
+
+            btn_gap = 12
+            half_w = (inner_w - btn_gap) // 2
             start_btn = UIButton(
-                pygame.Rect(box.x + 36, y, 286, 40),
+                pygame.Rect(box.x + pad_x, y, half_w, 42),
                 "start_default",
                 "Begin Descent",
                 hotkey="Enter",
@@ -313,7 +352,7 @@ class ModalRenderer:
                 accent=BLOOD_BRIGHT,
             )
             cust_btn = UIButton(
-                pygame.Rect(box.x + 334, y, 290, 40),
+                pygame.Rect(box.x + pad_x + half_w + btn_gap, y, inner_w - half_w - btn_gap, 42),
                 "toggle_custom_stats",
                 "Customize Stat Pool [15..9]",
                 accent=QUANTUM_BRIGHT,
@@ -326,9 +365,9 @@ class ModalRenderer:
             next_idx = len(self.assigned_stats)
             if next_idx < len(self.stat_order):
                 cur_stat = self.stat_order[next_idx].upper()
-                surface.blit(self.fonts.body_bold.render(f"Assign value for {cur_stat}:", True, QUANTUM_BRIGHT), (box.x + 36, y))
+                draw_text_shadow(surface, self.fonts.body_bold, f"Assign value for {cur_stat}:", QUANTUM_BRIGHT, (box.x + pad_x, y))
                 y += 26
-                bx = box.x + 36
+                bx = box.x + pad_x
                 for idx, val in enumerate(self.stat_pool):
                     b = UIButton(pygame.Rect(bx, y, 68, 34), f"pick_stat:{idx}", str(val), accent=BORDER_GOLD)
                     self.buttons.append(b)
@@ -337,7 +376,7 @@ class ModalRenderer:
                 y += 42
             else:
                 start_btn = UIButton(
-                    pygame.Rect(box.x + 36, y, 326, 40),
+                    pygame.Rect(box.x + pad_x, y, 326, 40),
                     "start_custom",
                     "Begin Descent",
                     hotkey="Enter",
@@ -346,30 +385,29 @@ class ModalRenderer:
                 )
                 self.buttons.append(start_btn)
                 draw_button(surface, start_btn, self.fonts, mouse_pos)
-                y += 46
+                y += 48
 
             assigned_str = "   ".join(f"{k[:3].upper()} {v}" for k, v in self.assigned_stats.items())
             if assigned_str:
-                surface.blit(self.fonts.small_bold.render(assigned_str, True, TEXT_GOLD), (box.x + 36, y))
+                draw_text_shadow(surface, self.fonts.small_bold, assigned_str, TEXT_GOLD, (box.x + pad_x, y))
                 y += 22
-            rst_btn = UIButton(pygame.Rect(box.x + 36, y, 185, 30), "toggle_custom_stats", "Reset / Use Defaults")
+            rst_btn = UIButton(pygame.Rect(box.x + pad_x, y, 195, 30), "toggle_custom_stats", "Reset / Use Defaults")
             self.buttons.append(rst_btn)
             draw_button(surface, rst_btn, self.fonts, mouse_pos)
             y += 40
 
-        draw_divider(surface, box.x + 36, y, box.width - 72)
+        draw_divider(surface, box.x + pad_x, y, inner_w, BORDER_GOLD)
         y += 12
-        surface.blit(self.fonts.body_bold.render("Load Saved Expedition:", True, TEXT_GOLD), (box.x + 36, y))
-        y += 26
-        saves = list_saves(save_dir=engine.save_dir)[:4]
+        draw_text_shadow(surface, self.fonts.small_bold, "LOAD SAVED EXPEDITION:", TEXT_GOLD, (box.x + pad_x, y))
+        y += 24
         if not saves:
-            surface.blit(self.fonts.small.render("No saved characters found yet.", True, TEXT_MUTED), (box.x + 36, y))
+            draw_text_shadow(surface, self.fonts.small, "No saved characters found yet.", TEXT_MUTED, (box.x + pad_x, y))
         else:
             for s in saves:
-                if y + 34 > box.bottom - 10:
+                if y + 34 > box.bottom - 12:
                     break
                 lbl = f"{s['name']}  •  Level {s['level']}  •  Depth {s['dungeon_level']}  •  {s['gold']} GP"
-                b = UIButton(pygame.Rect(box.x + 36, y, box.width - 72, 34), f"load_save:{s['path']}", lbl)
+                b = UIButton(pygame.Rect(box.x + pad_x, y, inner_w, 34), f"load_save:{s['path']}", lbl, accent=BORDER_GOLD)
                 self.buttons.append(b)
                 draw_button(surface, b, self.fonts, mouse_pos)
                 y += 38
@@ -399,14 +437,14 @@ class ModalRenderer:
             sh = max(viewport.height, int(bg_art.get_height() * scale))
             scaled = pygame.transform.smoothscale(bg_art, (sw, sh))
             surface.blit(scaled, (viewport.centerx - sw // 2, viewport.centery - sh // 2))
-            # Soft dark veil over the misty center while leaving the outer gnarled trees richly visible
+            # Light atmospheric veil so medieval Fieldenberg lanterns, gables & gnarled trees glow richly through!
             veil = pygame.Surface(viewport.size, pygame.SRCALPHA)
-            veil.fill((8, 7, 12, 95))
+            veil.fill((8, 7, 12, 48))
             surface.blit(veil, viewport.topleft)
         surface.set_clip(prev_clip)
 
-        # Ornate gothic medieval stone & wrought-iron plaque centered over the medieval town scene
-        pad_x = max(68, min(116, viewport.width // 8))
+        # Translucent smoked-obsidian & wrought-iron plaque centered over the medieval town scene
+        pad_x = max(72, min(124, viewport.width // 8))
         panel_w = max(420, viewport.width - pad_x * 2)
         panel_h = min(max(468, viewport.height - 52), 532)
         panel = pygame.Rect(
@@ -415,23 +453,21 @@ class ModalRenderer:
             panel_w,
             panel_h,
         )
-        draw_ornate_medieval_frame(surface, panel, bg=(14, 12, 18), alpha=228, border_gold=BORDER_GOLD)
+        draw_ornate_medieval_frame(surface, panel, bg=(13, 11, 17), alpha=168, border_gold=BORDER_GOLD)
 
-        # Header banner band with flanking heraldic filigree diamonds
-        t_w = self.fonts.title.size("Town of Fieldenberg")[0]
-        title_x = panel.centerx - t_w // 2
-        title_y = panel.y + 20
-        draw_text_shadow(surface, self.fonts.title, "Town of Fieldenberg", TEXT_GOLD, (title_x, title_y))
-        orn_y = title_y + self.fonts.title.get_height() // 2
-        for side_x in (title_x - 18, title_x + t_w + 18):
-            if panel.x + 28 < side_x < panel.right - 28:
-                dia = [(side_x, orn_y - 5), (side_x + 5, orn_y), (side_x, orn_y + 5), (side_x - 5, orn_y)]
-                pygame.draw.polygon(surface, (118, 24, 34), dia)
-                pygame.draw.polygon(surface, BORDER_GOLD, dia, 1)
-        sub = self.fonts.body.render("Shadowed hamlet beneath the Black Mountain.", True, TEXT_SOFT)
-        surface.blit(sub, (panel.centerx - sub.get_width() // 2, panel.y + 62))
-        draw_divider(surface, panel.x + 36, panel.y + 90, panel.width - 72, BORDER_GOLD)
-        pygame.draw.line(surface, (62, 52, 38), (panel.x + 56, panel.y + 94), (panel.right - 56, panel.y + 94), 1)
+        y = draw_ornate_banner_title(
+            surface,
+            panel.centerx,
+            panel.y + 18,
+            "Town of Fieldenberg",
+            self.fonts.title,
+            subtitle="Shadowed hamlet beneath the Black Mountain.",
+            subtitle_font=self.fonts.body,
+            max_width=panel.width - 44,
+            title_color=TEXT_GOLD,
+            accent_color=BORDER_GOLD,
+        )
+        y += 6
 
         p = engine.player
         if p and p.town_portal_exists:
@@ -487,7 +523,7 @@ class ModalRenderer:
         box_w = min(716, viewport.width - 56)
         box_h = min(520, viewport.height - 54)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
-        draw_ornate_medieval_frame(surface, box, bg=(18, 15, 26), alpha=244, border_gold=QUANTUM_BRIGHT, rim=22)
+        draw_ornate_medieval_frame(surface, box, bg=(16, 13, 24), alpha=202, border_gold=QUANTUM_BRIGHT, rim=22)
 
         hdr = f"QUANTUM WYRDNESS GRIMOIRE   •   QLv {p.quantum_level}   •   QU {p.quantum_units}/{p.maximum_quantum_units}"
         draw_text_shadow(surface, self.fonts.heading, hdr, QUANTUM_BRIGHT, (box.x + 20, box.y + 16))
@@ -696,7 +732,7 @@ class ModalRenderer:
                 surface,
                 box,
                 bg=panel_bg,
-                alpha=232,
+                alpha=206,
                 border_gold=border,
                 rim=frame_rim,
                 show_crest=False,
@@ -706,7 +742,7 @@ class ModalRenderer:
                 surface,
                 box,
                 bg=(13, 10, 16),
-                alpha=204,
+                alpha=178,
                 border_gold=border,
                 rim=frame_rim,
                 show_crest=True,
@@ -717,7 +753,7 @@ class ModalRenderer:
                 surface,
                 box,
                 bg=panel_bg,
-                alpha=242,
+                alpha=202,
                 border_gold=border,
                 rim=frame_rim,
                 show_crest=True,
@@ -924,15 +960,22 @@ class ModalRenderer:
         draw_ornate_medieval_frame(
             surface,
             box,
-            bg=(14, 11, 18) if tavern_bg is not None else (16, 14, 20),
-            alpha=216 if tavern_bg is not None else 244,
+            bg=(14, 11, 18) if tavern_bg is not None else (15, 13, 19),
+            alpha=186 if tavern_bg is not None else 214,
             border_gold=BORDER_GOLD,
             rim=28,
         )
 
-        t_w = self.fonts.title.size(cutscene.title)[0]
-        draw_text_shadow(surface, self.fonts.title, cutscene.title, TEXT_GOLD, (box.centerx - t_w // 2, box.y + 18))
-        draw_divider(surface, box.x + 36, box.y + 62, box.width - 72, BORDER_GOLD)
+        draw_ornate_banner_title(
+            surface,
+            box.centerx,
+            box.y + 18,
+            cutscene.title,
+            self.fonts.title,
+            max_width=box.width - 72,
+            title_color=TEXT_GOLD,
+            accent_color=BORDER_GOLD,
+        )
 
         content_top = box.y + 78
         content_h = box.height - 156
@@ -1069,26 +1112,32 @@ class ModalRenderer:
         pct_surf = self.fonts.small_bold.render(pct_txt, True, pct_col)
         surface.blit(pct_surf, (track_rect.right - pct_surf.get_width(), track_rect.y - 22))
 
-        # Recessed dark iron trough
-        pygame.draw.rect(surface, PANEL_INNER, track_rect, border_radius=5)
+        # Recessed forged-iron trough with beveled brass lip
+        pygame.draw.rect(surface, (10, 9, 13), track_rect, border_radius=3)
         fill_w = max(0, int(round(track_rect.width * max(0.0, min(1.0, value)))))
         if fill_w > 0:
             active_fill = (68, 60, 70) if muted else fill_color
             pygame.draw.rect(
                 surface,
                 active_fill,
-                pygame.Rect(track_rect.x, track_rect.y, fill_w, track_rect.height),
-                border_radius=5,
+                pygame.Rect(track_rect.x + 1, track_rect.y + 1, max(1, fill_w - 2), track_rect.height - 2),
+                border_radius=2,
             )
+            sheen = (min(255, active_fill[0] + 40), min(255, active_fill[1] + 32), min(255, active_fill[2] + 32))
+            pygame.draw.line(surface, sheen, (track_rect.x + 2, track_rect.y + 2), (track_rect.x + max(2, fill_w - 3), track_rect.y + 2), 1)
         hovered = track_rect.inflate(10, 14).collidepoint(mouse_pos)
-        pygame.draw.rect(surface, BORDER_GOLD if hovered else BORDER_IRON, track_rect, 1, border_radius=5)
+        pygame.draw.rect(surface, BORDER_GOLD if hovered else (112, 96, 74), track_rect, 1, border_radius=3)
 
-        # Tactile beveled brass slider knob
+        # Forged diamond-faceted brass slider crest
         knob_x = track_rect.x + fill_w
         knob_y = track_rect.centery
-        pygame.draw.circle(surface, BORDER_SHADOW, (knob_x + 1, knob_y + 1), 9)
-        pygame.draw.circle(surface, TEXT_GOLD if (hovered and not muted) else BRASS_RIVET, (knob_x, knob_y), 8)
-        pygame.draw.circle(surface, PANEL_DARK, (knob_x, knob_y), 3)
+        sh_pts = [(knob_x + 1, knob_y - 9), (knob_x + 9, knob_y + 1), (knob_x + 1, knob_y + 10), (knob_x - 7, knob_y + 1)]
+        outer_pts = [(knob_x, knob_y - 9), (knob_x + 8, knob_y), (knob_x, knob_y + 9), (knob_x - 8, knob_y)]
+        inner_pts = [(knob_x, knob_y - 4), (knob_x + 4, knob_y), (knob_x, knob_y + 4), (knob_x - 4, knob_y)]
+        pygame.draw.polygon(surface, BORDER_SHADOW, sh_pts)
+        pygame.draw.polygon(surface, TEXT_GOLD if (hovered and not muted) else BRASS_RIVET, outer_pts)
+        pygame.draw.polygon(surface, (245, 218, 148) if hovered else BORDER_GOLD, outer_pts, 1)
+        pygame.draw.polygon(surface, (116, 26, 36) if not muted else PANEL_DARK, inner_pts)
 
     def draw_system_menu(
         self,
@@ -1106,7 +1155,7 @@ class ModalRenderer:
         self.buttons.clear()
 
         dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
-        dim.fill((0, 0, 0, 175))
+        dim.fill((0, 0, 0, 128))
         surface.blit(dim, viewport.topleft)
 
         # Saving is safe anytime the hero is alive and outside an active combat / death-save prompt
@@ -1122,23 +1171,28 @@ class ModalRenderer:
             and not in_death_save
         )
 
-        box_w = min(464, viewport.width - 56)
-        box_h = min(524, viewport.height - 54)
+        box_w = min(468, viewport.width - 56)
+        box_h = min(528, viewport.height - 54)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
-        draw_ornate_medieval_frame(surface, box, bg=PANEL_DARK, alpha=244, border_gold=BORDER_GOLD, rim=22)
-
-        hdr = "EXPEDITION MENU"
-        hdr_w = self.fonts.heading.size(hdr)[0]
-        draw_text_shadow(surface, self.fonts.heading, hdr, TEXT_GOLD, (box.centerx - hdr_w // 2, box.y + 20))
+        draw_ornate_medieval_frame(surface, box, bg=(14, 12, 18), alpha=204, border_gold=BORDER_GOLD, rim=22)
 
         sub_txt = (
             "Save before leaving so your descent is preserved."
             if can_save
             else "Saving is unavailable during combat or death saves."
         )
-        sub_surf = self.fonts.small.render(sub_txt, True, TEXT_SOFT if can_save else BLOOD_BRIGHT)
-        surface.blit(sub_surf, (box.centerx - sub_surf.get_width() // 2, box.y + 48))
-        draw_divider(surface, box.x + 24, box.y + 72, box.width - 48, BORDER_GOLD)
+        draw_ornate_banner_title(
+            surface,
+            box.centerx,
+            box.y + 16,
+            "EXPEDITION MENU",
+            self.fonts.heading,
+            subtitle=sub_txt,
+            subtitle_font=self.fonts.small,
+            max_width=box.width - 36,
+            title_color=TEXT_GOLD,
+            accent_color=BORDER_GOLD,
+        )
 
         # Separate Music Volume & Sound FX Volume Sliders (click or drag smoothly!)
         slider_w = box.width - 56
@@ -1228,7 +1282,7 @@ class ModalRenderer:
         box_w = min(680, viewport.width - 36)
         box_h = min(560, viewport.height - 36)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
-        draw_ornate_medieval_frame(surface, box, bg=PANEL_DARK, alpha=248, border_gold=QUANTUM_BRIGHT, rim=22)
+        draw_ornate_medieval_frame(surface, box, bg=(14, 12, 19), alpha=208, border_gold=QUANTUM_BRIGHT, rim=22)
 
         hdr = "PLAYTEST  SANDBOX"
         hw = self.fonts.heading.size(hdr)[0]
@@ -1377,13 +1431,13 @@ class ModalRenderer:
 
         # Deep obsidian veil behind the open tome
         veil = pygame.Surface((w, h), pygame.SRCALPHA)
-        veil.fill((6, 5, 9, 224))
+        veil.fill((6, 5, 9, 172))
         surface.blit(veil, (0, 0))
 
         fw = min(1224, w - 16)
         fh = min(734, h - 14)
         folio = pygame.Rect((w - fw) // 2, (h - fh) // 2, fw, fh)
-        draw_ornate_medieval_frame(surface, folio, bg=(16, 14, 20), alpha=246, border_gold=BORDER_GOLD)
+        draw_ornate_medieval_frame(surface, folio, bg=(15, 13, 19), alpha=216, border_gold=BORDER_GOLD)
 
         all_entries = self.get_bestiary_entries(engine)
         slain_counts = engine.player.slain_counts if engine.player is not None else {}

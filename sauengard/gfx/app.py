@@ -801,8 +801,8 @@ class SauengardApp:
         draw_ornate_medieval_frame(
             self.screen,
             box,
-            bg=(18, 15, 22),
-            alpha=246,
+            bg=(16, 13, 20),
+            alpha=210,
             border_gold=BORDER_GOLD if is_vic else BLOOD_BRIGHT,
             rim=28,
         )

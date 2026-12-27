@@ -1620,7 +1620,7 @@ class SauengardApp:
             self.modals.select_bestiary_monster(action_id.split(":", 1)[1])
         elif action_id == "bestiary_play_cry":
             entry = self.modals.selected_bestiary_entry(self.engine)
-            if entry is not None:
+            if entry is not None and self.modals.is_bestiary_discovered(self.engine, entry.id):
                 self.audio.play_sfx(entry.encounter_sfx)
         elif action_id == "open_sandbox":
             if self.engine.player is not None and self.engine.player.is_playtest:

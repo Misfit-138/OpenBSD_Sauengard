@@ -307,8 +307,9 @@ def filter_bestiary(
     entries: Sequence[BestiaryEntry],
     filter_id: str,
     slain_counts: Mapping[str, int] | None = None,
+    discovered_ids: set[str] | frozenset[str] | None = None,
 ) -> list[BestiaryEntry]:
-    """Filter ranked Bestiary entries by tier, boss status, or slain count."""
+    """Filter ranked Bestiary entries by tier, boss status, discovered status, or slain count."""
     if filter_id == "lv1_4":
         return [e for e in entries if 1 <= e.level <= 4]
     if filter_id == "lv5_9":
@@ -319,6 +320,9 @@ def filter_bestiary(
         return [e for e in entries if e.level >= 15]
     if filter_id == "bosses":
         return [e for e in entries if e.is_boss]
+    if filter_id == "discovered":
+        seen = discovered_ids or set()
+        return [e for e in entries if e.id in seen]
     if filter_id == "slain":
         counts = slain_counts or {}
         return [e for e in entries if int(counts.get(e.id, 0)) > 0]

@@ -1991,3 +1991,35 @@ def test_town_portal_animation_exiting_and_reentering_dungeon() -> None:
     # Pressing Space skips cleanly
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode=" "))
     assert app._town_portal_fx is None
+
+
+def test_bestiary_hides_undiscovered_beasts_until_encountered() -> None:
+    """All beasts stay shrouded ('???', locked cry, '?' stats) until encountered in the dungeon."""
+    app = SauengardApp(width=1280, height=760)
+    eng = GameEngine(data=app.data, rng=DiceRoller(seed=42))
+    eng.new_game("Kael", world_seed=42, skip_intro=True)
+    app.engine = eng
+    app.splash_active = False
+    assert eng.player is not None
+
+    # Fresh hero has discovered 0 beasts: Gnoll is hidden & cry button is disabled!
+    app.modals.open_bestiary(eng)
+    assert app.modals.is_bestiary_discovered(eng, "Gnoll") is False
+    app.render_frame()
+    cry_btn = next(b for b in app.modals.buttons if b.action_id == "bestiary_play_cry")
+    assert cry_btn.enabled is False
+
+    # Encountering a Goblin unlocks ONLY Goblin in the Bestiary (others remain hidden!)
+    eng.player.encountered_monsters.append("Goblin")
+    assert app.modals.is_bestiary_discovered(eng, "Goblin") is True
+    assert app.modals.is_bestiary_discovered(eng, "Gnoll") is False
+    app.modals.open_bestiary(eng)
+    # Smart auto-select jumps to first discovered beast (Goblin)
+    assert app.modals.selected_bestiary_entry(eng).id == "Goblin"
+    app.render_frame()
+    cry_btn2 = next(b for b in app.modals.buttons if b.action_id == "bestiary_play_cry")
+    assert cry_btn2.enabled is True
+    # Seen filter returns strictly the discovered beast(s)
+    app.modals.set_bestiary_filter("discovered", eng)
+    assert [e.id for e in app.modals.get_filtered_bestiary(eng)] == ["Goblin"]
+

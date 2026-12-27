@@ -1239,29 +1239,68 @@ class TownRenderer:
                 reacting = self._critter_react_timers.get(cr.id, 0.0) > 0.0
                 tw = int(round(ts * (1.16 if cr.kind == "hound" else 0.84) * cr.scale))
                 th = int(round(ts * (0.76 if cr.kind == "hound" else 0.84) * cr.scale))
+                sprite_key = cr.sprite
                 flip_cr = cr.facing_left
                 anim_dx = 0
                 anim_dy = 0
+                raven_flying = False
+                ox, oy = cr.offset_px
                 if cr.kind == "raven":
                     if self._bell_ring_timer > 0.0 and reacting:
-                        # Startled wheeling flight off the perch as the bronze bell tone rolls across Fieldenberg!
+                        # Startled wheeling flight off the perch with real 4-step wingbeats (up -> mid -> down -> mid)!
+                        raven_flying = True
                         u = max(0.0, min(1.0, 1.0 - (self._bell_ring_timer / 2.6)))
                         arc = math.sin(u * math.pi)
-                        flap = math.sin(u * math.pi * 14.0) * 5.0 * arc
-                        anim_dy = -int(round(arc * 54.0 + flap))
-                        anim_dx = int(round(math.sin(u * math.pi * 2.0) * 28.0 * (1.0 if cr.x % 2 == 1 else -1.0)))
-                        if 0.25 < u < 0.75:
-                            flip_cr = not flip_cr
-                    else:
-                        # Occasional tiny alert hop or proximity flutter for perched ravens
-                        hop_wave = max(0.0, math.sin(self._time * (10.0 if reacting else 2.2) + cr.x))
-                        anim_dy = -int(round((hop_wave ** 6) * (6.0 if reacting else 3.0)))
-                spr = self.assets.get_town_sprite(cr.sprite, tw, th, flip_x=flip_cr)
-                ox, oy = cr.offset_px
+                        # Natural figure-8 / banking circle above the perch
+                        dir_sign = 1.0 if (cr.x % 2 == 1) else -1.0
+                        bank_vel = math.cos(u * math.pi * 2.0) * dir_sign
+                        anim_dx = int(round(math.sin(u * math.pi * 2.0) * 34.0 * dir_sign))
+                        # Fast wingbeats during takeoff/climb, easing into a glide as it circles back to alight
+                        wing_cycle = ("critter_raven_fly_up", "critter_raven_fly_mid", "critter_raven_fly_down", "critter_raven_fly_mid")
+                        if u > 0.78:
+                            # Final glide down to land smoothly on the perch
+                            sprite_key = "critter_raven_fly_mid"
+                            flap_lift = 0.0
+                        else:
+                            flap_step = int(self._time * 11.5 + cr.x) % 4
+                            sprite_key = wing_cycle[flap_step]
+                            flap_lift = (3.5 if flap_step == 2 else (-2.0 if flap_step == 0 else 0.5)) * arc
+                        anim_dy = -int(round(arc * 56.0 + flap_lift))
+                        # Native raven sprite faces LEFT -> flip_x=True when banking RIGHT (bank_vel > 0)
+                        flip_cr = (bank_vel > 0.0)
+                    elif reacting:
+                        # Quick startled wing-flap flutter in place when hero brushes right past its perch
+                        raven_flying = True
+                        flap_step = int(self._time * 10.5 + cr.x) % 4
+                        wing_cycle = ("critter_raven_fly_up", "critter_raven_fly_mid", "critter_raven_fly_down", "critter_raven_fly_mid")
+                        sprite_key = wing_cycle[flap_step]
+                        hop_wave = abs(math.sin(self._time * 5.2 + cr.x))
+                        anim_dy = -int(round(4.0 + hop_wave * 10.0))
+                    # Flying wingspan is wider & taller than folded perched silhouette, centered on the bird's body
+                    if raven_flying:
+                        tw = int(round(ts * 1.48 * cr.scale))
+                        th = int(round(ts * 1.36 * cr.scale))
+                spr = self.assets.get_town_sprite(sprite_key, tw, th, flip_x=flip_cr)
                 if spr is not None:
                     # Hounds rest flat on their woven mat — zero vertical float or flying-carpet drop shadow!
-                    dx = csx + (ts - spr.get_width()) // 2 + ox + anim_dx
-                    dy = csy + ts - spr.get_height() + oy + anim_dy
+                    if raven_flying:
+                        # Anchor flying sprite center cleanly onto the perched raven's body pivot so wings open in place
+                        base_cx = csx + ts // 2 + ox
+                        base_cy = csy + ts + oy - int(round(ts * 0.42 * cr.scale))
+                        dx = base_cx - spr.get_width() // 2 + anim_dx
+                        dy = base_cy - spr.get_height() // 2 + anim_dy
+                        # Subtle drifting ground shadow beneath the airborne raven
+                        lift_norm = min(1.0, abs(anim_dy) / 56.0)
+                        sh_w = max(12, int(round(26 * (1.0 - 0.35 * lift_norm))))
+                        sh_h = max(5, int(round(10 * (1.0 - 0.35 * lift_norm))))
+                        sh_a = int(round(92 * (1.0 - 0.55 * lift_norm)))
+                        if sh_a > 8:
+                            rsh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+                            pygame.draw.ellipse(rsh, (6, 6, 10, sh_a), (0, 0, sh_w, sh_h))
+                            surface.blit(rsh, (base_cx + anim_dx - sh_w // 2, csy + ts - sh_h // 2))
+                    else:
+                        dx = csx + (ts - spr.get_width()) // 2 + ox + anim_dx
+                        dy = csy + ts - spr.get_height() + oy + anim_dy
                     surface.blit(spr, (dx, dy))
                     if cr.kind == "hound" and reacting:
                         # Subtle warm pet-affection shimmer above Barnaby while his mat stays firmly grounded

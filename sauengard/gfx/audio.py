@@ -126,6 +126,8 @@ class AudioManager:
                 self.play_sfx(event.track_id, volume_scale=0.42)
             elif event.track_id.startswith("footstep_"):
                 self.play_sfx(event.track_id, volume_scale=0.36)
+            elif event.track_id == "hound_happy":
+                self.play_sfx(event.track_id, volume_scale=0.68)
             else:
                 self.play_sfx(event.track_id)
         elif event.channel == "voice":

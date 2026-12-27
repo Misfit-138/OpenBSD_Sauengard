@@ -1888,3 +1888,62 @@ def test_pit_overhaul_archetypes_brutal_falls_rope_climb_ironwork_and_tinbar_cra
     assert app2.modals.cutscene_crawl_active is True
     app2._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
     assert app2.engine.mode == GameMode.TOWN
+
+
+def test_dungeon_interactive_separation_bottom_dock_camera_lift_and_reveal_beat() -> None:
+    """Dungeon interactives keep upper viewport clear, step hero beside prop, lift camera, & hold a crisp arrival beat."""
+    app = SauengardApp(width=1280, height=760)
+    eng = GameEngine(data=app.data, rng=DiceRoller(seed=42))
+    eng.new_game("Kael", world_seed=42, skip_intro=True)
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    app.engine = eng
+    app.splash_active = False
+    assert eng.player is not None and eng.floor is not None
+    p = eng.player
+    fl = eng.floor
+    fl.guardians.clear()
+    p.steps_since_wandering_check = -50
+
+    # Place Fallen Adventurer's Remains one walkable step away from player
+    adj: tuple[int, int] | None = None
+    adj_dir = "e"
+    for dname, dx, dy in (("e", 1, 0), ("w", -1, 0), ("s", 0, 1), ("n", 0, -1)):
+        if fl.is_walkable(p.x + dx, p.y + dy):
+            adj = (p.x + dx, p.y + dy)
+            adj_dir = dname
+            break
+    assert adj is not None
+    fl.landmarks["fallen_adventurer"] = adj
+    app.renderer.snap_to_player(eng)
+
+    # 1. Step onto the prop -> hero starts gliding & arrival reveal beat holds back drawer briefly!
+    res = eng.move(adj_dir)
+    app._consume_result(res)
+    assert eng.mode == GameMode.PROMPT and eng.current_prompt is not None
+    assert eng.current_prompt.kind == "fallen_adventurer"
+    assert app._defer_prompt_timer >= 0.40, "Walking onto an interactive prop must give a brief reveal beat!"
+
+    # 2. Clicking the viewport during the reveal beat opens the drawer immediately!
+    app.render_frame()
+    app._handle_left_click(app.viewport.center)
+    assert app._defer_prompt_timer == 0.0
+
+    # 3. Render & update -> bottom-docked drawer (2-col buttons), hero steps beside prop, camera lifts above dock!
+    for _ in range(18):
+        app.render_frame()
+        app.update(0.05)
+    app.render_frame()
+
+    assert app.modals.last_bottom_dock_h > 0, "Dungeon interactive prompt must dock at the bottom!"
+    assert app.renderer._camera_dock_offset_px > 40.0, "Camera must lift hero & prop above the bottom drawer!"
+    assert abs(app.renderer._hero_prop_shift_px[0]) >= 15.0, "Hero must visually step beside the prop, not cover it!"
+
+    # All 4 buttons render in a compact 2x2 grid strictly in the lower half of the viewport
+    assert len(app.modals.buttons) == 4
+    distinct_xs = {b.rect.x for b in app.modals.buttons}
+    distinct_ys = {b.rect.y for b in app.modals.buttons}
+    assert len(distinct_xs) == 2 and len(distinct_ys) == 2, "4 dungeon interactive options should form a compact 2x2 grid!"
+    for b in app.modals.buttons:
+        assert b.rect.top > app.viewport.centery, "Bottom-docked buttons must stay cleanly below viewport center!"
+

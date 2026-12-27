@@ -358,6 +358,35 @@ class SauengardApp:
         ):
             self._dying_monster_ghost = None
             self._defer_prompt_timer = 0.0
+            # When the hero just walked/glided onto a dungeon interactive prop (e.g. clicking a misty shadow
+            # that turns out to be Fallen Adventurer's Remains), give a crisp 0.46s arrival beat so the hero
+            # finishes stepping beside the prop and the player clearly sees the artwork before the drawer opens!
+            if (
+                res.mode == GameMode.PROMPT
+                and self.engine.current_prompt is not None
+                and self.engine.player is not None
+                and not self.engine.player.in_town
+                and self.renderer.is_gliding(self.engine)
+                and self.engine.current_prompt.kind in {
+                    "fallen_adventurer",
+                    "iron_safe",
+                    "quantum_cube",
+                    "grey_misty_cube",
+                    "scrying_obelisk",
+                    "wishing_well",
+                    "black_mirror",
+                    "runic_forge",
+                    "altar",
+                    "throne",
+                    "fountain",
+                    "treasure_chest",
+                    "quantum_chest",
+                    "pit",
+                    "elevator",
+                    "teleporter_waypoint",
+                }
+            ):
+                self._defer_prompt_timer = 0.46
 
         if self.engine.pending_teleporter_fx is not None:
             tp_fx = dict(self.engine.pending_teleporter_fx)
@@ -689,9 +718,20 @@ class SauengardApp:
                 combat_anim=self.combat_anim,
                 dying_monster=self._dying_monster_ghost,
             )
-            self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
+            prompt_overlay_visible = (
+                self.engine.mode == GameMode.PROMPT
+                and self.engine.current_prompt is not None
+                and self._defer_prompt_timer <= 0.0
+                and not self.modals.bestiary_open
+                and not self.modals.sandbox_open
+                and not self.modals.system_menu_open
+                and not self.modals.grimoire_open
+            )
+            if not prompt_overlay_visible:
+                self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
 
         # Gameplay overlays anchor cleanly inside self.viewport so the Hero Sheet & Chronicle Log stay visible!
+        self.modals.last_bottom_dock_h = 0
         if self.modals.bestiary_open:
             self.modals.draw_bestiary(self.screen, self.engine, mouse_pos)
         elif self.modals.sandbox_open:
@@ -720,6 +760,7 @@ class SauengardApp:
         elif self._stairs_transition is not None:
             self._draw_stairs_transition(self.viewport)
 
+        self.renderer.set_dock_offset(self.modals.last_bottom_dock_h)
         pygame.display.flip()
 
     def _draw_teleporter_fx(self, viewport: pygame.Rect) -> None:
@@ -1151,6 +1192,18 @@ class SauengardApp:
                 else:
                     self.audio.set_sfx_volume(sval, persist=False)
                 return
+
+        # 0c. Clicking during a brief interactive prop arrival beat opens its choice drawer immediately!
+        if (
+            self.engine.mode == GameMode.PROMPT
+            and self.engine.current_prompt is not None
+            and self._defer_prompt_timer > 0.0
+            and self._dying_monster_ghost is None
+            and self._teleporter_fx is None
+            and self.viewport.collidepoint(pos)
+        ):
+            self._defer_prompt_timer = 0.0
+            return
 
         # 1. Check active modal/title/cutscene/town/system-menu buttons ONLY when a modal layer is actually visible
         if self._has_active_modal_buttons():

@@ -117,6 +117,7 @@ class ModalRenderer:
         self.cutscene_crawl_max_px: float = 0.0
         self.cutscene_crawl_speed: float = 34.0
         self.cutscene_crawl_line_h: int = 27
+        self.last_bottom_dock_h: int = 0
 
     def update_cutscene_crawl(self, dt: float) -> None:
         """Advance smooth bottom-up crawl automatically during 'The Fall of Tinbar' intro."""
@@ -625,6 +626,60 @@ class ModalRenderer:
     # 4. Non-Obscuring Interactive Prompt Modal (Anchored inside Viewport!)
     # -----------------------------------------------------------------------
 
+    _DUNGEON_BOTTOM_DOCK_KINDS: frozenset[str] = frozenset(
+        {
+            "encounter_intro",
+            "combat_beat",
+            "theft_spotted",
+            "theft_vanished",
+            "treasure_chest",
+            "quantum_chest",
+            "altar",
+            "throne",
+            "fountain",
+            "quantum_cube",
+            "grey_misty_cube",
+            "iron_safe",
+            "fallen_adventurer",
+            "scrying_obelisk",
+            "wishing_well",
+            "black_mirror",
+            "runic_forge",
+            "pit",
+            "pit_rope",
+            "elevator",
+            "teleporter_waypoint",
+            "town_staircase",
+            "ascend_staircase",
+            "outcome",
+            "chest_outcome",
+            "cube_outcome",
+            "equip_item",
+        }
+    )
+
+    _PROMPT_PROP_ART: dict[str, str] = {
+        "fallen_adventurer": "fallen_adventurer",
+        "iron_safe": "iron_safe",
+        "quantum_cube": "quantum_cube",
+        "grey_misty_cube": "grey_misty_cube",
+        "scrying_obelisk": "scrying_obelisk",
+        "wishing_well": "wishing_well",
+        "black_mirror": "black_mirror",
+        "runic_forge": "runic_forge",
+        "altar": "altar",
+        "throne": "throne",
+        "fountain": "fountain",
+        "treasure_chest": "chest",
+        "quantum_chest": "quantum_chest",
+        "pit": "pit",
+        "pit_rope": "pit",
+        "elevator": "elevator",
+        "teleporter_waypoint": "teleporter",
+        "town_staircase": "town_staircase",
+        "ascend_staircase": "stairs_up",
+    }
+
     def draw_prompt(
         self,
         surface: pygame.Surface,
@@ -632,13 +687,12 @@ class ModalRenderer:
         prompt: PendingPrompt,
         mouse_pos: tuple[int, int],
     ) -> None:
-        """Render interactive prompts cleanly inside `viewport` (never obscuring the Chronicle Log!)."""
+        """Render interactive prompts cleanly inside `viewport` (never obscuring Hero/Props or Chronicle Log!)."""
         self.buttons.clear()
 
         ctx = prompt.context or {}
-        is_bottom_dock = (ctx.get("dock") == "bottom")
         backdrop_id = ctx.get("backdrop")
-        if not backdrop_id and not is_bottom_dock:
+        if not backdrop_id and ctx.get("dock") != "bottom":
             if prompt.kind.startswith("tavern"):
                 backdrop_id = "tavern"
             elif prompt.kind.startswith("blacksmith"):
@@ -648,6 +702,16 @@ class ModalRenderer:
 
         scene_bg = self.assets.get_backdrop(str(backdrop_id), viewport.width, viewport.height) if backdrop_id else None
         has_scene_bg = scene_bg is not None
+        is_teleporter_event = bool(ctx.get("teleporter_event"))
+        is_bottom_dock = (
+            (ctx.get("dock") == "bottom")
+            or (
+                prompt.kind in self._DUNGEON_BOTTOM_DOCK_KINDS
+                and not has_scene_bg
+                and not is_teleporter_event
+            )
+        )
+
         if scene_bg is not None:
             # Show the full-bleed medieval Tavern / Blacksmith / Chemist interior right in the main pane!
             surface.blit(scene_bg, viewport.topleft)
@@ -655,8 +719,8 @@ class ModalRenderer:
             scrim.fill((8, 6, 11, 24))
             surface.blit(scrim, viewport.topleft)
         elif not is_bottom_dock:
-            # Dim ONLY the dungeon viewport — Hero Sheet & Chronicle Log stay crystal clear!
-            # (Bottom-docked prompts intentionally skip dimming so Hero + Monster tokens stay 100% bright & uncovered!)
+            # Dim ONLY centered full-screen prompts (Death Save / Teleporter Warp / Equipment Pack) —
+            # Bottom-docked dungeon prompts NEVER dim the dungeon so Hero + Prop + Monster stay 100% bright!
             dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
             dim.fill((0, 0, 0, 155))
             surface.blit(dim, viewport.topleft)
@@ -686,10 +750,11 @@ class ModalRenderer:
             footer_opt = None
 
         n_opts = len(prompt.options)
+        use_two_col = is_bottom_dock and (not is_scrollable) and (2 <= n_opts <= 4)
         if is_scrollable:
             btn_h, gap = 31, 4
         elif is_bottom_dock:
-            btn_h, gap = 34, 5
+            btn_h, gap = 34, 6
         elif n_opts >= 9:
             btn_h, gap = 28, 4
         elif n_opts >= 7:
@@ -699,19 +764,32 @@ class ModalRenderer:
         else:
             btn_h, gap = 39, 7
 
-        body_line_h = 21 if is_bottom_dock else 23
+        body_line_h = 20 if is_bottom_dock else 23
         if is_scrollable:
             vis_rows_target = min(max(1, len(scroll_opts)), 7)
             options_block = vis_rows_target * (btn_h + gap) + 28 + 38
+        elif use_two_col:
+            n_rows = (n_opts + 1) // 2
+            options_block = n_rows * (btn_h + gap) - gap
         else:
             options_block = max(1, n_opts) * (btn_h + gap) - gap
 
-        max_box_h = min(300, viewport.height // 2 - 18) if is_bottom_dock else (viewport.height - (frame_rim * 2 + 16))
-        # Compute how much vertical space remains for the portrait + prose above the option buttons
-        max_header_h = max(72 if is_bottom_dock else 124, max_box_h - 102 - options_block)
+        max_box_h = min(268, int(viewport.height * 0.44)) if is_bottom_dock else (viewport.height - (frame_rim * 2 + 16))
+        # Compute how much vertical space remains for the portrait/prop emblem + prose above the option buttons
+        max_header_h = max(68 if is_bottom_dock else 124, max_box_h - 94 - options_block)
 
         if is_bottom_dock:
-            art = None
+            prop_key = self._PROMPT_PROP_ART.get(prompt.kind)
+            if prop_key:
+                raw_prop = self.assets.get_prop(prop_key)
+                emb_sz = max(56, min(74, max_header_h))
+                emblem = pygame.Surface((emb_sz, emb_sz), pygame.SRCALPHA)
+                emblem.fill((18, 15, 22, 230))
+                scaled_p = pygame.transform.smoothscale(raw_prop, (emb_sz - 6, emb_sz - 6))
+                emblem.blit(scaled_p, (3, 3))
+                art = emblem
+            else:
+                art = None
         elif has_scene_bg:
             target_port_h = min(265 if n_opts <= 5 else 218, max_header_h)
             target_port_w = max(108, int(target_port_h * 0.75))
@@ -728,17 +806,17 @@ class ModalRenderer:
 
         body_font = self.fonts.body
         if is_bottom_dock:
-            # Dynamically fit verbose first-encounter descriptions (e.g., Thief Ambush) without ever cutting off text!
-            avail_text_h = max(body_line_h * 2, max_box_h - 58 - options_block - 24)
+            # Dynamically fit dungeon descriptions cleanly inside the compact bottom dock without covering the upper dungeon!
+            avail_text_h = max(body_line_h * 2, max_box_h - 62 - options_block - 22)
             wrapped_regular = wrap_text(prompt.body, self.fonts.body, text_w)
             if len(wrapped_regular) * body_line_h > avail_text_h:
                 body_font = self.fonts.small
                 body_line_h = 17
                 wrapped_small = wrap_text(prompt.body, body_font, text_w)
                 if len(wrapped_small) * body_line_h > avail_text_h:
-                    # Expand bottom dock slightly (still leaving top half clear for hero & monster!)
-                    max_box_h = min(viewport.height - 140, max(max_box_h, 58 + options_block + 26 + len(wrapped_small) * body_line_h))
-                    avail_text_h = max(body_line_h * 2, max_box_h - 58 - options_block - 24)
+                    # Expand bottom dock modestly while strictly preserving top 52%+ clear for Hero & Prop!
+                    max_box_h = min(int(viewport.height * 0.48), max(max_box_h, 62 + options_block + 24 + len(wrapped_small) * body_line_h))
+                    avail_text_h = max(body_line_h * 2, max_box_h - 62 - options_block - 22)
                 max_body = max(3, avail_text_h // body_line_h)
                 body_lines = wrapped_small[:max_body]
             else:
@@ -752,23 +830,24 @@ class ModalRenderer:
             body_lines = wrap_text(prompt.body, body_font, text_w)[:max_body]
 
         header_block = max(
-            (art.get_height() + 8) if art is not None else 0,
-            len(body_lines) * body_line_h + enc_extra_h + (112 if is_death else (10 if is_bottom_dock else 14)),
+            (art.get_height() + 6) if art is not None else 0,
+            len(body_lines) * body_line_h + enc_extra_h + (112 if is_death else (8 if is_bottom_dock else 14)),
         )
         min_box_h = 132 if is_bottom_dock else 240
-        box_h = min(max_box_h, max(min_box_h, (68 if is_bottom_dock else 76) + header_block + options_block + 18))
+        box_h = min(max_box_h, max(min_box_h, (66 if is_bottom_dock else 76) + header_block + options_block + 16))
 
         if is_bottom_dock:
-            # Dock cleanly along the bottom edge of the viewport so the Hero & Monster tokens stay 100% unobstructed!
-            box_y = viewport.bottom - box_h - (frame_rim + 6)
+            # Dock cleanly along the bottom edge of the viewport so Hero, Allies, Prop & Monster stay 100% unobstructed!
+            box_y = viewport.bottom - box_h - (frame_rim + 4)
+            self.last_bottom_dock_h = box_h + frame_rim + 4
         else:
+            self.last_bottom_dock_h = 0
             # Anchor slightly lower on interior scenes so the upper rafters, hearth, or forge glow visibly above!
             box_y = viewport.centery - box_h // 2
             if has_scene_bg and (viewport.height - box_h) > (frame_rim * 2 + 40):
                 box_y = min(viewport.bottom - box_h - (frame_rim + 10), box_y + min(28, (viewport.height - box_h) // 5))
             box_y = max(viewport.top + frame_rim + 8, min(viewport.bottom - box_h - frame_rim - 8, box_y))
         box = pygame.Rect(viewport.centerx - box_w // 2, box_y, box_w, box_h)
-        is_teleporter_event = bool(ctx.get("teleporter_event"))
         is_cube_event = prompt.kind in (
             "quantum_cube",
             "cube_outcome",
@@ -987,6 +1066,48 @@ class ModalRenderer:
         self.prompt_list_max_scroll = 0
         if self.prompt_focus_idx >= len(prompt.options):
             self.prompt_focus_idx = max(-1, len(prompt.options) - 1)
+
+        if use_two_col:
+            # Sleek 2-column button grid keeps bottom-docked dungeon choices compact & unobtrusive!
+            n_rows = (n_opts + 1) // 2
+            avail_h = max(32, box.bottom - 14 - opt_y)
+            if n_rows * (btn_h + gap) - gap > avail_h:
+                btn_h = max(26, (avail_h - gap * (n_rows - 1)) // n_rows)
+            options_block_actual = n_rows * (btn_h + gap) - gap
+            opt_y = min(opt_y, box.bottom - options_block_actual - 14)
+            col_gap = 10
+            full_w = box.width - 44
+            col_w = (full_w - col_gap) // 2
+            for opt_idx, opt in enumerate(prompt.options):
+                row = opt_idx // 2
+                col = opt_idx % 2
+                # If an odd 3rd button is alone on the last row, span full width cleanly!
+                is_last_solo = (n_opts % 2 == 1) and (opt_idx == n_opts - 1)
+                bx_btn = box.x + 22 + (0 if is_last_solo else col * (col_w + col_gap))
+                bw_btn = full_w if is_last_solo else col_w
+                by_btn = opt_y + row * (btn_h + gap)
+                if is_pointer_menu:
+                    hk_label = ""
+                else:
+                    hk_label = "Enter" if opt.key.lower() == "enter" else opt.key.upper()
+                btn = UIButton(
+                    pygame.Rect(bx_btn, by_btn, bw_btn, btn_h),
+                    f"prompt:{opt.key}",
+                    opt.label,
+                    enabled=opt.enabled,
+                    hotkey=hk_label,
+                    accent=(BLOOD_BRIGHT if is_crimson else BORDER_GOLD) if opt.enabled else BORDER_IRON,
+                )
+                self.buttons.append(btn)
+                draw_button(
+                    surface,
+                    btn,
+                    self.fonts,
+                    mouse_pos,
+                    focused=(is_pointer_menu and self.prompt_focus_idx == opt_idx),
+                )
+            return
+
         # Ensure ALL non-scrollable options always fit cleanly inside box bottom without clipping!
         n_btn = max(1, n_opts)
         avail_h = max(32, box.bottom - 14 - opt_y)

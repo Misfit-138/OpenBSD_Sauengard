@@ -38,6 +38,9 @@ class DungeonRenderer:
         self.glide_speed: float = 3.6  # Constant-velocity tile glide (tiles/sec, zero ease-out lilt!)
         self.cam_x: float = 0.0
         self.cam_y: float = 0.0
+        self._camera_dock_offset_px: float = 0.0
+        self._target_dock_offset_px: float = 0.0
+        self._hero_prop_shift_px: list[float] = [0.0, 0.0]
         self._initialized: bool = False
         self._last_floor_key: str = ""
         self._time: float = 0.0
@@ -582,23 +585,88 @@ class DungeonRenderer:
         # Smoothly glide companions along single-file trail or into tactical combat lineup
         self._update_allies(engine, dt)
 
+        # Smoothly lift the dungeon camera when a bottom-docked choice drawer is open so Hero + Prop stay centered above it!
+        ease_cam = min(1.0, dt * 11.0)
+        self._camera_dock_offset_px += (self._target_dock_offset_px - self._camera_dock_offset_px) * ease_cam
+        if abs(self._target_dock_offset_px - self._camera_dock_offset_px) < 0.4:
+            self._camera_dock_offset_px = self._target_dock_offset_px
+
+        # Smoothly step the hero slightly beside an active floor prop (Fallen Adventurer, Altar, Cube, Chest)
+        # instead of standing squarely on top of its 3D artwork!
+        if self._standing_on_visible_prop(engine):
+            tgt_sx = 22.0 if self.facing_left else -22.0
+            tgt_sy = 10.0
+        else:
+            tgt_sx, tgt_sy = 0.0, 0.0
+        ease_prop = min(1.0, dt * 12.0)
+        self._hero_prop_shift_px[0] += (tgt_sx - self._hero_prop_shift_px[0]) * ease_prop
+        self._hero_prop_shift_px[1] += (tgt_sy - self._hero_prop_shift_px[1]) * ease_prop
+
         # Classic Diablo locked camera: hero stays dead-center while dungeon glides smoothly underneath!
         self.cam_x = self.visual_x * self.ts + self.ts * 0.5
         self.cam_y = self.visual_y * self.ts + self.ts * 0.5
         return leftover_dt
 
+    def set_dock_offset(self, dock_h: int) -> None:
+        """Set target upward camera lift (px) so Hero + Prop sit squarely centered above a bottom-docked drawer."""
+        self._target_dock_offset_px = max(0.0, float(dock_h) * 0.46)
+
+    def _standing_on_visible_prop(self, engine: GameEngine) -> bool:
+        """Return True if the hero stands on an unconsumed interactive prop whose artwork should stay clearly visible."""
+        if engine.player is None or engine.floor is None or engine.mode == GameMode.COMBAT:
+            return False
+        p = engine.player
+        floor = engine.floor
+        pos = (p.x, p.y)
+        hit = floor.landmark_at(pos[0], pos[1])
+        if not hit:
+            return False
+        discovered = set(p.discovered_interactives)
+        pit_pfx = "pit " if floor.is_pit else ""
+        prop_landmarks = {
+            "fallen_adventurer",
+            "iron_safe",
+            "quantum_cube",
+            "grey_misty_cube",
+            "scrying_obelisk",
+            "wishing_well",
+            "black_mirror",
+            "runic_forge",
+            "altar",
+            "throne",
+            "fountain",
+            "treasure_chest",
+            "quantum_treasure_chest",
+        }
+        for lkey in hit:
+            if lkey not in prop_landmarks:
+                continue
+            if lkey in ("throne", "fountain"):
+                return True
+            if lkey == "treasure_chest" and f"level {floor.level} {pit_pfx}treasure chest" not in discovered:
+                return True
+            if lkey == "quantum_treasure_chest" and f"level {floor.level} {pit_pfx}quantum treasure chest" not in discovered:
+                return True
+            if lkey == "altar" and f"level {floor.level} {pit_pfx}altar" not in discovered:
+                return True
+            if f"level {floor.level} {pit_pfx}{lkey.replace('_', ' ')}" not in discovered:
+                return True
+        return False
+
     def screen_to_tile(self, viewport: pygame.Rect, screen_pos: tuple[int, int]) -> tuple[int, int] | None:
         """Convert a mouse pixel position inside `viewport` into a dungeon tile (tx, ty)."""
         if not viewport.collidepoint(screen_pos):
             return None
+        dock_off = int(round(self._camera_dock_offset_px))
         world_x = (screen_pos[0] - viewport.centerx) + self.cam_x
-        world_y = (screen_pos[1] - viewport.centery) + self.cam_y
+        world_y = (screen_pos[1] - (viewport.centery - dock_off)) + self.cam_y
         return int(math.floor(world_x / self.ts)), int(math.floor(world_y / self.ts))
 
     def tile_to_screen(self, viewport: pygame.Rect, tx: float, ty: float) -> tuple[int, int]:
         """Convert world tile coordinates into top-left pixel coordinates inside `viewport`."""
+        dock_off = int(round(self._camera_dock_offset_px))
         sx = int(round(tx * self.ts - self.cam_x + viewport.centerx))
-        sy = int(round(ty * self.ts - self.cam_y + viewport.centery))
+        sy = int(round(ty * self.ts - self.cam_y + (viewport.centery - dock_off)))
         return sx, sy
 
     def _visible_identified_monsters(self, engine: GameEngine) -> list[tuple[int, int, Any]]:
@@ -1167,9 +1235,14 @@ class DungeonRenderer:
                 p_tok = self.assets.get_player_sprite(
                     p, direction=self.facing_dir, walk_frame=walk_f, combat_pose=c_pose
                 )
+                pshift_x = int(round(self._hero_prop_shift_px[0]))
+                pshift_y = int(round(self._hero_prop_shift_px[1]))
                 surface.blit(
                     p_tok,
-                    (psx + (ts - p_tok.get_width()) // 2 + bx + lunge_x, psy + ts - p_tok.get_height() + by + lunge_y),
+                    (
+                        psx + (ts - p_tok.get_width()) // 2 + bx + lunge_x + pshift_x,
+                        psy + ts - p_tok.get_height() + by + lunge_y + pshift_y,
+                    ),
                 )
             elif kind == "monster":
                 m = obj

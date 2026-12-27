@@ -122,7 +122,10 @@ class AudioManager:
         if event.channel == "music":
             self.play_music(event.track_id, loop=event.loop)
         elif event.channel == "sfx":
-            self.play_sfx(event.track_id)
+            if event.track_id.startswith("footstep_"):
+                self.play_sfx(event.track_id, volume_scale=0.42)
+            else:
+                self.play_sfx(event.track_id)
         elif event.channel == "voice":
             self.play_voice(event.track_id)
 

@@ -2670,7 +2670,7 @@ class GameEngine:
         if ch in (".", "s"):
             step_sfx = "footstep_cobble" if ((nx + ny) % 2 == 0) else "footstep_cobble_alt"
         else:
-            step_sfx = "footstep_grass"
+            step_sfx = "footstep_grass" if ((nx + ny) % 2 == 0) else "footstep_grass_alt"
 
         # Stepping straight into the live shimmering Town Portal in the square warps back to the dungeon
         if p.town_portal_exists and (nx, ny) == self.town.portal_tile:
@@ -2685,6 +2685,19 @@ class GameEngine:
                 return self.town_action(b.action)
 
         return self._finish([AudioEvent("sfx", step_sfx, loop=False)])
+
+    def _dungeon_footstep_sfx(self, floor: DungeonFloor, nx: int, ny: int) -> str:
+        """Select a light, surface-appropriate footstep SFX for the current dungeon biome or pit."""
+        biome_id, _ = self.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
+        if floor.is_pit or biome_id == "pit":
+            base = "footstep_slime"
+        elif biome_id == "deep_realms":
+            base = "footstep_cavern"
+        elif biome_id in ("granite_sanctums", "long_hallway"):
+            base = "footstep_granite"
+        else:
+            base = "footstep_stone"
+        return base if ((nx + ny) % 2 == 0) else f"{base}_alt"
 
     def step_to_tile(self, nx: int, ny: int) -> StepResult:
         """Attempt to step onto an adjacent cardinal or diagonal tile (nx, ny) with no corner-cutting."""
@@ -2763,6 +2776,7 @@ class GameEngine:
 
         p.x, p.y = nx, ny
         p.steps_since_wandering_check += 1
+        events.append(AudioEvent("sfx", self._dungeon_footstep_sfx(floor, nx, ny), loop=False))
         self._update_fov()
 
         # 1. Check OSR stocked room guardians (stepping adjacent with clear sightline inside their room)

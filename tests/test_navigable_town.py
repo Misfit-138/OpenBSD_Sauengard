@@ -246,7 +246,20 @@ def test_wave1_sensory_footsteps_door_foley_wildlife_barks_and_depth_mood(
     p.town_x, p.town_y = 5, 5
     res_grass = eng.step_to_town_tile(4, 5)
     sfx_grass = [e.track_id for e in res_grass.events if isinstance(e, AudioEvent) and e.channel == "sfx"]
-    assert "footstep_grass" in sfx_grass
+    assert any(s in ("footstep_grass", "footstep_grass_alt") for s in sfx_grass)
+
+    # Verify surface-aware dungeon & pit footstep selection (stone, cavern, granite, pit slime)
+    from sauengard.core import dungeon_gen
+    f_stone = dungeon_gen.build_floor(eng.data, 1, p.world_seed, in_pit=False)
+    f_cavern = dungeon_gen.build_floor(eng.data, 12, p.world_seed, in_pit=False)
+    f_granite = dungeon_gen.build_floor(eng.data, 17, p.world_seed, in_pit=False)
+    f_slime = dungeon_gen.build_floor(eng.data, 2, p.world_seed, in_pit=True)
+    assert eng._dungeon_footstep_sfx(f_stone, 2, 2) == "footstep_stone"
+    assert eng._dungeon_footstep_sfx(f_stone, 2, 3) == "footstep_stone_alt"
+    assert eng._dungeon_footstep_sfx(f_cavern, 2, 2) == "footstep_cavern"
+    assert eng._dungeon_footstep_sfx(f_granite, 2, 2) == "footstep_granite"
+    assert eng._dungeon_footstep_sfx(f_slime, 2, 2) == "footstep_slime"
+    assert eng._dungeon_footstep_sfx(f_slime, 2, 3) == "footstep_slime_alt"
 
     # 2. Building doorway foley SFX
     for act, expected_sfx in (

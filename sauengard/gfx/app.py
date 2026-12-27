@@ -506,6 +506,26 @@ class SauengardApp:
                         }
                         self._clear_held_movement()
                         self.path_queue.clear()
+                if ev.channel == "sfx" and ev.track_id.startswith("footstep_"):
+                    # Play player footsteps immediately at light volume without delaying combat/trap SFX on the same step
+                    self.audio.handle_event(ev)
+                    # Trailing companions add 1–2 whisper-light staggered steps behind the hero on the exact same surface!
+                    if (
+                        self.engine.player is not None
+                        and not self.engine.player.in_town
+                        and self.engine.mode == GameMode.EXPLORING
+                    ):
+                        ally_count = len(self.engine.player.active_allies())
+                        if ally_count > 0:
+                            alt_step = (
+                                ev.track_id[:-4]
+                                if ev.track_id.endswith("_alt")
+                                else f"{ev.track_id}_alt"
+                            )
+                            self._delayed_audio.append([0.10, AudioEvent("sfx", alt_step, loop=False), 0.24])
+                            if ally_count >= 3:
+                                self._delayed_audio.append([0.18, AudioEvent("sfx", ev.track_id, loop=False), 0.17])
+                    continue
                 if ev.channel == "sfx" and sfx_index > 0:
                     # Stagger subsequent combat SFX (e.g. enemy counterattack / victory stinger) cleanly
                     self._delayed_audio.append([max(0.38, impact_beat + 0.06) * sfx_index if sfx_index == 1 else 0.38 * sfx_index, ev])
@@ -622,13 +642,16 @@ class SauengardApp:
             leftover_dt = self.renderer.update(self.engine, dt)
         self.hud.update(dt)
 
-        # Fire staggered turn-based combat SFX cleanly in sequence
+        # Fire staggered combat & trailing-companion SFX cleanly in sequence
         if self._delayed_audio:
             remaining: list[list[Any]] = []
             for item in self._delayed_audio:
                 item[0] -= dt
                 if item[0] <= 0.0:
-                    self.audio.handle_event(item[1])
+                    if len(item) >= 3 and item[1].channel == "sfx":
+                        self.audio.play_sfx(item[1].track_id, volume_scale=float(item[2]))
+                    else:
+                        self.audio.handle_event(item[1])
                 else:
                     remaining.append(item)
             self._delayed_audio = remaining

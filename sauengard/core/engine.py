@@ -5257,11 +5257,15 @@ class GameEngine:
                     foe_id = "Wraith" if lvl >= 8 else ("Ghoul" if lvl >= 2 else "Skeleton")
                     lead = LogEvent("Bony fingers snap shut around your wrist — the restless dead rises to guard its gear!", "warning")
                     return [lead] + self._start_encounter("regular", monster_id=foe_id, bonus_chest=True)
-                gold = self.rng.randint(5, 16) * max(1, lvl)
-                p.gold += gold
-                msg = f"Only moth-eaten wool, dust, and {gold} tarnished coins remain in the rotted satchel."
+                if roll <= 90:
+                    gold = self.rng.randint(5, 16) * max(1, lvl)
+                    p.gold += gold
+                    msg = f"Tucked inside a torn inner pocket, you recover {gold} Gold Pieces."
+                    self._queue_outcome_prompt("Torn Coin Pouch", [msg], kind="outcome")
+                    return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
+                msg = "Only moth-eaten wool and dust remain in the rotted satchel."
                 self._queue_outcome_prompt("Rotted Remnants", [msg], kind="outcome")
-                return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "info")]
+                return [LogEvent(msg, "info")]
 
             if choice == "bury":
                 self._clear_prompt(GameMode.EXPLORING)

@@ -909,22 +909,7 @@ class TownRenderer:
             2,
         )
 
-        # 3. Subtle doorway threshold highlights & A* walk path breadcrumbs
-        for b in town.buildings:
-            lcol = b.light_rgb or b.accent_rgb
-            for dtx, dty in b.door_tiles:
-                dsx, dsy = self.tile_to_screen(viewport, town, dtx, dty)
-                if dsx + ts < viewport.x or dsx > viewport.right or dsy + ts < viewport.y or dsy > viewport.bottom:
-                    continue
-                glow = pygame.Surface((ts, ts), pygame.SRCALPHA)
-                pulse = 0.78 + 0.22 * math.sin(self._time * 3.2 + dtx)
-                pygame.draw.ellipse(
-                    glow,
-                    (lcol[0], lcol[1], lcol[2], int(34 * pulse)),
-                    (6, 14, ts - 12, ts - 22),
-                )
-                surface.blit(glow, (dsx, dsy))
-
+        # 3. A* walk path breadcrumbs (soft additive building & lantern light pools handle doorway glow cleanly)
         if path_queue:
             for idx, (qx, qy) in enumerate(path_queue):
                 qsx, qsy = self.tile_to_screen(viewport, town, qx, qy)
@@ -950,7 +935,12 @@ class TownRenderer:
         for b in town.buildings:
             draw_queue.append((b.sort_y + 0.15, 5, "building", b))
         for pr in town.props:
-            draw_queue.append((float(pr.y) + 0.08, 3, "prop", pr))
+            if pr.kind == "mountain_peak":
+                draw_queue.append((float(pr.y) + 0.02, 1, "prop", pr))
+            elif pr.kind == "cliff_flank":
+                draw_queue.append((float(pr.y) + 0.04, 2, "prop", pr))
+            else:
+                draw_queue.append((float(pr.y) + 0.08, 3, "prop", pr))
         for npc in town.npcs:
             draw_queue.append((float(npc.y) + 0.18, 8, "npc", npc))
         for cr in town.active_critters(p.dungeon_level):
@@ -1130,19 +1120,54 @@ class TownRenderer:
                     self._draw_street_lantern(surface, psx_p, psy_p)
                 elif pr.kind == "brazier":
                     self._draw_brazier(surface, psx_p, psy_p)
+                elif pr.kind == "mountain_peak":
+                    mw = int(round(ts * 6.4 * pr.scale))
+                    mh = int(round(ts * 3.8 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_mountain_peak", mw, mh, flip_x=pr.flip_x)
+                    if spr is not None:
+                        dx = psx_p + (ts - spr.get_width()) // 2
+                        dy = psy_p + int(ts * 2.15) - spr.get_height()
+                        surface.blit(spr, (dx, dy))
+                elif pr.kind == "cliff_flank":
+                    cw = int(round(ts * 4.2 * pr.scale))
+                    ch = int(round(ts * 3.1 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_cliff_flank", cw, ch, flip_x=pr.flip_x)
+                    if spr is not None:
+                        sh = pygame.Surface((int(spr.get_width() * 0.90), int(ts * 0.65)), pygame.SRCALPHA)
+                        pygame.draw.ellipse(sh, (4, 5, 6, 132), (0, 0, sh.get_width(), sh.get_height()))
+                        dx = psx_p + (ts - spr.get_width()) // 2
+                        dy = psy_p + ts - spr.get_height() + 18
+                        surface.blit(sh, (dx + (spr.get_width() - sh.get_width()) // 2, psy_p + ts - sh.get_height() + 16))
+                        surface.blit(spr, (dx, dy))
                 elif pr.kind == "pine":
                     tw = int(round(ts * 1.95 * pr.scale))
                     th = int(round(ts * 3.10 * pr.scale))
                     spr = self.assets.get_town_sprite("prop_pine", tw, th)
                     if spr is not None:
-                        sway = int(round(math.sin(self._time * 1.3 + pr.x * 0.7 + pr.y * 0.4) * 1.5))
+                        sw, sh_px = spr.get_size()
+                        base_x = psx_p + (ts - sw) // 2
+                        base_y = psy_p + ts - sh_px + 8
                         sh = pygame.Surface((int(ts * 1.25), int(ts * 0.36)), pygame.SRCALPHA)
                         pygame.draw.ellipse(sh, (4, 6, 6, 130), (0, 0, sh.get_width(), sh.get_height()))
                         surface.blit(sh, (psx_p + (ts - sh.get_width()) // 2, psy_p + ts - sh.get_height() + 4))
-                        surface.blit(
-                            spr,
-                            (psx_p + (ts - spr.get_width()) // 2 + sway, psy_p + ts - spr.get_height() + 8),
-                        )
+
+                        # Keep the trunk & gnarled roots (bottom ~28%) 100% locked to the ground;
+                        # sway ONLY the foliage canopy progressively from where the lowest limbs start up to the spire!
+                        limb_y = int(sh_px * 0.72)
+                        surface.blit(spr, (base_x, base_y + limb_y), area=pygame.Rect(0, limb_y, sw, sh_px - limb_y))
+
+                        sway_amp = math.sin(self._time * 1.35 + pr.x * 0.7 + pr.y * 0.4) * 2.6
+                        bands = 10
+                        for bi in range(bands):
+                            y0 = (limb_y * bi) // bands
+                            y1 = (limb_y * (bi + 1)) // bands
+                            bh_s = y1 - y0
+                            if bh_s <= 0:
+                                continue
+                            # 0.0 right at the lowest limbs -> 1.0 at the treetop spire
+                            height_frac = 1.0 - ((y0 + y1) * 0.5 / max(1.0, float(limb_y)))
+                            band_dx = int(round(sway_amp * (height_frac ** 1.45)))
+                            surface.blit(spr, (base_x + band_dx, base_y + y0), area=pygame.Rect(0, y0, sw, bh_s))
 
             elif kind == "portal":
                 is_hov = (hover_kind == "portal")

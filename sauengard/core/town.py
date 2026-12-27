@@ -222,13 +222,14 @@ class TownAllySpot:
 
 @dataclass(frozen=True)
 class TownProp:
-    """Decorative or light-emitting outdoor prop (pine trees, street lanterns, fire braziers, etc.)."""
+    """Decorative or light-emitting outdoor prop (pine trees, street lanterns, fire braziers, mountain cliffs, etc.)."""
 
-    kind: str  # "pine", "lantern", "brazier", "boulder"
+    kind: str  # "pine", "lantern", "brazier", "mountain_peak", "cliff_flank"
     x: int
     y: int
     blocking: bool = True
     scale: float = 1.0
+    flip_x: bool = False
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TownProp":
@@ -238,6 +239,7 @@ class TownProp:
             y=int(raw["y"]),
             blocking=bool(raw.get("blocking", True)),
             scale=float(raw.get("scale", 1.0)),
+            flip_x=bool(raw.get("flip_x", False)),
         )
 
 

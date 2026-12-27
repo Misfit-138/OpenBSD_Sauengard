@@ -190,6 +190,8 @@
     "tile_cobble": "assets/town/tile_cobble.png",
     "tile_grass": "assets/town/tile_grass.png",
     "prop_stash_chest": "assets/town/prop_stash_chest.png",
-    "prop_tinbar_shrine": "assets/town/prop_tinbar_shrine.png"
+    "prop_tinbar_shrine": "assets/town/prop_tinbar_shrine.png",
+    "prop_mountain_peak": "assets/town/prop_mountain_peak.png",
+    "prop_cliff_flank": "assets/town/prop_cliff_flank.png"
   }
 }

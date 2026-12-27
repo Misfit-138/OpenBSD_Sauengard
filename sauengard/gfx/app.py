@@ -76,6 +76,8 @@ class SauengardApp:
         self.modals = ModalRenderer(self.fonts, self.assets)
         self.splash = SplashScreen(self.data.root)
         self.splash_active: bool = (self.engine.mode == GameMode.TITLE)
+        if self.engine.mode == GameMode.TITLE:
+            self.audio.play_music("sad_cello", loop=True)
 
         # Navigation, window, & animation state
         self.running: bool = True
@@ -278,11 +280,10 @@ class SauengardApp:
         )
 
     def _return_to_title(self, *, save_first: bool = False) -> None:
-        """Optionally save progress, stop active audio, and reset cleanly back to the Title Screen."""
+        """Optionally save progress, reset to the Title Screen, and play the opening cello theme."""
         if save_first and self._can_save_now():
             self.engine.save_current_game()
         self.audio.stop_voice()
-        self.audio.stop_music()
         self._delayed_audio.clear()
         self._clear_held_movement()
         self.engine.mode = GameMode.TITLE
@@ -307,6 +308,7 @@ class SauengardApp:
         self.modals.bestiary_open = False
         self.modals.sandbox_open = False
         self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
+        self.audio.play_music("sad_cello", loop=True)
 
     def _consume_result(
         self,

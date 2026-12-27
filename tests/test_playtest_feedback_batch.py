@@ -1054,6 +1054,55 @@ def test_staircase_zork_level1_ascent_levels2_to_19_and_level20_lockin() -> None
     assert eng.current_prompt is None or eng.current_prompt.kind != "staircase_ascend"
 
 
+def test_sad_cello_plays_from_launch_through_welcome_to_fall_of_tinbar(monkeypatch) -> None:
+    """Verify sad_cello starts immediately on launch and carries seamlessly through Splash -> Welcome -> Fall of Tinbar."""
+    loaded_tracks: list[str] = []
+    orig_load = pygame.mixer.music.load
+
+    def spy_load(path: str, *args, **kwargs):
+        loaded_tracks.append(str(path))
+        return orig_load(path, *args, **kwargs)
+
+    monkeypatch.setattr(pygame.mixer.music, "load", spy_load)
+
+    app = SauengardApp(width=1280, height=760)
+    # 1. Immediately active as soon as the game opens on the splash screen
+    assert app.splash_active is True
+    assert app.audio._current_music_id == "sad_cello"
+    loads_at_launch = len(loaded_tracks)
+
+    # 2. Dismissing splash -> Welcome Screen keeps sad_cello playing uninterrupted (no reload)
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode=" "))
+    assert app.splash_active is False
+    assert app.engine.mode == GameMode.TITLE
+    assert app.audio._current_music_id == "sad_cello"
+    assert len(loaded_tracks) == loads_at_launch
+
+    # 3. Starting a new adventure -> The Fall of Tinbar carries the exact same sad_cello without restarting
+    app.modals.name_input = "Alaric"
+    app._dispatch_button("start_default")
+    assert app.engine.mode == GameMode.CUTSCENE
+    assert app.engine.current_cutscene is not None
+    assert app.engine.current_cutscene.cutscene_id == "introduction"
+    assert app.audio._current_music_id == "sad_cello"
+    assert len(loaded_tracks) == loads_at_launch
+
+    # 4. Dismissing The Fall of Tinbar transitions into Town of Fieldenberg music
+    app.render_frame()
+    while not app.modals.cutscene_reached_bottom:
+        app._dispatch_button("cutscene_scroll_down")
+        app.render_frame()
+    app._dispatch_button("dismiss_cutscene")
+    assert app.engine.mode == GameMode.TOWN
+    assert app.audio._current_music_id == "town"
+
+    # 5. Returning to Title Screen resumes sad_cello cleanly
+    app._return_to_title(save_first=False)
+    assert app.engine.mode == GameMode.TITLE
+    assert app.audio._current_music_id == "sad_cello"
+
+
+
 
 
 

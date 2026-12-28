@@ -740,7 +740,8 @@ class GameHUD:
             surface.blit(n_surf, (rx + 5 + t_surf.get_width() + 5, ry + 4))
 
         wpn_short = {"crushing": "Crush", "cleaving": "Cleave", "slashing": "Slash"}[p.wielded_weapon.weapon_damage_type]
-        wpn_stat = f"{wpn_short} {p.wielded_weapon.damage_bonus:+d}/{p.wielded_weapon.to_hit_bonus:+d}"
+        hand_pfx = "2H " if p.wielded_weapon.two_handed else ""
+        wpn_stat = f"{hand_pfx}{wpn_short} {p.wielded_weapon.damage_bonus:+d}/{p.wielded_weapon.to_hit_bonus:+d}"
         _gear_slot(
             x,
             y,
@@ -764,15 +765,16 @@ class GameHUD:
             highlight=(p.armor.armor_bonus > 0 or arm_ac > 11),
             wear_penalty=p.armor.wear_penalty,
         )
+        shd_slung = p.shield_stowed_by_two_hand
         _gear_slot(
             x + half_w + 6,
             y,
             w - half_w - 6,
             "SHD",
             p.shield.name,
-            f"+{p.shield.ac} AC",
-            highlight=(p.shield.ac > 0),
-            wear_penalty=p.shield.wear_penalty,
+            "Slung (2H)" if shd_slung else f"+{p.shield.ac} AC",
+            highlight=(p.shield.ac > 0 and not shd_slung),
+            wear_penalty=(0 if shd_slung else p.shield.wear_penalty),
         )
         y += gear_h + 4
 

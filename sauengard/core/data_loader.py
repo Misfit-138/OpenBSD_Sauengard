@@ -47,6 +47,17 @@ class GameData:
     bestiary_notes: dict[str, Any]
     towns_data: dict[str, dict[str, Any]] = field(default_factory=dict)
     bounties_data: dict[str, Any] = field(default_factory=dict)
+    affixes_data: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def weapon_prefixes(self) -> dict[str, dict[str, Any]]:
+        raw = self.affixes_data.get("weapon_prefixes", {})
+        return raw if isinstance(raw, dict) else {}
+
+    @property
+    def weapon_suffixes(self) -> dict[str, dict[str, Any]]:
+        raw = self.affixes_data.get("weapon_suffixes", {})
+        return raw if isinstance(raw, dict) else {}
 
     @property
     def bounties(self) -> list[dict[str, Any]]:
@@ -161,6 +172,7 @@ def load_game_data(root: Path | None = None, *, force_reload: bool = False) -> G
         bestiary_notes=_read_json("bestiary_notes.json", optional=True),
         towns_data=towns_data,
         bounties_data=_read_json("bounties.json", optional=True),
+        affixes_data=_read_json("affixes.json", optional=True),
     )
     if root is None:
         _CACHED_DATA = loaded

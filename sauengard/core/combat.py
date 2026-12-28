@@ -485,35 +485,63 @@ def weapon_matchup_multiplier(weapon: Item, monster: MonsterInstance) -> tuple[f
     - Chitin & Plate: Crushing 1.20x (CRUSH!), Cleaving 1.10x, Slashing 0.85x (GLANCED)
     - Flesh: Slashing 1.15x, Cleaving 1.10x, Crushing 1.00x
     - Scaled: Cleaving 1.20x (CLEAVE!), Crushing 1.00x, Slashing 0.90x
-    - Spectral: +15% (1.15x) for enchanted / Elven / Quantum / Wyrd weapons, else 1.00x
+    - Spectral: +15% (1.15x) for enchanted / Elven / Quantum / Obsidian / Wyrd weapons, else 1.00x
     - Mythic Wyrd Sword ignores physical resistances (never < 1.00x).
+    - Weapon bane prefixes (`Bone-Breaker`, `Wyrm-Bane`, `Grave-Iron`) stack cleanly on matching foes.
     """
     arch = monster.body_archetype
     wtype = weapon.weapon_damage_type
+    mods = weapon.affix_mods if isinstance(weapon.affix_mods, dict) else {}
+
+    # Curated bane prefix bonuses (+15% vs matching body/undead types)
+    bane_bonus = 0.0
+    bane_notes: list[str] = []
+    if arch in ("bone", "armored") and float(mods.get("vs_bone_plate_mult", 0.0)) > 0:
+        bane_bonus += float(mods["vs_bone_plate_mult"])
+        bane_notes.append("Bone-Breaker +15%")
+    if arch == "scaled" and float(mods.get("vs_scaled_mult", 0.0)) > 0:
+        bane_bonus += float(mods["vs_scaled_mult"])
+        bane_notes.append("Wyrm-Bane +15%")
+    if monster.undead and float(mods.get("vs_undead_mult", 0.0)) > 0:
+        bane_bonus += float(mods["vs_undead_mult"])
+        bane_notes.append("Grave-Iron +15%")
+
     if arch == "spectral":
-        if weapon.is_magic_or_enchanted:
-            return 1.15, "WYRD-BITE", " [enchanted +15%]"
+        base_mult = 1.15 if weapon.is_magic_or_enchanted else 1.00
+        mult = round(base_mult + bane_bonus, 3)
+        if mult > 1.00:
+            extra = (f", {', '.join(bane_notes)}" if bane_notes else "")
+            pct = int(round((mult - 1.0) * 100))
+            return mult, "WYRD-BITE", f" [enchanted +{pct}%{extra}]"
         return 1.00, "", ""
 
     mult = WEAPON_MATCHUP_TABLE.get(arch, {}).get(wtype, 1.00)
     if weapon.ignores_physical_resistance and mult < 1.00:
         mult = 1.00
+    mult = round(mult + bane_bonus, 3)
+    bane_suffix = f", {', '.join(bane_notes)}" if bane_notes else ""
 
     if mult >= 1.25:
-        return mult, "SHATTER!", f" [crushing {monster.body_archetype_label} +30%]"
+        pct = int(round((mult - 1.0) * 100))
+        return mult, "SHATTER!", f" [crushing {monster.body_archetype_label} +{pct}%{bane_suffix}]"
     if mult >= 1.18:
-        tag = "CRUSH!" if wtype == "crushing" else "CLEAVE!"
-        return mult, tag, f" [{weapon.weapon_type_label.lower()} vs {monster.body_archetype_label} +20%]"
+        tag = "CRUSH!" if wtype == "crushing" else ("CLEAVE!" if wtype == "cleaving" else "BANE!")
+        pct = int(round((mult - 1.0) * 100))
+        return mult, tag, f" [{weapon.weapon_type_label.lower()} vs {monster.body_archetype_label} +{pct}%{bane_suffix}]"
     if mult >= 1.12:
-        return mult, "", f" [{weapon.weapon_type_label.lower()} +15%]"
+        pct = int(round((mult - 1.0) * 100))
+        return mult, "", f" [{weapon.weapon_type_label.lower()} +{pct}%{bane_suffix}]"
     if mult >= 1.08:
-        return mult, "", f" [{weapon.weapon_type_label.lower()} +10%]"
+        pct = int(round((mult - 1.0) * 100))
+        return mult, "", f" [{weapon.weapon_type_label.lower()} +{pct}%{bane_suffix}]"
     if mult <= 0.78:
-        return mult, "GLANCED", f" [glances off {monster.body_archetype_label} -25%]"
+        return mult, "GLANCED", f" [glances off {monster.body_archetype_label} -25%{bane_suffix}]"
     if mult <= 0.88:
-        return mult, "GLANCED", f" [resisted by {monster.body_archetype_label} -15%]"
+        return mult, "GLANCED", f" [resisted by {monster.body_archetype_label} -15%{bane_suffix}]"
     if mult <= 0.94:
-        return mult, "", f" [skids on {monster.body_archetype_label} -10%]"
+        return mult, "", f" [skids on {monster.body_archetype_label} -10%{bane_suffix}]"
+    if bane_notes:
+        return mult, "", f" [{', '.join(bane_notes)}]"
     return 1.00, "", ""
 
 
@@ -530,12 +558,65 @@ def _pick_player_hit_sfx(weapon: Item, monster: MonsterInstance, *, is_crit: boo
     return "sword_crit" if is_crit else "sword_hit"
 
 
+def _apply_weapon_hit_affixes(
+    player: PlayerState,
+    monster: MonsterInstance,
+    weapon: Item,
+    rng: DiceRoller,
+    *,
+    is_crit: bool,
+    base_dmg: int,
+) -> tuple[int, list[LogEvent | AudioEvent | CombatFxEvent]]:
+    """Resolve tactile Diablo-1 weapon suffix perks on a landed strike (Siphoning, Venom, Wyrd-Tap)."""
+    mods = weapon.affix_mods if isinstance(weapon.affix_mods, dict) else {}
+    if not mods:
+        return 0, []
+
+    extra_dmg = 0
+    evs: list[LogEvent | AudioEvent | CombatFxEvent] = []
+
+    # 1. of Siphoning: leech 1..3 HP on melee hit (respecting Necrosis 50% healing reduction)
+    lmin = int(mods.get("lifesteal_min", 0))
+    lmax = int(mods.get("lifesteal_max", 0))
+    if lmax > 0 and player.hit_points < player.maximum_hit_points:
+        leech = rng.randint(max(1, lmin), max(1, lmax))
+        if player.necrotic:
+            leech = max(1, leech // 2)
+        actual = min(leech, player.maximum_hit_points - player.hit_points)
+        if actual > 0:
+            player.hit_points += actual
+            evs.append(LogEvent(f"Your {weapon.name} siphons +{actual} HP!", "heal"))
+            evs.append(CombatFxEvent("heal", "player", actual, (98, 224, 134), f"+{actual} SIPHON", source="player"))
+
+    # 2. of Venom: chance to inject +3..6 venom damage into non-undead, non-immune foes
+    v_chance = float(mods.get("venom_chance", 0.0))
+    if v_chance > 0.0 and not monster.undead and "Poison" not in monster.immunities:
+        if rng.random() < v_chance:
+            vmin = max(1, int(mods.get("venom_min", 3)))
+            vmax = max(vmin, int(mods.get("venom_max", 6)))
+            vdmg = rng.randint(vmin, vmax)
+            extra_dmg += vdmg
+            evs.append(LogEvent(f"Venom seeps from your {weapon.name} for +{vdmg} poison damage!", "damage"))
+            evs.append(CombatFxEvent("damage", "monster", vdmg, (88, 214, 102), f"+{vdmg} VENOM", source="player"))
+
+    # 3. of Wyrd-Tap: recover +1 Quantum Unit on critical hit or killing blow
+    tap_chance = float(mods.get("wyrd_tap_chance", 0.0))
+    if tap_chance > 0.0 and player.quantum_units < player.maximum_quantum_units:
+        is_kill = (monster.hit_points - (base_dmg + extra_dmg)) <= 0
+        if (is_crit or is_kill) and rng.random() < tap_chance:
+            player.quantum_units = min(player.maximum_quantum_units, player.quantum_units + 1)
+            evs.append(LogEvent(f"Wyrd-Tap drinks the impact — +1 Quantum Unit restored!", "quantum"))
+            evs.append(CombatFxEvent("heal", "player", 1, (188, 128, 252), "+1 WYRD", source="player"))
+
+    return extra_dmg, evs
+
+
 def player_melee(
     player: PlayerState,
     monster: MonsterInstance,
     rng: DiceRoller,
 ) -> tuple[int, list[LogEvent | AudioEvent | CombatFxEvent]]:
-    """Resolve player melee attack (DEX-to-hit, crit margin >= 10, Lv5 extra attack, forge hone, wear & weapon matchups)."""
+    """Resolve player melee attack (DEX-to-hit, 2H heft, crit margin, Lv5 extra attack, forge, wear, matchups & affixes)."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if player.quantum_strength_effect:
         str_mult = 2.0
@@ -544,7 +625,8 @@ def player_melee(
     else:
         str_mult = 1.0
 
-    wpn_id = player.wielded_weapon.id or "BareFists"
+    wpn = player.wielded_weapon
+    wpn_id = wpn.id or "BareFists"
     roll = rng.d20()
     if roll == 1:
         events.append(AudioEvent("sfx", "sword_miss", loop=False))
@@ -554,23 +636,34 @@ def player_melee(
 
     forge_hit = player.forge_to_hit_bonus
     forge_dmg = player.forge_damage_bonus
-    wpn_wear = player.wielded_weapon.wear_penalty
+    wpn_wear = wpn.wear_penalty
     poison_pen = player.poison_to_hit_penalty
     poison_note = " [poisoned -2]" if poison_pen < 0 else ""
     total = (
         roll
         + player.acumen
         + player.dexterity_modifier
-        + player.wielded_weapon.to_hit_bonus
+        + wpn.to_hit_bonus
         + player.shrine_to_hit_bonus
         + forge_hit
         + poison_pen
     )
-    is_crit = (roll == 20) or ((total - monster.armor_class) >= 10)
+    # Two-Handed weapons & `of Slaughter` narrow the crit margin (default 10 -> 9 -> 8)
+    crit_margin = max(7, 10 - (1 if wpn.two_handed else 0) + wpn.affix_crit_margin_delta)
+    is_crit = (roll == 20) or ((total - monster.armor_class) >= crit_margin)
     crit_mult = 2 if is_crit else 1
-    is_unarmed = (player.wielded_weapon.id == "BareFists" or player.wielded_weapon.name == "Bare Fists")
+    is_unarmed = (wpn.id == "BareFists" or wpn.name == "Bare Fists")
     eff_wpn = "BareFists" if is_unarmed else wpn_id
-    match_mult, match_tag, match_note = weapon_matchup_multiplier(player.wielded_weapon, monster)
+    match_mult, match_tag, match_note = weapon_matchup_multiplier(wpn, monster)
+
+    # Classic D&D Two-Handed Heft: 1.5x STR modifier + 15% heavy leverage rewards giving up shield AC!
+    eff_str_mod = (
+        math.ceil(player.strength_modifier * 1.5)
+        if (wpn.two_handed and player.strength_modifier > 0)
+        else player.strength_modifier
+    )
+    heft_mult = 1.15 if (wpn.two_handed and not is_unarmed) else 1.0
+    wear_denom = 8 if wpn.affix_wear_resist > 0.0 else 4
 
     if roll == 20 or total >= monster.armor_class:
         if is_unarmed:
@@ -589,19 +682,19 @@ def player_melee(
             )
         else:
             dmg_roll = rng.roll(player.level * crit_mult, player.hit_dice)
-            raw_dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus + forge_dmg + wpn_wear) * str_mult))
+            raw_dmg = max(1, math.ceil((dmg_roll + eff_str_mod + wpn.damage_bonus + forge_dmg + wpn_wear) * str_mult * heft_mult))
             dmg = max(1, math.ceil(raw_dmg * match_mult))
             crit_str = "CRITICAL HIT! " if is_crit else ""
-            hit_sfx = _pick_player_hit_sfx(player.wielded_weapon, monster, is_crit=is_crit, mult=match_mult)
+            hit_sfx = _pick_player_hit_sfx(wpn, monster, is_crit=is_crit, mult=match_mult)
             events.append(AudioEvent("sfx", hit_sfx, loop=False))
             events.append(
                 LogEvent(
-                    f"{crit_str}You strike {monster.named_ref} with your {player.wielded_weapon.name} "
+                    f"{crit_str}You strike {monster.named_ref} with your {wpn.name} "
                     f"({total} vs AC {monster.armor_class}{poison_note}) for {dmg} damage{match_note}!",
                     "damage",
                 )
             )
-            wear_ev = _maybe_wear_item(player.wielded_weapon, rng, chance_denom=4)
+            wear_ev = _maybe_wear_item(wpn, rng, chance_denom=wear_denom)
             if wear_ev is not None:
                 events.append(wear_ev)
         fx_lbl = f"{match_tag} -{dmg}" if match_tag else f"-{dmg}"
@@ -621,6 +714,10 @@ def player_melee(
                 effect_id=eff_wpn,
             )
         )
+        if not is_unarmed:
+            aff_dmg, aff_evs = _apply_weapon_hit_affixes(player, monster, wpn, rng, is_crit=is_crit, base_dmg=dmg)
+            dmg += aff_dmg
+            events.extend(aff_evs)
         if getattr(player, "has_cyclotrode_shard", False):
             shock = rng.roll(1, 10) + max(1, int(player.dungeon_level) // 2)
             dmg += shock
@@ -635,7 +732,7 @@ def player_melee(
             roll2
             + player.acumen
             + player.dexterity_modifier
-            + player.wielded_weapon.to_hit_bonus
+            + wpn.to_hit_bonus
             + player.shrine_to_hit_bonus
             + forge_hit
             + poison_pen
@@ -648,11 +745,11 @@ def player_melee(
                 events.append(AudioEvent("sfx", "fist_hit", loop=False))
             else:
                 dmg_roll = rng.roll(player.level, player.hit_dice)
-                raw_dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus + forge_dmg + wpn_wear) * str_mult))
+                raw_dmg = max(1, math.ceil((dmg_roll + eff_str_mod + wpn.damage_bonus + forge_dmg + wpn_wear) * str_mult * heft_mult))
                 dmg = max(1, math.ceil(raw_dmg * match_mult))
-                hit_sfx = _pick_player_hit_sfx(player.wielded_weapon, monster, is_crit=False, mult=match_mult)
+                hit_sfx = _pick_player_hit_sfx(wpn, monster, is_crit=False, mult=match_mult)
                 events.append(AudioEvent("sfx", hit_sfx, loop=False))
-                wear_ev = _maybe_wear_item(player.wielded_weapon, rng, chance_denom=4)
+                wear_ev = _maybe_wear_item(wpn, rng, chance_denom=wear_denom)
                 if wear_ev is not None:
                     events.append(wear_ev)
             events.append(
@@ -663,6 +760,10 @@ def player_melee(
             )
             fx_lbl2 = f"{match_tag} -{dmg}" if match_tag else f"-{dmg}"
             events.append(CombatFxEvent("damage", "monster", dmg, (235, 110, 80), fx_lbl2, source="player", effect_id=eff_wpn))
+            if not is_unarmed:
+                aff_dmg2, aff_evs2 = _apply_weapon_hit_affixes(player, monster, wpn, rng, is_crit=False, base_dmg=dmg)
+                dmg += aff_dmg2
+                events.extend(aff_evs2)
             if getattr(player, "has_cyclotrode_shard", False):
                 shock = rng.roll(1, 10) + max(1, int(player.dungeon_level) // 2)
                 dmg += shock
@@ -1092,7 +1193,12 @@ def pick_player_defense_feedback(
     ac = player.armor_class
     shield_id = (player.shield.id or "").lower()
     shield_name = player.shield.name
-    has_shield = player.shield.ac > 0 and "noshield" not in shield_id and shield_name != "No Shield"
+    has_shield = (
+        (not player.wielded_weapon.two_handed)
+        and player.shield.ac > 0
+        and "noshield" not in shield_id
+        and shield_name != "No Shield"
+    )
     is_wood_shield = has_shield and ("buckler" in shield_id or "buckler" in shield_name.lower())
 
     armor_id = (player.armor.id or "").lower()
@@ -1335,8 +1441,9 @@ def _monster_melee_attack(
                 events.append(LogEvent(phrase, "combat"))
             events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
             events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}", source="monster", effect_id=anim_id))
-            # Gentle Diablo 1 defensive gear wear on landed blows (armor/shield/boots)
-            def_gear = [it for it in (player.armor, player.shield, player.boots) if it.is_repairable]
+            # Gentle Diablo 1 defensive gear wear on landed blows (armor/active shield/boots)
+            active_def = (player.armor, player.boots) if player.wielded_weapon.two_handed else (player.armor, player.shield, player.boots)
+            def_gear = [it for it in active_def if it.is_repairable]
             if def_gear:
                 wear_ev = _maybe_wear_item(rng.choice(def_gear), rng, chance_denom=4)
                 if wear_ev is not None:
@@ -1743,6 +1850,152 @@ def apply_enchantment_tier(
     return tier
 
 
+def _weighted_pick_affix(pool: list[dict[str, Any]], rng: DiceRoller) -> dict[str, Any] | None:
+    """Pick one affix spec from `pool` weighted by its integer `weight` field."""
+    if not pool:
+        return None
+    total = sum(max(1, int(a.get("weight", 1))) for a in pool)
+    roll = rng.randint(1, total)
+    acc = 0
+    for aff in pool:
+        acc += max(1, int(aff.get("weight", 1)))
+        if roll <= acc:
+            return aff
+    return pool[-1]
+
+
+def apply_weapon_affixes(
+    data: GameData,
+    player: PlayerState,
+    item: Item,
+    rng: DiceRoller,
+    *,
+    level_bonus: int = 0,
+    forced_prefix: str | None = None,
+    forced_suffix: str | None = None,
+) -> tuple[str, str]:
+    """Roll curated Diablo-1 weapon Prefix and/or Suffix from `data/affixes.json` onto dungeon-looted weapons.
+
+    - Lucino's shop stock stays clean base steel; dungeon chests, elites, bounties, bosses, and Oswin's
+      Mystery Curios roll Prefixes/Suffixes cleanly scaled by depth & `level_bonus`.
+    - Never modifies non-weapons, Bare Fists, mythic Wyrd Sword, or already-affixed items.
+    Returns `(prefix_id, suffix_id)`.
+    """
+    if item.item_type != "Weapons" or item.id in ("BareFists", "WeirdSword") or item.has_affixes:
+        return ("", "")
+
+    prefixes = data.weapon_prefixes
+    suffixes = data.weapon_suffixes
+    if not prefixes and not suffixes:
+        return ("", "")
+
+    eff_depth = max(1, max(player.dungeon_level, player.level) + max(0, level_bonus))
+
+    chosen_pre: dict[str, Any] | None = None
+    chosen_suf: dict[str, Any] | None = None
+
+    if forced_prefix is not None or forced_suffix is not None:
+        if forced_prefix:
+            chosen_pre = prefixes.get(forced_prefix)
+        if forced_suffix:
+            chosen_suf = suffixes.get(forced_suffix)
+    else:
+        # Clean Diablo-1 drop odds: ~32% single-affix, ~8% double-affix on regular drops;
+        # boosted to ~55% single / ~22% double on Quantum Chests, Safes, Bounties & Bosses!
+        double_pct = min(30, 8 + max(0, level_bonus) * 7 + (eff_depth // 4))
+        single_pct = min(65, 32 + max(0, level_bonus) * 11 + (eff_depth // 3))
+        roll = rng.randint(1, 100)
+        elig_pre = [a for a in prefixes.values() if int(a.get("min_depth", 1)) <= eff_depth]
+        elig_suf = [a for a in suffixes.values() if int(a.get("min_depth", 1)) <= eff_depth]
+        if roll <= double_pct and elig_pre and elig_suf:
+            chosen_pre = _weighted_pick_affix(elig_pre, rng)
+            chosen_suf = _weighted_pick_affix(elig_suf, rng)
+        elif roll <= double_pct + single_pct:
+            if elig_pre and elig_suf:
+                if rng.randint(1, 2) == 1:
+                    chosen_pre = _weighted_pick_affix(elig_pre, rng)
+                else:
+                    chosen_suf = _weighted_pick_affix(elig_suf, rng)
+            elif elig_pre:
+                chosen_pre = _weighted_pick_affix(elig_pre, rng)
+            elif elig_suf:
+                chosen_suf = _weighted_pick_affix(elig_suf, rng)
+
+    if chosen_pre is None and chosen_suf is None:
+        return ("", "")
+
+    # Preserve any trailing `+N` tier suffix cleanly at the end of the item name
+    base_name = item.name
+    tier_tail = ""
+    for n in (5, 4, 3, 2, 1):
+        tok = f" +{n}"
+        if base_name.endswith(tok):
+            base_name = base_name[: -len(tok)]
+            tier_tail = tok
+            break
+
+    mods: dict[str, Any] = dict(item.affix_mods) if isinstance(item.affix_mods, dict) else {}
+    summaries: list[str] = list(mods.get("summaries", [])) if isinstance(mods.get("summaries"), list) else []
+    price_mult = 1.0
+
+    for role, aff in (("prefix", chosen_pre), ("suffix", chosen_suf)):
+        if aff is None:
+            continue
+        if role == "prefix":
+            item.prefix_id = str(aff["id"])
+        else:
+            item.suffix_id = str(aff["id"])
+        item.damage_bonus += int(aff.get("damage_bonus", 0))
+        item.to_hit_bonus += int(aff.get("to_hit_bonus", 0))
+        if aff.get("ac_bonus"):
+            mods["ac_bonus"] = int(mods.get("ac_bonus", 0)) + int(aff["ac_bonus"])
+        if aff.get("crit_margin_delta"):
+            mods["crit_margin_delta"] = int(mods.get("crit_margin_delta", 0)) + int(aff["crit_margin_delta"])
+        if aff.get("enchanted"):
+            mods["enchanted"] = True
+        if aff.get("rarity_violet"):
+            mods["rarity_violet"] = True
+        for fkey in ("vs_bone_plate_mult", "vs_scaled_mult", "vs_undead_mult", "wear_resist", "venom_chance", "wyrd_tap_chance"):
+            if aff.get(fkey):
+                mods[fkey] = round(float(mods.get(fkey, 0.0)) + float(aff[fkey]), 3)
+        for ikey in ("lifesteal_min", "lifesteal_max", "venom_min", "venom_max"):
+            if aff.get(ikey):
+                mods[ikey] = max(int(mods.get(ikey, 0)), int(aff[ikey]))
+        if aff.get("durability_mult"):
+            dmult = float(aff["durability_mult"])
+            if item.max_durability > 0:
+                item.max_durability = int(round(item.max_durability * dmult))
+                item.repair_full()
+        lbl = str(aff.get("label", ""))
+        summ = str(aff.get("summary", ""))
+        if lbl and summ:
+            summaries.append(f"{lbl}: {summ}")
+        price_mult *= float(aff.get("price_mult", 1.25))
+
+    mods["summaries"] = summaries
+    item.affix_mods = mods
+
+    parts = []
+    if chosen_pre is not None:
+        parts.append(str(chosen_pre["label"]))
+    parts.append(base_name)
+    if chosen_suf is not None:
+        parts.append(str(chosen_suf["label"]))
+    item.name = " ".join(parts) + tier_tail
+
+    # Update grammatical article (`a` vs `an`) cleanly to match new leading word
+    if item.name and item.name[0].lower() in ("a", "e", "i", "o", "u"):
+        item.a_an = "an"
+    else:
+        item.a_an = "a"
+
+    if item.buy_price > 0:
+        item.buy_price = int(round(item.buy_price * price_mult))
+    if item.sell_price > 0:
+        item.sell_price = int(round(item.sell_price * price_mult))
+    return (item.prefix_id, item.suffix_id)
+
+
 _CONSUMABLE_LOOT_CATEGORIES: tuple[str, ...] = (
     "Healing",
     "Elixirs",
@@ -1760,7 +2013,7 @@ def roll_loot_drops(
     loot_dc: int,
     level_bonus: int = 0,
 ) -> list[Item]:
-    """Roll repeating 1d20 >= loot_dc item drops (with +1/+2/+3 tiered equipment scaling by depth)."""
+    """Roll repeating 1d20 >= loot_dc item drops (with +1/+2/+3 tiers & Diablo-1 weapon Prefixes/Suffixes)."""
     cats = data.items_data["loot_categories"]
     cat_keys = list(cats.keys())
     ring_cats = {"Rings of Regeneration", "Rings of Protection"}
@@ -1793,6 +2046,8 @@ def roll_loot_drops(
         item = Item.from_catalog(data, item_id)
         if item.minimum_level <= player.level + level_bonus:
             apply_enchantment_tier(data, player, item, rng, level_bonus=level_bonus)
+            if item.item_type == "Weapons":
+                apply_weapon_affixes(data, player, item, rng, level_bonus=level_bonus)
             found.append(item)
     return found
 

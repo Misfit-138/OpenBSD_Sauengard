@@ -1366,7 +1366,8 @@ class MerchantOverlay:
                 ps = self.fonts.small_bold.render(st_txt, True, st_col)
                 surface.blit(ps, (tx, rect.y + 23))
 
-                sub = self.fonts.micro.render(f"{gw}×{gh}  •  Lv {it.minimum_level}", True, TEXT_MUTED)
+                hand_bit = "2H" if it.two_handed else f"{gw}×{gh}"
+                sub = self.fonts.micro.render(f"{hand_bit}  •  Lv {it.minimum_level}", True, (222, 184, 124) if it.two_handed else TEXT_MUTED)
                 surface.blit(sub, (tx, rect.bottom - sub.get_height() - 4))
 
             elif kind == "ware_consumable" and it is not None:
@@ -1518,8 +1519,12 @@ class MerchantOverlay:
                 if item.weapon_damage_type == "crushing"
                 else ((236, 152, 92) if item.weapon_damage_type == "cleaving" else (196, 206, 224))
             )
-            lines.append((f"Damage Type: {item.weapon_type_label}", w_col, self.fonts.small_bold))
+            lines.append((f"{item.handedness_label}  •  {item.weapon_type_label}", w_col, self.fonts.small_bold))
+            if item.two_handed:
+                lines.append(("Two-Handed Heft: 1.5× STR, +15% DMG, -1 Crit • Slings Shield", (228, 188, 122), self.fonts.micro))
             lines.append((item.weapon_matchup_summary, TEXT_SOFT, self.fonts.micro))
+            for aff_line in item.affix_summary_lines:
+                lines.append((f"• {aff_line}", QUANTUM_BRIGHT if (item.prefix_id and item.suffix_id) else EMERALD_OK, self.fonts.micro))
         elif item.item_type == "Armor":
             lines.append((f"Armor Class: +{item.ac + item.armor_bonus}  (Base {item.ac}, Bonus +{item.armor_bonus})", TEXT_BONE, self.fonts.small))
         elif item.item_type in ("Shields", "Boots"):

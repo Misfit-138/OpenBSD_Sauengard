@@ -40,6 +40,10 @@ def weapon_anim_spec(weapon_id: str) -> WeaponAnimSpec:
     wl = (weapon_id or "").lower()
     if not wl or "bare" in wl or "fist" in wl:
         return WeaponAnimSpec("jab", (245, 225, 190), (225, 180, 120), 0.28, 22.0)
+    if "obsidian" in wl and "maul" in wl:
+        return WeaponAnimSpec("chop", (202, 134, 255), (126, 62, 224), 0.40, 46.0)
+    if "maul" in wl:
+        return WeaponAnimSpec("chop", (236, 206, 164), (186, 132, 74), 0.39, 44.0)
     if "quantum" in wl and "flail" in wl:
         return WeaponAnimSpec("chop", (212, 152, 255), (150, 74, 255), 0.37, 42.0)
     if "elven" in wl and "flail" in wl:

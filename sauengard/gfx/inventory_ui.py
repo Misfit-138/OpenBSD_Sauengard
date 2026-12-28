@@ -1609,12 +1609,16 @@ class InventoryOverlay:
             pygame.draw.rect(surface, border_col, rect, 2 if hovered or not empty else 1, border_radius=4)
 
             short_slot_lbl = {"ring_of_reg": "Regen", "ring_of_prot": "Prot", "swap_weapon": "Swap"}.get(skey, label)
+            is_slung_shield = (skey == "shield" and p.shield_stowed_by_two_hand)
             if empty or item is None:
                 lbl_s = self.fonts.micro.render(short_slot_lbl.upper(), True, (96, 88, 80))
                 surface.blit(lbl_s, (rect.centerx - lbl_s.get_width() // 2, rect.centery - lbl_s.get_height() // 2))
             else:
                 icon = self.assets.get_item_icon(item, rect.width - 10, rect.height - 18)
                 if icon is not None:
+                    if is_slung_shield:
+                        icon = icon.copy()
+                        icon.set_alpha(105)
                     ix = rect.centerx - icon.get_width() // 2
                     iy = rect.y + 4 + max(0, (rect.height - 18 - icon.get_height()) // 2)
                     surface.blit(icon, (ix, iy))
@@ -1626,8 +1630,10 @@ class InventoryOverlay:
                     pygame.draw.rect(surface, (14, 12, 14), (bar_x, bar_y, bar_w, 4))
                     bcol = BLOOD_BRIGHT if item.durability_ratio <= 0.15 else (232, 168, 66)
                     pygame.draw.rect(surface, bcol, (bar_x, bar_y, max(2, int(bar_w * item.durability_ratio)), 4))
-                # Subtle slot caption tag
-                cap = self.fonts.micro.render(short_slot_lbl, True, (152, 142, 128))
+                # Subtle slot caption tag (or crisp 'Slung (2H)' reminder when 2H weapon stows shield!)
+                cap_txt = "Slung (2H)" if is_slung_shield else short_slot_lbl
+                cap_col = (224, 178, 108) if is_slung_shield else (152, 142, 128)
+                cap = self.fonts.micro.render(cap_txt, True, cap_col)
                 surface.blit(cap, (rect.centerx - cap.get_width() // 2, rect.bottom - cap.get_height() - 2))
 
     def _draw_quick_belt(
@@ -1891,8 +1897,12 @@ class InventoryOverlay:
                 if item.weapon_damage_type == "crushing"
                 else ((236, 152, 92) if item.weapon_damage_type == "cleaving" else (196, 206, 224))
             )
-            lines.append((f"Damage Type: {item.weapon_type_label}", w_col, self.fonts.small_bold))
+            lines.append((f"{item.handedness_label}  •  {item.weapon_type_label}", w_col, self.fonts.small_bold))
+            if item.two_handed:
+                lines.append(("Two-Handed Heft: 1.5× STR, +15% DMG, -1 Crit • Slings Shield", (228, 188, 122), self.fonts.micro))
             lines.append((item.weapon_matchup_summary, TEXT_SOFT, self.fonts.micro))
+            for aff_line in item.affix_summary_lines:
+                lines.append((f"• {aff_line}", QUANTUM_BRIGHT if (item.prefix_id and item.suffix_id) else EMERALD_OK, self.fonts.micro))
         elif item.item_type == "Armor":
             lines.append((f"Armor Class: +{item.ac + item.armor_bonus}  (Base {item.ac}, Bonus +{item.armor_bonus})", TEXT_BONE, self.fonts.small))
         elif item.item_type in ("Shields", "Boots"):

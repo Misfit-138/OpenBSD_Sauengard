@@ -4182,8 +4182,12 @@ class GameEngine:
         else:
             chosen_raw = self.rng.choice(pool)
         item = Item.from_catalog(self.data, str(chosen_raw["id"]))
+        # Oswin's Mystery Curio weapons have an enhanced chance to unveil Diablo-1 Prefixes & Suffixes!
+        if item.item_type == "Weapons" and self.player is not None:
+            from sauengard.core.combat import apply_weapon_affixes
+            apply_weapon_affixes(self.data, self.player, item, self.rng, level_bonus=2)
         # Bonus surprise polish: 20% chance a mundane curio turns out to be a forgotten Masterwork (+1) relic!
-        if self._item_is_temperable(item) and self.rng.chance(0.20):
+        if not item.has_affixes and self._item_is_temperable(item) and self.rng.chance(0.20):
             item.tempered = True
             item.name = f"Fine {item.name} (+1)"
             if item.item_type == "Weapons":
@@ -9033,14 +9037,22 @@ class GameEngine:
         if self.mode == GameMode.COMBAT:
             self._swapped_weapon_this_turn = True
 
+        shield_note = ""
+        if p.shield.ac > 0 and p.shield.id not in ("", "NoShield"):
+            if new_wpn.two_handed and not old_wpn.two_handed:
+                shield_note = f" — {p.shield.name} slung on back"
+            elif (not new_wpn.two_handed) and old_wpn.two_handed:
+                shield_note = f" — {p.shield.name} raised (+{p.shield.ac} AC)"
+
+        hand_tag = "2H " if new_wpn.two_handed else ""
         stowed_note = (
             f" ({p.swap_weapon.name} ready in Swap)"
             if p.swap_weapon is not None and not is_placeholder_item(p.swap_weapon)
             else ""
         )
         msg = (
-            f"Quick-Swap: Wielding {new_wpn.name} [{new_wpn.weapon_type_label} "
-            f"{new_wpn.damage_bonus:+d}/{new_wpn.to_hit_bonus:+d}]{stowed_note}."
+            f"Quick-Swap: Wielding {new_wpn.name} [{hand_tag}{new_wpn.weapon_type_label} "
+            f"{new_wpn.damage_bonus:+d}/{new_wpn.to_hit_bonus:+d}]{shield_note}{stowed_note}."
         )
         evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
             AudioEvent("sfx", "weapon_swap", loop=False),

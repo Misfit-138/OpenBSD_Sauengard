@@ -127,30 +127,33 @@
   "merchant_banter": {
     "lucino": {
       "greet": [
-        "Steel keeps you breathing down there. What'll it be?",
-        "Another soul headed beneath the Black Mountain. Let's see what you need.",
-        "Fire's hot and the iron's honest. Speak up.",
-        "You've got the look of someone who's seen the catacombs. Need real steel?",
-        "Step clear of the anvil. If it's on my rack, it'll hold an edge."
+        "Steel keeps you breathing down there. Right tool for the right beast—what'll it be?",
+        "Another soul headed beneath the Black Mountain. Bring the right iron for what's waiting.",
+        "Fire's hot and the iron's honest. Swords for flesh, maces for bone, axes for scales.",
+        "You've got the look of someone who's seen the catacombs. Need a blade, an axe, or a bone-breaker?",
+        "Step clear of the anvil. Never take a sword to a skeleton's ribs when a mace'll shatter 'em.",
+        "Keep a backup slung on your hip—a quick [X] swap beats bleeding out with the wrong steel."
       ],
       "browse": [
-        "Take your time. Cheap steel gets good folk buried.",
-        "Heft the balance before you buy. Pretty blades snap on bone.",
+        "Take your time. Right tool for the right job—cheap steel gets good folk buried.",
+        "Heft the balance before you buy. Pretty blades glance right off bone and plate.",
+        "Maces, flails, and war-mauls shatter skeletons and dent chitin where swords just spark.",
+        "Wyrms and drakes? Blades skid off scales like rain off slate—bring a heavy axe to cleave 'em.",
+        "Two-handed greatswords, greataxes, and mauls hit like a falling roof—just know your shield stays slung.",
+        "Shades and wraiths laugh at plain iron. Only tempered, Elven, or wyrd-touched steel truly bites 'em.",
+        "Sling a second weapon in your Swap slot! One flick of [X] puts the right tool in your fist mid-fight.",
         "Every piece on that wall's been quenched in cold mountain water.",
         "Don't skimp on iron when the dark starts clawing back.",
-        "Run your thumb along that edge—not a nick in it.",
-        "Hammered that stock myself before dawn. Built to last.",
-        "Heavy? Good. Means it'll stop a gnoll's cleaver.",
-        "Look all you like. Just don't drop it on my floor."
+        "Heavy? Good. Means it'll smash a gargoyle's jaw clean off."
       ],
       "buy": [
-        "Pleasure doing business with ya'. Swing true down there.",
-        "Good choice. Keep the edge oiled and it won't fail ya'.",
-        "Coin's good. Steel's better. Come back in one piece.",
+        "Pleasure doing business with ya'. Swing the right iron at the right throat.",
+        "Good choice. Keep a backup in your Swap slot and you'll never get caught short-handed.",
+        "Coin's good. Steel's better. Remember: crush bone, cleave scales, slice flesh.",
         "That'll bite deep into anything crawling under Fieldenberg.",
         "Pleasure doing business with ya'. Don't let the ghouls take it off your corpse.",
-        "Fine pick. You'll thank me when a skeleton swings at your ribs.",
-        "Solid iron for solid gold. Now go earn it.",
+        "Fine pick. You'll thank me when a skeleton or plate knight steps out of the dark.",
+        "Solid iron for solid gold. Drop the shield if you're swinging two-handed—make every blow count.",
         "Put it to work—my steel hates sitting idle."
       ],
       "sell": [

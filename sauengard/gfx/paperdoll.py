@@ -267,11 +267,28 @@ def _resolve_v2_armor(armor_id: str) -> str:
     return "armor_padded"
 
 
+_TWO_HANDED_V2_WEAPON_KEYS: frozenset[str] = frozenset(
+    {
+        "wpn_greatsword",
+        "wpn_elvish_sword",
+        "wpn_great_axe",
+        "wpn_elvish_axe",
+        "wpn_quantum_axe",
+        "wpn_iron_war_maul",
+        "wpn_obsidian_maul",
+    }
+)
+
+
 def _resolve_v2_weapon(weapon_id: str) -> str | None:
-    """Map an equipped weapon item ID to its 3D v2 hand overlay (`wpn_*`) across swords, axes, maces & flails."""
+    """Map an equipped weapon item ID to its 3D v2 hand overlay (`wpn_*`) across swords, axes, maces, flails & mauls."""
     wl = (weapon_id or "ShortSword").lower()
     if "bare" in wl or "fist" in wl or wl in ("", "none"):
         return None
+    if "obsidian" in wl and "maul" in wl:
+        return "wpn_obsidian_maul"
+    if "maul" in wl:
+        return "wpn_iron_war_maul"
     if "quantum" in wl and "flail" in wl:
         return "wpn_quantum_flail"
     if "elven" in wl and "flail" in wl:
@@ -840,24 +857,38 @@ def render_player_paperdoll(
         c_front = _load_layer(base_root, v2_folder, "cloak_elven") if (is_elven_cloak and show_cloak_front) else None
 
         wpn_key = _resolve_v2_weapon(weapon_id)
+        is_2h_wpn = wpn_key in _TWO_HANDED_V2_WEAPON_KEYS
         w_surf = _load_layer(base_root, v2_folder, wpn_key) if wpn_key else None
         if w_surf is not None and w_flip:
             w_surf = pygame.transform.flip(w_surf, True, False)
 
-        # Compute final weapon blit surface & position (pivot-rotated cleanly around the hand grip during strikes!)
+        # Compute final weapon blit surface & position (bold 1.16x grip-anchored scale for 2H weapons + strike pivot!)
+        gx_raw, gy_raw = (49.0, 75.0) if gender == "female" else (51.0, 72.0)
+        grip_x = (128.0 - gx_raw) if w_flip else gx_raw
+        grip_y = gy_raw
         w_pos = (w_dx + wpn_anim_dx, w_dy + wpn_anim_dy)
+        if w_surf is not None and is_2h_wpn:
+            ww, wh = w_surf.get_size()
+            scale_2h = 1.16
+            nww, nwh = int(round(ww * scale_2h)), int(round(wh * scale_2h))
+            w_surf = pygame.transform.smoothscale(w_surf, (nww, nwh))
+            grip_x *= scale_2h
+            grip_y *= scale_2h
+            w_pos = (
+                int(round(w_pos[0] + (128.0 - gx_raw if w_flip else gx_raw) - grip_x)),
+                int(round(w_pos[1] + gy_raw - grip_y)),
+            )
         if w_surf is not None and abs(wpn_angle) > 0.5:
-            gx_raw, gy_raw = (49.0, 75.0) if gender == "female" else (51.0, 72.0)
-            grip_x = (128.0 - gx_raw) if w_flip else gx_raw
-            grip_y = gy_raw
+            target_gx = (128.0 - gx_raw) if w_flip else gx_raw
             w_surf, w_pos = _rotate_around_pivot(
                 w_surf,
                 wpn_angle,
                 (grip_x, grip_y),
-                (grip_x + w_dx + wpn_anim_dx, grip_y + w_dy + wpn_anim_dy),
+                (target_gx + w_dx + wpn_anim_dx, gy_raw + w_dy + wpn_anim_dy),
             )
 
-        shd_key = _resolve_v2_shield(shield_id)
+        # Two-handed weapons automatically sling the off-hand shield onto the hero's back (hidden in hand!)
+        shd_key = None if is_2h_wpn else _resolve_v2_shield(shield_id)
         s_surf = _load_layer(base_root, v2_folder, shd_key) if shd_key else None
         if s_surf is not None and s_flip:
             s_surf = pygame.transform.flip(s_surf, True, False)

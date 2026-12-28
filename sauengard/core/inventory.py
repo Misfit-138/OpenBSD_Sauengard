@@ -80,8 +80,10 @@ TALL_WEAPON_IDS: frozenset[str] = frozenset(
         "ElvishGreatAxe",
         "QuantumAxe",
         "Morningstar",
+        "IronWarMaul",
         "ElvenFlail",
         "QuantumFlail",
+        "ObsidianMaul",
     }
 )
 
@@ -103,8 +105,8 @@ def item_grid_size(item: Item) -> tuple[int, int]:
 
     Footprints reflect physical bulk for genuine OSR pack-management decisions:
     - Armor: `2x3` (6 cells)
-    - Tall two-handed & mythic blades/axes: `1x3` (3 cells)
-    - One-handed swords & axes: `1x2` (2 cells)
+    - Tall two-handed & mythic blades/axes/mauls: `1x3` (3 cells)
+    - One-handed swords, axes, maces & flails: `1x2` (2 cells)
     - Shields, Boots, Cloaks: `2x2` (4 cells)
     - Rings & Consumables (potions, scrolls): `1x1` (1 cell)
     """
@@ -112,7 +114,8 @@ def item_grid_size(item: Item) -> tuple[int, int]:
     if itype == "Armor":
         return (2, 3)
     if itype == "Weapons":
-        if item.id in TALL_WEAPON_IDS or "great" in item.name.lower() or "wyrd" in item.name.lower() or "quantum" in item.name.lower():
+        low_n = item.name.lower()
+        if item.id in TALL_WEAPON_IDS or item.two_handed or "great" in low_n or "wyrd sword" in low_n or "quantum" in low_n:
             return (1, 3)
         return (1, 2)
     if itype in ("Shields", "Boots", "Cloaks"):
@@ -139,11 +142,15 @@ def item_rarity_tier(item: Item) -> str:
     if (
         "quantum" in low_id
         or "quantum" in low_name
+        or "obsidian" in low_id
+        or (bool(item.prefix_id) and bool(item.suffix_id))
+        or bool(item.affix_mods.get("rarity_violet"))
         or item.id in ("RingOfRegeneration", "RingOfProtection", "AncestralFootsteps")
     ):
         return "quantum"
     if (
         item.tempered
+        or item.has_affixes
         or "+1" in low_name
         or "+2" in low_name
         or "+3" in low_name

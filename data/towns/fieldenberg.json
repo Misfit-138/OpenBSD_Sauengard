@@ -286,10 +286,11 @@
       "accent_rgb": [236, 146, 76],
       "barks": {
         "idle": [
-          "Steel's still warm if ye need an edge or a repair.",
-          "Hear that ring? Good Tinbar iron, that.",
-          "Dull blade or split shield? Bring it to the anvil.",
-          "A thick shield's cheaper than a headstone."
+          "Right tool for the right beast—swords for flesh, maces for bone, axes for scales!",
+          "Steel's still warm if ye need an edge, a flail, or a repair.",
+          "Don't hack skeletons with a short sword—come grab a mace or war-maul!",
+          "Two-handed steel hits like thunder, though your shield stays slung on your back.",
+          "A thick shield's cheaper than a headstone, friend—unless your maul ends 'em first."
         ],
         "low_hp": [
           "Gods, you're bleeding—get to the well or Jenna's hearth!",
@@ -300,8 +301,8 @@
           "Portal's humming loud today. Need a quick whetstone before diving back?"
         ],
         "deep": [
-          "The Black Mountain's groaning louder tonight. Keep your blade sharp.",
-          "Even my anvil feels cold with that Wyrd mist creeping up the valley."
+          "Dragons and plate knights below? Bring a cleaving axe and a crushing flail—swap with [X]!",
+          "Wraiths laugh at dull iron—carry tempered, Elven, or wyrd-forged steel into the deep."
         ],
         "boss_slain": [
           "Word's all over the square—you brought down {boss}! Drinks are on me tonight.",

@@ -47,6 +47,11 @@ class Item:
     max_durability: int = 0
     durability: int = -1
     tempered: bool = False
+    # Two-handed grip flag (slings shield while wielded for heavier strikes) & Diablo-1 weapon affixes
+    two_handed: bool = False
+    prefix_id: str = ""
+    suffix_id: str = ""
+    affix_mods: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.max_durability == 0:
@@ -154,13 +159,15 @@ class Item:
             stealth=int(raw.get("stealth", 0)),
             regenerate=int(raw.get("regenerate", 0)),
             protect=int(raw.get("protect", 0)),
+            two_handed=bool(raw.get("two_handed", False)),
         )
 
     def summary(self) -> str:
         """Concise human-readable stat summary for HUD/shop/inventory."""
         cond_tag = f" [{self.condition_label}]" if self.wear_penalty < 0 else ""
         if self.item_type == "Weapons":
-            return f"{self.name} (Dmg {self.damage_bonus:+d}, Hit {self.to_hit_bonus:+d}){cond_tag}"
+            hand_tag = " [2H]" if self.two_handed else ""
+            return f"{self.name}{hand_tag} (Dmg {self.damage_bonus:+d}, Hit {self.to_hit_bonus:+d}){cond_tag}"
         if self.item_type == "Armor":
             extra = f" {self.armor_bonus:+d}" if self.armor_bonus else ""
             return f"{self.name} (AC {self.ac}{extra}){cond_tag}"
@@ -179,7 +186,7 @@ class Item:
         """Return physical damage family for weapons: 'crushing', 'cleaving', or 'slashing'."""
         low_id = (self.id or "").lower()
         low_nm = (self.name or "").lower()
-        if any(k in low_id or k in low_nm for k in ("mace", "flail", "morning", "hammer", "club", "fist", "bare")):
+        if any(k in low_id or k in low_nm for k in ("mace", "flail", "morning", "hammer", "maul", "club", "fist", "bare")):
             return "crushing"
         if "axe" in low_id or "axe" in low_nm:
             return "cleaving"
@@ -193,6 +200,11 @@ class Item:
             "cleaving": "Cleaving",
             "slashing": "Slashing",
         }[self.weapon_damage_type]
+
+    @property
+    def handedness_label(self) -> str:
+        """Return 'Two-Handed' or 'One-Handed' for weapon UI tags."""
+        return "Two-Handed" if self.two_handed else "One-Handed"
 
     @property
     def is_flail(self) -> bool:
@@ -210,14 +222,46 @@ class Item:
 
     @property
     def is_magic_or_enchanted(self) -> bool:
-        """Return True for enchanted (+1/+2/+3), tempered, Elven, Quantum, or Wyrd weapons (+15% vs Spectral)."""
+        """Return True for enchanted (+1/+2/+3), tempered, Elven, Quantum, Obsidian, Wyrd, or enchanted-affix weapons."""
         low_id = (self.id or "").lower()
         low_nm = (self.name or "").lower()
         return bool(
             self.tempered
             or self.ignores_physical_resistance
-            or any(k in low_id or k in low_nm for k in ("quantum", "elvish", "elven", "+1", "+2", "+3", "+4", "+5", "masterwork"))
+            or bool(self.affix_mods.get("enchanted"))
+            or any(
+                k in low_id or k in low_nm
+                for k in ("quantum", "elvish", "elven", "obsidian", "+1", "+2", "+3", "+4", "+5", "masterwork")
+            )
         )
+
+    @property
+    def has_affixes(self) -> bool:
+        """Return True if this item bears a rolled Diablo-1 weapon prefix and/or suffix."""
+        return bool(self.prefix_id or self.suffix_id)
+
+    @property
+    def affix_ac_bonus(self) -> int:
+        """Passive AC bonus granted while wielding a weapon with the `of Warding` suffix."""
+        return int(self.affix_mods.get("ac_bonus", 0)) if isinstance(self.affix_mods, dict) else 0
+
+    @property
+    def affix_crit_margin_delta(self) -> int:
+        """Crit-threshold shift granted by `of Slaughter` (e.g. -1 lowers margin from 10 -> 9)."""
+        return int(self.affix_mods.get("crit_margin_delta", 0)) if isinstance(self.affix_mods, dict) else 0
+
+    @property
+    def affix_wear_resist(self) -> float:
+        """Durability wear reduction fraction from `of the Steadfast`."""
+        return float(self.affix_mods.get("wear_resist", 0.0)) if isinstance(self.affix_mods, dict) else 0.0
+
+    @property
+    def affix_summary_lines(self) -> list[str]:
+        """Human-readable list of rolled Prefix / Suffix effects for hover tooltips."""
+        if not isinstance(self.affix_mods, dict):
+            return []
+        raw = self.affix_mods.get("summaries")
+        return [str(x) for x in raw] if isinstance(raw, list) else []
 
     @property
     def weapon_matchup_summary(self) -> str:
@@ -255,15 +299,33 @@ class Item:
             "max_durability": self.max_durability,
             "durability": self.durability,
             "tempered": self.tempered,
+            "two_handed": self.two_handed,
+            "prefix_id": self.prefix_id,
+            "suffix_id": self.suffix_id,
+            "affix_mods": dict(self.affix_mods) if isinstance(self.affix_mods, dict) else {},
         }
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "Item":
-        """Deserialize an Item from save JSON (tolerating older saves missing durability fields)."""
+        """Deserialize an Item from save JSON (tolerating older saves missing newer optional fields)."""
         d = dict(raw)
         d.setdefault("max_durability", 0)
         d.setdefault("durability", -1)
         d.setdefault("tempered", False)
+        if "two_handed" not in d:
+            d["two_handed"] = str(d.get("id", "")) in (
+                "GreatSword",
+                "GreatAxe",
+                "ElvishGreatSword",
+                "ElvishGreatAxe",
+                "QuantumAxe",
+                "IronWarMaul",
+                "ObsidianMaul",
+            )
+        d.setdefault("prefix_id", "")
+        d.setdefault("suffix_id", "")
+        raw_mods = d.get("affix_mods")
+        d["affix_mods"] = dict(raw_mods) if isinstance(raw_mods, dict) else {}
         return cls(**d)
 
 
@@ -959,20 +1021,36 @@ class PlayerState:
         return sum(it.repair_cost() for _, it in self.equipped_repairable_items())
 
     @property
+    def shield_stowed_by_two_hand(self) -> bool:
+        """Return True when the equipped shield is automatically slung on the hero's back by a 2H weapon."""
+        return bool(
+            self.wielded_weapon.two_handed
+            and self.shield.id not in ("", "NoShield")
+            and self.shield.name != "No Shield"
+        )
+
+    @property
+    def effective_shield_ac(self) -> int:
+        """Active shield AC contribution (0 while wielding a two-handed weapon)."""
+        return 0 if self.wielded_weapon.two_handed else self.shield.ac
+
+    @property
     def armor_class(self) -> int:
-        """Compute total hero Armor Class from armor, shield, boots, DEX modifier, wear, forge buff, and shrine ward."""
+        """Compute total hero Armor Class from armor, active shield, boots, DEX modifier, weapon warding, wear, forge & shrine."""
         shrine_ac = int(self.shrine_blessing.get("ac", 0)) if isinstance(self.shrine_blessing, dict) else 0
         # Neglected armor/shield/boots shed AC slightly once Notched (-1) or Battered (-2), capped at -2 total
+        shield_wear = 0 if self.wielded_weapon.two_handed else self.shield.wear_penalty
         wear_ac = max(
             -2,
-            self.armor.wear_penalty + self.shield.wear_penalty + self.boots.wear_penalty,
+            self.armor.wear_penalty + shield_wear + self.boots.wear_penalty,
         )
         return (
             self.armor.ac
             + self.armor.armor_bonus
-            + self.shield.ac
+            + self.effective_shield_ac
             + self.boots.ac
             + self.dexterity_modifier
+            + self.wielded_weapon.affix_ac_bonus
             + shrine_ac
             + self.forge_ac_bonus
             + wear_ac

@@ -29,11 +29,13 @@
       "GreatSword",
       "GreatAxe",
       "Morningstar",
+      "IronWarMaul",
       "ElvishGreatSword",
       "ElvenFlail",
       "QuantumSword",
       "QuantumAxe",
-      "QuantumFlail"
+      "QuantumFlail",
+      "ObsidianMaul"
     ],
     "Elixirs": [
       "Elixir"
@@ -68,12 +70,14 @@
       "GreatSword",
       "GreatAxe",
       "Morningstar",
+      "IronWarMaul",
       "ElvishGreatSword",
       "ElvishGreatAxe",
       "ElvenFlail",
       "QuantumSword",
       "QuantumAxe",
-      "QuantumFlail"
+      "QuantumFlail",
+      "ObsidianMaul"
     ],
     "Armor": [
       "LeatherArmor",
@@ -144,10 +148,11 @@
       "base": "Weapon",
       "name": "Great Sword",
       "item_type": "Weapons",
-      "damage_bonus": 3,
+      "two_handed": true,
+      "damage_bonus": 5,
       "to_hit_bonus": 2,
-      "sell_price": 240,
-      "buy_price": 680,
+      "sell_price": 260,
+      "buy_price": 740,
       "minimum_level": 5,
       "a_an": "a"
     },
@@ -156,10 +161,11 @@
       "base": "Weapon",
       "name": "Elvish Great Sword",
       "item_type": "Weapons",
-      "damage_bonus": 10,
+      "two_handed": true,
+      "damage_bonus": 12,
       "to_hit_bonus": 4,
-      "sell_price": 1680,
-      "buy_price": 4200,
+      "sell_price": 1760,
+      "buy_price": 4400,
       "minimum_level": 10,
       "a_an": "an"
     },
@@ -192,10 +198,11 @@
       "base": "Weapon",
       "name": "Quantum Axe",
       "item_type": "Weapons",
-      "damage_bonus": 15,
+      "two_handed": true,
+      "damage_bonus": 17,
       "to_hit_bonus": 5,
-      "sell_price": 3280,
-      "buy_price": 8200,
+      "sell_price": 3440,
+      "buy_price": 8600,
       "minimum_level": 12,
       "a_an": "a"
     },
@@ -228,10 +235,11 @@
       "base": "Weapon",
       "name": "Great Axe",
       "item_type": "Weapons",
-      "damage_bonus": 4,
+      "two_handed": true,
+      "damage_bonus": 6,
       "to_hit_bonus": 0,
-      "sell_price": 250,
-      "buy_price": 720,
+      "sell_price": 280,
+      "buy_price": 780,
       "minimum_level": 5,
       "a_an": "a"
     },
@@ -240,10 +248,11 @@
       "base": "Weapon",
       "name": "Elvish Great Axe",
       "item_type": "Weapons",
-      "damage_bonus": 12,
+      "two_handed": true,
+      "damage_bonus": 14,
       "to_hit_bonus": 4,
-      "sell_price": 1920,
-      "buy_price": 4800,
+      "sell_price": 2000,
+      "buy_price": 5000,
       "minimum_level": 12,
       "a_an": "an"
     },
@@ -283,6 +292,19 @@
       "minimum_level": 5,
       "a_an": "a"
     },
+    "IronWarMaul": {
+      "id": "IronWarMaul",
+      "base": "Weapon",
+      "name": "Iron War-Maul",
+      "item_type": "Weapons",
+      "two_handed": true,
+      "damage_bonus": 6,
+      "to_hit_bonus": 1,
+      "sell_price": 320,
+      "buy_price": 880,
+      "minimum_level": 6,
+      "a_an": "an"
+    },
     "ElvenFlail": {
       "id": "ElvenFlail",
       "base": "Weapon",
@@ -306,6 +328,19 @@
       "buy_price": 7900,
       "minimum_level": 12,
       "a_an": "a"
+    },
+    "ObsidianMaul": {
+      "id": "ObsidianMaul",
+      "base": "Weapon",
+      "name": "Obsidian War-Maul",
+      "item_type": "Weapons",
+      "two_handed": true,
+      "damage_bonus": 16,
+      "to_hit_bonus": 5,
+      "sell_price": 3400,
+      "buy_price": 8500,
+      "minimum_level": 12,
+      "a_an": "an"
     },
     "PaddedArmor": {
       "id": "PaddedArmor",

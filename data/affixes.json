@@ -1,0 +1,173 @@
+{
+  "_notes": "Curated Sauengard weapon Prefixes & Suffixes (Diablo-1 / OSR style). Applied to dungeon loot, chests, elites, bounties, bosses, and Oswin's mystery curios while keeping Lucino's forge stock clean base steel.",
+  "weapon_prefixes": {
+    "keen": {
+      "id": "keen",
+      "label": "Keen",
+      "min_depth": 1,
+      "weight": 18,
+      "to_hit_bonus": 1,
+      "damage_bonus": 0,
+      "price_mult": 1.25,
+      "summary": "+1 To-Hit"
+    },
+    "brutal": {
+      "id": "brutal",
+      "label": "Brutal",
+      "min_depth": 1,
+      "weight": 18,
+      "to_hit_bonus": 0,
+      "damage_bonus": 2,
+      "price_mult": 1.30,
+      "summary": "+2 Damage"
+    },
+    "masterwork": {
+      "id": "masterwork",
+      "label": "Masterwork",
+      "min_depth": 2,
+      "weight": 15,
+      "to_hit_bonus": 1,
+      "damage_bonus": 1,
+      "price_mult": 1.35,
+      "summary": "+1 Damage, +1 To-Hit"
+    },
+    "bone_breaker": {
+      "id": "bone_breaker",
+      "label": "Bone-Breaker",
+      "min_depth": 2,
+      "weight": 14,
+      "to_hit_bonus": 0,
+      "damage_bonus": 1,
+      "vs_bone_plate_mult": 0.15,
+      "price_mult": 1.35,
+      "summary": "+1 Damage, +15% vs Bone & Plate"
+    },
+    "wyrm_bane": {
+      "id": "wyrm_bane",
+      "label": "Wyrm-Bane",
+      "min_depth": 3,
+      "weight": 12,
+      "to_hit_bonus": 0,
+      "damage_bonus": 1,
+      "vs_scaled_mult": 0.15,
+      "price_mult": 1.35,
+      "summary": "+1 Damage, +15% vs Scaled"
+    },
+    "grave_iron": {
+      "id": "grave_iron",
+      "label": "Grave-Iron",
+      "min_depth": 3,
+      "weight": 13,
+      "to_hit_bonus": 1,
+      "damage_bonus": 0,
+      "vs_undead_mult": 0.15,
+      "enchanted": true,
+      "price_mult": 1.40,
+      "summary": "+1 To-Hit, +15% vs Undead (Enchanted)"
+    },
+    "oath_forged": {
+      "id": "oath_forged",
+      "label": "Oath-Forged",
+      "min_depth": 5,
+      "weight": 11,
+      "to_hit_bonus": 1,
+      "damage_bonus": 2,
+      "enchanted": true,
+      "price_mult": 1.50,
+      "summary": "+2 Damage, +1 To-Hit (Enchanted)"
+    },
+    "wyrd_etched": {
+      "id": "wyrd_etched",
+      "label": "Wyrd-Etched",
+      "min_depth": 8,
+      "weight": 8,
+      "to_hit_bonus": 2,
+      "damage_bonus": 2,
+      "enchanted": true,
+      "rarity_violet": true,
+      "price_mult": 1.75,
+      "summary": "+2 Damage, +2 To-Hit (Wyrd-Touched)"
+    }
+  },
+  "weapon_suffixes": {
+    "precision": {
+      "id": "precision",
+      "label": "of Precision",
+      "min_depth": 1,
+      "weight": 18,
+      "to_hit_bonus": 2,
+      "damage_bonus": 0,
+      "price_mult": 1.25,
+      "summary": "+2 To-Hit"
+    },
+    "ruin": {
+      "id": "ruin",
+      "label": "of Ruin",
+      "min_depth": 2,
+      "weight": 15,
+      "to_hit_bonus": 0,
+      "damage_bonus": 3,
+      "price_mult": 1.35,
+      "summary": "+3 Damage"
+    },
+    "warding": {
+      "id": "warding",
+      "label": "of Warding",
+      "min_depth": 1,
+      "weight": 16,
+      "ac_bonus": 1,
+      "price_mult": 1.30,
+      "summary": "+1 AC while wielded"
+    },
+    "steadfast": {
+      "id": "steadfast",
+      "label": "of the Steadfast",
+      "min_depth": 1,
+      "weight": 14,
+      "wear_resist": 0.50,
+      "durability_mult": 1.25,
+      "price_mult": 1.20,
+      "summary": "Resists wear (-50% wear, +25% durability)"
+    },
+    "siphoning": {
+      "id": "siphoning",
+      "label": "of Siphoning",
+      "min_depth": 3,
+      "weight": 12,
+      "lifesteal_min": 1,
+      "lifesteal_max": 3,
+      "price_mult": 1.45,
+      "summary": "Leeches 1-3 HP on melee hit"
+    },
+    "venom": {
+      "id": "venom",
+      "label": "of Venom",
+      "min_depth": 3,
+      "weight": 12,
+      "venom_chance": 0.25,
+      "venom_min": 3,
+      "venom_max": 6,
+      "price_mult": 1.40,
+      "summary": "25% chance for +3-6 venom bite vs living"
+    },
+    "slaughter": {
+      "id": "slaughter",
+      "label": "of Slaughter",
+      "min_depth": 5,
+      "weight": 10,
+      "crit_margin_delta": -1,
+      "price_mult": 1.45,
+      "summary": "Wider critical strikes (-1 crit margin)"
+    },
+    "wyrd_tap": {
+      "id": "wyrd_tap",
+      "label": "of Wyrd-Tap",
+      "min_depth": 6,
+      "weight": 10,
+      "wyrd_tap_chance": 0.30,
+      "enchanted": true,
+      "price_mult": 1.50,
+      "summary": "30% chance to recover +1 Quantum Unit on crit/kill"
+    }
+  }
+}

@@ -89,6 +89,17 @@ class ModalRenderer:
         self._last_prompt_kind: str = ""
         self._last_prompt_title: str = ""
 
+        # Unified keyboard & gamepad focus state across Title, Grimoire, System Menu, Journal, Sandbox, & End Screen
+        self.title_focus_id: str = "name_input"
+        self.title_name_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self.title_focus_targets: list[tuple[str, pygame.Rect]] = []
+        self.grimoire_focus_idx: int = 0
+        self.system_focus_idx: int = 2  # Defaults to "Resume Expedition" button (sliders are 0 & 1)
+        self.system_menu_order: list[tuple[str, bool]] = []
+        self.quest_focus_idx: int = -1
+        self.sandbox_focus_idx: int = -1
+        self.end_focus_idx: int = 0
+
         self.name_input: str = ""
         self.custom_stats_mode: bool = False
         self.stat_pool: list[int] = [15, 14, 13, 12, 10, 9]
@@ -330,7 +341,7 @@ class ModalRenderer:
         )
         for btn in (bestiary_btn, mute_btn, fs_btn, quit_btn):
             self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
+            draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.title_focus_id == btn.action_id))
 
         saves = list_saves(save_dir=engine.save_dir)[:4]
         save_block_h = (len(saves) * 38 + 42) if saves else 58
@@ -355,6 +366,8 @@ class ModalRenderer:
         )
         y += 4
 
+        focus_targets: list[tuple[str, pygame.Rect]] = []
+
         pad_x = 34
         inner_w = box.width - pad_x * 2
         draw_text_shadow(surface, self.fonts.small_bold, "INSCRIBE YOUR NAME:", TEXT_GOLD, (box.x + pad_x, y))
@@ -363,8 +376,33 @@ class ModalRenderer:
             draw_text_shadow(surface, self.fonts.small_bold, "At least 3 letters required.", BLOOD_BRIGHT, (box.x + pad_x + 178, y))
         y += 22
 
-        inp_rect = pygame.Rect(box.x + pad_x, y, inner_w, 38)
-        draw_ornate_input_field(surface, inp_rect, self.name_input + "_", self.fonts.body_bold, border_color=BORDER_GOLD, alpha=184)
+        # Hero Name field + compact grimdark Random Name generator button (mouse-only & Steam Deck friendly!)
+        rand_w = 96
+        rand_gap = 8
+        inp_rect = pygame.Rect(box.x + pad_x, y, inner_w - rand_w - rand_gap, 38)
+        self.title_name_rect = inp_rect
+        name_focused = (self.title_focus_id == "name_input")
+        draw_ornate_input_field(
+            surface,
+            inp_rect,
+            (self.name_input + "_") if name_focused else self.name_input,
+            self.fonts.body_bold,
+            border_color=TEXT_GOLD if name_focused else BORDER_IRON,
+            alpha=194 if name_focused else 172,
+        )
+        if name_focused:
+            pygame.draw.rect(surface, TEXT_GOLD, inp_rect.inflate(4, 4), 2, border_radius=5)
+        focus_targets.append(("name_input", inp_rect))
+
+        rand_btn = UIButton(
+            pygame.Rect(inp_rect.right + rand_gap, y, rand_w, 38),
+            "random_name",
+            "Random",
+            accent=BORDER_GOLD,
+        )
+        self.buttons.append(rand_btn)
+        draw_button(surface, rand_btn, self.fonts, mouse_pos, focused=(self.title_focus_id == "random_name"))
+        focus_targets.append(("random_name", rand_btn.rect))
         y += 48
 
         # Male / Female forged choice plaques (dungeon sprite evolves with armor, weapons & helms!)
@@ -373,16 +411,18 @@ class ModalRenderer:
         sex_w = (inner_w - sex_gap) // 2
         for idx, (bid, blbl) in enumerate((("warrior", "Male"), ("valkyrie", "Female"))):
             selected = (cur_build == bid)
+            aid = f"set_app:build:{bid}"
             sbtn = UIButton(
                 pygame.Rect(box.x + pad_x + idx * (sex_w + sex_gap), y, sex_w, 36),
-                f"set_app:build:{bid}",
+                aid,
                 blbl,
                 accent=BLOOD_BRIGHT if selected else BORDER_IRON,
             )
             self.buttons.append(sbtn)
-            draw_button(surface, sbtn, self.fonts, mouse_pos)
+            draw_button(surface, sbtn, self.fonts, mouse_pos, focused=(self.title_focus_id == aid))
             if selected:
                 pygame.draw.rect(surface, TEXT_GOLD, sbtn.rect.inflate(-6, -6), 1, border_radius=2)
+            focus_targets.append((aid, sbtn.rect))
         y += 48
 
         if not self.custom_stats_mode:
@@ -424,8 +464,10 @@ class ModalRenderer:
                 accent=QUANTUM_BRIGHT,
             )
             self.buttons.extend([start_btn, cust_btn])
-            draw_button(surface, start_btn, self.fonts, mouse_pos)
-            draw_button(surface, cust_btn, self.fonts, mouse_pos)
+            draw_button(surface, start_btn, self.fonts, mouse_pos, focused=(self.title_focus_id == "start_default"))
+            draw_button(surface, cust_btn, self.fonts, mouse_pos, focused=(self.title_focus_id == "toggle_custom_stats"))
+            focus_targets.append(("start_default", start_btn.rect))
+            focus_targets.append(("toggle_custom_stats", cust_btn.rect))
             y += 54
         else:
             next_idx = len(self.assigned_stats)
@@ -435,9 +477,11 @@ class ModalRenderer:
                 y += 26
                 bx = box.x + pad_x
                 for idx, val in enumerate(self.stat_pool):
-                    b = UIButton(pygame.Rect(bx, y, 68, 34), f"pick_stat:{idx}", str(val), accent=BORDER_GOLD)
+                    aid = f"pick_stat:{idx}"
+                    b = UIButton(pygame.Rect(bx, y, 68, 34), aid, str(val), accent=BORDER_GOLD)
                     self.buttons.append(b)
-                    draw_button(surface, b, self.fonts, mouse_pos)
+                    draw_button(surface, b, self.fonts, mouse_pos, focused=(self.title_focus_id == aid))
+                    focus_targets.append((aid, b.rect))
                     bx += 76
                 y += 42
             else:
@@ -450,7 +494,8 @@ class ModalRenderer:
                     accent=BLOOD_BRIGHT,
                 )
                 self.buttons.append(start_btn)
-                draw_button(surface, start_btn, self.fonts, mouse_pos)
+                draw_button(surface, start_btn, self.fonts, mouse_pos, focused=(self.title_focus_id == "start_custom"))
+                focus_targets.append(("start_custom", start_btn.rect))
                 y += 48
 
             assigned_str = "   ".join(f"{k[:3].upper()} {v}" for k, v in self.assigned_stats.items())
@@ -459,7 +504,8 @@ class ModalRenderer:
                 y += 22
             rst_btn = UIButton(pygame.Rect(box.x + pad_x, y, 195, 30), "toggle_custom_stats", "Reset / Use Defaults")
             self.buttons.append(rst_btn)
-            draw_button(surface, rst_btn, self.fonts, mouse_pos)
+            draw_button(surface, rst_btn, self.fonts, mouse_pos, focused=(self.title_focus_id == "toggle_custom_stats"))
+            focus_targets.append(("toggle_custom_stats", rst_btn.rect))
             y += 40
 
         draw_divider(surface, box.x + pad_x, y, inner_w, BORDER_GOLD)
@@ -472,11 +518,43 @@ class ModalRenderer:
             for s in saves:
                 if y + 34 > box.bottom - 12:
                     break
+                aid = f"load_save:{s['path']}"
                 lbl = f"{s['name']}  •  Level {s['level']}  •  Depth {s['dungeon_level']}  •  {s['gold']} GP"
-                b = UIButton(pygame.Rect(box.x + pad_x, y, inner_w, 34), f"load_save:{s['path']}", lbl, accent=BORDER_GOLD)
+                b = UIButton(pygame.Rect(box.x + pad_x, y, inner_w, 34), aid, lbl, accent=BORDER_GOLD)
                 self.buttons.append(b)
-                draw_button(surface, b, self.fonts, mouse_pos)
+                draw_button(surface, b, self.fonts, mouse_pos, focused=(self.title_focus_id == aid))
+                focus_targets.append((aid, b.rect))
                 y += 38
+
+        # Top-right utility buttons sit at the end of the Tab cycle so Tab starts right on Hero creation
+        for btn in (bestiary_btn, mute_btn, fs_btn, quit_btn):
+            focus_targets.append((btn.action_id, btn.rect))
+        self.title_focus_targets = focus_targets
+        valid_ids = {tid for tid, _ in focus_targets}
+        if self.title_focus_id not in valid_ids:
+            self.title_focus_id = "name_input"
+
+    def step_title_focus(self, delta: int) -> None:
+        """Cycle focus across Title Screen controls via Tab / Shift+Tab (or LB / RB)."""
+        from sauengard.gfx.focus import step_focus_id
+
+        ids = [tid for tid, _ in self.title_focus_targets]
+        if not ids:
+            return
+        self.title_focus_id = step_focus_id(self.title_focus_id, ids, delta)
+
+    def step_title_focus_2d(self, direction: Any) -> None:
+        """Move Title Screen focus spatially with Arrow keys / Gamepad D-pad."""
+        from sauengard.gfx.focus import step_2d_focus
+
+        if not self.title_focus_targets:
+            return
+        ids = [tid for tid, _ in self.title_focus_targets]
+        rects = [r for _, r in self.title_focus_targets]
+        cur = ids.index(self.title_focus_id) if self.title_focus_id in ids else 0
+        nxt = step_2d_focus(rects, cur, direction)
+        if 0 <= nxt < len(ids):
+            self.title_focus_id = ids[nxt]
 
     # -----------------------------------------------------------------------
     # 2. Town of Fieldenberg Hub
@@ -620,9 +698,16 @@ class ModalRenderer:
 
         # Spells in active tier
         spells = engine.data.spells_by_tier.get(self.grimoire_tier, [])
+        if spells:
+            if not (0 <= self.grimoire_focus_idx < len(spells)):
+                self.grimoire_focus_idx = 0
+        else:
+            self.grimoire_focus_idx = -1
+
         sy = box.y + 100
         self.hovered_spell_desc = ""
-        for sp in spells:
+        focused_desc = ""
+        for sp_idx, sp in enumerate(spells):
             ok, reason = can_cast_spell(p, sp, in_combat=in_combat)
             tag_txt = "BATTLE" if sp.get("battle_only") else "ANYTIME"
             lbl = f"{sp['name']}   [{tag_txt} • {sp['target']}]" + (f"  — {reason}" if not ok else "")
@@ -635,18 +720,58 @@ class ModalRenderer:
                 accent=QUANTUM_BRIGHT if ok else BORDER_IRON,
             )
             self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
+            is_foc = (sp_idx == self.grimoire_focus_idx)
+            draw_button(surface, btn, self.fonts, mouse_pos, focused=is_foc)
+            if is_foc:
+                focused_desc = sp["description"]
             if btn.rect.collidepoint(mouse_pos):
                 self.hovered_spell_desc = sp["description"]
             sy += 48
 
         desc_rect = pygame.Rect(box.x + 20, box.bottom - 108, box.width - 40, 92)
         draw_stone_panel(surface, desc_rect, bg=PANEL_INNER, border=BORDER_IRON, ornate=True)
-        desc = self.hovered_spell_desc or (spells[0]["description"] if spells else "Hover a Quantum Effect to read its rules.")
+        desc = self.hovered_spell_desc or focused_desc or (spells[0]["description"] if spells else "Hover a Quantum Effect to read its rules.")
         dy = desc_rect.y + 10
         for ln in wrap_text(desc, self.fonts.small, desc_rect.width - 20)[:4]:
             surface.blit(self.fonts.small.render(ln, True, TEXT_SOFT), (desc_rect.x + 12, dy))
             dy += 19
+
+    def step_grimoire_tier(self, engine: GameEngine, delta: int) -> None:
+        """Cycle across unlocked Quantum Grimoire tiers (Left/Right or Tab/Shift+Tab / LB/RB)."""
+        if engine.player is None:
+            return
+        max_tier = max(1, min(6, int(engine.player.quantum_level)))
+        if max_tier <= 1:
+            self.grimoire_tier = 1
+            return
+        cur = max(1, min(max_tier, self.grimoire_tier))
+        self.grimoire_tier = ((cur - 1 + delta) % max_tier) + 1
+        spells = engine.data.spells_by_tier.get(self.grimoire_tier, [])
+        in_combat = (engine.mode == GameMode.COMBAT)
+        first_ok = next((i for i, sp in enumerate(spells) if can_cast_spell(engine.player, sp, in_combat=in_combat)[0]), 0)
+        self.grimoire_focus_idx = first_ok if spells else -1
+
+    def step_grimoire_spell(self, engine: GameEngine, delta: int) -> None:
+        """Step keyboard/gamepad focus up/down across spells in the currently open Grimoire tier."""
+        spells = engine.data.spells_by_tier.get(self.grimoire_tier, [])
+        if not spells:
+            self.grimoire_focus_idx = -1
+            return
+        if not (0 <= self.grimoire_focus_idx < len(spells)):
+            self.grimoire_focus_idx = 0 if delta >= 0 else len(spells) - 1
+        else:
+            self.grimoire_focus_idx = (self.grimoire_focus_idx + delta) % len(spells)
+
+    def focused_grimoire_action(self, engine: GameEngine) -> str | None:
+        """Return `cast_spell:<id>` if the focused Grimoire spell is currently castable."""
+        if engine.player is None:
+            return None
+        spells = engine.data.spells_by_tier.get(self.grimoire_tier, [])
+        if not (0 <= self.grimoire_focus_idx < len(spells)):
+            return None
+        sp = spells[self.grimoire_focus_idx]
+        ok, _reason = can_cast_spell(engine.player, sp, in_combat=(engine.mode == GameMode.COMBAT))
+        return f"cast_spell:{sp['id']}" if ok else None
 
     # -----------------------------------------------------------------------
     # 4. Non-Obscuring Interactive Prompt Modal (Anchored inside Viewport!)
@@ -1111,7 +1236,7 @@ class ModalRenderer:
                         btn,
                         self.fonts,
                         mouse_pos,
-                        focused=(is_pointer_menu and self.prompt_focus_idx == opt_idx),
+                        focused=(self.prompt_focus_idx == opt_idx),
                     )
                     ry += row_step
 
@@ -1138,7 +1263,7 @@ class ModalRenderer:
                 f_btn,
                 self.fonts,
                 mouse_pos,
-                focused=(is_pointer_menu and self.prompt_focus_idx == footer_idx),
+                focused=(self.prompt_focus_idx == footer_idx),
             )
             return
 
@@ -1185,7 +1310,7 @@ class ModalRenderer:
                     btn,
                     self.fonts,
                     mouse_pos,
-                    focused=(is_pointer_menu and self.prompt_focus_idx == opt_idx),
+                    focused=(self.prompt_focus_idx == opt_idx),
                 )
             return
 
@@ -1217,7 +1342,7 @@ class ModalRenderer:
                 btn,
                 self.fonts,
                 mouse_pos,
-                focused=(is_pointer_menu and self.prompt_focus_idx == opt_idx),
+                focused=(self.prompt_focus_idx == opt_idx),
             )
             opt_y += btn_h + gap
 
@@ -1252,6 +1377,23 @@ class ModalRenderer:
                 elif new_idx >= self.prompt_list_scroll + vis:
                     self.prompt_list_scroll = new_idx - vis + 1
                 self.prompt_list_scroll = max(0, min(self.prompt_list_max_scroll, self.prompt_list_scroll))
+
+    def step_prompt_focus_2d(self, prompt: PendingPrompt, direction: Any) -> None:
+        """Move prompt focus spatially (handles 2-column bottom-docked grids cleanly)."""
+        from sauengard.gfx.focus import UIAction, step_2d_focus
+
+        opts = prompt.options
+        if not opts:
+            self.prompt_focus_idx = -1
+            return
+        # Scrollable lists are 1-column; delegate directly to vertical step_prompt_focus
+        if (prompt.context or {}).get("scrollable") or len(self.buttons) != len(opts):
+            delta = 1 if direction in (UIAction.NAV_DOWN, UIAction.NAV_RIGHT) else -1
+            self.step_prompt_focus(prompt, delta)
+            return
+        rects = [b.rect for b in self.buttons]
+        mask = [bool(o.enabled) for o in opts]
+        self.prompt_focus_idx = step_2d_focus(rects, self.prompt_focus_idx, direction, mask)
 
     def focused_prompt_key(self, prompt: PendingPrompt) -> str | None:
         """Return the active focused option key if valid & enabled (or sole enabled option)."""
@@ -1520,11 +1662,18 @@ class ModalRenderer:
         fill_color: tuple[int, int, int],
         muted: bool,
         mouse_pos: tuple[int, int],
+        focused: bool = False,
     ) -> None:
-        """Render a tactile grimdark iron-and-brass horizontal volume slider."""
-        lbl_surf = self.fonts.small_bold.render(label, True, TEXT_BONE if not muted else TEXT_MUTED)
+        """Render a tactile grimdark iron-and-brass horizontal volume slider (mouse or keyboard/gamepad)."""
+        if focused:
+            glow_r = pygame.Rect(track_rect.x - 8, track_rect.y - 25, track_rect.width + 16, track_rect.height + 34)
+            pygame.draw.rect(surface, (28, 22, 18), glow_r, border_radius=5)
+            pygame.draw.rect(surface, TEXT_GOLD, glow_r, 1, border_radius=5)
+        lbl_col = TEXT_GOLD if focused else (TEXT_BONE if not muted else TEXT_MUTED)
+        lbl_surf = self.fonts.small_bold.render(label, True, lbl_col)
         surface.blit(lbl_surf, (track_rect.x, track_rect.y - 22))
-        pct_txt = "MUTED" if muted else f"{int(round(value * 100))}%"
+        pct_base = "MUTED" if muted else f"{int(round(value * 100))}%"
+        pct_txt = f"< {pct_base} >" if focused else pct_base
         pct_col = BLOOD_BRIGHT if muted else TEXT_GOLD
         pct_surf = self.fonts.small_bold.render(pct_txt, True, pct_col)
         surface.blit(pct_surf, (track_rect.right - pct_surf.get_width(), track_rect.y - 22))
@@ -1542,7 +1691,7 @@ class ModalRenderer:
             )
             sheen = (min(255, active_fill[0] + 40), min(255, active_fill[1] + 32), min(255, active_fill[2] + 32))
             pygame.draw.line(surface, sheen, (track_rect.x + 2, track_rect.y + 2), (track_rect.x + max(2, fill_w - 3), track_rect.y + 2), 1)
-        hovered = track_rect.inflate(10, 14).collidepoint(mouse_pos)
+        hovered = focused or track_rect.inflate(10, 14).collidepoint(mouse_pos)
         pygame.draw.rect(surface, BORDER_GOLD if hovered else (112, 96, 74), track_rect, 1, border_radius=3)
 
         # Forged diamond-faceted brass slider crest
@@ -1611,7 +1760,8 @@ class ModalRenderer:
             accent_color=BORDER_GOLD,
         )
 
-        # Separate Music Volume & Sound FX Volume Sliders (click or drag smoothly!)
+        # Separate Music Volume & Sound FX Volume Sliders (click/drag or Up/Down + Left/Right!)
+        order: list[tuple[str, bool]] = [("slider:music", True), ("slider:sfx", True)]
         slider_w = box.width - 56
         slider_x = box.x + 28
         self.music_slider_rect = pygame.Rect(slider_x, box.y + 104, slider_w, 12)
@@ -1623,6 +1773,7 @@ class ModalRenderer:
             fill_color=BLOOD_RED,
             muted=muted,
             mouse_pos=mouse_pos,
+            focused=(self.system_focus_idx == 0),
         )
 
         self.sfx_slider_rect = pygame.Rect(slider_x, box.y + 150, slider_w, 12)
@@ -1634,6 +1785,7 @@ class ModalRenderer:
             fill_color=QUANTUM_BRIGHT,
             muted=muted,
             mouse_pos=mouse_pos,
+            focused=(self.system_focus_idx == 1),
         )
         draw_divider(surface, box.x + 24, box.y + 178, box.width - 48, BORDER_IRON)
 
@@ -1661,12 +1813,18 @@ class ModalRenderer:
         if engine.player is not None and engine.player.is_playtest:
             specs.insert(1, ("open_sandbox", "Playtest Sandbox", "F9", True, QUANTUM_BRIGHT))
 
+        for aid, _lbl, _hk, en, _acc in specs:
+            order.append((aid, bool(en)))
+        self.system_menu_order = order
+        if not (0 <= self.system_focus_idx < len(order)) or not order[self.system_focus_idx][1]:
+            self.system_focus_idx = 2 if len(order) > 2 else 0
+
         y = box.y + 190
         btn_w = box.width - 48
         avail = max(210, box.bottom - 14 - y)
         gap = 7
         btn_h = min(40, max(28, (avail - gap * (len(specs) - 1)) // len(specs)))
-        for aid, lbl, hk, en, acc in specs:
+        for idx, (aid, lbl, hk, en, acc) in enumerate(specs):
             btn = UIButton(
                 pygame.Rect(box.x + 24, y, btn_w, btn_h),
                 aid,
@@ -1676,8 +1834,24 @@ class ModalRenderer:
                 accent=acc if en else BORDER_IRON,
             )
             self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
+            draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.system_focus_idx == idx + 2))
             y += btn_h + gap
+
+    def step_system_focus(self, delta: int) -> None:
+        """Step focus across Expedition Menu sliders and enabled action buttons."""
+        from sauengard.gfx.focus import step_focus_index
+
+        if not self.system_menu_order:
+            return
+        mask = [en for _, en in self.system_menu_order]
+        self.system_focus_idx = step_focus_index(self.system_focus_idx, len(mask), delta, mask)
+
+    def focused_system_target(self) -> str | None:
+        """Return the focused System Menu target id (`slider:music`, `slider:sfx`, or button action_id)."""
+        if 0 <= self.system_focus_idx < len(self.system_menu_order):
+            tid, en = self.system_menu_order[self.system_focus_idx]
+            return tid if en else None
+        return None
 
     def draw_playtest_sandbox(
         self,
@@ -1727,7 +1901,7 @@ class ModalRenderer:
             r, c = divmod(idx, 2)
             btn = UIButton(pygame.Rect(pad_x + c * (qw + 18), y + r * 38, qw, 32), aid, lbl, hotkey=hk, accent=acc)
             self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
+            draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))
         y += 84
 
         # Row 2: Instant Depth Warper (Town, Depths 1..30, Expansion Stage, & Victory Celebration!)
@@ -1762,7 +1936,7 @@ class ModalRenderer:
                 accent=BLOOD_BRIGHT if lbl == "Queen Fall" else (BORDER_GOLD if lbl in ("Town", "D20", "D25", "Celebrate!") else BORDER_IRON),
             )
             self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
+            draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))
         y += 76
 
         # Row 3: Quick-Spawn Showcase Foes (Test Weapons, Spells, Floating/Hovering/Grounded Foes & Bosses!)
@@ -1791,7 +1965,7 @@ class ModalRenderer:
                 accent=BLOOD_BRIGHT if mid in ("AshAutokrator", "CrimsonGhost", "WickedQueenJannbrielle", "TheDeafOne") else BORDER_IRON,
             )
             self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
+            draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))
 
         # Close footer button
         close_btn = UIButton(
@@ -1802,7 +1976,27 @@ class ModalRenderer:
             accent=BORDER_GOLD,
         )
         self.buttons.append(close_btn)
-        draw_button(surface, close_btn, self.fonts, mouse_pos)
+        draw_button(surface, close_btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))
+
+    def step_sandbox_focus(self, direction: Any) -> None:
+        """Move focus across Playtest Sandbox buttons using 2D arrows or linear Tab/Shift+Tab."""
+        from sauengard.gfx.focus import UIAction, step_2d_focus, step_focus_index
+
+        if not self.buttons:
+            self.sandbox_focus_idx = -1
+            return
+        mask = [bool(b.enabled) for b in self.buttons]
+        if direction in (UIAction.NEXT_ZONE, UIAction.PREV_ZONE):
+            delta = 1 if direction == UIAction.NEXT_ZONE else -1
+            self.sandbox_focus_idx = step_focus_index(self.sandbox_focus_idx, len(self.buttons), delta, mask)
+        else:
+            self.sandbox_focus_idx = step_2d_focus([b.rect for b in self.buttons], self.sandbox_focus_idx, direction, mask)
+
+    def focused_sandbox_action(self) -> str | None:
+        """Return the focused Playtest Sandbox button's action_id if valid."""
+        if 0 <= self.sandbox_focus_idx < len(self.buttons) and self.buttons[self.sandbox_focus_idx].enabled:
+            return self.buttons[self.sandbox_focus_idx].action_id
+        return None
 
     # -----------------------------------------------------------------------
     # 7. The Bestiary of Sauengard
@@ -2622,8 +2816,9 @@ class ModalRenderer:
                 surface.blit(self.fonts.body.render(eln, True, TEXT_SOFT), (b_card.x + 16, ey))
                 ey += 22
 
-        # Footer action buttons
+        # Footer action buttons (focus defaults safely to Close so Enter never accidentally abandons a bounty!)
         btn_y = box.bottom - 48
+        footer_btns: list[UIButton] = []
         if ab is not None and int(ab.get("progress", 0)) < max(1, int(ab.get("count", 1))):
             ab_btn = UIButton(
                 pygame.Rect(ix, btn_y, 198, 34),
@@ -2631,8 +2826,7 @@ class ModalRenderer:
                 "Abandon Contract",
                 accent=BLOOD_RED,
             )
-            self.buttons.append(ab_btn)
-            draw_button(surface, ab_btn, self.fonts, mouse_pos)
+            footer_btns.append(ab_btn)
 
         close_w = 156
         close_btn = UIButton(
@@ -2642,8 +2836,37 @@ class ModalRenderer:
             hotkey="J / Esc",
             accent=BORDER_GOLD,
         )
-        self.buttons.append(close_btn)
-        draw_button(surface, close_btn, self.fonts, mouse_pos)
+        footer_btns.append(close_btn)
+
+        if not (0 <= self.quest_focus_idx < len(footer_btns)):
+            self.quest_focus_idx = len(footer_btns) - 1  # Default to Close
+        for f_idx, fbtn in enumerate(footer_btns):
+            self.buttons.append(fbtn)
+            draw_button(surface, fbtn, self.fonts, mouse_pos, focused=(self.quest_focus_idx == f_idx))
+
+    def step_quest_focus(self, delta: int) -> None:
+        """Cycle focus across Quest Journal footer buttons (Abandon Contract / Close)."""
+        from sauengard.gfx.focus import step_focus_index
+
+        if not self.buttons:
+            self.quest_focus_idx = -1
+            return
+        self.quest_focus_idx = step_focus_index(self.quest_focus_idx, len(self.buttons), delta)
+
+    def focused_quest_action(self) -> str | None:
+        """Return the focused Quest Journal button action_id (defaults to Close)."""
+        if 0 <= self.quest_focus_idx < len(self.buttons):
+            return self.buttons[self.quest_focus_idx].action_id
+        return "close_quest_log"
+
+    def cycle_bestiary_filter(self, engine: GameEngine, delta: int) -> None:
+        """Cycle Bestiary category filter tabs via Tab/Shift+Tab, Left/Right, or LB/RB."""
+        order = ["all", "lv1_4", "lv5_9", "lv10_14", "lv15_20", "bosses"]
+        if engine.player is not None:
+            order.extend(["discovered", "slain"])
+        cur = order.index(self.bestiary_filter) if self.bestiary_filter in order else 0
+        nxt = order[(cur + delta) % len(order)]
+        self.set_bestiary_filter(nxt, engine)
 
 
 

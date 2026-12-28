@@ -121,6 +121,10 @@ class SauengardApp:
         self._stick_deadzone: float = 0.55
         self._joysticks: dict[int, pygame.joystick.JoystickType] = {}
         self._init_joysticks()
+        from sauengard.gfx.focus import GamepadMenuRepeater
+
+        self._pad_menu_repeater = GamepadMenuRepeater()
+        self._combat_focus_action: str = "combat_attack"
         self.viewport: pygame.Rect = pygame.Rect(420, 44, width - 420, height - 110)
         self.floating_fx: list[dict[str, Any]] = []
         self.combat_anim = CombatAnimManager()
@@ -937,7 +941,14 @@ class SauengardApp:
         if not can_explore:
             self._pad_last_dir = None
             self._mouse_hold_active = False
+            if self._joysticks and self._queen_demise_fx is None:
+                pad_ui_act = self._pad_menu_repeater.poll(self._joysticks, dt)
+                if pad_ui_act is not None:
+                    self._handle_ui_action(pad_ui_act)
+            else:
+                self._pad_menu_repeater.reset()
             return
+        self._pad_menu_repeater.reset()
 
         active_renderer = self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer
 
@@ -1208,6 +1219,17 @@ class SauengardApp:
             menu_open=self.modals.system_menu_open,
             quest_log_open=self.modals.quest_log_open,
             inventory_open=self.inventory_ui.is_open,
+            combat_focus_action=(
+                self._valid_combat_focus_action()
+                if (
+                    self.engine.mode == GameMode.COMBAT
+                    and not self.modals.grimoire_open
+                    and not self.modals.system_menu_open
+                    and not self.modals.quest_log_open
+                    and not self.modals.bestiary_open
+                )
+                else None
+            ),
             mouse_pos=mouse_pos,
             location_override=loc_override,
         )
@@ -1834,8 +1856,9 @@ class SauengardApp:
         b1 = UIButton(pygame.Rect(box.centerx - 155, box.y + 170, 310, 42), "return_title", "Return to Title Screen", hotkey="R", accent=BORDER_GOLD)
         b2 = UIButton(pygame.Rect(box.centerx - 155, box.y + 226, 310, 42), "quit_app", "Quit Sauengard", hotkey="Q", accent=BLOOD_BRIGHT)
         self.modals.buttons.extend([b1, b2])
-        draw_button(self.screen, b1, self.fonts, mouse_pos)
-        draw_button(self.screen, b2, self.fonts, mouse_pos)
+        self.modals.end_focus_idx = 0 if self.modals.end_focus_idx not in (0, 1) else self.modals.end_focus_idx
+        draw_button(self.screen, b1, self.fonts, mouse_pos, focused=(self.modals.end_focus_idx == 0))
+        draw_button(self.screen, b2, self.fonts, mouse_pos, focused=(self.modals.end_focus_idx == 1))
 
     # -----------------------------------------------------------------------
     # Input Handling (Global Mute, Fullscreen, System Menu, & Click-to-Move A*)
@@ -1978,6 +2001,15 @@ class SauengardApp:
         if ev.type == getattr(pygame, "JOYDEVICEREMOVED", -1):
             self._joysticks.pop(getattr(ev, "instance_id", -1), None)
             self._pad_last_dir = None
+            self._pad_menu_repeater.reset()
+            return
+
+        if ev.type == getattr(pygame, "JOYBUTTONDOWN", -1):
+            from sauengard.gfx.focus import translate_gamepad_button
+
+            act = translate_gamepad_button(getattr(ev, "button", -1))
+            if act is not None:
+                self._handle_ui_action(act, from_gamepad=True)
             return
 
     def _scroll_cutscene(self, delta_lines: int) -> None:
@@ -2052,12 +2084,18 @@ class SauengardApp:
                 self._dispatch_button(m_btn.action_id)
             return
 
+        # 0a. Clicking the Title Screen Hero Name input box refocuses text entry cleanly
+        if self.engine.mode == GameMode.TITLE and self.modals.title_name_rect.collidepoint(pos):
+            self.modals.title_focus_id = "name_input"
+            return
+
         # 0b. Check ESC Expedition Menu Music / SFX volume sliders first
         if self.modals.system_menu_open:
             hit = self.modals.slider_at(pos)
             if hit is not None:
                 sname, sval = hit
                 self.modals.dragging_slider = sname
+                self.modals.system_focus_idx = 0 if sname == "music" else 1
                 if sname == "music":
                     self.audio.set_music_volume(sval, persist=False)
                 else:
@@ -2263,6 +2301,7 @@ class SauengardApp:
         elif action_id == "toggle_system_menu":
             self.modals.system_menu_open = not self.modals.system_menu_open
             if self.modals.system_menu_open:
+                self.modals.system_focus_idx = 2  # Default focus safely to Resume Expedition
                 self.path_queue.clear()
                 self._clear_held_movement()
         elif action_id == "close_system_menu":
@@ -2270,6 +2309,7 @@ class SauengardApp:
         elif action_id == "toggle_quest_log":
             self.modals.quest_log_open = not self.modals.quest_log_open
             if self.modals.quest_log_open:
+                self.modals.quest_focus_idx = -1  # Default focus safely to Close
                 self.modals.grimoire_open = False
                 self.modals.system_menu_open = False
                 self.path_queue.clear()
@@ -2292,6 +2332,13 @@ class SauengardApp:
             self._return_to_title(save_first=True)
         elif action_id == "return_title":
             self._return_to_title(save_first=False)
+        elif action_id == "random_name":
+            from sauengard.gfx.focus import pick_random_hero_name
+
+            build = self.modals.appearance.get("build", "warrior")
+            self.modals.name_input = pick_random_hero_name(build, exclude=self.modals.name_input)
+            self.modals.name_too_short_error = False
+            self.audio.play_sfx("scroll_read")
         elif action_id == "toggle_custom_stats":
             if self.modals.custom_stats_mode:
                 self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
@@ -2392,6 +2439,7 @@ class SauengardApp:
                 self.modals.system_menu_open = False
                 self.modals.grimoire_open = False
                 self.modals.sandbox_open = True
+                self.modals.sandbox_focus_idx = 0
         elif action_id == "close_sandbox":
             self.modals.sandbox_open = False
         elif action_id.startswith("playtest:"):
@@ -2412,6 +2460,7 @@ class SauengardApp:
             self._clear_held_movement()
             self.modals.grimoire_open = True
             self.modals.grimoire_tier = min(self.modals.grimoire_tier, self.engine.player.quantum_level if self.engine.player else 1)
+            self.modals.grimoire_focus_idx = 0
         elif action_id == "close_grimoire":
             self.modals.grimoire_open = False
         elif action_id.startswith("grimoire_tier:"):
@@ -2458,8 +2507,446 @@ class SauengardApp:
             pre_t = self.engine.last_combat_tile
             self._consume_result(self.engine.use_consumable(action_id.split("_")[1]), pre_monster=pre_m, pre_tile=pre_t)
 
+    # -----------------------------------------------------------------------
+    # Unified Keyboard & Gamepad Focus Helpers (Wave 1)
+    # -----------------------------------------------------------------------
+
+    def _enabled_combat_actions(self) -> list[str]:
+        """Return ordered list of currently enabled Combat action-bar button IDs."""
+        from sauengard.core.inventory import total_consumable_count
+
+        p = self.engine.player
+        if p is None:
+            return ["combat_attack"]
+        can_evade = (not p.has_allies()) and (
+            self.engine.active_monster is not None and not self.engine.active_monster.is_boss
+        )
+        candidates = [
+            ("combat_attack", True),
+            ("open_grimoire", p.quantum_units > 0),
+            ("combat_evade", can_evade),
+            ("use_h", total_consumable_count(p, "potions_of_healing") > 0),
+            ("use_g", total_consumable_count(p, "potions_of_strength") > 0),
+            ("use_v", total_consumable_count(p, "antidotes") > 0 and p.poisoned),
+            ("use_c", total_consumable_count(p, "elixirs") > 0 and p.necrotic),
+        ]
+        return [aid for aid, en in candidates if en]
+
+    def _valid_combat_focus_action(self) -> str:
+        """Ensure the Combat bar focus always rests on an enabled action (defaults to Melee)."""
+        enabled = self._enabled_combat_actions()
+        if not enabled:
+            return "combat_attack"
+        if self._combat_focus_action not in enabled:
+            self._combat_focus_action = enabled[0]
+        return self._combat_focus_action
+
+    def _step_combat_focus(self, delta: int) -> None:
+        """Cycle the Combat action-bar focus ring circularly across enabled buttons."""
+        from sauengard.gfx.focus import step_focus_id
+
+        enabled = self._enabled_combat_actions()
+        if not enabled:
+            self._combat_focus_action = "combat_attack"
+            return
+        self._combat_focus_action = step_focus_id(self._valid_combat_focus_action(), enabled, delta)
+
+    def _interact_adjacent_world(self) -> bool:
+        """Trigger context-sensitive Enter/A interaction in Town or Dungeon.
+
+        Town priority: active Portal -> building doorway -> adjacent unlocked NPC ->
+        adjacent recruited Ally -> adjacent Critter (dog/ravens).
+        Dungeon priority: underfoot or adjacent Abandoned Floor Satchel.
+        """
+        p = self.engine.player
+        if p is None:
+            return False
+
+        if self.engine.mode == GameMode.TOWN:
+            origin = (p.town_x, p.town_y)
+            st = p.town_expansion_stage
+            ust = p.unlocked_town_stairways
+
+            if p.town_portal_exists and origin == self.engine.town.portal_tile:
+                self._consume_result(self.engine.enter_dungeon())
+                return True
+
+            bldg = self.engine.town.door_building_at(origin[0], origin[1], unlocked_stairways=ust, town_stage=st)
+            if bldg is not None:
+                act = "crypt" if bldg.action == "dungeon" else bldg.action
+                self._consume_result(self.engine.town_action(act))
+                return True
+
+            # Adjacent unlocked Town NPCs (sorted by Manhattan distance so closest wins cleanly)
+            near_npcs = [
+                npc
+                for npc in self.engine.town.npcs
+                if npc.is_unlocked(st) and max(abs(origin[0] - npc.x), abs(origin[1] - npc.y)) <= 1
+            ]
+            if near_npcs:
+                near_npcs.sort(key=lambda n: abs(origin[0] - n.x) + abs(origin[1] - n.y))
+                self._consume_result(self.engine.town_action(near_npcs[0].action))
+                return True
+
+            # Adjacent recruited Allies standing around the square
+            near_allies: list[tuple[int, str]] = []
+            for ally in p.allies:
+                spot = self.engine.town.ally_spot(ally.id)
+                if spot is not None and max(abs(origin[0] - spot.x), abs(origin[1] - spot.y)) <= 1:
+                    near_allies.append((abs(origin[0] - spot.x) + abs(origin[1] - spot.y), ally.id))
+            if near_allies:
+                near_allies.sort()
+                self._consume_result(self.engine.town_action(f"ally:{near_allies[0][1]}"))
+                return True
+
+            # Adjacent Critters (hound / ravens)
+            near_critters = [
+                cr
+                for cr in self.engine.town.active_critters(depth=p.max_depth_reached)
+                if max(abs(origin[0] - cr.x), abs(origin[1] - cr.y)) <= 1
+            ]
+            if near_critters:
+                near_critters.sort(key=lambda c: abs(origin[0] - c.x) + abs(origin[1] - c.y))
+                self.town_renderer.trigger_critter_reaction(near_critters[0])
+                self._consume_result(self.engine.town_action(f"critter:{near_critters[0].id}"))
+                return True
+            return False
+
+        if self.engine.mode == GameMode.EXPLORING:
+            satchels = self.engine.floor_satchels_on_floor()
+            if satchels:
+                origin = (p.x, p.y)
+                near_tiles = [
+                    tile
+                    for tile in satchels
+                    if max(abs(tile[0] - origin[0]), abs(tile[1] - origin[1])) <= 1
+                ]
+                if near_tiles:
+                    near_tiles.sort(key=lambda t: abs(t[0] - origin[0]) + abs(t[1] - origin[1]))
+                    self.path_queue.clear()
+                    logs = self.engine.open_floor_satchel(near_tiles[0])
+                    for lg in logs:
+                        self.engine.log_history.append(lg)
+                    self._sync_inventory_overlay()
+                    self.audio.play_sfx("scroll_read")
+                    return True
+        return False
+
+    def _adjust_focused_volume(self, delta: float) -> None:
+        """Nudge Music or SFX volume slider cleanly via Left/Right arrows or Gamepad D-pad."""
+        tgt = self.modals.focused_system_target()
+        if tgt == "slider:music":
+            nv = max(0.0, min(1.0, round((self.audio.music_volume + delta) * 20.0) / 20.0))
+            self.audio.set_music_volume(nv, persist=True)
+        elif tgt == "slider:sfx":
+            nv = max(0.0, min(1.0, round((self.audio.sfx_volume + delta) * 20.0) / 20.0))
+            self.audio.set_sfx_volume(nv, persist=True)
+            self.audio.play_sfx("sword_hit")
+
+    def _handle_ui_action(self, action: Any, *, from_gamepad: bool = False) -> bool:
+        """Route a semantic keyboard or Steam Deck / Gamepad `UIAction` to the active screen.
+
+        Returns True when the action was consumed by the active layer.
+        """
+        from sauengard.gfx.focus import UIAction
+
+        # 0. Queen demise / Splash / Staircase & Portal transitions
+        if self._queen_demise_fx is not None:
+            if action == UIAction.BACK and float(self._queen_demise_fx.get("age", 0.0)) >= 3.8:
+                self.audio.stop_sfx("queen_demise")
+                self._finish_queen_demise_fx()
+            return True
+
+        if self.splash_active and self.engine.mode == GameMode.TITLE:
+            self.splash_active = False
+            return True
+
+        if self._stairs_transition is not None:
+            if action in (UIAction.CONFIRM, UIAction.BACK):
+                self._stairs_transition = None
+                self.audio.stop_sfx("stairs_descend")
+            return True
+
+        if self._town_portal_fx is not None:
+            if action in (UIAction.CONFIRM, UIAction.BACK):
+                self._finish_town_portal_fx()
+            return True
+
+        # 1. Playtest Sandbox
+        if self.modals.sandbox_open:
+            if action == UIAction.BACK:
+                self.modals.sandbox_open = False
+                return True
+            if action in (UIAction.NAV_UP, UIAction.NAV_DOWN, UIAction.NAV_LEFT, UIAction.NAV_RIGHT, UIAction.NEXT_ZONE, UIAction.PREV_ZONE):
+                self.modals.step_sandbox_focus(action)
+                return True
+            if action == UIAction.CONFIRM:
+                aid = self.modals.focused_sandbox_action()
+                if aid is not None:
+                    self._dispatch_button(aid)
+                return True
+            return True
+
+        # 2. Bestiary
+        if self.modals.bestiary_open:
+            if action == UIAction.BACK:
+                self.modals.bestiary_open = False
+                return True
+            if action == UIAction.NAV_UP:
+                self.modals.step_bestiary_selection(-1, self.engine)
+                return True
+            if action == UIAction.NAV_DOWN:
+                self.modals.step_bestiary_selection(1, self.engine)
+                return True
+            if action in (UIAction.NAV_LEFT, UIAction.PREV_ZONE):
+                self.modals.cycle_bestiary_filter(self.engine, -1)
+                return True
+            if action in (UIAction.NAV_RIGHT, UIAction.NEXT_ZONE):
+                self.modals.cycle_bestiary_filter(self.engine, 1)
+                return True
+            if action == UIAction.CONFIRM:
+                self._dispatch_button("bestiary_play_cry")
+                return True
+            return True
+
+        # 3. Title / Character Creation Screen
+        if self.engine.mode == GameMode.TITLE:
+            if action == UIAction.NEXT_ZONE:
+                self.modals.step_title_focus(1)
+                return True
+            if action == UIAction.PREV_ZONE:
+                self.modals.step_title_focus(-1)
+                return True
+            if action in (UIAction.NAV_UP, UIAction.NAV_DOWN, UIAction.NAV_LEFT, UIAction.NAV_RIGHT):
+                self.modals.step_title_focus_2d(action)
+                return True
+            if action == UIAction.CONFIRM:
+                fid = self.modals.title_focus_id
+                if fid == "name_input":
+                    if not self.modals.custom_stats_mode:
+                        self._dispatch_button("start_default")
+                    elif len(self.modals.assigned_stats) == 6:
+                        self._dispatch_button("start_custom")
+                elif fid:
+                    self._dispatch_button(fid)
+                return True
+            if action == UIAction.BACK:
+                if self.modals.custom_stats_mode:
+                    self._dispatch_button("toggle_custom_stats")
+                    return True
+                if self.modals.title_focus_id != "name_input":
+                    self.modals.title_focus_id = "name_input"
+                    return True
+            return False
+
+        # 4. Expedition System Menu (Sliders + Buttons)
+        if self.modals.system_menu_open:
+            if action in (UIAction.BACK, UIAction.MENU):
+                self.modals.system_menu_open = False
+                return True
+            if action in (UIAction.NAV_UP, UIAction.PREV_ZONE):
+                self.modals.step_system_focus(-1)
+                return True
+            if action in (UIAction.NAV_DOWN, UIAction.NEXT_ZONE):
+                self.modals.step_system_focus(1)
+                return True
+            if action == UIAction.NAV_LEFT:
+                self._adjust_focused_volume(-0.05)
+                return True
+            if action == UIAction.NAV_RIGHT:
+                self._adjust_focused_volume(0.05)
+                return True
+            if action == UIAction.CONFIRM:
+                tgt = self.modals.focused_system_target()
+                if tgt and not tgt.startswith("slider:"):
+                    self._dispatch_button(tgt)
+                return True
+            return True
+
+        # 5. Quest & Bounty Journal
+        if self.modals.quest_log_open:
+            if action in (UIAction.BACK, UIAction.MAP_OR_JOURNAL):
+                self.modals.quest_log_open = False
+                return True
+            if action in (UIAction.NAV_LEFT, UIAction.NAV_UP, UIAction.PREV_ZONE):
+                self.modals.step_quest_focus(-1)
+                return True
+            if action in (UIAction.NAV_RIGHT, UIAction.NAV_DOWN, UIAction.NEXT_ZONE):
+                self.modals.step_quest_focus(1)
+                return True
+            if action == UIAction.CONFIRM:
+                aid = self.modals.focused_quest_action()
+                if aid:
+                    self._dispatch_button(aid)
+                return True
+            return True
+
+        # 6. Spatial Inventory / Merchant overlays (Wave 2 adds full grid cursor; B/Esc already exits cleanly)
+        if self.inventory_ui.is_open and not self.modals.grimoire_open:
+            if action in (UIAction.BACK, UIAction.INVENTORY):
+                if self.inventory_ui.held is not None:
+                    self.inventory_ui._restore_held_item(self.engine)
+                    self.audio.play_sfx("scroll_read")
+                else:
+                    self.inventory_ui.close(self.engine)
+                    self._apply_inventory_actions(["close_inventory"])
+                return True
+            return False
+
+        if self.merchant_ui.is_open and not self.modals.grimoire_open:
+            if action == UIAction.BACK:
+                if self.merchant_ui.held is not None:
+                    self.merchant_ui._restore_held(self.engine)
+                    self.audio.play_sfx("scroll_read")
+                else:
+                    self.merchant_ui.close(self.engine)
+                    self._apply_merchant_actions(["merch_leave"])
+                return True
+            return False
+
+        # 7. Victory / Game Over End Screen
+        if self.engine.mode in (GameMode.GAME_OVER, GameMode.VICTORY):
+            if action in (UIAction.NAV_UP, UIAction.NAV_DOWN, UIAction.NAV_LEFT, UIAction.NAV_RIGHT, UIAction.NEXT_ZONE, UIAction.PREV_ZONE):
+                self.modals.end_focus_idx = 1 - (0 if self.modals.end_focus_idx == 0 else 1)
+                return True
+            if action == UIAction.CONFIRM:
+                self._dispatch_button("return_title" if self.modals.end_focus_idx == 0 else "quit_app")
+                return True
+            return False
+
+        # 8. Cutscenes
+        if self.engine.mode == GameMode.CUTSCENE:
+            page_step = max(4, self.modals.cutscene_page_lines - 2)
+            is_intro = (
+                self.engine.current_cutscene is not None
+                and self.engine.current_cutscene.cutscene_id == "introduction"
+            )
+            if is_intro and action in (UIAction.BACK, UIAction.CONFIRM):
+                self._dispatch_button("skip_cutscene")
+                return True
+            if action == UIAction.CONFIRM:
+                if not self.modals.cutscene_reached_bottom:
+                    self._scroll_cutscene(page_step)
+                else:
+                    self._dispatch_button("dismiss_cutscene")
+                return True
+            if action == UIAction.NAV_UP:
+                self._scroll_cutscene(-2)
+                return True
+            if action == UIAction.NAV_DOWN:
+                self._scroll_cutscene(2)
+                return True
+            return False
+
+        # 9. Quantum Grimoire
+        if self.modals.grimoire_open:
+            if action == UIAction.BACK:
+                self.modals.grimoire_open = False
+                return True
+            if action in (UIAction.NAV_LEFT, UIAction.PREV_ZONE):
+                self.modals.step_grimoire_tier(self.engine, -1)
+                return True
+            if action in (UIAction.NAV_RIGHT, UIAction.NEXT_ZONE):
+                self.modals.step_grimoire_tier(self.engine, 1)
+                return True
+            if action == UIAction.NAV_UP:
+                self.modals.step_grimoire_spell(self.engine, -1)
+                return True
+            if action == UIAction.NAV_DOWN:
+                self.modals.step_grimoire_spell(self.engine, 1)
+                return True
+            if action == UIAction.CONFIRM:
+                aid = self.modals.focused_grimoire_action(self.engine)
+                if aid is not None:
+                    self._dispatch_button(aid)
+                return True
+            return True
+
+        # 10. All GameMode.PROMPT screens (universal focus ring + 2D grid & scrollable support!)
+        if self.engine.mode == GameMode.PROMPT and self.engine.current_prompt is not None:
+            if self._defer_prompt_timer > 0.0:
+                return True
+            pr = self.engine.current_prompt
+            if action == UIAction.BACK:
+                if pr.allow_cancel and pr.options:
+                    self._consume_result(self.engine.respond(pr.options[-1].key))
+                else:
+                    self._dispatch_button("toggle_system_menu")
+                return True
+            if action == UIAction.NEXT_ZONE:
+                self.modals.step_prompt_focus(pr, 1)
+                return True
+            if action == UIAction.PREV_ZONE:
+                self.modals.step_prompt_focus(pr, -1)
+                return True
+            if action in (UIAction.NAV_UP, UIAction.NAV_DOWN, UIAction.NAV_LEFT, UIAction.NAV_RIGHT):
+                self.modals.step_prompt_focus_2d(pr, action)
+                return True
+            if action == UIAction.CONFIRM:
+                focused_key = self.modals.focused_prompt_key(pr)
+                if focused_key is not None:
+                    self._consume_result(self.engine.respond(focused_key))
+                return True
+            if action == UIAction.MENU:
+                self._dispatch_button("toggle_system_menu")
+                return True
+            return False
+
+        # 11. Combat Action Bar (Option A: focus ring + hotkeys + gamepad!)
+        if self.engine.mode == GameMode.COMBAT:
+            if action in (UIAction.BACK, UIAction.MENU):
+                self._dispatch_button("toggle_system_menu")
+                return True
+            if action in (UIAction.NAV_LEFT, UIAction.PREV_ZONE):
+                self._step_combat_focus(-1)
+                return True
+            if action in (UIAction.NAV_RIGHT, UIAction.NEXT_ZONE):
+                self._step_combat_focus(1)
+                return True
+            if action == UIAction.CONFIRM:
+                self._dispatch_button(self._valid_combat_focus_action())
+                return True
+            if action == UIAction.QUICK_ACTION and from_gamepad:
+                self._dispatch_button("open_grimoire")
+                return True
+            if action == UIAction.MAP_OR_JOURNAL:
+                self._dispatch_button("toggle_quest_log")
+                return True
+            return False
+
+        # 12. Free Exploration (Town & Dungeon)
+        if self.engine.mode in (GameMode.TOWN, GameMode.EXPLORING):
+            if action == UIAction.MENU:
+                self._dispatch_button("toggle_system_menu")
+                return True
+            if action == UIAction.INVENTORY:
+                self._dispatch_button("open_equip")
+                return True
+            if action == UIAction.MAP_OR_JOURNAL:
+                if self.engine.mode == GameMode.EXPLORING:
+                    self.show_automap = not self.show_automap
+                else:
+                    self._dispatch_button("toggle_quest_log")
+                return True
+            if action == UIAction.CONFIRM:
+                if self._interact_adjacent_world():
+                    return True
+                if from_gamepad and self.engine.mode == GameMode.EXPLORING:
+                    self.path_queue.clear()
+                    self._consume_result(self.engine.wait_turn())
+                    return True
+            if action == UIAction.QUICK_ACTION and from_gamepad and self.engine.mode == GameMode.EXPLORING:
+                self._dispatch_button("open_grimoire")
+                return True
+            if action == UIAction.BACK and from_gamepad:
+                self._dispatch_button("toggle_system_menu")
+                return True
+        return False
+
     def _handle_key(self, ev: pygame.event.Event) -> None:
-        """Process global hotkeys, movement keys, modal shortcuts, and combat/prompt keybindings."""
+        """Process global hotkeys, movement keys, modal shortcuts, and unified Wave 1 focus navigation."""
+        from sauengard.gfx.focus import UIAction, translate_key_event
+
         # GLOBAL FULLSCREEN TOGGLE — works everywhere via F11 or Alt+Enter!
         mods = getattr(ev, "mod", 0)
         if ev.key == pygame.K_F11 or (ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and (mods & pygame.KMOD_ALT)):
@@ -2511,11 +2998,16 @@ class SauengardApp:
                 self._dispatch_button("open_sandbox")
             return
 
-        # Playtest Sandbox modal keyboard shortcuts
+        # Playtest Sandbox modal keyboard shortcuts + unified focus navigation
         if self.modals.sandbox_open:
             if ev.key in (pygame.K_ESCAPE, pygame.K_F9):
                 self.modals.sandbox_open = False
-            elif ev.unicode and ev.unicode.lower() == "g":
+                return
+            ui_act = translate_key_event(ev, allow_wasd=False)
+            if ui_act is not None:
+                self._handle_ui_action(ui_act)
+                return
+            if ev.unicode and ev.unicode.lower() == "g":
                 self._dispatch_button("playtest:toggle_invulnerable")
             elif ev.unicode and ev.unicode.lower() == "h":
                 self._dispatch_button("playtest:full_restore")
@@ -2528,41 +3020,60 @@ class SauengardApp:
         # Bestiary keyboard navigation (works cleanly from Title, Town, & ESC Menu!)
         if self.modals.bestiary_open:
             page_step = max(4, self.modals.bestiary_list_visible_rows - 1)
-            if ev.key == pygame.K_ESCAPE:
-                self.modals.bestiary_open = False
-            elif ev.key == pygame.K_m:
+            if ev.key == pygame.K_m:
                 self.audio.toggle_mute()
-            elif ev.key in (pygame.K_UP, pygame.K_w):
-                self.modals.step_bestiary_selection(-1, self.engine)
-            elif ev.key in (pygame.K_DOWN, pygame.K_s):
-                self.modals.step_bestiary_selection(1, self.engine)
-            elif ev.key == pygame.K_PAGEUP:
+                return
+            if ev.key == pygame.K_PAGEUP:
                 self.modals.step_bestiary_selection(-page_step, self.engine)
-            elif ev.key == pygame.K_PAGEDOWN:
+                return
+            if ev.key == pygame.K_PAGEDOWN:
                 self.modals.step_bestiary_selection(page_step, self.engine)
-            elif ev.key == pygame.K_HOME:
+                return
+            if ev.key == pygame.K_HOME:
                 self.modals.step_bestiary_selection(-9999, self.engine)
-            elif ev.key == pygame.K_END:
+                return
+            if ev.key == pygame.K_END:
                 self.modals.step_bestiary_selection(9999, self.engine)
-            elif ev.key == pygame.K_c or (ev.unicode and ev.unicode.lower() == "c"):
+                return
+            if ev.key == pygame.K_c or (ev.unicode and ev.unicode.lower() == "c"):
                 self._dispatch_button("bestiary_play_cry")
+                return
+            ui_act = translate_key_event(ev, allow_wasd=True)
+            if ui_act is not None:
+                self._handle_ui_action(ui_act)
             return
 
-        # Title screen character creation input (Hero Name + Male/Female + Default or Custom Stat Pool)
+        # Title screen character creation input (typing in Name box + Tab/Arrows/Enter/Space across all controls!)
         if self.engine.mode == GameMode.TITLE:
-            if ev.key == pygame.K_BACKSPACE:
+            on_name = (self.modals.title_focus_id == "name_input")
+            if ev.key == pygame.K_BACKSPACE and on_name:
                 self.modals.name_input = self.modals.name_input[:-1]
                 if len(self.modals.name_input.strip()) == 0:
                     self.modals.name_too_short_error = False
-            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                if not self.modals.custom_stats_mode:
-                    self._dispatch_button("start_default")
-                elif len(self.modals.assigned_stats) == 6:
-                    self._dispatch_button("start_custom")
-            elif ev.unicode and ev.unicode.isprintable() and len(self.modals.name_input) < 20:
+                return
+            if ev.key == pygame.K_TAB:
+                self._handle_ui_action(UIAction.PREV_ZONE if (mods & pygame.KMOD_SHIFT) else UIAction.NEXT_ZONE)
+                return
+            if ev.key in (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT):
+                ui_act = translate_key_event(ev, allow_wasd=False)
+                if ui_act is not None:
+                    self._handle_ui_action(ui_act)
+                return
+            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self._handle_ui_action(UIAction.CONFIRM)
+                return
+            if ev.key == pygame.K_ESCAPE:
+                self._handle_ui_action(UIAction.BACK)
+                return
+            if ev.key == pygame.K_SPACE and not on_name:
+                self._handle_ui_action(UIAction.CONFIRM)
+                return
+            if on_name and ev.unicode and ev.unicode.isprintable() and len(self.modals.name_input) < 20:
                 self.modals.name_input += ev.unicode
                 if len(self.modals.name_input.strip()) >= 3:
                     self.modals.name_too_short_error = False
+            elif not on_name and ev.key == pygame.K_m:
+                self.audio.toggle_mute()
             return
 
         # GLOBAL INSTANT MUTE — works anywhere outside title name entry!
@@ -2570,11 +3081,13 @@ class SauengardApp:
             self.audio.toggle_mute()
             return
 
-        # In-Game Expedition Menu hotkeys when open
+        # In-Game Expedition Menu: hotkeys + Up/Down/Tab focus + Left/Right volume sliders + Enter/Space
         if self.modals.system_menu_open:
-            if ev.key == pygame.K_ESCAPE:
-                self.modals.system_menu_open = False
-            elif ev.unicode and ev.unicode.lower() == "b":
+            ui_act = translate_key_event(ev, allow_wasd=False)
+            if ui_act is not None:
+                self._handle_ui_action(ui_act)
+                return
+            if ev.unicode and ev.unicode.lower() == "b":
                 self._dispatch_button("open_bestiary")
             elif ev.unicode and ev.unicode.lower() == "s" and self._can_save_now():
                 self._dispatch_button("menu_save_title")
@@ -2584,10 +3097,14 @@ class SauengardApp:
                 self._dispatch_button("menu_save_quit" if self._can_save_now() else "quit_app")
             return
 
-        # Quest & Bounty Journal overlay hotkeys (Esc or J toggles closed cleanly)
+        # Quest & Bounty Journal overlay (Tab/Arrows + Enter/Space + Esc/J)
         if self.modals.quest_log_open:
-            if ev.key in (pygame.K_ESCAPE, pygame.K_j):
+            if ev.key == pygame.K_j:
                 self.modals.quest_log_open = False
+                return
+            ui_act = translate_key_event(ev, allow_wasd=True)
+            if ui_act is not None:
+                self._handle_ui_action(ui_act)
             return
 
         # Diablo / Fate spatial InventoryOverlay hotkeys (Esc restores held item or closes; I toggles Gear closed; M mutes)
@@ -2612,8 +3129,11 @@ class SauengardApp:
             if consumed:
                 return
 
-        # End-of-game screen hotkeys (R = Return to Title, Q = Quit Sauengard)
+        # End-of-game screen (R / Q hotkeys + Tab/Arrows + Enter/Space focus)
         if self.engine.mode in (GameMode.GAME_OVER, GameMode.VICTORY):
+            ui_act = translate_key_event(ev, allow_wasd=False)
+            if ui_act is not None and self._handle_ui_action(ui_act):
+                return
             if ev.key == pygame.K_r or (ev.unicode and ev.unicode.lower() == "r"):
                 self._dispatch_button("return_title")
             elif ev.key == pygame.K_q or (ev.unicode and ev.unicode.lower() == "q"):
@@ -2626,40 +3146,39 @@ class SauengardApp:
                 self.engine.current_cutscene is not None
                 and self.engine.current_cutscene.cutscene_id == "introduction"
             )
-            if is_intro and ev.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                self._dispatch_button("skip_cutscene")
-            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                # Enter/Space advances one screen when unread text remains, and dismisses once at bottom
-                if not self.modals.cutscene_reached_bottom:
-                    self._scroll_cutscene(page_step)
-                else:
-                    self._dispatch_button("dismiss_cutscene")
-            elif ev.key in (pygame.K_UP, pygame.K_w):
-                self._scroll_cutscene(-2)
-            elif ev.key in (pygame.K_DOWN, pygame.K_s):
-                self._scroll_cutscene(2)
-            elif ev.key == pygame.K_PAGEUP:
+            if ev.key == pygame.K_PAGEUP:
                 self._scroll_cutscene(-page_step)
-            elif ev.key == pygame.K_PAGEDOWN:
+                return
+            if ev.key == pygame.K_PAGEDOWN:
                 self._scroll_cutscene(page_step)
-            elif ev.key == pygame.K_HOME:
+                return
+            if ev.key == pygame.K_HOME:
                 if is_intro:
                     self.modals.cutscene_crawl_active = False
                     self.modals.cutscene_crawl_px = 0.0
                 else:
                     self.modals.cutscene_scroll = 0
-            elif ev.key == pygame.K_END:
+                return
+            if ev.key == pygame.K_END:
                 if is_intro:
                     self.modals.cutscene_crawl_active = False
                     self.modals.cutscene_crawl_px = self.modals.cutscene_crawl_max_px
                     self.modals.cutscene_reached_bottom = True
                 else:
                     self._scroll_cutscene(self.modals.cutscene_max_scroll)
+                return
+            ui_act = translate_key_event(ev, allow_wasd=True)
+            if ui_act is not None:
+                self._handle_ui_action(ui_act)
             return
 
         if self.modals.grimoire_open:
-            if ev.key in (pygame.K_ESCAPE, pygame.K_q):
+            if ev.key == pygame.K_q:
                 self.modals.grimoire_open = False
+                return
+            ui_act = translate_key_event(ev, allow_wasd=True)
+            if ui_act is not None:
+                self._handle_ui_action(ui_act)
                 return
             if ev.unicode and ev.unicode.isdigit():
                 slot = int(ev.unicode)
@@ -2679,52 +3198,8 @@ class SauengardApp:
             is_pointer_menu = bool(pr_ctx.get("pointer_menu"))
             is_scrollable = bool(pr_ctx.get("scrollable"))
 
-            if is_pointer_menu:
-                # Mouse-first & future-controller-ready navigation: Up/Down moves focus, Enter/Space clicks, Esc backs out
-                page_step = max(3, self.modals.prompt_list_visible_rows - 1)
-                if ev.key in (pygame.K_UP, pygame.K_w):
-                    self.modals.step_prompt_focus(pr, -1)
-                    return
-                if ev.key in (pygame.K_DOWN, pygame.K_s):
-                    self.modals.step_prompt_focus(pr, 1)
-                    return
-                if is_scrollable and ev.key == pygame.K_PAGEUP:
-                    self.modals.scroll_prompt_list(-page_step)
-                    return
-                if is_scrollable and ev.key == pygame.K_PAGEDOWN:
-                    self.modals.scroll_prompt_list(page_step)
-                    return
-                if is_scrollable and ev.key == pygame.K_HOME:
-                    self.modals.prompt_list_scroll = 0
-                    return
-                if is_scrollable and ev.key == pygame.K_END:
-                    self.modals.prompt_list_scroll = self.modals.prompt_list_max_scroll
-                    return
-                if ev.key == pygame.K_ESCAPE:
-                    if pr.allow_cancel and pr.options:
-                        self._consume_result(self.engine.respond(pr.options[-1].key))
-                    else:
-                        self._dispatch_button("toggle_system_menu")
-                    return
-                if pr.kind == "equipment" and ev.key == pygame.K_i:
-                    self._dispatch_button("open_equip")
-                    return
-                if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                    focused_key = self.modals.focused_prompt_key(pr)
-                    if focused_key is not None:
-                        self._consume_result(self.engine.respond(focused_key))
-                    return
-                # Number keys & letter shortcuts are intentionally disabled in pointer-driven inventory/shop screens
-                return
-
             if is_scrollable:
                 page_step = max(3, self.modals.prompt_list_visible_rows - 1)
-                if ev.key in (pygame.K_UP, pygame.K_w):
-                    self.modals.scroll_prompt_list(-1)
-                    return
-                if ev.key in (pygame.K_DOWN, pygame.K_s):
-                    self.modals.scroll_prompt_list(1)
-                    return
                 if ev.key == pygame.K_PAGEUP:
                     self.modals.scroll_prompt_list(-page_step)
                     return
@@ -2737,19 +3212,21 @@ class SauengardApp:
                 if ev.key == pygame.K_END:
                     self.modals.prompt_list_scroll = self.modals.prompt_list_max_scroll
                     return
-            if ev.key == pygame.K_ESCAPE:
-                if pr.allow_cancel:
-                    # Pick last option (exit/ignore/back) cleanly
-                    self._consume_result(self.engine.respond(pr.options[-1].key))
-                else:
-                    # Non-cancelable prompts (e.g. Death Saves) still allow opening the Expedition Menu
-                    self._dispatch_button("toggle_system_menu")
+
+            if is_pointer_menu and pr.kind == "equipment" and ev.key == pygame.K_i:
+                self._dispatch_button("open_equip")
                 return
-            if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE) and len(pr.options) == 1:
-                only = pr.options[0]
-                if only.enabled:
-                    self._consume_result(self.engine.respond(only.key))
+
+            # Pointer menus also accept WASD; standard prompts use Arrows + Tab/Shift+Tab so letter keys (w/s/a/d) never collide with option keys!
+            ui_act = translate_key_event(ev, allow_wasd=is_pointer_menu)
+            if ui_act is not None:
+                self._handle_ui_action(ui_act)
                 return
+
+            if is_pointer_menu:
+                # Number keys & letter shortcuts remain disabled in pointer-driven prompts
+                return
+
             ch = ev.unicode.lower() if ev.unicode else ""
             if not ch:
                 kname = pygame.key.name(ev.key).lower()
@@ -2765,6 +3242,8 @@ class SauengardApp:
         if self.engine.mode == GameMode.TOWN:
             if ev.key == pygame.K_ESCAPE:
                 self._dispatch_button("toggle_system_menu")
+            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self._interact_adjacent_world()
             elif ev.key in self._key_to_dir:
                 self._held_move_keys = [k for k in self._held_move_keys if k != ev.key]
                 self._held_move_keys.append(ev.key)
@@ -2792,7 +3271,10 @@ class SauengardApp:
             if ev.key == pygame.K_ESCAPE:
                 self._dispatch_button("toggle_system_menu")
             elif ev.key == pygame.K_TAB:
+                # Option A: Tab stays Automap toggle during free dungeon walking!
                 self.show_automap = not self.show_automap
+            elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self._interact_adjacent_world()
             elif ev.key in self._key_to_dir:
                 self._held_move_keys = [k for k in self._held_move_keys if k != ev.key]
                 self._held_move_keys.append(ev.key)
@@ -2821,9 +3303,10 @@ class SauengardApp:
             return
 
         if self.engine.mode == GameMode.COMBAT:
-            if ev.key == pygame.K_ESCAPE:
-                self._dispatch_button("toggle_system_menu")
-            elif ev.key == pygame.K_f:
+            ui_act = translate_key_event(ev, allow_wasd=False)
+            if ui_act is not None and self._handle_ui_action(ui_act):
+                return
+            if ev.key == pygame.K_f:
                 self._dispatch_button("combat_attack")
             elif ev.key == pygame.K_q:
                 self._dispatch_button("open_grimoire")

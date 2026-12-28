@@ -114,6 +114,7 @@ class GameHUD:
         menu_open: bool = False,
         quest_log_open: bool = False,
         inventory_open: bool = False,
+        combat_focus_action: str | None = None,
         mouse_pos: tuple[int, int],
         location_override: str | None = None,
     ) -> pygame.Rect:
@@ -142,7 +143,14 @@ class GameHUD:
             location_override=location_override,
         )
         self._draw_sidebar(surface, side_rect, engine)
-        self._draw_action_bar(surface, bot_rect, engine, mouse_pos=mouse_pos, inventory_open=inventory_open)
+        self._draw_action_bar(
+            surface,
+            bot_rect,
+            engine,
+            mouse_pos=mouse_pos,
+            inventory_open=inventory_open,
+            combat_focus_action=combat_focus_action,
+        )
         return viewport
 
     def draw_location_banner(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> None:
@@ -780,6 +788,7 @@ class GameHUD:
         *,
         mouse_pos: tuple[int, int],
         inventory_open: bool = False,
+        combat_focus_action: str | None = None,
     ) -> None:
         """Render the bottom action strip (Melee/Run in combat, Quantum, Gear, Wait, and belt consumables)."""
         from sauengard.core.inventory import pack_consumable_count, total_consumable_count
@@ -866,5 +875,6 @@ class GameHUD:
                 bw = max(56, rect.right - 8 - x)
             btn = UIButton(pygame.Rect(x, y, bw, 38), aid, lbl, enabled=en, hotkey=hk, accent=acc)
             self.buttons.append(btn)
-            draw_button(surface, btn, self.fonts, mouse_pos)
+            is_foc = (engine.mode == GameMode.COMBAT and combat_focus_action == aid and en)
+            draw_button(surface, btn, self.fonts, mouse_pos, focused=is_foc)
             x += bw + gap

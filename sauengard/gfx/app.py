@@ -432,17 +432,6 @@ class SauengardApp:
             ):
                 self._defer_prompt_timer = max(self._defer_prompt_timer, 0.88)
 
-            # When a slain monster was hoarding a chest, show the gleaming chest unobstructed on the
-            # flagstones for a crisp moment before the bottom-docked spoils drawer opens (then keep it visible until looted)!
-            if (
-                res.mode == GameMode.PROMPT
-                and self.engine.current_prompt is not None
-                and self.engine.current_prompt.kind == "chest_outcome"
-                and bool((self.engine.current_prompt.context or {}).get("hoard_chest"))
-                and self.engine.hoard_chest_tile is not None
-            ):
-                self._defer_prompt_timer = max(self._defer_prompt_timer, 0.72)
-
         if self.engine.pending_teleporter_fx is not None:
             tp_fx = dict(self.engine.pending_teleporter_fx)
             self.engine.pending_teleporter_fx = None
@@ -970,7 +959,14 @@ class SauengardApp:
         elif self._stairs_transition is not None:
             self._draw_stairs_transition(self.viewport)
 
-        self.renderer.set_dock_offset(self.modals.last_bottom_dock_h)
+        dock_h_for_cam = self.modals.last_bottom_dock_h
+        if (
+            self.engine.mode == GameMode.PROMPT
+            and self.engine.current_prompt is not None
+            and self.engine.current_prompt.kind in ("chest_outcome", "outcome")
+        ):
+            dock_h_for_cam = 0
+        self.renderer.set_dock_offset(dock_h_for_cam)
         pygame.display.flip()
 
     def _draw_teleporter_fx(self, viewport: pygame.Rect) -> None:

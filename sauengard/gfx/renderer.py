@@ -618,6 +618,8 @@ class DungeonRenderer:
         p = engine.player
         floor = engine.floor
         pos = (p.x, p.y)
+        if pos in engine.dropped_chests_on_floor():
+            return True
         hit = floor.landmark_at(pos[0], pos[1])
         if not hit:
             return False
@@ -1224,10 +1226,6 @@ class DungeonRenderer:
         elif dying_monster is not None and dying_monster.get("tile") is not None:
             dtile = dying_monster["tile"]
             self._set_facing(self._delta_to_dir8(dtile[0] - p.x, dtile[1] - p.y))
-        elif engine.hoard_chest_tile is not None:
-            htile = engine.hoard_chest_tile
-            if htile != (p.x, p.y):
-                self._set_facing(self._delta_to_dir8(htile[0] - p.x, htile[1] - p.y))
 
         # Ensure every recruited ally has a clean non-overlapping tile position (single-file trail or combat lineup)
         active_allies = p.active_allies()
@@ -1249,7 +1247,7 @@ class DungeonRenderer:
             else:
                 ally_anim_map[ally.id] = ("", 0, 0)
 
-        # Depth-sort hero, companions, revealed hoard chest, and active/dying monster by world Y
+        # Depth-sort hero, companions, dropped hoarded chests, and active/dying monster by world Y
         draw_queue: list[tuple[float, int, Any]] = []
 
         for idx, ally in enumerate(active_allies):
@@ -1262,9 +1260,8 @@ class DungeonRenderer:
 
         draw_queue.append((self.visual_y, 10, ("player", None, self.visual_x, self.visual_y)))
 
-        if engine.hoard_chest_tile is not None and engine.active_monster is None:
-            hx_c, hy_c = engine.hoard_chest_tile
-            if (hx_c, hy_c) in (visible | explored):
+        for (hx_c, hy_c) in engine.dropped_chests_on_floor():
+            if (hx_c, hy_c) in (visible | explored) and (m_tile is None or (hx_c, hy_c) != m_tile):
                 draw_queue.append((float(hy_c), 12, ("hoard_chest", None, hx_c, hy_c)))
 
         monster_screen_pos: tuple[int, int] | None = None

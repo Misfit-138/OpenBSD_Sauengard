@@ -508,48 +508,60 @@ def test_slain_monster_hoarding_chest_displays_until_looted(monkeypatch, tmp_pat
         res_vic = engine._finish(vic_evs)
         app._consume_result(res_vic, pre_monster=pre_m, pre_tile=pre_t)
 
-        # 1. Chest is immediately staged on the slain monster's tile as the monster collapses
+        # 1. Chest is immediately dropped onto the slain monster's tile as the monster collapses
         assert engine.hoard_chest_tile == slain_tile
+        assert slain_tile in engine.dropped_chests_on_floor()
         app.render_frame()
         # Advance past monster death fade & click Continue on "Goblin Slain!"
         app.update(1.2)
         assert engine.current_prompt is not None and engine.current_prompt.kind == "combat_victory"
         app._dispatch_button("prompt:enter")
 
-        # 2. If level-up stat prompts appeared first, clear them; next up must be the hoarded chest_outcome!
+        # 2. Drain any non-hoard level-up/loose-loot prompt; the hoarded chest MUST NOT force-open or jump the camera!
         safety = 0
-        while (
-            engine.current_prompt is not None
-            and engine.current_prompt.kind != "chest_outcome"
-            and safety < 6
-        ):
-            app.update(1.0)
+        while engine.current_prompt is not None and safety < 6:
+            assert not (engine.current_prompt.context or {}).get("hoard_chest"), (
+                "Option B hoarded chest must stay on the floor until walked onto or clicked!"
+            )
             app._dispatch_button(f"prompt:{engine.current_prompt.options[0].key}")
             safety += 1
 
+        assert engine.mode == GameMode.EXPLORING
+        assert engine.hoard_chest_tile == slain_tile
+        app.render_frame()
+        assert app.renderer._target_dock_offset_px == 0.0, "Camera must stay completely still with zero jump!"
+
+        # 3. Walk onto the gleaming chest tile (or click it) -> opens cleanly with ZERO camera jump!
+        dx = slain_tile[0] - engine.player.x
+        dy = slain_tile[1] - engine.player.y
+        step_dir = next(
+            d
+            for d, (ddx, ddy) in {
+                "north": (0, -1), "south": (0, 1), "east": (1, 0), "west": (-1, 0),
+                "northeast": (1, -1), "northwest": (-1, -1), "southeast": (1, 1), "southwest": (-1, 1),
+            }.items()
+            if (ddx, ddy) == (dx, dy)
+        )
+        app._consume_result(engine.move(step_dir))
         assert engine.current_prompt is not None and engine.current_prompt.kind == "chest_outcome"
         assert engine.current_prompt.context.get("hoard_chest") is True
-        # Brief unobstructed reveal beat runs so the player clearly sees the chest on the dungeon tile first
-        assert app._defer_prompt_timer >= 0.65
-        assert engine.hoard_chest_tile == slain_tile
-        app.render_frame()
-
-        # 3. After the brief reveal beat, the bottom-docked spoils drawer appears while the chest stays visible above it
-        app.update(0.80)
         assert app._defer_prompt_timer <= 0.0
-        assert engine.hoard_chest_tile == slain_tile
         app.render_frame()
+        assert app.renderer._target_dock_offset_px == 0.0, "Looting chest must keep dungeon camera completely steady!"
 
-        # 4. Dismiss every hoarded chest prompt (in case a random spoils chest + bonus guardian chest both dropped)
+        # 4. Dismiss spoils (and re-interact if two stacked chests dropped) until fully looted
         guard = 0
         while engine.hoard_chest_tile is not None and guard < 6:
-            app.update(0.85)
             if engine.current_prompt is not None:
                 app._dispatch_button(f"prompt:{engine.current_prompt.options[0].key}")
+            else:
+                evs, _ = engine._handle_landmarks(engine.floor, engine.player.x, engine.player.y, reinteract=True)
+                app._consume_result(engine._finish(evs))
             guard += 1
 
         # Once all contents are looted, the chest disappears cleanly from the dungeon floor!
         assert engine.hoard_chest_tile is None
+        assert engine.dropped_chests_on_floor() == {}
         app.render_frame()
     finally:
         pygame.quit()

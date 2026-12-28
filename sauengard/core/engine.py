@@ -126,8 +126,8 @@ class GameEngine:
         self.active_guardian_pos: tuple[int, int] | None = None
         self.active_guardian_bonus_chest: bool = False
         self.last_combat_tile: tuple[int, int] | None = None
-        self.hoard_chest_tile: tuple[int, int] | None = None
-        self._hoard_chest_pending: int = 0
+        # Floor-persisted hoarded/spoils chests dropped by slain foes (click or step onto to loot!)
+        self._floor_dropped_chests: dict[str, dict[tuple[int, int], dict[str, Any]]] = {}
         self._combat_start_hp: int = 0
 
         # Non-blocking prompt & cutscene queues
@@ -337,14 +337,74 @@ class GameEngine:
         )
         self._ensure_bounty_targets_on_floor(self.floor)
         self.pursuer = None
-        self.hoard_chest_tile = None
-        self._hoard_chest_pending = 0
         self._stalk_rolled.clear()
         self._announced_shadows.clear()
         self._announced_monsters.clear()
         if update_fov:
             self._update_fov()
         return self.floor
+
+    def dropped_chests_on_floor(self) -> dict[tuple[int, int], dict[str, Any]]:
+        """Return unlooted hoarded/spoils chests currently sitting on the active floor."""
+        if self.floor is None:
+            return {}
+        return self._floor_dropped_chests.get(self.floor.floor_key, {})
+
+    @property
+    def hoard_chest_tile(self) -> tuple[int, int] | None:
+        """Most recently dropped unlooted chest tile on the active floor, or None."""
+        chests = self.dropped_chests_on_floor()
+        if not chests:
+            return None
+        return next(reversed(chests))
+
+    def _drop_hoard_chest(self, floor_key: str, tile: tuple[int, int], header_note: str) -> tuple[int, int]:
+        """Leave a gleaming ironbound chest sitting on the dungeon floor until the hero walks onto or clicks it."""
+        bucket = self._floor_dropped_chests.setdefault(floor_key, {})
+        existing = bucket.get(tile)
+        if existing is not None:
+            existing["count"] = int(existing.get("count", 1)) + 1
+            if header_note and not existing.get("note"):
+                existing["note"] = header_note
+        else:
+            bucket[tile] = {"note": header_note, "count": 1}
+        return tile
+
+    def _open_dropped_hoard_chest(
+        self,
+        floor_key: str,
+        tile: tuple[int, int],
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Open a floor-persisted hoarded chest when the hero steps onto or clicks it."""
+        bucket = self._floor_dropped_chests.get(floor_key)
+        if not bucket or tile not in bucket:
+            return []
+        entry = bucket[tile]
+        note = str(entry.get("note") or "You pry open the fallen foe's ironbound chest.")
+
+        def _on_dismiss() -> None:
+            b = self._floor_dropped_chests.get(floor_key)
+            if not b or tile not in b:
+                return
+            rem = int(b[tile].get("count", 1)) - 1
+            if rem <= 0:
+                b.pop(tile, None)
+                if not b:
+                    self._floor_dropped_chests.pop(floor_key, None)
+            else:
+                b[tile]["count"] = rem
+                b[tile]["note"] = "Another shadowed chest waits among the slain foe's spoils."
+
+        evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent(note, "loot")]
+        evs.extend(
+            self._open_treasure_chest(
+                quantum=False,
+                header_note=note,
+                hoard_chest=True,
+                on_dismiss=_on_dismiss,
+            )
+        )
+        return evs
 
     def effective_wyrd_sight(self, floor: DungeonFloor | None = None) -> float:
         """Compute active Wyrd-Sight torchlight radius (tiles) after biome gloom modifiers."""
@@ -671,8 +731,7 @@ class GameEngine:
         """Clear all transient per-run engine caches before starting or loading a character."""
         self.active_monster = None
         self.last_combat_tile = None
-        self.hoard_chest_tile = None
-        self._hoard_chest_pending = 0
+        self._floor_dropped_chests.clear()
         self.current_prompt = None
         self.current_cutscene = None
         self._cutscene_queue.clear()
@@ -3423,6 +3482,12 @@ class GameEngine:
         assert self.player is not None
         p = self.player
         events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+
+        # Floor-persisted hoarded/spoils chests dropped by slain foes open cleanly when stepped onto or clicked!
+        dropped_map = self._floor_dropped_chests.get(floor.floor_key)
+        if dropped_map and (x, y) in dropped_map:
+            return self._open_dropped_hoard_chest(floor.floor_key, (x, y)), True
+
         hit = floor.landmark_at(x, y)
         if not hit:
             return events, False
@@ -6894,8 +6959,6 @@ class GameEngine:
         self.active_guardian_pos = guardian_pos
         self.active_guardian_bonus_chest = bonus_chest
         self.last_combat_tile = self._pick_combat_tile(guardian_pos)
-        self.hoard_chest_tile = None
-        self._hoard_chest_pending = 0
         self._combat_start_hp = p.hit_points
         self.last_combat_summary.clear()
 
@@ -7237,10 +7300,39 @@ class GameEngine:
         if slain_tile is None or slain_tile == (p.x, p.y):
             slain_tile = self._pick_combat_tile(None)
 
-        if bonus_chest:
+        # Option B (Diablo / Faery Tale Adventure style): drop any hoarded or spoils chest right onto
+        # the dungeon flagstones where the monster fell so the player can click or walk onto it freely
+        # with zero forced popup and zero jarring camera shift!
+        dropped_chest_count = 0
+        dropped_spoils_chest = False
+        if grant_loot and self.floor is not None:
+            lcfg = self.data.rules["loot"]
+            fk = self.floor.floor_key
+            if was_boss:
+                if self.rng.d20() >= int(lcfg["boss_chest_dc"]):
+                    dropped_spoils_chest = True
+                    self._drop_hoard_chest(fk, slain_tile, "Among the fallen foe's spoils you spot a battered treasure chest!")
+                    dropped_chest_count += 1
+            else:
+                if self.rng.d20() >= int(lcfg["regular_chest_dc"]):
+                    dropped_spoils_chest = True
+                    self._drop_hoard_chest(fk, slain_tile, "Among the fallen foe's spoils you spot a battered treasure chest!")
+                    dropped_chest_count += 1
+            if bonus_chest:
+                hoard_msg = (
+                    "In the slain guardian's remains is another chest!"
+                    if dropped_spoils_chest
+                    else "The slain guardian was hoarding a chest!"
+                )
+                self._drop_hoard_chest(fk, slain_tile, hoard_msg)
+                dropped_chest_count += 1
+
+        if dropped_chest_count == 1:
             summary_lines.append("")
-            summary_lines.append("A shadowed chest glints where the fallen guardian stood.")
-            self.hoard_chest_tile = slain_tile
+            summary_lines.append("A shadowed ironbound chest glints on the flagstones where the foe fell.")
+        elif dropped_chest_count >= 2:
+            summary_lines.append("")
+            summary_lines.append(f"{dropped_chest_count} shadowed ironbound chests glint on the flagstones where the foe fell.")
         if clue_events:
             summary_lines.append("")
             summary_lines.append(clue_events[0].text)
@@ -7260,60 +7352,19 @@ class GameEngine:
                 self._queue_augmentation(aug_points)
             if grant_loot:
                 lcfg = self.data.rules["loot"]
-                opened_loot_chest = False
-
-                def _on_hoard_chest_looted() -> None:
-                    self._hoard_chest_pending = max(0, self._hoard_chest_pending - 1)
-                    if self._hoard_chest_pending <= 0:
-                        self.hoard_chest_tile = None
-
-                def _queue_or_open_chest(header_note: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-                    self.hoard_chest_tile = slain_tile
-                    self._hoard_chest_pending += 1
-
-                    def _do_open() -> list[LogEvent | AudioEvent | CombatFxEvent]:
-                        self.hoard_chest_tile = slain_tile
-                        evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent(header_note, "loot")]
-                        evs.extend(
-                            self._open_treasure_chest(
-                                quantum=False,
-                                header_note=header_note,
-                                hoard_chest=True,
-                                on_dismiss=_on_hoard_chest_looted,
-                            )
-                        )
-                        return evs
-
-                    if self.current_prompt is not None or self._post_prompt_queue:
-                        self._post_prompt_queue.append(_do_open)
-                        return []
-                    return _do_open()
-
                 if was_boss:
-                    if self.rng.d20() >= int(lcfg["boss_chest_dc"]):
-                        opened_loot_chest = True
-                        chest_note = "Among the fallen foe's spoils you spot a battered treasure chest!"
-                        after_events.extend(_queue_or_open_chest(chest_note))
                     drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["boss_loot_dc"]))
                     after_events.extend(self._process_loot_items(drops, announce_auto=True))
-                else:
-                    if self.rng.d20() >= int(lcfg["regular_chest_dc"]):
-                        opened_loot_chest = True
-                        chest_note = "Among the fallen foe's spoils you spot a battered treasure chest!"
-                        after_events.extend(_queue_or_open_chest(chest_note))
-                    else:
-                        drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["regular_loot_dc"]))
-                        after_events.extend(self._process_loot_items(drops, announce_auto=True))
-                if bonus_chest:
-                    hoard_msg = (
-                        "In the slain guardian's remains is another chest!"
-                        if opened_loot_chest
-                        else "The slain guardian was hoarding a chest!"
+                elif not dropped_spoils_chest:
+                    drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(lcfg["regular_loot_dc"]))
+                    after_events.extend(self._process_loot_items(drops, announce_auto=True))
+                if dropped_chest_count > 0:
+                    after_events.append(
+                        LogEvent(
+                            "A gleaming ironbound chest rests where the fallen foe stood — click or step onto it to claim its spoils.",
+                            "loot",
+                        )
                     )
-                    after_events.extend(_queue_or_open_chest(hoard_msg))
-            else:
-                self.hoard_chest_tile = None
-                self._hoard_chest_pending = 0
 
             # If a guardian/ambush interrupted stepping onto a landmark, trigger it safely AFTER spoils/equip prompts
             if self.floor is not None:

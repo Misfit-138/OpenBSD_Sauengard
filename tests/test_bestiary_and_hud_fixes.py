@@ -387,6 +387,7 @@ def test_spoils_recovered_does_not_play_chest_sfx_before_chest_opens(tmp_path: P
     eng = _make_engine(tmp_path)
     p = eng.player
     assert p is not None
+    p.in_town = False
 
     # Force: no random chest on regular loot roll, guaranteed Healing Potion drop, PLUS a hoarded bonus chest
     monkeypatch.setattr(eng.rng, "d20", lambda: 1)
@@ -408,8 +409,16 @@ def test_spoils_recovered_does_not_play_chest_sfx_before_chest_opens(tmp_path: P
     sfx_on_spoils = [ev.track_id for ev in res_spoils.events if isinstance(ev, AudioEvent) and ev.channel == "sfx"]
     assert "chest_open" not in sfx_on_spoils, f"chest_open fired prematurely on Spoils Recovered!: {sfx_on_spoils}"
 
-    # Step 2: Continue past "Spoils Recovered!" -> NOW the hoarded chest opens & plays chest_open!
-    res_chest = eng.respond(eng.current_prompt.options[0].key)
+    # Step 2: Continue past "Spoils Recovered!" -> returns cleanly to EXPLORING (still ZERO premature chest_open SFX!)
+    res_post = eng.respond(eng.current_prompt.options[0].key)
+    sfx_on_post = [ev.track_id for ev in res_post.events if isinstance(ev, AudioEvent) and ev.channel == "sfx"]
+    assert "chest_open" not in sfx_on_post
+    assert eng.mode == GameMode.EXPLORING and eng.hoard_chest_tile is not None
+
+    # Step 3: Step onto the floor-dropped hoarded chest -> NOW chest_open plays & Chest Opened! appears!
+    hx, hy = eng.hoard_chest_tile
+    open_evs, _ = eng._handle_landmarks(eng.floor, hx, hy)
+    res_chest = eng._finish(open_evs)
     sfx_on_chest = [ev.track_id for ev in res_chest.events if isinstance(ev, AudioEvent) and ev.channel == "sfx"]
     assert "chest_open" in sfx_on_chest
     assert eng.current_prompt is not None and "Chest Opened!" in eng.current_prompt.title

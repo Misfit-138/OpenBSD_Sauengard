@@ -251,8 +251,16 @@ def test_simplified_regular_chest_random_victory_chest_header_and_deaf_one_exit_
     # d20s: [20 (regular_chest_dc hit!), 10 (chest gold), 1 (chest loot miss)]
     engine.rng = _ScriptedRoller(d20_rolls=[20, 10, 1, 1], randint_rolls=[5, 5])
     evs = engine._resolve_combat_victory(grant_loot=True)
-    # Check both immediate victory events AND the queued Chest Opened modal after dismissing Victory!
+    # Check Victory card, then open the floor-dropped chest (Option B) and confirm the header prose!
     all_texts = [getattr(e, "text", "").lower() for e in evs]
+    while engine.mode == GameMode.PROMPT and engine.current_prompt is not None:
+        all_texts.append(engine.current_prompt.body.lower())
+        res = engine.respond(engine.current_prompt.options[0].key)
+        all_texts.extend(getattr(e, "text", "").lower() for e in res.events)
+    assert engine.hoard_chest_tile is not None
+    hx, hy = engine.hoard_chest_tile
+    open_evs, _ = engine._handle_landmarks(engine.floor, hx, hy)
+    all_texts.extend(getattr(e, "text", "").lower() for e in open_evs)
     while engine.mode == GameMode.PROMPT and engine.current_prompt is not None:
         all_texts.append(engine.current_prompt.body.lower())
         res = engine.respond(engine.current_prompt.options[0].key)

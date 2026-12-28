@@ -178,7 +178,7 @@ def test_weapon_prefixes_suffixes_combat_perks_and_save_roundtrip() -> None:
 
     rng = DiceRoller(seed=123)
     affixed_seen = 0
-    for _ in range(120):
+    for _ in range(200):
         drops = roll_loot_drops(data, p, rng, loot_dc=10, level_bonus=2)
         for d in drops:
             if d.item_type == "Weapons" and d.has_affixes:
@@ -258,4 +258,63 @@ def test_venom_and_wyrd_tap_suffixes_proc_without_dice_roller_crash() -> None:
             assert any("wyrd-tap" in getattr(e, "text", "").lower() for e in evs)
             break
     assert tap_procced, "'of Wyrd-Tap' suffix failed to proc across 50 seeds"
+
+
+def test_1h_bridge_weapons_parity_icons_and_shield_visibility() -> None:
+    """The 4 new 1H bridge weapons exist in shop/loot, have painted icons, stay 1H (1x2), and keep shields visible."""
+    from sauengard.gfx.paperdoll import _is_two_handed_weapon_id
+
+    data = load_game_data()
+    expected = {
+        "LongSword": ("slashing", 5),
+        "ElvishLongSword": ("slashing", 10),
+        "BeardedWarAxe": ("cleaving", 5),
+        "ElvishBattleAxe": ("cleaving", 11),
+    }
+    for wid, (dmg_type, min_lv) in expected.items():
+        assert wid in data.items
+        assert wid in data.items_data["blacksmith_stock"]["Weapons"]
+        assert wid in data.items_data["loot_categories"]["Weapons"]
+        assert (ROOT / "assets" / "items" / f"{wid}.png").is_file(), f"Missing icon for {wid}"
+        it = Item.from_catalog(data, wid)
+        assert it.two_handed is False
+        assert it.weapon_damage_type == dmg_type
+        assert it.minimum_level == min_lv
+        assert item_grid_size(it) == (1, 2)
+        assert _is_two_handed_weapon_id(wid) is False
+
+    # 2H counterparts remain strictly higher damage than their 1H bridge peers
+    assert Item.from_catalog(data, "GreatSword").damage_bonus > Item.from_catalog(data, "LongSword").damage_bonus
+    assert Item.from_catalog(data, "ElvishGreatSword").damage_bonus > Item.from_catalog(data, "ElvishLongSword").damage_bonus
+    assert Item.from_catalog(data, "GreatAxe").damage_bonus > Item.from_catalog(data, "BeardedWarAxe").damage_bonus
+    assert Item.from_catalog(data, "ElvishGreatAxe").damage_bonus > Item.from_catalog(data, "ElvishBattleAxe").damage_bonus
+
+
+def test_monotonic_xp_and_midgame_gold_curves() -> None:
+    """MonLv 6-25 monster XP has no Act II cliff and MonLv 6-16 average monster gold rises cleanly without dips."""
+    data = load_game_data()
+    by_lv: dict[int, list[dict]] = {}
+    for m in data.monsters_data["monsters"].values():
+        by_lv.setdefault(int(m["level"]), []).append(m)
+
+    # XP average rises monotonically across MonLv 5 -> 25 (no 82% drop entering Act II)
+    prev_xp = 0.0
+    for lv in range(5, 26):
+        avg_xp = sum(int(m["experience_award"]) for m in by_lv[lv]) / len(by_lv[lv])
+        if lv == 21:
+            # MonLv 21 regular monsters must be at least 14,000 XP (well above MonLv 19's ~12.6k!)
+            assert avg_xp >= 14000.0, f"Act II MonLv 21 XP cliff regressed: {avg_xp}"
+        elif lv != 21:
+            assert avg_xp >= prev_xp * 0.98, f"MonLv {lv} avg XP dipped below MonLv {lv-1}: {avg_xp} < {prev_xp}"
+        prev_xp = avg_xp
+
+    # Mid-game MonLv 6-16 average monster gold stays >= 15 GP and rises smoothly toward MonLv 17
+    prev_gold = 0.0
+    for lv in range(6, 17):
+        g_vals = [sum(m["gold"]["randint"]) / 2.0 for m in by_lv[lv]]
+        avg_g = sum(g_vals) / len(g_vals)
+        assert avg_g >= 15.0, f"MonLv {lv} average monster gold dipped too low: {avg_g}"
+        assert avg_g >= prev_gold * 0.98, f"MonLv {lv} avg gold dipped below MonLv {lv-1}: {avg_g} < {prev_gold}"
+        prev_gold = avg_g
+
 

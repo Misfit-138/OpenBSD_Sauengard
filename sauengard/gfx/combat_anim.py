@@ -58,14 +58,16 @@ def weapon_anim_spec(weapon_id: str) -> WeaponAnimSpec:
         return WeaponAnimSpec("heavy_slash", (222, 136, 255), (168, 52, 240), 0.36, 41.0)
     if "elvish" in wl and "axe" in wl:
         return WeaponAnimSpec("chop", (180, 252, 248), (88, 224, 218), 0.35, 39.0)
+    if "elvish" in wl and "long" in wl:
+        return WeaponAnimSpec("slash", (182, 252, 250), (92, 228, 222), 0.32, 38.0)
     if "elvish" in wl:
         return WeaponAnimSpec("heavy_slash", (182, 252, 250), (92, 228, 222), 0.35, 41.0)
     if "greataxe" in wl or "battleaxe" in wl or "axe" in wl:
         return WeaponAnimSpec("chop", (236, 224, 206), (208, 165, 115), 0.33, 37.0)
     if "greatsword" in wl:
         return WeaponAnimSpec("heavy_slash", (238, 242, 248), (195, 208, 226), 0.34, 40.0)
-    if "broadsword" in wl:
-        return WeaponAnimSpec("slash", (230, 236, 244), (185, 200, 220), 0.30, 35.0)
+    if "broadsword" in wl or "longsword" in wl:
+        return WeaponAnimSpec("slash", (230, 236, 244), (185, 200, 220), 0.30, 36.0)
     return WeaponAnimSpec("slash", (222, 230, 240), (175, 192, 214), 0.28, 32.0)
 
 

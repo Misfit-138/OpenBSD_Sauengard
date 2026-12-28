@@ -267,17 +267,25 @@ def _resolve_v2_armor(armor_id: str) -> str:
     return "armor_padded"
 
 
-_TWO_HANDED_V2_WEAPON_KEYS: frozenset[str] = frozenset(
+_TWO_HANDED_WEAPON_IDS: frozenset[str] = frozenset(
     {
-        "wpn_greatsword",
-        "wpn_elvish_sword",
-        "wpn_great_axe",
-        "wpn_elvish_axe",
-        "wpn_quantum_axe",
-        "wpn_iron_war_maul",
-        "wpn_obsidian_maul",
+        "greatsword",
+        "elvishgreatsword",
+        "greataxe",
+        "elvishgreataxe",
+        "quantumaxe",
+        "ironwarmaul",
+        "obsidianmaul",
     }
 )
+
+
+def _is_two_handed_weapon_id(weapon_id: str) -> bool:
+    """Return True only for genuinely two-handed weapon catalog IDs (keeping 1H Elvish blades/axes shield-compatible)."""
+    wl = (weapon_id or "").strip().lower()
+    if wl in _TWO_HANDED_WEAPON_IDS:
+        return True
+    return ("maul" in wl) or ("great" in wl and ("sword" in wl or "axe" in wl)) or ("quantum" in wl and "axe" in wl)
 
 
 def _resolve_v2_weapon(weapon_id: str) -> str | None:
@@ -311,13 +319,13 @@ def _resolve_v2_weapon(weapon_id: str) -> str | None:
         return "wpn_elvish_sword"
     if "greataxe" in wl:
         return "wpn_great_axe"
-    if "battleaxe" in wl:
+    if "battleaxe" in wl or "waraxe" in wl:
         return "wpn_battle_axe"
     if "axe" in wl:
         return "wpn_short_axe"
     if "greatsword" in wl:
         return "wpn_greatsword"
-    if "broadsword" in wl:
+    if "broadsword" in wl or "longsword" in wl:
         return "wpn_broadsword"
     return "wpn_shortsword"
 
@@ -857,7 +865,7 @@ def render_player_paperdoll(
         c_front = _load_layer(base_root, v2_folder, "cloak_elven") if (is_elven_cloak and show_cloak_front) else None
 
         wpn_key = _resolve_v2_weapon(weapon_id)
-        is_2h_wpn = wpn_key in _TWO_HANDED_V2_WEAPON_KEYS
+        is_2h_wpn = _is_two_handed_weapon_id(weapon_id)
         w_surf = _load_layer(base_root, v2_folder, wpn_key) if wpn_key else None
         if w_surf is not None and w_flip:
             w_surf = pygame.transform.flip(w_surf, True, False)

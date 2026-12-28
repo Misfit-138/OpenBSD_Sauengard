@@ -26,11 +26,15 @@
       "BroadSword",
       "BattleAxe",
       "SpikedFlail",
+      "LongSword",
+      "BeardedWarAxe",
+      "Morningstar",
       "GreatSword",
       "GreatAxe",
-      "Morningstar",
       "IronWarMaul",
+      "ElvishLongSword",
       "ElvishGreatSword",
+      "ElvishBattleAxe",
       "ElvenFlail",
       "QuantumSword",
       "QuantumAxe",
@@ -67,17 +71,21 @@
       "BroadSword",
       "BattleAxe",
       "SpikedFlail",
+      "Morningstar",
+      "LongSword",
+      "BeardedWarAxe",
       "GreatSword",
       "GreatAxe",
-      "Morningstar",
       "IronWarMaul",
+      "ElvishLongSword",
       "ElvishGreatSword",
-      "ElvishGreatAxe",
+      "ElvishBattleAxe",
       "ElvenFlail",
+      "ElvishGreatAxe",
       "QuantumSword",
-      "QuantumAxe",
       "QuantumFlail",
-      "ObsidianMaul"
+      "ObsidianMaul",
+      "QuantumAxe"
     ],
     "Armor": [
       "LeatherArmor",
@@ -143,6 +151,18 @@
       "minimum_level": 2,
       "a_an": "a"
     },
+    "LongSword": {
+      "id": "LongSword",
+      "base": "Weapon",
+      "name": "Long Sword",
+      "item_type": "Weapons",
+      "damage_bonus": 4,
+      "to_hit_bonus": 2,
+      "sell_price": 255,
+      "buy_price": 720,
+      "minimum_level": 5,
+      "a_an": "a"
+    },
     "GreatSword": {
       "id": "GreatSword",
       "base": "Weapon",
@@ -155,6 +175,18 @@
       "buy_price": 740,
       "minimum_level": 5,
       "a_an": "a"
+    },
+    "ElvishLongSword": {
+      "id": "ElvishLongSword",
+      "base": "Weapon",
+      "name": "Elvish Long Sword",
+      "item_type": "Weapons",
+      "damage_bonus": 10,
+      "to_hit_bonus": 4,
+      "sell_price": 1680,
+      "buy_price": 4200,
+      "minimum_level": 10,
+      "a_an": "an"
     },
     "ElvishGreatSword": {
       "id": "ElvishGreatSword",
@@ -230,6 +262,18 @@
       "minimum_level": 3,
       "a_an": "a"
     },
+    "BeardedWarAxe": {
+      "id": "BeardedWarAxe",
+      "base": "Weapon",
+      "name": "Bearded War-Axe",
+      "item_type": "Weapons",
+      "damage_bonus": 4,
+      "to_hit_bonus": 1,
+      "sell_price": 265,
+      "buy_price": 740,
+      "minimum_level": 5,
+      "a_an": "a"
+    },
     "GreatAxe": {
       "id": "GreatAxe",
       "base": "Weapon",
@@ -242,6 +286,18 @@
       "buy_price": 780,
       "minimum_level": 5,
       "a_an": "a"
+    },
+    "ElvishBattleAxe": {
+      "id": "ElvishBattleAxe",
+      "base": "Weapon",
+      "name": "Elvish Battle-Axe",
+      "item_type": "Weapons",
+      "damage_bonus": 11,
+      "to_hit_bonus": 3,
+      "sell_price": 1760,
+      "buy_price": 4400,
+      "minimum_level": 11,
+      "a_an": "an"
     },
     "ElvishGreatAxe": {
       "id": "ElvishGreatAxe",

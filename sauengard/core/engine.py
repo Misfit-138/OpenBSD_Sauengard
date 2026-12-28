@@ -732,6 +732,154 @@ class GameEngine:
             sync_legacy_views(p)
         return removed
 
+    # -----------------------------------------------------------------------
+    # Phase 2 Diablo Merchant API (Blacksmith, Chemist, & Curio Cart)
+    # -----------------------------------------------------------------------
+
+    def merchant_blacksmith_stock(self, category: str) -> list[Item]:
+        """Return Lucino's sorted catalog stock for `'Weapons'`, `'Armor'`, `'Shields'`, or `'BootsCloaks'`."""
+        stock = self.data.items_data["blacksmith_stock"]
+        item_ids = (
+            list(stock["Boots"]) + list(stock["Cloaks"])
+            if category == "BootsCloaks"
+            else list(stock.get(category, []))
+        )
+        return sorted(
+            [Item.from_catalog(self.data, iid) for iid in item_ids if iid in self.data.items],
+            key=lambda it: (it.minimum_level, it.buy_price),
+        )
+
+    def merchant_buy_gear(
+        self,
+        item_id: str,
+        *,
+        target_xy: tuple[int, int] | None = None,
+    ) -> tuple[bool, str, list[LogEvent | AudioEvent]]:
+        """Purchase a piece of equipment from Lucino's Forge into `10x4` `pack_grid` (honoring `target_xy` on drag)."""
+        if self.player is None or item_id not in self.data.items:
+            return (False, "Not available.", [])
+        p = self.player
+        it = Item.from_catalog(self.data, item_id)
+        if p.has_duplicate_item(it.item_type, it.name):
+            return (False, "You're already carrying one of those.", [])
+        if p.level < it.minimum_level:
+            return (False, f"Not ready for that yet—come back at Level {it.minimum_level}.", [])
+        if p.gold < it.buy_price:
+            return (False, f"Short on coin—{it.name} costs {it.buy_price} GP.", [])
+
+        if target_xy is not None:
+            if not p.pack_grid.can_place(it, target_xy[0], target_xy[1]):
+                return (False, "That pack space is blocked—drop onto open cells.", [])
+            p.pack_grid.place_at(it, target_xy[0], target_xy[1])
+        else:
+            if p.pack_grid.add_auto(it) is None:
+                gw, gh = item_grid_size(it)
+                return (False, f"No {gw}×{gh} room left in your pack! Store spare steel in your Iron Stash first.", [])
+
+        p.gold -= it.buy_price
+        sync_legacy_views(p)
+        say = self._merchant_quip("lucino", "buy", "Pleasure doing business with ya'.")
+        evs: list[LogEvent | AudioEvent] = [
+            AudioEvent("sfx", "gold_coins", loop=False),
+            LogEvent(f"Purchased {it.name} from Lucino for {it.buy_price} GP.", "loot"),
+        ]
+        return (True, say, evs)
+
+    def merchant_sell_pack_entry(
+        self,
+        entry: GridEntry,
+        *,
+        merchant: str = "lucino",
+    ) -> tuple[bool, str, list[LogEvent | AudioEvent]]:
+        """Sell a placed `10x4` pack entry to Lucino (equipment) or Jahns (consumables)."""
+        if self.player is None:
+            return (False, "No active hero.", [])
+        p = self.player
+        if entry not in p.pack_grid.entries:
+            return (False, "Item is no longer in your pack.", [])
+        it = entry.item
+        is_cons = is_consumable_item(it)
+        if merchant == "lucino" and is_cons:
+            return (False, "I forge iron, friend—sell phials and scrolls to Jahns down the lane!", [])
+        if merchant == "jahns" and not is_cons:
+            return (False, "Keep the steel for Lucino's forge—I only reclaim alchemical phials and scrolls!", [])
+
+        p.pack_grid.remove_entry(entry)
+        sync_legacy_views(p)
+        p.gold += it.sell_price
+        if merchant == "lucino":
+            say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
+            log = LogEvent(f"Sold {it.name} to Lucino for {it.sell_price} GP.", "loot")
+        else:
+            say = self._merchant_quip("jahns", "sell", "Always glad to reclaim a good corked phial!")
+            log = LogEvent(f"Sold {it.name} to Jahns for {it.sell_price} GP.", "loot")
+        return (True, say, [AudioEvent("sfx", "gold_coins", loop=False), log])
+
+    def merchant_buy_consumable(
+        self,
+        attr: str,
+        *,
+        price: int | None = None,
+        target_xy: tuple[int, int] | None = None,
+        merchant: str = "jahns",
+    ) -> tuple[bool, str, list[LogEvent | AudioEvent]]:
+        """Purchase 1 belt/pack consumable from Jahns or Oswin (honoring exact pack `target_xy` when dragged)."""
+        if self.player is None or attr not in BELT_ITEM_ID_BY_ATTR:
+            return (False, "Unknown consumable.", [])
+        p = self.player
+        iid = BELT_ITEM_ID_BY_ATTR[attr]
+        it = Item.from_catalog(self.data, iid)
+        cost = int(price) if price is not None else int(it.buy_price)
+        if p.gold < cost:
+            quip = "Ooh, bit light in the purse there, friend!" if merchant == "jahns" else "Short a few coins for that!"
+            return (False, quip, [])
+
+        if target_xy is not None:
+            if not p.pack_grid.can_place(it, target_xy[0], target_xy[1]):
+                return (False, "That pack cell is already occupied.", [])
+            p.pack_grid.place_at(it, target_xy[0], target_xy[1])
+            backfill_belt_from_pack(p, attr)
+            sync_legacy_views(p)
+            where = "pack"
+        else:
+            to_belt, _to_pack, overflow = add_consumable_to_player(self.data, p, attr, 1)
+            if overflow:
+                return (False, "Belt and pack are both full! Clear a 1×1 cell first.", [])
+            where = "belt" if to_belt else "pack reserve"
+
+        p.gold -= cost
+        if merchant == "jahns":
+            say = self._merchant_quip("jahns", "buy", "Pleasure doing business with ya'!")
+            who = "Jahns"
+        else:
+            say = "Cheaper than Jahns's shop—just don't tell him I undercut his ink!" if attr == "town_portals" else "Tastes like crushed juniper and iron, works like a charm."
+            who = "Oswin"
+        evs: list[LogEvent | AudioEvent] = [
+            AudioEvent("sfx", "gold_coins", loop=False),
+            LogEvent(f"Bought {it.name} from {who} for {cost} GP (placed in {where}).", "loot"),
+        ]
+        return (True, say, evs)
+
+    def merchant_sell_belt_consumable(self, attr: str) -> tuple[bool, str, list[LogEvent | AudioEvent]]:
+        """Sell 1 consumable of type `attr` to Jahns (selling 1x1 pack reserves before ready belt slots)."""
+        if self.player is None or attr not in BELT_ITEM_ID_BY_ATTR:
+            return (False, "Unknown consumable.", [])
+        p = self.player
+        if total_consumable_count(p, attr) <= 0:
+            return (False, "You don't have any of those left to sell.", [])
+        iid = BELT_ITEM_ID_BY_ATTR[attr]
+        it = Item.from_catalog(self.data, iid)
+        removed = remove_consumable_from_player(p, attr, 1)
+        if removed <= 0:
+            return (False, "Nothing left to sell.", [])
+        p.gold += it.sell_price
+        say = self._merchant_quip("jahns", "sell", "Pleasure doing business with ya'!")
+        evs: list[LogEvent | AudioEvent] = [
+            AudioEvent("sfx", "gold_coins", loop=False),
+            LogEvent(f"Sold {it.name} to Jahns for {it.sell_price} GP.", "loot"),
+        ]
+        return (True, say, evs)
+
     def effective_wyrd_sight(self, floor: DungeonFloor | None = None) -> float:
         """Compute active Wyrd-Sight torchlight radius (tiles) after biome gloom modifiers."""
         if self.player is None:

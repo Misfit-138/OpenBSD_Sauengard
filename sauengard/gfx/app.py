@@ -70,6 +70,7 @@ class SauengardApp:
         self.fonts = None  # Initialized after pygame.font.init()
 
         from sauengard.gfx.inventory_ui import InventoryOverlay
+        from sauengard.gfx.merchant_ui import MerchantOverlay
         from sauengard.gfx.splash import SplashScreen
         from sauengard.gfx.ui_theme import FontSet
         self.fonts = FontSet()
@@ -78,6 +79,7 @@ class SauengardApp:
         self.hud = GameHUD(self.fonts, self.assets)
         self.modals = ModalRenderer(self.fonts, self.assets)
         self.inventory_ui = InventoryOverlay(self.fonts, self.assets)
+        self.merchant_ui = MerchantOverlay(self.fonts, self.assets)
         self.splash = SplashScreen(self.data.root)
         self.splash_active: bool = (self.engine.mode == GameMode.TITLE)
         if self.engine.mode == GameMode.TITLE:
@@ -917,6 +919,7 @@ class SauengardApp:
 
         # Seamless tile-arrival-driven movement in BOTH Dungeon and navigable Fieldenberg!
         self.inventory_ui.update(dt)
+        self.merchant_ui.update(dt)
         self._sync_inventory_overlay()
         can_explore = (
             self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN)
@@ -929,6 +932,7 @@ class SauengardApp:
             and not self.modals.quest_log_open
             and not self.modals.sandbox_open
             and not self.inventory_ui.is_open
+            and not self.merchant_ui.is_open
         )
         if not can_explore:
             self._pad_last_dir = None
@@ -1047,15 +1051,32 @@ class SauengardApp:
                     (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
 
     def _sync_inventory_overlay(self) -> None:
-        """Keep `self.inventory_ui` cleanly synchronized with `equipment`, `town_stash`, and `pending_spoils_tray`."""
+        """Keep `self.inventory_ui` and `self.merchant_ui` cleanly synced with engine prompts & satchels."""
         eng = self.engine
         if eng.player is None or eng.mode in (GameMode.TITLE, GameMode.CUTSCENE, GameMode.GAME_OVER, GameMode.VICTORY, GameMode.COMBAT):
             if self.inventory_ui.is_open:
                 self.inventory_ui.close(eng)
+            if self.merchant_ui.is_open:
+                self.merchant_ui.close(eng)
             return
 
         if eng.mode == GameMode.PROMPT and eng.current_prompt is not None:
             pk = eng.current_prompt.kind
+            if pk in ("blacksmith", "chemist", "curio_cart"):
+                if self.inventory_ui.is_open:
+                    self.inventory_ui.close(eng)
+                # Extract the merchant's live quoted banter from the first line of prompt.body
+                body_first = (eng.current_prompt.body or "").splitlines()[0] if eng.current_prompt.body else ""
+                quip = ""
+                if "\"" in body_first:
+                    parts = body_first.split("\"")
+                    if len(parts) >= 2:
+                        quip = parts[1].strip()
+                self.merchant_ui.open_merchant(pk, quip=quip if self.merchant_ui.merchant != pk or not self.merchant_ui.quip else "")
+                return
+
+            if self.merchant_ui.is_open:
+                self.merchant_ui.close(eng)
             if pk == "equipment":
                 if self.inventory_ui.mode != "gear":
                     self.inventory_ui.open_mode("gear")
@@ -1067,6 +1088,9 @@ class SauengardApp:
             if self.inventory_ui.is_open:
                 self.inventory_ui.close(eng)
             return
+
+        if self.merchant_ui.is_open:
+            self.merchant_ui.close(eng)
 
         if eng.mode == GameMode.EXPLORING and eng.pending_spoils_tray is not None:
             tile = eng.pending_spoils_tray.get("tile")
@@ -1082,6 +1106,30 @@ class SauengardApp:
         elif self.inventory_ui.mode == "satchel":
             if self.inventory_ui.satchel_tile is None or not eng.floor_satchels_on_floor().get(self.inventory_ui.satchel_tile):
                 self.inventory_ui.close(eng)
+
+    def _apply_merchant_actions(self, actions: list[str]) -> None:
+        """Execute UI actions emitted by `MerchantOverlay` (SFX, leave, or delegating forge/curio services)."""
+        for act in actions:
+            if act.startswith("sfx:"):
+                self.audio.play_sfx(act.split(":", 1)[1])
+            elif act == "merch_leave":
+                if self.engine.mode == GameMode.PROMPT and self.engine.current_prompt is not None:
+                    self._consume_result(self.engine.respond("exit"))
+            elif act.startswith("prompt:"):
+                pkey = act.split(":", 1)[1]
+                self._consume_result(self.engine.respond(pkey))
+                # Pull fresh quip from the updated prompt body (e.g. after Repair All, Liquidate, or Gossip!)
+                if (
+                    self.engine.mode == GameMode.PROMPT
+                    and self.engine.current_prompt is not None
+                    and self.engine.current_prompt.kind in ("blacksmith", "chemist", "curio_cart")
+                ):
+                    body_first = (self.engine.current_prompt.body or "").splitlines()[0] if self.engine.current_prompt.body else ""
+                    if "\"" in body_first:
+                        parts = body_first.split("\"")
+                        if len(parts) >= 2:
+                            self.merchant_ui.quip = parts[1].strip()
+                self._sync_inventory_overlay()
 
     def _apply_inventory_actions(self, actions: list[str]) -> None:
         """Execute UI actions emitted by `InventoryOverlay` (SFX, consumable drink, or clean close)."""
@@ -1266,6 +1314,8 @@ class SauengardApp:
             self.modals.draw_grimoire(self.screen, self.viewport, self.engine, mouse_pos)
         elif self.inventory_ui.is_open:
             self.inventory_ui.draw(self.screen, self.viewport, self.engine, mouse_pos)
+        elif self.merchant_ui.is_open:
+            self.merchant_ui.draw(self.screen, self.viewport, self.engine, mouse_pos)
         elif (
             self.engine.mode == GameMode.PROMPT
             and self.engine.current_prompt is not None
@@ -1830,15 +1880,18 @@ class SauengardApp:
 
         if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 3:
             if (
-                self.inventory_ui.is_open
-                and not self.modals.bestiary_open
+                not self.modals.bestiary_open
                 and not self.modals.system_menu_open
                 and not self.modals.quest_log_open
                 and not self.modals.sandbox_open
                 and not self.modals.grimoire_open
             ):
-                _consumed, acts = self.inventory_ui.handle_right_click(ev.pos, self.engine)
-                self._apply_inventory_actions(acts)
+                if self.inventory_ui.is_open:
+                    _consumed, acts = self.inventory_ui.handle_right_click(ev.pos, self.engine)
+                    self._apply_inventory_actions(acts)
+                elif self.merchant_ui.is_open:
+                    _consumed, acts = self.merchant_ui.handle_right_click(ev.pos, self.engine)
+                    self._apply_merchant_actions(acts)
             return
 
         if ev.type == pygame.MOUSEMOTION:
@@ -1846,6 +1899,8 @@ class SauengardApp:
                 self._town_hover_armed = True
             if self.inventory_ui.is_open:
                 self.inventory_ui.handle_mouse_motion(ev.pos)
+            elif self.merchant_ui.is_open:
+                self.merchant_ui.handle_mouse_motion(ev.pos)
             dragging = getattr(self.modals, "dragging_slider", None)
             if dragging and self.modals.system_menu_open and not self.modals.bestiary_open:
                 val = self.modals.slider_value_for_x(dragging, ev.pos[0])
@@ -1857,18 +1912,24 @@ class SauengardApp:
 
         if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
             if (
-                self.inventory_ui.is_open
-                and not self.modals.bestiary_open
+                not self.modals.bestiary_open
                 and not self.modals.system_menu_open
                 and not self.modals.quest_log_open
                 and not self.modals.sandbox_open
                 and not self.modals.grimoire_open
             ):
-                consumed, acts = self.inventory_ui.handle_left_up(ev.pos, self.engine)
-                if acts:
-                    self._apply_inventory_actions(acts)
-                if consumed:
-                    return
+                if self.inventory_ui.is_open:
+                    consumed, acts = self.inventory_ui.handle_left_up(ev.pos, self.engine)
+                    if acts:
+                        self._apply_inventory_actions(acts)
+                    if consumed:
+                        return
+                elif self.merchant_ui.is_open:
+                    consumed, acts = self.merchant_ui.handle_left_up(ev.pos, self.engine)
+                    if acts:
+                        self._apply_merchant_actions(acts)
+                    if consumed:
+                        return
             dragging = getattr(self.modals, "dragging_slider", None)
             if dragging:
                 self.modals.dragging_slider = None
@@ -2050,6 +2111,14 @@ class SauengardApp:
             consumed, acts = self.inventory_ui.handle_left_down(pos, self.engine)
             if acts:
                 self._apply_inventory_actions(acts)
+            if consumed:
+                return
+            return
+
+        if self.merchant_ui.is_open:
+            consumed, acts = self.merchant_ui.handle_left_down(pos, self.engine)
+            if acts:
+                self._apply_merchant_actions(acts)
             if consumed:
                 return
             return
@@ -2529,6 +2598,17 @@ class SauengardApp:
             consumed, acts = self.inventory_ui.handle_key(ev, self.engine)
             if acts:
                 self._apply_inventory_actions(acts)
+            if consumed:
+                return
+
+        # Diablo / Fate Town Merchant hotkeys (Esc cancels drag or leaves shop; M mutes; digit keys ignored)
+        if self.merchant_ui.is_open and not self.modals.grimoire_open:
+            if ev.key == pygame.K_m:
+                self.audio.toggle_mute()
+                return
+            consumed, acts = self.merchant_ui.handle_key(ev, self.engine)
+            if acts:
+                self._apply_merchant_actions(acts)
             if consumed:
                 return
 

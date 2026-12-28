@@ -1,0 +1,1225 @@
+"""Phase 2 Diablo 1 / Fate style Town Merchant UIs (Lucino's Forge, Jahns' Chemist, Oswin's Curio Cart).
+
+Design principles:
+- Shares the exact visual grammar, rarity borders, painted item icons, `10x4` spatial pack grid,
+  5-slot Quick Belt, drag-and-drop footprint highlights, and stat-delta hover tooltips from
+  `sauengard/gfx/inventory_ui.py`.
+- Zero duplicated pricing or capacity logic: all gear buys/sells, consumable buys/sells, repairs,
+  liquidations, and curio unwraps delegate cleanly to `GameEngine` methods and prompt handlers.
+- Dual controls everywhere:
+    * Drag a merchant ware onto the hero's `10x4` Pack Grid (with live green/red cell preview) OR
+      right-click / click to buy directly.
+    * Drag a pack item onto the merchant's counter OR right-click a pack/belt item to sell instantly.
+    * Rearrange or Diablo single-item swap items inside your `10x4` pack right at the shop counter!
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+import pygame
+
+from sauengard.core.inventory import (
+    BELT_ATTR_BY_ITEM_ID,
+    BELT_ATTR_BY_ITEM_TYPE,
+    BELT_ITEM_ID_BY_ATTR,
+    BELT_SLOTS,
+    BELT_SLOT_CAP,
+    compare_item_to_equipped,
+    is_consumable_item,
+    item_grid_size,
+    item_rarity_tier,
+    pack_consumable_count,
+    total_consumable_count,
+)
+from sauengard.core.models import Item
+from sauengard.gfx.inventory_ui import RARITY_COLORS, RARITY_FILLS
+from sauengard.gfx.ui_theme import (
+    BLOOD_BRIGHT,
+    BORDER_GOLD,
+    BORDER_IRON,
+    EMERALD_OK,
+    QUANTUM_BRIGHT,
+    TEXT_BONE,
+    TEXT_GOLD,
+    TEXT_MUTED,
+    TEXT_SOFT,
+    FontSet,
+    UIButton,
+    draw_button,
+    draw_ornate_medieval_frame,
+    draw_text_shadow,
+    wrap_text,
+)
+
+if TYPE_CHECKING:
+    from sauengard.core.engine import GameEngine
+    from sauengard.gfx.assets import AssetManager
+
+
+# Blacksmith category tabs shown across the top of Lucino's Wares counter
+BLACKSMITH_TABS: tuple[tuple[str, str], ...] = (
+    ("Weapons", "Weapons"),
+    ("Armor", "Armor"),
+    ("Shields", "Shields"),
+    ("BootsCloaks", "Boots/Cloak"),
+)
+
+# Concise grimdark descriptions for Jahns' Apothecary shelf cards
+CHEMIST_DESCS: dict[str, str] = {
+    "potions_of_healing": "Restores 66% Max HP",
+    "potions_of_strength": "1.33× melee dmg + full HP",
+    "antidotes": "Neutralizes venom",
+    "elixirs": "Banishes necrotic rot",
+    "town_portals": "Opens portal to Fieldenberg",
+}
+
+
+@dataclass
+class MerchantHeldItem:
+    """Item lifted on cursor inside a shop (either from hero's 10x4 pack OR dragged from merchant stock)."""
+
+    item: Item
+    source: str  # "pack" | "ware_gear" | "ware_consumable"
+    origin_gx: int = 0
+    origin_gy: int = 0
+    ware_key: str = ""  # item_id for gear, belt attr for consumable
+    ware_price: int = 0
+    press_pos: tuple[int, int] = (0, 0)
+    dragged: bool = False
+
+
+class MerchantOverlay:
+    """Unified Diablo 1 / Fate graphical counter for Lucino's Forge, Jahns' Chemist, and Oswin's Curio Cart."""
+
+    def __init__(self, fonts: FontSet, assets: AssetManager) -> None:
+        self.fonts = fonts
+        self.assets = assets
+
+        self.merchant: str | None = None  # None | "blacksmith" | "chemist" | "curio_cart"
+        self.bs_tab: str = "Weapons"
+        self.quip: str = ""
+        self.status_banner: str = ""
+        self.status_color: tuple[int, int, int] = TEXT_SOFT
+        self.status_timer: float = 0.0
+        self.held: MerchantHeldItem | None = None
+
+        # Cached interactive rects rebuilt cleanly each frame on draw
+        self.panel_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
+        self.counter_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
+        self.pack_grid_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
+        self.pack_cell_px: int = 38
+        self.belt_slot_rects: dict[str, pygame.Rect] = {}
+        self.tab_buttons: list[UIButton] = []
+        self.buttons: list[UIButton] = []
+        # Clickable ware slots: (kind, key, item_or_none, price, enabled, rect, meta_dict)
+        self.ware_slots: list[tuple[str, str, Item | None, int, bool, pygame.Rect, dict[str, Any]]] = []
+
+    @property
+    def is_open(self) -> bool:
+        return self.merchant is not None
+
+    def open_merchant(self, merchant: str, *, quip: str = "") -> None:
+        """Open the Diablo shop counter for `'blacksmith'`, `'chemist'`, or `'curio_cart'`."""
+        if self.merchant != merchant:
+            self.bs_tab = "Weapons"
+            self.status_banner = ""
+            self.status_timer = 0.0
+        self.merchant = merchant
+        if quip:
+            self.quip = quip
+
+    def close(self, engine: GameEngine) -> None:
+        """Close the merchant UI safely, restoring any pack item held on cursor."""
+        if self.held is not None:
+            self._restore_held(engine)
+        self.merchant = None
+        self.quip = ""
+        self.status_banner = ""
+        self.status_timer = 0.0
+
+    def update(self, dt: float) -> None:
+        if self.status_timer > 0.0:
+            self.status_timer = max(0.0, self.status_timer - dt)
+            if self.status_timer <= 0.0:
+                self.status_banner = ""
+
+    def set_status(self, msg: str, color: tuple[int, int, int] = TEXT_SOFT, duration: float = 3.2) -> None:
+        self.status_banner = msg
+        self.status_color = color
+        self.status_timer = duration
+
+    def _restore_held(self, engine: GameEngine) -> None:
+        """Return any held pack item safely to its origin cell (merchant preview drags simply vanish)."""
+        held = self.held
+        self.held = None
+        if held is None or held.source != "pack" or engine.player is None:
+            return
+        p = engine.player
+        if p.pack_grid.can_place(held.item, held.origin_gx, held.origin_gy):
+            p.pack_grid.place_at(held.item, held.origin_gx, held.origin_gy)
+        else:
+            p.pack_grid.add_auto(held.item)
+        from sauengard.core.inventory import sync_legacy_views
+        sync_legacy_views(p)
+
+    # -----------------------------------------------------------------------
+    # Layout Computation (side-by-side Merchant Counter <-> 10x4 Pack + Belt)
+    # -----------------------------------------------------------------------
+
+    def _compute_layout(self, viewport: pygame.Rect, engine: GameEngine) -> None:
+        pad = 10
+        self.panel_rect = pygame.Rect(
+            viewport.x + pad,
+            viewport.y + pad,
+            max(640, viewport.width - pad * 2),
+            max(540, viewport.height - pad * 2),
+        )
+        pr = self.panel_rect
+        self.buttons.clear()
+        self.tab_buttons.clear()
+        self.belt_slot_rects.clear()
+        self.ware_slots.clear()
+
+        # Top-right Leave button
+        self.buttons.append(
+            UIButton(
+                pygame.Rect(pr.right - 96, pr.y + 12, 82, 30),
+                "merch_leave",
+                "Leave",
+                enabled=True,
+                hotkey="",
+                accent=BORDER_GOLD,
+            )
+        )
+
+        # Two-column split below the 94px merchant portrait/banter banner
+        body_y = pr.y + 104
+        body_h = pr.bottom - body_y - 34
+        gap = 16
+        # Right column sized cleanly around 10-column Pack Grid (cell 34..40px)
+        pack_cell = max(32, min(40, (pr.width - 36 - gap) // 20))
+        self.pack_cell_px = pack_cell
+        pack_w = pack_cell * 10
+        pack_h = pack_cell * 4
+
+        right_x = pr.right - 16 - pack_w
+        left_x = pr.x + 16
+        left_w = max(280, right_x - left_x - gap)
+
+        self.counter_rect = pygame.Rect(left_x, body_y, left_w, body_h)
+        self.pack_grid_rect = pygame.Rect(right_x, body_y + 20, pack_w, pack_h)
+
+        # 5-slot Quick Belt directly below the 10x4 Pack Grid
+        belt_y = self.pack_grid_rect.bottom + 26
+        belt_gap = 6
+        belt_w = max(60, (pack_w - 4 * belt_gap) // 5)
+        belt_h = 48
+        for i, (attr, _, _, _) in enumerate(BELT_SLOTS):
+            self.belt_slot_rects[attr] = pygame.Rect(right_x + i * (belt_w + belt_gap), belt_y, belt_w, belt_h)
+
+        # Pack utility buttons directly below Quick Belt
+        ctrl_y = belt_y + belt_h + 14
+        self.buttons.append(
+            UIButton(
+                pygame.Rect(right_x, ctrl_y, 126, 34),
+                "merch_sort_pack",
+                "Tidy Pack",
+                enabled=True,
+                hotkey="",
+                accent=BORDER_GOLD,
+            )
+        )
+        if self.merchant == "blacksmith":
+            self.buttons.append(
+                UIButton(
+                    pygame.Rect(right_x + 136, ctrl_y, max(120, pack_w - 136), 34),
+                    "merch_manage_gear",
+                    "Open Paper-Doll",
+                    enabled=True,
+                    hotkey="",
+                    accent=BORDER_IRON,
+                )
+            )
+
+        # Build merchant-specific left counter layout
+        if self.merchant == "blacksmith":
+            self._layout_blacksmith_counter(engine)
+        elif self.merchant == "chemist":
+            self._layout_chemist_counter(engine)
+        elif self.merchant == "curio_cart":
+            self._layout_curio_counter(engine)
+
+    def _layout_blacksmith_counter(self, engine: GameEngine) -> None:
+        p = engine.player
+        assert p is not None
+        cr = self.counter_rect
+
+        # 4 category tabs across the top of Lucino's counter
+        tab_gap = 6
+        tab_w = (cr.width - tab_gap * 3) // 4
+        for i, (cat_key, lbl) in enumerate(BLACKSMITH_TABS):
+            tx = cr.x + i * (tab_w + tab_gap)
+            self.tab_buttons.append(
+                UIButton(
+                    pygame.Rect(tx, cr.y, tab_w, 28),
+                    f"bs_tab:{cat_key}",
+                    lbl,
+                    enabled=True,
+                    hotkey="",
+                    accent=TEXT_GOLD if self.bs_tab == cat_key else BORDER_IRON,
+                )
+            )
+
+        # Wares shelf (2 columns of painted Diablo item cards)
+        stock = engine.merchant_blacksmith_stock(self.bs_tab)
+        shelf_top = cr.y + 36
+        services_h = 84
+        shelf_h = max(180, cr.height - 36 - services_h - 10)
+        cols = 2
+        rows = max(1, (len(stock) + cols - 1) // cols)
+        card_gap = 6
+        card_w = (cr.width - card_gap * (cols - 1)) // cols
+        card_h = max(56, min(86, (shelf_h - card_gap * max(0, rows - 1)) // rows))
+
+        for idx, it in enumerate(stock):
+            col = idx % cols
+            row = idx // cols
+            rx = cr.x + col * (card_w + card_gap)
+            ry = shelf_top + row * (card_h + card_gap)
+            dup = p.has_duplicate_item(it.item_type, it.name)
+            can_buy = (p.gold >= it.buy_price) and (p.level >= it.minimum_level) and (not dup)
+            self.ware_slots.append(
+                (
+                    "ware_gear",
+                    it.id,
+                    it,
+                    it.buy_price,
+                    can_buy,
+                    pygame.Rect(rx, ry, card_w, card_h),
+                    {"dup": dup, "lvl_ok": p.level >= it.minimum_level, "gold_ok": p.gold >= it.buy_price},
+                )
+            )
+
+        # Forge service strip cleanly along bottom of Lucino's left counter (2 rows × 3 buttons)
+        srv_y = cr.bottom - services_h
+        bw = (cr.width - 12) // 3
+        bh = 36
+
+        rep_cost = p.total_equipped_repair_cost()
+        worn_cnt = len(engine._all_worn_items())
+        pack_eq_items = [e.item for e in p.pack_grid.entries if not is_consumable_item(e.item)]
+        liq_val = sum(it.sell_price for it in pack_eq_items)
+        temper_elig = [it for _, it in p.equipped_repairable_items() if engine._item_is_temperable(it)]
+
+        row1 = [
+            (
+                "bs_repair_all",
+                f"Repair All ({rep_cost}g)" if rep_cost > 0 else "All Pristine",
+                rep_cost > 0 and p.gold >= rep_cost,
+                EMERALD_OK,
+            ),
+            (
+                "bs_repair_one",
+                f"Repair 1 ({worn_cnt})" if worn_cnt > 0 else "Repair 1",
+                worn_cnt > 0,
+                BORDER_GOLD,
+            ),
+            (
+                "bs_hone",
+                "Honed" if isinstance(p.forge_buff, dict) else "Hone / Straps",
+                not isinstance(p.forge_buff, dict),
+                (224, 158, 78),
+            ),
+        ]
+        temper_lbl = (
+            f"Temper +1 ({len(temper_elig)})"
+            if p.town_expansion_stage >= 4
+            else ("Forge Building" if p.town_expansion_stage == 3 else "Temper (Locked)")
+        )
+        row2 = [
+            (
+                "bs_temper",
+                temper_lbl,
+                p.town_expansion_stage >= 4 and len(temper_elig) > 0,
+                QUANTUM_BRIGHT,
+            ),
+            (
+                "bs_liquidate",
+                f"Liquidate (+{liq_val}g)" if pack_eq_items else "Liquidate (0)",
+                len(pack_eq_items) > 0,
+                TEXT_GOLD,
+            ),
+            (
+                "merch_leave",
+                "Leave Forge",
+                True,
+                BORDER_IRON,
+            ),
+        ]
+
+        for col_i, (aid, lbl, en, acc) in enumerate(row1):
+            self.buttons.append(
+                UIButton(pygame.Rect(cr.x + col_i * (bw + 6), srv_y, bw, bh), aid, lbl, enabled=en, hotkey="", accent=acc)
+            )
+        # Row 2: Temper (+1) on left, wide Liquidate Pack button spanning columns 2-3 (top-right Leave already closes!)
+        self.buttons.append(
+            UIButton(
+                pygame.Rect(cr.x, srv_y + bh + 8, bw, bh),
+                "bs_temper",
+                temper_lbl,
+                enabled=(p.town_expansion_stage >= 4 and len(temper_elig) > 0),
+                hotkey="",
+                accent=QUANTUM_BRIGHT,
+            )
+        )
+        wide_w = cr.width - bw - 6
+        liq_lbl = f"Liquidate Pack (+{liq_val:,} GP)" if pack_eq_items else "Liquidate Pack (Empty)"
+        self.buttons.append(
+            UIButton(
+                pygame.Rect(cr.x + bw + 6, srv_y + bh + 8, wide_w, bh),
+                "bs_liquidate",
+                liq_lbl,
+                enabled=(len(pack_eq_items) > 0),
+                hotkey="",
+                accent=TEXT_GOLD,
+            )
+        )
+
+    def _layout_chemist_counter(self, engine: GameEngine) -> None:
+        p = engine.player
+        assert p is not None
+        cr = self.counter_rect
+        row_gap = 8
+        row_h = max(56, min(72, (cr.height - 40 - row_gap * 4) // 5))
+        for i, (attr, iid, _itype, _short) in enumerate(BELT_SLOTS):
+            it = Item.from_catalog(engine.data, iid)
+            ry = cr.y + 4 + i * (row_h + row_gap)
+            self.ware_slots.append(
+                (
+                    "ware_consumable",
+                    attr,
+                    it,
+                    it.buy_price,
+                    p.gold >= it.buy_price,
+                    pygame.Rect(cr.x, ry, cr.width, row_h),
+                    {"desc": CHEMIST_DESCS.get(attr, ""), "owned": total_consumable_count(p, attr)},
+                )
+            )
+
+    def _layout_curio_counter(self, engine: GameEngine) -> None:
+        p = engine.player
+        assert p is not None
+        cr = self.counter_rect
+        offer = engine._ensure_oswin_curio_offer()
+        max_picks = 5
+        lockpick_price = 35
+        portal_price = max(18, int(round(Item.from_catalog(engine.data, "TownPortalImplements").buy_price * 0.85)))
+        potion_price = max(15, int(round(Item.from_catalog(engine.data, "HealingPotion").buy_price * 0.85)))
+        curio_price = int(offer["price"])
+        curio_bought = bool(offer.get("purchased"))
+
+        cards: list[tuple[str, str, Item | None, int, bool, dict[str, Any]]] = [
+            (
+                "curio_lockpick",
+                "lockpick",
+                None,
+                lockpick_price,
+                p.lockpicks < max_picks and p.gold >= lockpick_price,
+                {
+                    "title": f"Thieves' Lockpick ({p.lockpicks}/{max_picks})",
+                    "desc": "+4 check on iron safes & chests",
+                    "badge": "MAX" if p.lockpicks >= max_picks else f"{lockpick_price} GP",
+                },
+            ),
+            (
+                "curio_mystery",
+                "mystery",
+                None,
+                curio_price,
+                (not curio_bought) and p.gold >= curio_price,
+                {
+                    "title": "Wrapped Mystery Curio" if not curio_bought else "Mystery Curio (Sold)",
+                    "desc": "Hidden +1/+2 relic or ring (1/delve)",
+                    "badge": "SOLD" if curio_bought else f"{curio_price} GP",
+                },
+            ),
+            (
+                "ware_consumable",
+                "town_portals",
+                Item.from_catalog(engine.data, "TownPortalImplements"),
+                portal_price,
+                p.gold >= portal_price,
+                {"desc": "Discounted road scroll (15% off Jahns)", "owned": total_consumable_count(p, "town_portals")},
+            ),
+            (
+                "ware_consumable",
+                "potions_of_healing",
+                Item.from_catalog(engine.data, "HealingPotion"),
+                potion_price,
+                p.gold >= potion_price,
+                {"desc": "Road-brewed draught (15% off Jahns)", "owned": total_consumable_count(p, "potions_of_healing")},
+            ),
+        ]
+        gap = 8
+        card_h = max(62, min(78, (cr.height - 54 - gap * 3) // 4))
+        for i, (kind, key, it, price, en, meta) in enumerate(cards):
+            ry = cr.y + 4 + i * (card_h + gap)
+            self.ware_slots.append((kind, key, it, price, en, pygame.Rect(cr.x, ry, cr.width, card_h), meta))
+
+        self.buttons.append(
+            UIButton(
+                pygame.Rect(cr.x, cr.bottom - 38, cr.width, 34),
+                "curio_gossip",
+                "Ask Oswin About Trade & the Mountain Road",
+                enabled=True,
+                hotkey="",
+                accent=BORDER_GOLD,
+            )
+        )
+
+    # -----------------------------------------------------------------------
+    # Coordinate & Hover Helpers
+    # -----------------------------------------------------------------------
+
+    def _pack_cell_for_pos(
+        self,
+        engine: GameEngine,
+        pos: tuple[int, int],
+        *,
+        item: Item | None = None,
+    ) -> tuple[int, int] | None:
+        if engine.player is None or not self.pack_grid_rect.collidepoint(pos):
+            return None
+        grid = engine.player.pack_grid
+        rx = pos[0] - self.pack_grid_rect.x
+        ry = pos[1] - self.pack_grid_rect.y
+        c = self.pack_cell_px
+        if item is not None:
+            gw, gh = item_grid_size(item)
+            gx = max(0, min(grid.cols - gw, int(round((rx - (gw * c) / 2.0) / float(c)))))
+            gy = max(0, min(grid.rows - gh, int(round((ry - (gh * c) / 2.0) / float(c)))))
+            return (gx, gy)
+        gx, gy = rx // c, ry // c
+        if 0 <= gx < grid.cols and 0 <= gy < grid.rows:
+            return (gx, gy)
+        return None
+
+    def _hovered_tooltip_data(
+        self,
+        engine: GameEngine,
+        mouse_pos: tuple[int, int],
+    ) -> tuple[Item | None, str, int, str]:
+        """Return `(item, kind, price, hint)` for Diablo hover tooltip rendering."""
+        p = engine.player
+        if p is None or self.held is not None:
+            return (None, "", 0, "")
+
+        # 1. Hovering a merchant ware card
+        for kind, _key, it, price, en, rect, meta in self.ware_slots:
+            if rect.collidepoint(mouse_pos) and it is not None:
+                if kind == "ware_gear":
+                    if meta.get("dup"):
+                        hint = "Already owned"
+                    elif not meta.get("lvl_ok"):
+                        hint = f"Requires Hero Level {it.minimum_level}"
+                    elif not meta.get("gold_ok"):
+                        hint = f"Need {price} GP to purchase"
+                    else:
+                        hint = f"Buy {price} GP  •  Click / R-Click / Drag to Pack"
+                    return (it, "buy_gear", price, hint)
+                if kind == "ware_consumable":
+                    hint = f"Buy {price} GP  •  Click / R-Click / Drag to Pack" if en else f"Need {price} GP"
+                    return (it, "buy_consumable", price, hint)
+
+        # 2. Hovering a 10x4 Pack Grid entry
+        if self.pack_grid_rect.collidepoint(mouse_pos):
+            cell = self._pack_cell_for_pos(engine, mouse_pos)
+            if cell is not None:
+                entry = p.pack_grid.item_at(cell[0], cell[1])
+                if entry is not None:
+                    is_cons = is_consumable_item(entry.item)
+                    if self.merchant == "blacksmith" and not is_cons:
+                        hint = f"R-Click or Drag left: Sell to Lucino (+{entry.item.sell_price} GP)"
+                    elif self.merchant == "chemist" and is_cons:
+                        hint = f"R-Click or Drag left: Sell to Jahns (+{entry.item.sell_price} GP)"
+                    else:
+                        hint = "L-Click: Rearrange in 10×4 Pack"
+                    return (entry.item, "pack", entry.item.sell_price, hint)
+
+        # 3. Hovering a Quick Belt slot
+        for attr, rect in self.belt_slot_rects.items():
+            if rect.collidepoint(mouse_pos):
+                it = Item.from_catalog(engine.data, BELT_ITEM_ID_BY_ATTR[attr])
+                cnt = total_consumable_count(p, attr)
+                if self.merchant == "chemist" and cnt > 0:
+                    hint = f"Have {cnt} total  •  R-Click: Sell 1 to Jahns (+{it.sell_price} GP)"
+                else:
+                    hint = f"Belt: {int(getattr(p, attr, 0))}/{BELT_SLOT_CAP} (+{pack_consumable_count(p, attr)} in pack)"
+                return (it, "belt", it.sell_price, hint)
+
+        return (None, "", 0, "")
+
+    # -----------------------------------------------------------------------
+    # Input Handling (Dual Drag-and-Drop + Right-Click Instant Buy / Sell)
+    # -----------------------------------------------------------------------
+
+    def handle_key(self, ev: pygame.event.Event, engine: GameEngine) -> tuple[bool, list[str]]:
+        if not self.is_open:
+            return (False, [])
+        if ev.key == pygame.K_ESCAPE:
+            if self.held is not None:
+                self._restore_held(engine)
+                self.set_status("Cancelled.", TEXT_MUTED, 1.5)
+                return (True, ["sfx:scroll_read"])
+            self.close(engine)
+            return (True, ["merch_leave"])
+        return (True, [])
+
+    def handle_mouse_motion(self, pos: tuple[int, int]) -> None:
+        if self.held is not None and not self.held.dragged:
+            dx = pos[0] - self.held.press_pos[0]
+            dy = pos[1] - self.held.press_pos[1]
+            if dx * dx + dy * dy >= 36:
+                self.held.dragged = True
+
+    def handle_left_down(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
+        if not self.is_open or engine.player is None:
+            return (False, [])
+        p = engine.player
+
+        # 1. Category tabs
+        for tb in self.tab_buttons:
+            if tb.enabled and tb.rect.collidepoint(pos):
+                self.bs_tab = tb.action_id.split(":", 1)[1]
+                return (True, ["sfx:scroll_read"])
+
+        # 2. Action buttons
+        for btn in self.buttons:
+            if btn.enabled and btn.rect.collidepoint(pos):
+                return self._dispatch_merchant_button(btn.action_id, engine)
+
+        # 3. Already holding an item on cursor -> complete drop (buy into cell, sell onto counter, or move in pack!)
+        if self.held is not None:
+            return self._attempt_drop_held(pos, engine)
+
+        # 4. Left-click a merchant ware card:
+        #    - Lockpick / Mystery Curio act immediately on click!
+        #    - Gear / Consumables lift onto cursor for drag-to-pack (and single click without drag buys directly on mouse-up!)
+        for kind, key, it, price, en, rect, _meta in self.ware_slots:
+            if rect.collidepoint(pos):
+                if kind == "curio_lockpick":
+                    return (True, ["prompt:buy:lockpick"])
+                if kind == "curio_mystery":
+                    return (True, ["prompt:buy:curio"])
+                if not en or it is None:
+                    # Run engine check to produce the exact merchant quip!
+                    if kind == "ware_gear":
+                        _ok, msg, _ = engine.merchant_buy_gear(key)
+                        self.quip = msg
+                        self.set_status(msg, BLOOD_BRIGHT)
+                    elif kind == "ware_consumable":
+                        _ok, msg, _ = engine.merchant_buy_consumable(
+                            key, price=price, merchant="oswin" if self.merchant == "curio_cart" else "jahns"
+                        )
+                        self.quip = msg
+                        self.set_status(msg, BLOOD_BRIGHT)
+                    return (True, [])
+                self.held = MerchantHeldItem(
+                    item=it,
+                    source=kind,
+                    ware_key=key,
+                    ware_price=price,
+                    press_pos=pos,
+                    dragged=False,
+                )
+                return (True, ["sfx:scroll_read"])
+
+        # 5. Left-click inside 10x4 Pack Grid -> lift item to rearrange, swap, or drag left to sell!
+        if self.pack_grid_rect.collidepoint(pos):
+            cell = self._pack_cell_for_pos(engine, pos)
+            if cell is not None:
+                entry = p.pack_grid.item_at(cell[0], cell[1])
+                if entry is not None:
+                    engine.inventory_remove_entry("pack", entry)
+                    self.held = MerchantHeldItem(
+                        item=entry.item,
+                        source="pack",
+                        origin_gx=entry.gx,
+                        origin_gy=entry.gy,
+                        press_pos=pos,
+                        dragged=False,
+                    )
+                    return (True, ["sfx:scroll_read"])
+            return (True, [])
+
+        return (self.panel_rect.collidepoint(pos), [])
+
+    def handle_left_up(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
+        if not self.is_open or self.held is None:
+            return (False, [])
+        held = self.held
+        # Single-click on a merchant ware (without dragging) -> instant auto-buy for effortless shopping!
+        if held.source in ("ware_gear", "ware_consumable") and not held.dragged:
+            self.held = None
+            return self._buy_ware_direct(held.source, held.ware_key, held.ware_price, engine)
+        if held.dragged:
+            return self._attempt_drop_held(pos, engine)
+        return (True, [])
+
+    def handle_right_click(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
+        """Right-click instant Buy (on wares) or instant Sell (on Pack items or Quick Belt slots)."""
+        if not self.is_open or engine.player is None:
+            return (False, [])
+        p = engine.player
+
+        if self.held is not None:
+            self._restore_held(engine)
+            return (True, ["sfx:scroll_read"])
+
+        # 1. Right-click a merchant ware -> instant Buy!
+        for kind, key, _it, price, _en, rect, _meta in self.ware_slots:
+            if rect.collidepoint(pos):
+                if kind == "curio_lockpick":
+                    return (True, ["prompt:buy:lockpick"])
+                if kind == "curio_mystery":
+                    return (True, ["prompt:buy:curio"])
+                return self._buy_ware_direct(kind, key, price, engine)
+
+        # 2. Right-click a 10x4 Pack Grid entry -> instant Sell to Lucino or Jahns!
+        if self.pack_grid_rect.collidepoint(pos):
+            cell = self._pack_cell_for_pos(engine, pos)
+            if cell is not None:
+                entry = p.pack_grid.item_at(cell[0], cell[1])
+                if entry is not None:
+                    if self.merchant == "blacksmith":
+                        ok, msg, evs = engine.merchant_sell_pack_entry(entry, merchant="lucino")
+                        self.quip = msg
+                        self.set_status(msg if not ok else f"Sold {entry.item.name} (+{entry.item.sell_price} GP).", EMERALD_OK if ok else TEXT_GOLD)
+                        return (True, self._emit_engine_events(engine, evs))
+                    if self.merchant == "chemist":
+                        ok, msg, evs = engine.merchant_sell_pack_entry(entry, merchant="jahns")
+                        self.quip = msg
+                        self.set_status(msg if not ok else f"Sold {entry.item.name} (+{entry.item.sell_price} GP).", EMERALD_OK if ok else TEXT_GOLD)
+                        return (True, self._emit_engine_events(engine, evs))
+            return (True, [])
+
+        # 3. Right-click a Quick Belt slot at Jahns' Chemist -> sell 1 consumable (pack reserve first, then belt!)
+        if self.merchant == "chemist":
+            for attr, rect in self.belt_slot_rects.items():
+                if rect.collidepoint(pos):
+                    ok, msg, evs = engine.merchant_sell_belt_consumable(attr)
+                    self.quip = msg
+                    self.set_status(msg, EMERALD_OK if ok else TEXT_MUTED)
+                    return (True, self._emit_engine_events(engine, evs))
+
+        return (self.panel_rect.collidepoint(pos), [])
+
+    def _buy_ware_direct(
+        self,
+        kind: str,
+        key: str,
+        price: int,
+        engine: GameEngine,
+        *,
+        target_xy: tuple[int, int] | None = None,
+    ) -> tuple[bool, list[str]]:
+        if kind == "ware_gear":
+            ok, msg, evs = engine.merchant_buy_gear(key, target_xy=target_xy)
+            self.quip = msg
+            self.set_status(
+                f"Purchased {engine.data.items[key]['name']} (-{price} GP)." if ok else msg,
+                EMERALD_OK if ok else BLOOD_BRIGHT,
+            )
+            return (True, self._emit_engine_events(engine, evs))
+        if kind == "ware_consumable":
+            merch = "oswin" if self.merchant == "curio_cart" else "jahns"
+            ok, msg, evs = engine.merchant_buy_consumable(key, price=price, target_xy=target_xy, merchant=merch)
+            self.quip = msg
+            self.set_status(
+                f"Bought {engine.data.items[BELT_ITEM_ID_BY_ATTR[key]]['name']} (-{price} GP)." if ok else msg,
+                EMERALD_OK if ok else BLOOD_BRIGHT,
+            )
+            return (True, self._emit_engine_events(engine, evs))
+        return (True, [])
+
+    def _attempt_drop_held(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
+        held = self.held
+        p = engine.player
+        if held is None or p is None:
+            return (False, [])
+
+        # Case A: Dragging a merchant ware onto the hero's 10x4 Pack Grid (or Belt for consumables!)
+        if held.source in ("ware_gear", "ware_consumable"):
+            if self.pack_grid_rect.collidepoint(pos):
+                cell = self._pack_cell_for_pos(engine, pos, item=held.item)
+                self.held = None
+                return self._buy_ware_direct(held.source, held.ware_key, held.ware_price, engine, target_xy=cell)
+            if held.source == "ware_consumable":
+                for attr, rect in self.belt_slot_rects.items():
+                    if rect.collidepoint(pos) and attr == held.ware_key:
+                        self.held = None
+                        return self._buy_ware_direct(held.source, held.ware_key, held.ware_price, engine)
+            self.held = None
+            return (True, [])
+
+        # Case B: Dragging a hero Pack item onto the Merchant's left counter -> SELL IT!
+        if held.source == "pack" and self.counter_rect.collidepoint(pos):
+            is_cons = is_consumable_item(held.item)
+            if self.merchant == "blacksmith" and not is_cons:
+                p.gold += held.item.sell_price
+                from sauengard.core.inventory import sync_legacy_views
+                sync_legacy_views(p)
+                say = engine._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
+                self.quip = say
+                self.set_status(f"Sold {held.item.name} to Lucino (+{held.item.sell_price} GP).", EMERALD_OK)
+                from sauengard.core.events import LogEvent
+                engine.log_history.append(LogEvent(f"Sold {held.item.name} to Lucino for {held.item.sell_price} GP.", "loot"))
+                self.held = None
+                return (True, ["sfx:gold_coins"])
+            if self.merchant == "chemist" and is_cons:
+                p.gold += held.item.sell_price
+                from sauengard.core.inventory import sync_legacy_views
+                sync_legacy_views(p)
+                say = engine._merchant_quip("jahns", "sell", "Pleasure doing business with ya'!")
+                self.quip = say
+                self.set_status(f"Sold {held.item.name} to Jahns (+{held.item.sell_price} GP).", EMERALD_OK)
+                from sauengard.core.events import LogEvent
+                engine.log_history.append(LogEvent(f"Sold {held.item.name} to Jahns for {held.item.sell_price} GP.", "loot"))
+                self.held = None
+                return (True, ["sfx:gold_coins"])
+            # Wrong merchant for this item type -> restore cleanly with helpful banter!
+            self._restore_held(engine)
+            msg = (
+                "Sell phials and scrolls to Jahns down the lane!"
+                if self.merchant == "blacksmith"
+                else ("Sell steel & armor to Lucino at the Forge!" if self.merchant == "chemist" else "Oswin only trades road wares—sell gear to Lucino or Jahns.")
+            )
+            self.quip = msg
+            self.set_status(msg, TEXT_GOLD)
+            return (True, [])
+
+        # Case C: Dragging a hero Pack item onto another cell of their own 10x4 Pack Grid (move or Diablo swap!)
+        if held.source == "pack" and self.pack_grid_rect.collidepoint(pos):
+            cell = self._pack_cell_for_pos(engine, pos, item=held.item)
+            if cell is not None:
+                ok, _entry, displaced = engine.inventory_grid_place_or_swap("pack", held.item, cell[0], cell[1])
+                if ok:
+                    if displaced is not None:
+                        self.held = MerchantHeldItem(
+                            item=displaced,
+                            source="pack",
+                            origin_gx=cell[0],
+                            origin_gy=cell[1],
+                            press_pos=pos,
+                            dragged=False,
+                        )
+                    else:
+                        self.held = None
+                    return (True, ["sfx:equip_gear"])
+            self.set_status("Blocked — overlaps multiple items.", BLOOD_BRIGHT)
+            return (True, [])
+
+        # Anywhere else -> restore safely!
+        self._restore_held(engine)
+        return (True, ["sfx:scroll_read"])
+
+    def _dispatch_merchant_button(self, action_id: str, engine: GameEngine) -> tuple[bool, list[str]]:
+        if self.held is not None:
+            self._restore_held(engine)
+        if action_id == "merch_leave":
+            self.close(engine)
+            return (True, ["merch_leave"])
+        if action_id == "merch_sort_pack":
+            ok, msg = engine.inventory_auto_sort("pack")
+            self.set_status(msg, EMERALD_OK if ok else TEXT_MUTED)
+            return (True, ["sfx:equip_gear"] if ok else [])
+        if action_id == "merch_manage_gear":
+            return (True, ["prompt:manage"])
+        if action_id == "bs_repair_all":
+            return (True, ["prompt:repair_all"])
+        if action_id == "bs_repair_one":
+            return (True, ["prompt:repair_one"])
+        if action_id == "bs_hone":
+            return (True, ["prompt:hone"])
+        if action_id == "bs_temper":
+            return (True, ["prompt:temper"])
+        if action_id == "bs_liquidate":
+            return (True, ["prompt:liquidate"])
+        if action_id == "curio_gossip":
+            return (True, ["prompt:gossip"])
+        return (True, [])
+
+    @staticmethod
+    def _emit_engine_events(engine: GameEngine, evs: list[Any]) -> list[str]:
+        """Forward engine log events into `engine.log_history` and return SFX actions for `SauengardApp`."""
+        from sauengard.core.events import AudioEvent, LogEvent
+
+        actions: list[str] = []
+        for ev in evs:
+            if isinstance(ev, LogEvent):
+                engine.log_history.append(ev)
+            elif isinstance(ev, AudioEvent) and ev.channel == "sfx":
+                actions.append(f"sfx:{ev.track_id}")
+        return actions
+
+    # -----------------------------------------------------------------------
+    # Rendering (Portrait Banner + Wares Counter + 10x4 Pack + Quick Belt + Tooltips)
+    # -----------------------------------------------------------------------
+
+    def draw(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        engine: GameEngine,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        if not self.is_open or engine.player is None:
+            return
+        self._compute_layout(viewport, engine)
+        p = engine.player
+        pr = self.panel_rect
+
+        # Subtle dim backdrop over Fieldenberg square
+        dim = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
+        dim.fill((6, 5, 9, 178))
+        surface.blit(dim, viewport.topleft)
+
+        draw_ornate_medieval_frame(
+            surface,
+            pr,
+            bg=(17, 14, 20),
+            alpha=248,
+            border_gold=BORDER_GOLD,
+            rim=16,
+        )
+
+        # 1. Top Merchant Portrait & Banter Banner
+        meta = {
+            "blacksmith": (
+                "portrait.lucino",
+                "LUCINO'S EXPANDED FORGE" if p.town_expansion_stage >= 4 else "LUCINO'S BLACKSMITH",
+                "Bring me good iron and I'll keep you breathing down there.",
+            ),
+            "chemist": (
+                "portrait.jahns",
+                "JAHNS — QUANTUM CHEMIST",
+                "Welcome, welcome! Try not to inhale near the blue alembic.",
+            ),
+            "curio_cart": (
+                "portrait.oswin",
+                "OSWIN'S CURIO CART",
+                "Fresh mountain-road curios, spring-steel picks, and cut-rate scrolls!",
+            ),
+        }[self.merchant]
+        portrait_key, title_txt, fallback_quip = meta
+
+        port_r = pygame.Rect(pr.x + 16, pr.y + 12, 66, 78)
+        pygame.draw.rect(surface, (12, 10, 15), port_r, border_radius=4)
+        port_img = self.assets.get_artwork(portrait_key, port_r.width - 4, port_r.height - 4)
+        if port_img is not None:
+            surface.blit(
+                port_img,
+                (port_r.centerx - port_img.get_width() // 2, port_r.centery - port_img.get_height() // 2),
+            )
+        pygame.draw.rect(surface, BORDER_GOLD, port_r, 2, border_radius=4)
+
+        tx = port_r.right + 14
+        draw_text_shadow(surface, self.fonts.heading, title_txt, TEXT_GOLD, (tx, pr.y + 11))
+        purse_txt = f"Gold: {p.gold:,} GP   •   Lv {p.level}"
+        ps = self.fonts.small_bold.render(purse_txt, True, TEXT_GOLD)
+        surface.blit(ps, (pr.right - 110 - ps.get_width(), pr.y + 16))
+
+        # Word-wrapped live merchant banter line
+        quote = self.quip or fallback_quip
+        quote_w = max(240, pr.right - 114 - tx)
+        q_lines = wrap_text(f"\"{quote}\"", self.fonts.small, quote_w)[:2]
+        qy = pr.y + 42
+        for ql in q_lines:
+            qs = self.fonts.small.render(ql, True, TEXT_SOFT)
+            surface.blit(qs, (tx, qy))
+            qy += self.fonts.small.get_height() + 2
+
+        pygame.draw.line(surface, (70, 58, 48), (pr.x + 16, pr.y + 96), (pr.right - 16, pr.y + 96), 1)
+
+        # 2. Left Column: Merchant Wares Counter (with golden Sell Drop-Zone highlight when dragging pack item!)
+        self._draw_left_counter(surface, engine, mouse_pos)
+
+        # 3. Right Column: Hero's Live 10x4 Pack Grid + Quick Belt
+        self._draw_pack_grid(surface, engine, mouse_pos)
+        self._draw_quick_belt(surface, engine, mouse_pos)
+
+        # 4. Tabs & Action Buttons
+        for tb in self.tab_buttons:
+            draw_button(surface, tb, self.fonts, mouse_pos)
+        for btn in self.buttons:
+            draw_button(surface, btn, self.fonts, mouse_pos)
+
+        # 5. Footer status / controls hint
+        foot_y = pr.bottom - 24
+        if self.status_banner:
+            ss = self.fonts.small_bold.render(self.status_banner, True, self.status_color)
+            surface.blit(ss, (pr.x + 18, foot_y))
+        else:
+            hints = {
+                "blacksmith": "Click / R-Click / Drag wares into Pack to buy  •  R-Click or Drag Pack gear left to sell  •  Esc: Leave",
+                "chemist": "Click / R-Click / Drag phials to buy  •  R-Click Pack/Belt consumables (or drag left) to sell  •  Esc: Leave",
+                "curio_cart": "Click wares to purchase  •  Drag inside 10×4 Pack to make room for Mystery Curios  •  Esc: Leave",
+            }[self.merchant]
+            hs = self.fonts.micro.render(hints, True, TEXT_MUTED)
+            surface.blit(hs, (pr.x + 18, foot_y + 2))
+
+        # 6. Floating cursor item OR Diablo hover tooltip
+        if self.held is not None:
+            self._draw_held_cursor_item(surface, mouse_pos)
+        else:
+            h_item, h_kind, h_price, h_hint = self._hovered_tooltip_data(engine, mouse_pos)
+            if h_item is not None:
+                self._draw_merchant_tooltip(surface, engine, h_item, h_kind, h_price, h_hint, mouse_pos)
+
+    def _draw_left_counter(self, surface: pygame.Surface, engine: GameEngine, mouse_pos: tuple[int, int]) -> None:
+        cr = self.counter_rect
+        # Subtle golden sell-target glow when dragging a sellable Pack item over Lucino/Jahns' counter!
+        if self.held is not None and self.held.source == "pack" and cr.collidepoint(mouse_pos):
+            is_cons = is_consumable_item(self.held.item)
+            can_sell_here = (self.merchant == "blacksmith" and not is_cons) or (self.merchant == "chemist" and is_cons)
+            ov = pygame.Surface((cr.width, cr.height), pygame.SRCALPHA)
+            ov.fill((228, 186, 72, 42) if can_sell_here else (220, 56, 62, 42))
+            surface.blit(ov, cr.topleft)
+            pygame.draw.rect(surface, TEXT_GOLD if can_sell_here else BLOOD_BRIGHT, cr, 2, border_radius=5)
+
+        for kind, _key, it, price, en, rect, meta in self.ware_slots:
+            hovered = (self.held is None) and rect.collidepoint(mouse_pos)
+            tier = item_rarity_tier(it) if it is not None else "mundane"
+            bg = (32, 27, 36) if hovered else (22, 19, 25)
+            edge = TEXT_GOLD if (hovered and en) else (RARITY_COLORS[tier][0] if en else (64, 56, 54))
+            pygame.draw.rect(surface, bg, rect, border_radius=5)
+            pygame.draw.rect(surface, edge, rect, 2 if hovered else 1, border_radius=5)
+
+            # Left painted icon well
+            ic_sz = min(rect.height - 10, 48)
+            ic_r = pygame.Rect(rect.x + 7, rect.centery - ic_sz // 2, ic_sz, ic_sz)
+            pygame.draw.rect(surface, (15, 13, 18), ic_r, border_radius=4)
+            if it is not None:
+                icon = self.assets.get_item_icon(it, ic_sz - 4, ic_sz - 4)
+                if icon is not None:
+                    if not en:
+                        icon = icon.copy()
+                        icon.set_alpha(120)
+                    surface.blit(icon, (ic_r.centerx - icon.get_width() // 2, ic_r.centery - icon.get_height() // 2))
+            elif kind == "curio_mystery":
+                sat = self.assets.get_prop("abandoned_satchel")
+                if sat is not None:
+                    sc = pygame.transform.smoothscale(sat, (ic_sz - 4, ic_sz - 4))
+                    surface.blit(sc, (ic_r.x + 2, ic_r.y + 2))
+            elif kind == "curio_lockpick":
+                # Crisp hand-drawn brass lockpick pair inside well
+                cx, cy = ic_r.center
+                pygame.draw.line(surface, (206, 172, 94), (cx - 10, cy + 10), (cx + 9, cy - 9), 3)
+                pygame.draw.line(surface, (166, 178, 196), (cx - 6, cy + 12), (cx + 12, cy - 6), 2)
+                pygame.draw.circle(surface, (232, 196, 112), (cx - 10, cy + 10), 4, 2)
+
+            tx = ic_r.right + 8
+            max_txt_w = max(40, rect.right - tx - 8)
+            if kind == "ware_gear" and it is not None:
+                gw, gh = item_grid_size(it)
+                nm = it.name
+                while len(nm) > 4 and self.fonts.small_bold.size(nm)[0] > max_txt_w:
+                    nm = nm[:-2].rstrip() + "…"
+                ns = self.fonts.small_bold.render(nm, True, RARITY_COLORS[tier][1] if en else TEXT_MUTED)
+                surface.blit(ns, (tx, rect.y + 6))
+
+                if meta.get("dup"):
+                    st_txt, st_col = "Owned", EMERALD_OK
+                elif not meta.get("lvl_ok"):
+                    st_txt, st_col = f"Req Lv {it.minimum_level}", BLOOD_BRIGHT
+                else:
+                    st_txt, st_col = f"{price} GP", TEXT_GOLD if meta.get("gold_ok") else BLOOD_BRIGHT
+                ps = self.fonts.small_bold.render(st_txt, True, st_col)
+                surface.blit(ps, (tx, rect.y + 25))
+
+                sub = self.fonts.micro.render(f"{gw}×{gh}  •  Lv {it.minimum_level}", True, TEXT_MUTED)
+                surface.blit(sub, (tx, rect.bottom - sub.get_height() - 4))
+
+            elif kind == "ware_consumable" and it is not None:
+                price_s = self.fonts.small_bold.render(f"{price} GP", True, TEXT_GOLD if en else BLOOD_BRIGHT)
+                surface.blit(price_s, (rect.right - price_s.get_width() - 10, rect.y + 7))
+                ns = self.fonts.small_bold.render(it.name, True, RARITY_COLORS[tier][1] if en else TEXT_MUTED)
+                surface.blit(ns, (tx, rect.y + 7))
+                desc = self.fonts.micro.render(str(meta.get("desc", "")), True, TEXT_MUTED)
+                surface.blit(desc, (tx, rect.y + 27))
+                owned = int(meta.get("owned", 0))
+                ow = self.fonts.micro.render(f"Have: {owned}", True, EMERALD_OK if owned > 0 else TEXT_MUTED)
+                surface.blit(ow, (tx, rect.bottom - ow.get_height() - 5))
+
+            else:
+                badge_s = self.fonts.small_bold.render(str(meta.get("badge", "")), True, TEXT_GOLD if en else TEXT_MUTED)
+                surface.blit(badge_s, (rect.right - badge_s.get_width() - 10, rect.y + 8))
+                title_s = self.fonts.small_bold.render(str(meta.get("title", "")), True, TEXT_BONE if en else TEXT_MUTED)
+                surface.blit(title_s, (tx, rect.y + 8))
+                desc_s = self.fonts.micro.render(str(meta.get("desc", "")), True, TEXT_MUTED)
+                surface.blit(desc_s, (tx, rect.y + 32))
+
+        if self.merchant == "chemist":
+            note = self.fonts.micro.render(
+                "Tip: R-Click any potion in Pack/Belt (or drag left) to sell to Jahns",
+                True,
+                TEXT_GOLD,
+            )
+            surface.blit(note, (cr.x + 2, cr.bottom - 20))
+
+    def _draw_pack_grid(self, surface: pygame.Surface, engine: GameEngine, mouse_pos: tuple[int, int]) -> None:
+        assert engine.player is not None
+        grid = engine.player.pack_grid
+        gr = self.pack_grid_rect
+        c = self.pack_cell_px
+
+        hdr = self.fonts.micro.render(f"YOUR 10×4 PACK   ({grid.used_cells()}/{grid.total_cells()} cells)", True, TEXT_GOLD)
+        surface.blit(hdr, (gr.x, gr.y - 17))
+
+        pygame.draw.rect(surface, (14, 12, 16), gr.inflate(4, 4), border_radius=4)
+        for gy in range(grid.rows):
+            for gx in range(grid.cols):
+                cr = pygame.Rect(gr.x + gx * c, gr.y + gy * c, c, c)
+                pygame.draw.rect(surface, (23, 20, 24), cr)
+                pygame.draw.rect(surface, (46, 40, 38), cr, 1)
+
+        for entry in grid.entries:
+            ir = pygame.Rect(gr.x + entry.gx * c + 2, gr.y + entry.gy * c + 2, entry.gw * c - 4, entry.gh * c - 4)
+            tier = item_rarity_tier(entry.item)
+            hovered = (self.held is None) and ir.collidepoint(mouse_pos)
+            tint = pygame.Surface((ir.width, ir.height), pygame.SRCALPHA)
+            tint.fill(RARITY_FILLS[tier])
+            surface.blit(tint, ir.topleft)
+            pygame.draw.rect(surface, TEXT_GOLD if hovered else RARITY_COLORS[tier][0], ir, 2 if hovered else 1, border_radius=3)
+            icon = self.assets.get_item_icon(entry.item, ir.width - 4, ir.height - 4)
+            if icon is not None:
+                surface.blit(icon, (ir.centerx - icon.get_width() // 2, ir.centery - icon.get_height() // 2))
+
+        # Live Diablo footprint highlight when dragging either a ware to buy OR a pack item to rearrange!
+        if self.held is not None and gr.collidepoint(mouse_pos):
+            cell = self._pack_cell_for_pos(engine, mouse_pos, item=self.held.item)
+            if cell is not None:
+                gw, gh = item_grid_size(self.held.item)
+                hits = grid.overlapping(self.held.item, cell[0], cell[1])
+                if hits is not None and len(hits) == 0:
+                    hi_fill, hi_edge = (52, 206, 112, 86), EMERALD_OK
+                elif self.held.source == "pack" and hits is not None and len(hits) == 1:
+                    hi_fill, hi_edge = (232, 186, 68, 92), TEXT_GOLD
+                else:
+                    hi_fill, hi_edge = (224, 58, 66, 98), BLOOD_BRIGHT
+                hr = pygame.Rect(gr.x + cell[0] * c + 1, gr.y + cell[1] * c + 1, gw * c - 2, gh * c - 2)
+                ov = pygame.Surface((hr.width, hr.height), pygame.SRCALPHA)
+                ov.fill(hi_fill)
+                surface.blit(ov, hr.topleft)
+                pygame.draw.rect(surface, hi_edge, hr, 2, border_radius=3)
+
+        pygame.draw.rect(surface, BORDER_GOLD, gr.inflate(4, 4), 1, border_radius=4)
+
+    def _draw_quick_belt(self, surface: pygame.Surface, engine: GameEngine, mouse_pos: tuple[int, int]) -> None:
+        assert engine.player is not None
+        p = engine.player
+        if not self.belt_slot_rects:
+            return
+        first_r = next(iter(self.belt_slot_rects.values()))
+        hdr = self.fonts.micro.render("QUICK BELT (CAP 2 + PACK AUTO-BACKFILL)", True, TEXT_GOLD)
+        surface.blit(hdr, (first_r.x, first_r.y - 16))
+        for attr, iid, _itype, short_lbl in BELT_SLOTS:
+            rect = self.belt_slot_rects[attr]
+            b_cnt = int(getattr(p, attr, 0))
+            pk_cnt = pack_consumable_count(p, attr)
+            hovered = rect.collidepoint(mouse_pos)
+            pygame.draw.rect(surface, (24, 20, 26), rect, border_radius=4)
+            pygame.draw.rect(surface, BORDER_GOLD if hovered else (86, 74, 62), rect, 2 if hovered else 1, border_radius=4)
+            icon = self.assets.get_item_icon(iid, rect.height - 14, rect.height - 14)
+            if icon is not None:
+                if b_cnt <= 0:
+                    icon = icon.copy()
+                    icon.set_alpha(64)
+                surface.blit(icon, (rect.x + 5, rect.centery - icon.get_height() // 2))
+            cs = self.fonts.small_bold.render(f"{b_cnt}/{BELT_SLOT_CAP}", True, TEXT_BONE if b_cnt > 0 else TEXT_MUTED)
+            surface.blit(cs, (rect.right - cs.get_width() - 4, rect.y + 4))
+            if pk_cnt > 0:
+                rs = self.fonts.micro.render(f"+{pk_cnt}", True, EMERALD_OK)
+                surface.blit(rs, (rect.right - rs.get_width() - 4, rect.bottom - rs.get_height() - 3))
+            else:
+                ls = self.fonts.micro.render(short_lbl, True, TEXT_MUTED)
+                surface.blit(ls, (rect.right - ls.get_width() - 4, rect.bottom - ls.get_height() - 3))
+
+    def _draw_held_cursor_item(self, surface: pygame.Surface, mouse_pos: tuple[int, int]) -> None:
+        assert self.held is not None
+        gw, gh = item_grid_size(self.held.item)
+        c = self.pack_cell_px
+        icon = self.assets.get_item_icon(self.held.item, gw * c - 2, gh * c - 2)
+        if icon is not None:
+            surface.blit(icon, (mouse_pos[0] - icon.get_width() // 2, mouse_pos[1] - icon.get_height() // 2))
+
+    def _draw_merchant_tooltip(
+        self,
+        surface: pygame.Surface,
+        engine: GameEngine,
+        item: Item,
+        kind: str,
+        price: int,
+        hint: str,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        assert engine.player is not None
+        p = engine.player
+        tier = item_rarity_tier(item)
+        border_col, title_col = RARITY_COLORS[tier]
+        gw, gh = item_grid_size(item)
+
+        lines: list[tuple[str, tuple[int, int, int], pygame.font.Font]] = [
+            (item.name, title_col, self.fonts.body_bold),
+            (f"{item.item_type}   •   Footprint {gw}×{gh}", TEXT_MUTED, self.fonts.micro),
+        ]
+        if item.item_type == "Weapons":
+            lines.append((f"Damage Bonus: +{item.damage_bonus}   |   To-Hit: +{item.to_hit_bonus}", TEXT_BONE, self.fonts.small))
+        elif item.item_type == "Armor":
+            lines.append((f"Armor Class: +{item.ac + item.armor_bonus}  (Base {item.ac}, Bonus +{item.armor_bonus})", TEXT_BONE, self.fonts.small))
+        elif item.item_type in ("Shields", "Boots"):
+            lines.append((f"Armor Class: +{item.ac}", TEXT_BONE, self.fonts.small))
+        elif item.item_type == "Cloaks":
+            lines.append((f"Stealth +{item.stealth}" + (f"   |   AC +{item.ac}" if item.ac else ""), TEXT_BONE, self.fonts.small))
+
+        if not is_consumable_item(item):
+            cmp = compare_item_to_equipped(p, item)
+            deltas = cmp.get("deltas", {})
+            if deltas:
+                dmap = {"dmg": "DMG", "hit": "To-Hit", "ac": "AC", "stealth": "Stealth", "regen": "Regen", "protect": "Prot"}
+                parts = [f"{'+' if v > 0 else ''}{v} {dmap.get(k, k)}" for k, v in deltas.items()]
+                net = sum(deltas.values())
+                lines.append(("vs. Equipped:  " + ",  ".join(parts), EMERALD_OK if net > 0 else BLOOD_BRIGHT, self.fonts.small_bold))
+
+        if kind in ("buy_gear", "buy_consumable"):
+            lines.append((f"Buy Price: {price:,} GP", TEXT_GOLD if p.gold >= price else BLOOD_BRIGHT, self.fonts.small_bold))
+            if kind == "buy_gear":
+                lines.append((f"Required Level: {item.minimum_level}", EMERALD_OK if p.level >= item.minimum_level else BLOOD_BRIGHT, self.fonts.micro))
+        elif price > 0:
+            lines.append((f"Sell Value: {price:,} GP", TEXT_GOLD, self.fonts.small_bold))
+
+        if hint:
+            lines.append((hint, TEXT_MUTED, self.fonts.micro))
+
+        max_w = max(f.size(t)[0] for t, _, f in lines)
+        box_w = min(360, max(220, max_w + 26))
+        box_h = 18 + sum(f.get_height() + 4 for _, _, f in lines)
+        sw, sh = surface.get_size()
+        tx = mouse_pos[0] + 18
+        ty = mouse_pos[1] + 14
+        if tx + box_w > sw - 12:
+            tx = max(12, mouse_pos[0] - box_w - 14)
+        if ty + box_h > sh - 12:
+            ty = max(12, sh - box_h - 12)
+
+        tr = pygame.Rect(tx, ty, box_w, box_h)
+        panel = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+        panel.fill((12, 10, 16, 244))
+        surface.blit(panel, tr.topleft)
+        pygame.draw.rect(surface, border_col, tr, 2, border_radius=5)
+        cy = tr.y + 10
+        for txt, col, font in lines:
+            surface.blit(font.render(txt, True, col), (tr.x + 12, cy))
+            cy += font.get_height() + 4

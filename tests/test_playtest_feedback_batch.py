@@ -1589,34 +1589,30 @@ def test_inventory_and_shops_mouse_clickable_zero_numbering_and_controller_focus
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
     assert eng.current_prompt is None and not app.inventory_ui.is_open
 
-    # 2. Lucino's Blacksmith Sell: unlimited (>8) pack items exposed as scrollable clickable buttons (zero numbering!)
+    # 2. Lucino's Blacksmith: Diablo MerchantOverlay (zero numbering, live 10x4 pack R-click sell works directly)
     app._consume_result(eng.open_blacksmith())
     app.render_frame()
-    assert all(b.hotkey == "" for b in app.modals.buttons)
-    sell_btn = next(b for b in app.modals.buttons if b.action_id == "prompt:sell")
-    app._handle_left_click(sell_btn.rect.center)
-    app.render_frame()
-    assert eng.current_prompt is not None and eng.current_prompt.kind == "blacksmith_sell"
-    assert eng.current_prompt.context.get("scrollable") is True
-    sell_opts = [o for o in eng.current_prompt.options if o.key.startswith("sell:")]
-    assert len(sell_opts) > 8, "Blacksmith Sell must expose all pack items without an 8-slot cap!"
-    assert all(b.hotkey == "" for b in app.modals.buttons)
+    assert app.merchant_ui.is_open and app.merchant_ui.merchant == "blacksmith"
+    assert all(b.hotkey == "" for b in app.merchant_ui.buttons)
     gold_before = p.gold
-    app._handle_left_click(app.modals.buttons[0].rect.center)
+    pe = p.pack_grid.entries[0]
+    px = app.merchant_ui.pack_grid_rect.x + pe.gx * app.merchant_ui.pack_cell_px + app.merchant_ui.pack_cell_px // 2
+    py = app.merchant_ui.pack_grid_rect.y + pe.gy * app.merchant_ui.pack_cell_px + app.merchant_ui.pack_cell_px // 2
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=(px, py)))
     assert p.gold > gold_before
 
-    # 3. Jahns' Quantum Chemist: zero numbering, direct mouse click buys potion, reworked portrait loads cleanly
+    # 3. Jahns' Quantum Chemist: Diablo MerchantOverlay (zero numbering, direct click buys potion, portrait loads cleanly)
     app._consume_result(eng.open_chemist())
     app.render_frame()
-    assert eng.current_prompt is not None and eng.current_prompt.kind == "chemist"
-    assert all(b.hotkey == "" for b in app.modals.buttons)
+    assert app.merchant_ui.is_open and app.merchant_ui.merchant == "chemist"
+    assert all(b.hotkey == "" for b in app.merchant_ui.buttons)
     jahns_art = app.assets.get_artwork("portrait.jahns", 200, 260)
     assert jahns_art is not None and jahns_art.get_width() > 100
     from sauengard.core.inventory import total_consumable_count
 
     pots_before = total_consumable_count(p, "potions_of_healing")
-    heal_btn = next(b for b in app.modals.buttons if b.action_id == "prompt:buy:healingpotion")
-    app._handle_left_click(heal_btn.rect.center)
+    heal_slot = next(s for s in app.merchant_ui.ware_slots if s[1] == "potions_of_healing")
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=heal_slot[5].center))
     assert total_consumable_count(p, "potions_of_healing") == pots_before + 1
 
 

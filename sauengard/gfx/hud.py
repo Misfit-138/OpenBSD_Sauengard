@@ -295,6 +295,11 @@ class GameHUD:
                     q_lbl = "BOUNTY DONE!"
                     q_acc = EMERALD_OK
                     q_w = 154
+                elif ab.get("kind") == "unique_hunt":
+                    tgt_lvl = int(ab.get("target_level", ab.get("min_depth", 1)))
+                    q_lbl = f"BOUNTY Lv {tgt_lvl}"
+                    q_acc = BORDER_GOLD
+                    q_w = 144
                 else:
                     q_lbl = f"BOUNTY {prog}/{cnt}"
                     q_acc = BORDER_GOLD
@@ -535,9 +540,13 @@ class GameHUD:
             m_inner_w = max(120, w - 20)
             hdr_txt = f"{m.display_name}{'  [UNDEAD]' if m.undead else ''}"
             hdr_lines = wrap_text(hdr_txt, self.fonts.body_bold, m_inner_w)
-            raw_rows: list[tuple[str, tuple[int, int, int]]] = [
+            raw_rows: list[tuple[str, tuple[int, int, int]]] = []
+            if getattr(m, "bounty_id", ""):
+                b_sub = f"{m.bounty_title or m.name}  •  Bounty Target"
+                raw_rows.append((b_sub, TEXT_GOLD))
+            raw_rows.append(
                 (f"Challenge Lv {m.level}   •   AC {m.armor_class}   •   {m.number_of_hd}d{m.hit_dice}", TEXT_BONE)
-            ]
+            )
             mimic = getattr(m, "mimic_form", None)
             if isinstance(mimic, dict):
                 mkind = str(mimic.get("kind", ""))

@@ -834,10 +834,11 @@ def test_gear_menu_keeps_greyed_action_strip_and_toggles_closed_on_second_click(
 
 
 def test_bounty_spawn_certainty_and_toggleable_quest_journal_hud(monkeypatch, tmp_path: Path) -> None:
-    """Every bounty must guarantee battleable targets across its depth band, and top-bar Quests/Bounty must toggle cleanly."""
+    """Unique procedural bounties spawn ONLY after accepting on Level X, despawn on abandon, and update HUD/Journal cleanly."""
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     import pygame
+    from sauengard.core.bounty_gen import generate_bounty_board
 
     data = load_game_data()
     engine = GameEngine(data=data, rng=DiceRoller(seed=77), save_dir=tmp_path)
@@ -847,69 +848,70 @@ def test_bounty_spawn_certainty_and_toggleable_quest_journal_hud(monkeypatch, tm
         p = engine.player
         assert p is not None
 
-        # 1. Exhaustive audit: every catalog bounty has canonical monster IDs and guaranteed spawns on every depth in its band
-        for b in data.bounties:
-            tids = list(b["target_ids"])
-            assert tids, f"Bounty {b['id']} has empty target_ids"
-            for tid in tids:
-                assert tid in data.monsters, f"Unknown monster {tid} in bounty {b['id']}"
-            d0, d1 = int(b["min_depth"]), int(b["max_depth"])
-            for d in range(d0, d1 + 1):
-                eligible = engine._bounty_targets_for_depth(b, d)
-                assert eligible, f"Bounty {b['id']} has zero eligible targets on Depth {d}"
+        # 1. Exhaustive audit: every race table references canonical monsters, and every depth 1..19 generates valid unique contracts
+        races = data.bounties_data.get("races", {})
+        assert len(races) >= 8
+        for rkey, rcfg in races.items():
+            assert rcfg.get("names") and rcfg.get("epithets") and rcfg.get("proofs"), f"Incomplete race {rkey}"
+            for mid in rcfg.get("monster_ids", []):
+                assert mid in data.monsters, f"Unknown monster {mid} in race {rkey}"
+        for d in range(1, 20):
+            board = generate_bounty_board(data, max_depth_reached=d, world_seed=77, completed_count=0, count=3)
+            assert len(board) == 3
+            assert len({b["unique_name"] for b in board}) == 3
+            for b in board:
+                assert b["kind"] == "unique_hunt"
+                assert b["monster_id"] in data.monsters
+                assert 1 <= int(b["target_level"]) <= 19
+                assert b["proof_name"] and b["reward_gp"] >= 75
 
-        # 2. Before accepting a bounty: top bar shows [J QUESTS], clicking opens split Main Quest & Bounty journal
+        # 2. Before accepting any bounty: top bar shows [J QUESTS], and ZERO unique bounty guardians exist on Floor 1!
         app.render_frame()
         q_btn = next(b for b in app.hud.buttons if b.action_id == "toggle_quest_log")
         assert q_btn.label == "QUESTS"
         app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=q_btn.rect.center))
         assert app.modals.quest_log_open is True
         app.render_frame()
-        # Clicking top-bar Quests button a second time toggles it closed
         q_btn2 = next(b for b in app.hud.buttons if b.action_id == "toggle_quest_log")
         app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=q_btn2.rect.center))
         assert app.modals.quest_log_open is False
 
-        # 3. Accept a Depth 1 bounty (e.g. Break the Wyrd Cult Cell) and verify guaranteed Floor 1 stocking
-        cult_b = next(b for b in data.bounties if b["id"] == "cult_cell")
-        engine._accept_bounty_contract(cult_b)
-        engine._clear_prompt(GameMode.EXPLORING)
         p.in_town = False
         p.dungeon_level = 1
-        fl = engine._load_current_floor()
-        cult_targets = set(cult_b["target_ids"])
-        stocked_matches = [
-            g["monster_id"]
-            for g in fl.guardians.values()
-            if g.get("kind", "regular") == "regular" and g.get("monster_id") in cult_targets
-        ]
-        assert len(stocked_matches) >= 2, f"Expected >=2 guaranteed bounty targets stocked on Floor 1, got {stocked_matches}"
+        fl_before = engine._load_current_floor()
+        assert not any(g.get("kind") == "bounty" for g in fl_before.guardians.values())
 
-        # 4. Top-bar button shows live progress BOUNTY 0/3 -> BOUNTY 1/3 -> BOUNTY DONE!
+        # 3. Accept a generated Level 1 unique bounty -> unique target now spawns ONLY on Level 1 (even if all rooms were cleared!)
+        p.in_town = True
+        avail = engine._available_bounties()
+        assert len(avail) == 3
+        chosen_b = avail[0]
+        assert int(chosen_b["target_level"]) == 1
+        engine._accept_bounty_contract(chosen_b)
+        engine._clear_prompt(GameMode.EXPLORING)
+
+        # Simulate all rooms on Level 1 previously cleared -> unique target STILL spawns cleanly in a far room!
+        p.in_town = False
+        p.dungeon_level = 1
+        p.cleared_rooms["level_1"] = list(range(50))
+        fl = engine._load_current_floor()
+        bounty_guards = [(pos, g) for pos, g in fl.guardians.items() if g.get("kind") == "bounty"]
+        assert len(bounty_guards) == 1
+        bpos, bginfo = bounty_guards[0]
+        assert bginfo["bounty_id"] == chosen_b["id"]
+        assert bginfo["bounty_name"] == chosen_b["unique_name"]
+
+        # 4. Top-bar button shows BOUNTY Lv 1, floor aura renders when identified, and abandoning despawns it cleanly!
         app.render_frame()
         b_btn = next(b for b in app.hud.buttons if b.action_id == "toggle_quest_log")
-        assert b_btn.label == "BOUNTY 0/3"
+        assert b_btn.label == "BOUNTY Lv 1"
 
-        # Slay a matching target via combat victory and verify Victory card shows bounty progress
-        engine._start_encounter("regular", monster_id="Cultist")
-        if engine.current_prompt is not None and engine.current_prompt.kind == "encounter_intro":
-            app._dispatch_button("prompt:enter")
-        vic_res = engine._finish(engine._resolve_combat_victory(grant_loot=True))
-        assert engine.current_prompt is not None and engine.current_prompt.kind == "combat_victory"
-        assert "Bounty Progress" in engine.current_prompt.body and "1/3" in engine.current_prompt.body
-        app._dispatch_button("prompt:enter")
-        # Drain any follow-up hoarded-chest or level-up prompt so we return to EXPLORING
-        for _ in range(4):
-            if engine.mode != GameMode.PROMPT or engine.current_prompt is None:
-                break
-            app._dispatch_button(f"prompt:{engine.current_prompt.options[-1].key}")
-        assert engine.mode == GameMode.EXPLORING
-
+        # Render with the unique bounty guardian identified in Wyrd-Sight (tests pulsing floor aura)
+        engine.visible_tiles.add(bpos)
+        engine._perception_rolls[(fl.floor_key, bpos[0], bpos[1])] = True
         app.render_frame()
-        b_btn_mid = next(b for b in app.hud.buttons if b.action_id == "toggle_quest_log")
-        assert b_btn_mid.label == "BOUNTY 1/3"
 
-        # Pressing J opens the Quest & Bounty Journal showing Main Quest + Active Bounty, and J again closes it
+        # Pressing J opens the Quest & Bounty Journal showing Main Quest + Active Unique Bounty, and J again closes it
         app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_j, unicode="j", mod=0))
         assert app.modals.quest_log_open is True
         app.render_frame()
@@ -917,12 +919,41 @@ def test_bounty_spawn_certainty_and_toggleable_quest_journal_hud(monkeypatch, tm
         app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_j, unicode="j", mod=0))
         assert app.modals.quest_log_open is False
 
-        # Complete remaining kills -> button flips to emerald BOUNTY DONE!
-        engine._advance_bounty_on_kill("Cultist", "Cultist")
-        engine._advance_bounty_on_kill("Cultist", "Cultist")
+        # Engage the unique bounty guardian -> promotes MonsterInstance with unique name, rank buffs & BOUNTY TARGET intro
+        engine._start_encounter("bounty", guardian_pos=bpos, bonus_chest=bool(bginfo.get("bonus_chest")), monster_id=bginfo["monster_id"])
+        assert engine.active_monster is not None
+        assert engine.active_monster.display_name == chosen_b["unique_name"]
+        assert engine.active_monster.bounty_id == chosen_b["id"]
+        assert engine.current_prompt is not None and engine.current_prompt.kind == "encounter_intro"
+        assert "BOUNTY TARGET:" in engine.current_prompt.title
+        app.render_frame()
+        app._dispatch_button("prompt:enter")
+
+        # Slay the unique target -> Victory card shows BOUNTY COMPLETE + proof secured, top-bar flips to emerald BOUNTY DONE!
+        engine._finish(engine._resolve_combat_victory(grant_loot=True))
+        assert engine.current_prompt is not None and engine.current_prompt.kind == "combat_victory"
+        assert "BOUNTY COMPLETE" in engine.current_prompt.body
+        assert chosen_b["proof_name"] in engine.current_prompt.body
+        app._dispatch_button("prompt:enter")
+        for _ in range(4):
+            if engine.mode != GameMode.PROMPT or engine.current_prompt is None:
+                break
+            app._dispatch_button(f"prompt:{engine.current_prompt.options[-1].key}")
+        assert engine.mode == GameMode.EXPLORING
+
         app.render_frame()
         b_btn_done = next(b for b in app.hud.buttons if b.action_id == "toggle_quest_log")
         assert b_btn_done.label == "BOUNTY DONE!"
+
+        # 5. Also verify abandoning an active bounty despawns its unique guardian from the current floor immediately!
+        p.active_bounty = None
+        second_b = engine._available_bounties()[1]
+        engine._accept_bounty_contract(second_b)
+        engine._clear_prompt(GameMode.EXPLORING)
+        assert any(g.get("kind") == "bounty" for g in engine.floor.guardians.values())
+        engine.abandon_active_bounty()
+        assert p.active_bounty is None
+        assert not any(g.get("kind") == "bounty" for g in engine.floor.guardians.values())
     finally:
         pygame.quit()
 

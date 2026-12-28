@@ -2399,11 +2399,12 @@ class ModalRenderer:
             rxp = int(ab.get("reward_xp", 0))
             min_d, max_d = engine._bounty_depth_bounds(ab)
             in_band = (not p.in_town) and (min_d <= p.dungeon_level <= max_d)
+            is_unique = (ab.get("kind") == "unique_hunt")
 
             pygame.draw.rect(surface, EMERALD_OK if is_done else BORDER_GOLD, b_card, 1, border_radius=6)
             by = b_card.y + 12
 
-            title_str = str(ab.get("title", "Village Bounty"))
+            title_str = str(ab.get("unique_name") or ab.get("title") or "Village Bounty")
             draw_text_shadow(surface, self.fonts.body_bold, title_str, EMERALD_OK if is_done else TEXT_GOLD, (b_card.x + 14, by))
             issuer_s = self.fonts.small.render(f"Posted by {ab.get('issuer', 'Fieldenberg Watch')}", True, TEXT_MUTED)
             surface.blit(issuer_s, (b_card.right - issuer_s.get_width() - 14, by + 2))
@@ -2416,20 +2417,39 @@ class ModalRenderer:
                     by += 18
                 by += 6
 
-            tgt_txt = f"Targets:  {ab.get('target_label', 'Dungeon Foes')}"
+            if is_unique:
+                rank_lbl = str(ab.get("rank_label") or "Elite")
+                species = str(ab.get("species_name") or "Monster")
+                proof = str(ab.get("proof_name") or f"{title_str}'s Trophy")
+                tgt_txt = f"Quarry:  {rank_lbl} {species}   •   Proof: {proof}"
+            else:
+                tgt_txt = f"Targets:  {ab.get('target_label', 'Dungeon Foes')}"
             for tln in wrap_text(tgt_txt, self.fonts.small_bold, iw - 28)[:2]:
                 surface.blit(self.fonts.small_bold.render(tln, True, TEXT_BONE), (b_card.x + 14, by))
                 by += 19
 
-            band_status = "In hunting grounds" if in_band else (
-                f"Descend to Depths {min_d}–{max_d}" if p.in_town or p.dungeon_level < min_d else f"Return to Depths {min_d}–{max_d}"
-            )
-            band_col = EMERALD_OK if (in_band or is_done) else TEXT_GOLD
-            band_txt = f"Hunting Grounds:  Depths {min_d} – {max_d}   •   {band_status}"
+            if is_unique:
+                band_status = (
+                    "Quarry slain!"
+                    if is_done
+                    else (
+                        "Prowling this floor"
+                        if in_band
+                        else (f"Descend to Level {min_d}" if p.in_town or p.dungeon_level < min_d else f"Return to Level {min_d}")
+                    )
+                )
+                band_col = EMERALD_OK if (in_band or is_done) else TEXT_GOLD
+                band_txt = f"Location:  Dungeon Level {min_d}   •   {band_status}"
+            else:
+                band_status = "In hunting grounds" if in_band else (
+                    f"Descend to Depths {min_d}–{max_d}" if p.in_town or p.dungeon_level < min_d else f"Return to Depths {min_d}–{max_d}"
+                )
+                band_col = EMERALD_OK if (in_band or is_done) else TEXT_GOLD
+                band_txt = f"Hunting Grounds:  Depths {min_d} – {max_d}   •   {band_status}"
             surface.blit(self.fonts.small.render(band_txt, True, band_col), (b_card.x + 14, by))
             by += 22
 
-            # Crisp visual progress bar
+            # Crisp visual progress / proof status bar
             bar_r = pygame.Rect(b_card.x + 14, by, iw - 28, 22)
             pygame.draw.rect(surface, (14, 12, 18), bar_r, border_radius=4)
             fill_frac = max(0.0, min(1.0, prog / float(cnt)))
@@ -2438,16 +2458,25 @@ class ModalRenderer:
                 fill_col = (44, 146, 86) if is_done else (154, 118, 52)
                 pygame.draw.rect(surface, fill_col, (bar_r.x + 1, bar_r.y + 1, fill_w, bar_r.height - 2), border_radius=3)
             pygame.draw.rect(surface, EMERALD_OK if is_done else BORDER_IRON, bar_r, 1, border_radius=4)
-            prog_txt = (
-                f"COMPLETE ({prog} / {cnt}) — Return to Fieldenberg's Notice Board!"
-                if is_done
-                else f"Progress:  {prog} / {cnt} slain"
-            )
+            if is_unique:
+                proof_lbl = str(ab.get("proof_name") or "Proof")
+                prog_txt = (
+                    f"PROOF SECURED ({proof_lbl}) — Return to Fieldenberg!"
+                    if is_done
+                    else f"HUNT ACTIVE — Slay {title_str} on Level {min_d}"
+                )
+            else:
+                prog_txt = (
+                    f"COMPLETE ({prog} / {cnt}) — Return to Fieldenberg's Notice Board!"
+                    if is_done
+                    else f"Progress:  {prog} / {cnt} slain"
+                )
             pt_s = self.fonts.small_bold.render(prog_txt, True, (248, 245, 232))
             surface.blit(pt_s, (bar_r.centerx - pt_s.get_width() // 2, bar_r.y + 3))
             by = bar_r.bottom + 9
 
-            rew_s = self.fonts.small_bold.render(f"Reward:  +{rgp} GP   •   +{rxp} XP", True, TEXT_GOLD)
+            hoard_txt = "   •   Hoarded Chest Rumored" if ab.get("bonus_chest") else ""
+            rew_s = self.fonts.small_bold.render(f"Reward:  +{rgp} GP   •   +{rxp} XP{hoard_txt}", True, TEXT_GOLD)
             surface.blit(rew_s, (b_card.x + 14, by))
         else:
             pygame.draw.rect(surface, BORDER_IRON, b_card, 1, border_radius=6)

@@ -359,6 +359,9 @@ class MonsterInstance:
     mimic_form: dict[str, Any] | None = None
     bloodied_shifted: bool = False
     last_mimic_key: str = ""
+    bounty_id: str = ""
+    bounty_rank: str = ""
+    bounty_title: str = ""
 
     @property
     def is_doppelganger(self) -> bool:

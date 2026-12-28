@@ -1180,6 +1180,13 @@ class DungeonRenderer:
             if engine.is_tile_identified(gx, gy):
                 g_mid = ginfo.get("monster_id") or "orc_warrior"
                 g_flip = (p.x < gx)
+                if ginfo.get("kind") == "bounty":
+                    bpulse = 0.55 + 0.45 * math.sin(self._time * 5.2 + gx)
+                    baura = pygame.Surface((ts + 12, 22), pygame.SRCALPHA)
+                    pygame.draw.ellipse(baura, (42, 12, 14, int(115 + 45 * bpulse)), (2, 2, ts + 8, 18))
+                    pygame.draw.ellipse(baura, (236, 188, 76, int(155 + 80 * bpulse)), (3, 3, ts + 6, 16), 2)
+                    pygame.draw.ellipse(baura, (214, 58, 66, int(130 + 65 * bpulse)), (6, 5, ts, 12), 1)
+                    surface.blit(baura, (sx - 6, sy + ts - 20))
                 self._draw_monster_token(
                     surface, sx, sy, g_mid, flip_x=g_flip, phase_seed=(gx * 1.3 + gy * 0.7), in_combat=False
                 )
@@ -1374,6 +1381,13 @@ class DungeonRenderer:
                     pygame.draw.ellipse(aura, (28, 8, 46, int(135 + 55 * pulse)), (2, 2, ts + 8, 18))
                     pygame.draw.ellipse(aura, (192, 118, 255, int(155 + 85 * pulse)), (4, 4, ts + 4, 14), 2)
                     surface.blit(aura, (mx - 6, my + ts - 20))
+                elif getattr(m, "bounty_id", ""):
+                    bpulse = 0.55 + 0.45 * math.sin(self._time * 5.8)
+                    baura = pygame.Surface((ts + 14, 24), pygame.SRCALPHA)
+                    pygame.draw.ellipse(baura, (48, 14, 16, int(130 + 50 * bpulse)), (2, 2, ts + 10, 20))
+                    pygame.draw.ellipse(baura, (240, 194, 82, int(170 + 80 * bpulse)), (3, 3, ts + 8, 18), 2)
+                    pygame.draw.ellipse(baura, (218, 52, 60, int(160 + 75 * bpulse)), (6, 6, ts + 2, 12), 2)
+                    surface.blit(baura, (mx - 7, my + ts - 21))
                 else:
                     pygame.draw.ellipse(surface, (190, 42, 52), (mx + 6, my + ts - 18, ts - 12, 12), 2)
                 mon_flip = (p.x < ex) if p.x != ex else (self.facing_dir in ("e", "ne", "se"))

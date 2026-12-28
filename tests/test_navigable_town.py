@@ -407,7 +407,9 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
     from sauengard.core.models import Item, MonsterInstance, PlayerState
 
     data = load_game_data()
-    assert len(data.bounties) >= 6
+    assert len(data.bounties_data.get("races", {})) >= 8
+    assert len(data.bounties_data.get("ranks", [])) == 3
+    assert len(data.bounties_data.get("hooks", [])) >= 5
 
     eng = GameEngine(rng=DiceRoller(seed=91))
     eng.new_game("Aldric", skip_intro=True)
@@ -464,13 +466,13 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
     assert "Skeleton King" in eng.current_prompt.body and "Crimson Ghost" in eng.current_prompt.body
     eng.respond("back")
 
-    # 4. Village Notice Board Bounties: preview -> accept -> kill tracking -> claim reward (GP + XP)
+    # 4. Village Notice Board Unique Bounties: preview -> decline -> accept -> slay unique quarry -> turn in proof
     eng.respond("bounties")
     assert eng.current_prompt is not None and eng.current_prompt.kind == "town_bounties"
     preview_opt = next(o for o in eng.current_prompt.options if o.key.startswith("preview:"))
     eng.respond(preview_opt.key)
     assert eng.current_prompt is not None and eng.current_prompt.title == "INSPECT BOUNTY CONTRACT"
-    assert "Targets (" in eng.current_prompt.body and "Hunting Grounds:" in eng.current_prompt.body
+    assert "WANTED:" in eng.current_prompt.body and "Proof Required:" in eng.current_prompt.body
     assert [o.label for o in eng.current_prompt.options] == ["Accept this bounty", "Decline for now"]
     # Declining must return to the board without accepting
     eng.respond("decline")
@@ -482,20 +484,25 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
     assert accept_opt.label == "Accept this bounty"
     eng.respond(accept_opt.key)
     assert p.active_bounty is not None
-    need = int(p.active_bounty["count"])
-    target_id = p.active_bounty["target_ids"][0]
+    assert p.active_bounty["kind"] == "unique_hunt"
+    assert p.active_bounty["count"] == 1
+    target_id = str(p.active_bounty["monster_id"])
+    unique_name = str(p.active_bounty["unique_name"])
     reward_gp = int(p.active_bounty["reward_gp"])
     reward_xp = int(p.active_bounty["reward_xp"])
     bounty_id = str(p.active_bounty["id"])
     eng.respond("back")
     eng.respond("leave")
 
-    # Simulate slaying matching monsters
-    for i in range(need):
-        logs = eng._advance_bounty_on_kill(target_id, target_id)
-        assert logs
-        assert p.active_bounty["progress"] == i + 1
-    assert "BOUNTY COMPLETE" in logs[0].text
+    # Slaying a regular non-bounty creature of the same species must NOT complete the unique bounty!
+    assert eng._advance_bounty_on_kill(target_id, target_id, bounty_id="") == []
+    assert p.active_bounty["progress"] == 0
+
+    # Slaying the actual unique bounty quarry secures proof of demise and completes the contract!
+    logs = eng._advance_bounty_on_kill(target_id, unique_name, bounty_id=bounty_id)
+    assert logs and "BOUNTY COMPLETE" in logs[0].text
+    assert p.active_bounty["progress"] == 1
+    assert p.active_bounty["proof_collected"] is True
 
     gold_before = p.gold
     xp_before = p.experience

@@ -1,169 +1,286 @@
 {
-  "_notes": "Extensible Village Notice Board bounty contracts posted at Fieldenberg's Memorial Cairn. Every target_id matches a canonical monster ID in data/monsters.json and every min_depth..max_depth band is verified against actual dungeon spawn tables.",
-  "bounties": [
+  "_notes": "Procedural unique-target Village Bounty data for Fieldenberg's Notice Board. Organized by race/faction name tables, rank tiers (Elite / Captain / Legendary), and Fieldenberg NPC story hooks. Every monster_id matches a canonical entry in data/monsters.json.",
+  "ranks": [
     {
-      "id": "catacomb_vermin",
-      "title": "Cull the Catacomb Scavengers",
-      "issuer": "Bramwell, Crypt Watchman",
+      "id": "elite",
+      "label": "Elite",
+      "article": "an",
+      "weight": 55,
       "min_depth": 1,
-      "max_depth": 4,
-      "target_ids": ["Gnoll", "Goblin", "Kobold", "WingedKobold", "Troglodyte"],
-      "target_label": "Gnolls, Goblins, Kobolds, or Troglodytes",
-      "count": 4,
-      "reward_gp": 85,
-      "reward_xp": 160,
-      "description": "Scavengers have been sniffing up the iron stairs after nightfall. Clear four of the wretched pack from the upper Catacombs and bring peace to the watch."
+      "hp_mult": 1.35,
+      "to_hit_bonus": 1,
+      "ac_bonus": 1,
+      "dmg_bonus": 1,
+      "reward_mult": 1.0,
+      "bonus_chest": false
     },
     {
-      "id": "cult_cell",
-      "title": "Break the Wyrd Cult Cell",
-      "issuer": "Jahns, Quantum Chemist",
+      "id": "captain",
+      "label": "Captain",
+      "article": "a",
+      "weight": 32,
       "min_depth": 1,
-      "max_depth": 5,
-      "target_ids": ["Cultist", "CultFanatic", "DarkElfUnderling"],
-      "target_label": "Cultists, Cult Fanatics, or Dark Elf Underlings",
-      "count": 3,
-      "reward_gp": 150,
-      "reward_xp": 320,
-      "description": "Jannbrielle's zealots are siphoning raw Wyrdness right under Fieldenberg's well-shafts. Cut down three of their operatives."
+      "hp_mult": 1.55,
+      "to_hit_bonus": 2,
+      "ac_bonus": 1,
+      "dmg_bonus": 2,
+      "reward_mult": 1.45,
+      "bonus_chest": true
     },
     {
-      "id": "restless_dead",
-      "title": "Quiet the Restless Ossuary",
-      "issuer": "Jenna of the Slumbering Bear",
-      "min_depth": 2,
-      "max_depth": 8,
-      "target_ids": [
-        "Skeleton",
-        "Zombie",
-        "Ghoul",
-        "Shadow",
-        "Specter",
-        "SkeletonKing",
-        "SpecterKing",
-        "SkeletalProphet",
-        "ZombieProphet",
-        "Mummy",
-        "ZombieOgre",
-        "WrathfulAvenger",
-        "Wraith"
+      "id": "legendary",
+      "label": "Legendary",
+      "article": "a",
+      "weight": 13,
+      "min_depth": 1,
+      "hp_mult": 1.80,
+      "to_hit_bonus": 2,
+      "ac_bonus": 2,
+      "dmg_bonus": 2,
+      "reward_mult": 2.1,
+      "bonus_chest": true
+    }
+  ],
+  "races": {
+    "goblinoid": {
+      "monster_ids": ["Goblin", "Kobold", "WingedKobold", "Troglodyte"],
+      "names": [
+        "Warven", "Skrix", "Grak", "Vrik", "Snag", "Zik", "Murn", "Razz",
+        "Blek", "Krik", "Snik", "Narg", "Drek", "Vexx", "Skab", "Tork"
       ],
-      "target_label": "Undead (Skeletons, Zombies, Ghouls, Shadows, Specters, Mummies, or Wraiths)",
-      "count": 4,
-      "reward_gp": 140,
-      "reward_xp": 280,
-      "description": "Cold drafts from the crypt carry the rattle of bone and grave-rot. Put four of the walking dead back into the dark."
+      "epithets": [
+        "the Terrible", "Iron-Thief", "the Filthy", "Bone-Pick", "the Vile",
+        "Gutter-Fang", "the Cunning", "Rat-Bane", "the Sniveling", "Rust-Claw",
+        "the Knife", "Mire-Tongue"
+      ],
+      "proofs": [
+        "{given}'s Iron-Bitten Ear",
+        "{given}'s Jagged Fang",
+        "{given}'s Stolen Forge-Key",
+        "{given}'s Notched Scavenger Blade"
+      ]
     },
-    {
-      "id": "raider_captains",
-      "title": "Shatter the Tunnel Warbands",
-      "issuer": "Lucino, Master Blacksmith",
-      "min_depth": 2,
-      "max_depth": 8,
-      "target_ids": ["Orc", "Bugbear", "BugbearCaptain", "HobgoblinCaptain", "HobgoblinWarlord", "HalfOgre"],
-      "target_label": "Orcs, Bugbears, Hobgoblins, or Half-Ogres",
-      "count": 4,
-      "reward_gp": 260,
-      "reward_xp": 650,
-      "description": "Brute raiders have been hauling stolen Tinbar steel deeper into the galleries. Break four of them and leave their banners in the mud."
+    "raider": {
+      "monster_ids": [
+        "Gnoll", "Orc", "Bugbear", "BugbearCaptain", "HalfOgre",
+        "HobgoblinCaptain", "HobgoblinWarlord", "BoltThrower",
+        "BoltThrowerCaptain", "BoltThrowerChampion"
+      ],
+      "names": [
+        "Gorthak", "Drakkar", "Krag", "Maug", "Vrosh", "Thok", "Hrukk", "Brakk",
+        "Ulgrish", "Skar", "Rorg", "Karg", "Morgul", "Brazz", "Targok", "Varn"
+      ],
+      "epithets": [
+        "Bone-Gnawer", "the Butcher", "Blood-Eye", "Skull-Splitter", "the Cruel",
+        "Iron-Jaw", "the Red", "Carcass-Dragger", "the Scarred", "Gut-Ripper",
+        "the Relentless", "Ash-Hide"
+      ],
+      "proofs": [
+        "{given}'s Bloodied War-Horn",
+        "{given}'s Notched Cleaver-Guard",
+        "{given}'s Tattered Warband Standard",
+        "{given}'s Iron-Studded Jawbone"
+      ]
     },
-    {
-      "id": "wyrm_scales",
-      "title": "Bounty on Wyrm-Kind",
-      "issuer": "Jahns, Quantum Chemist",
-      "min_depth": 4,
-      "max_depth": 12,
-      "target_ids": [
-        "GreenDragonWyrmling",
-        "WhiteDragonWyrmling",
-        "Wyvern",
-        "YoungBlackDragon",
-        "YoungGreenDragon",
-        "YoungBlueDragon",
-        "YoungRedDragon",
-        "AdultBlackDragon",
-        "AdultGreenDragon",
-        "AdultBlueDragon",
-        "AdultRedDragon",
+    "cultist": {
+      "monster_ids": [
+        "Cultist", "CultFanatic", "DarkElfUnderling", "DarkElfManipulator",
+        "Assassin", "TorinManipulator", "AbsconditusManipulator",
+        "AltiorManipulator", "DiamondKingInitiate", "DiamondKingPatrician",
+        "Mentor", "QuantumMaster"
+      ],
+      "names": [
+        "Malakor", "Vesper", "Corvus", "Sareth", "Mordain", "Nyxara", "Valen",
+        "Kaelis", "Orvath", "Zarek", "Veylin", "Draven", "Seraphis", "Caelum"
+      ],
+      "epithets": [
+        "the Wyrd-Touched", "Ash-Tongue", "the Hollow-Eyed", "the Whisperer",
+        "Black-Cowl", "the Heretic", "Soul-Siphon", "the Pale", "Vein-Drinker",
+        "the Unclean", "Rift-Born"
+      ],
+      "proofs": [
+        "{given}'s Blackened Wyrd-Talisman",
+        "{given}'s Obsidian Ritual Seal",
+        "{given}'s Blood-Stained Hood",
+        "{given}'s Cracked Resonance Prism"
+      ]
+    },
+    "undead": {
+      "monster_ids": [
+        "Skeleton", "Zombie", "Ghoul", "Shadow", "Specter",
+        "SkeletonKing", "SpecterKing", "SkeletalProphet", "ZombieProphet",
+        "Mummy", "ZombieOgre", "WrathfulAvenger", "Wraith"
+      ],
+      "names": [
+        "Alden", "Severin", "Morvath", "Haldrin", "Oakhart", "Balthor",
+        "Veyra", "Ossian", "Caldus", "Torin", "Vane", "Garrick", "Roderic", "Malus"
+      ],
+      "epithets": [
+        "the Hollow", "Grave-Born", "the Undying", "Marrow-Thief", "the Ashen",
+        "Crypt-Stalker", "the Pale", "Woe-Bringer", "the Rotted", "Cold-Touch",
+        "the Forsaken"
+      ],
+      "proofs": [
+        "{given}'s Tarnished Grave-Signet",
+        "{given}'s Shroud-Clasp",
+        "{given}'s Ashen Phylactery Shard",
+        "{given}'s Chilled Bone-Relic"
+      ]
+    },
+    "dark_dwarf": {
+      "monster_ids": ["DarkDwarf", "DarkDwarfVeteran", "DarkDwarfWarlord"],
+      "names": [
+        "Durnik", "Khazruk", "Brundor", "Thrainn", "Kragmar", "Vordak",
+        "Grumdil", "Brokk", "Skargrim", "Thorek", "Koldur", "Drakmir"
+      ],
+      "epithets": [
+        "Iron-Bane", "Black-Anvil", "the Sunderer", "Stone-Heart", "Grudge-Keeper",
+        "Cinder-Beard", "the Grim", "Deep-Delver", "Hammer-Fist", "the Oathbreaker"
+      ],
+      "proofs": [
+        "{given}'s Runed Iron Gorget",
+        "{given}'s Soot-Blackened Forge-Seal",
+        "{given}'s Braided Iron Beard-Clasp",
+        "{given}'s Fractured Clan Medallion"
+      ]
+    },
+    "giant": {
+      "monster_ids": [
+        "Ogre", "Minotaur", "Troll", "HillGiant", "Cyclops",
+        "FrostGiant", "FireGiant", "FireGiantCaptain", "FrostGiantChampion"
+      ],
+      "names": [
+        "Grommash", "Brog", "Ymirak", "Skuldr", "Torvok", "Korgath",
+        "Bolgrum", "Vulk", "Hrogar", "Thrym", "Gorgon", "Malgor"
+      ],
+      "epithets": [
+        "Stone-Crusher", "the Colossal", "Earth-Shaker", "Bone-Breaker",
+        "the Ravenous", "Ruin-Strider", "Iron-Horn", "the Mountain",
+        "Cinder-Foot", "the Unbroken"
+      ],
+      "proofs": [
+        "{given}'s Cracked Brass Arm-Ring",
+        "{given}'s Splintered Trophy Horn",
+        "{given}'s Giant Knuckle-Band",
+        "{given}'s Heavy Iron Belt-Buckle"
+      ]
+    },
+    "dragon": {
+      "monster_ids": [
+        "GreenDragonWyrmling", "WhiteDragonWyrmling", "Wyvern", "Reptoranicus",
+        "YoungBlackDragon", "YoungGreenDragon", "YoungBlueDragon", "YoungRedDragon",
+        "AdultBlackDragon", "AdultGreenDragon", "AdultBlueDragon", "AdultRedDragon",
         "AncientDragon"
       ],
-      "target_label": "Wyrmlings, Wyverns, or Dragons",
-      "count": 2,
-      "reward_gp": 600,
-      "reward_xp": 2200,
-      "description": "Dragon-blood and wyrm-bile are worth a king's ransom at the alembic—and twice as much to the safety of the mountain pass. Fell two draconic beasts."
+      "names": [
+        "Vaelorith", "Scathrax", "Pyrax", "Morvaxis", "Ignith", "Drakthar",
+        "Vexis", "Cindermaw", "Skarn", "Aurex", "Nyxwing", "Voryx"
+      ],
+      "epithets": [
+        "the Scorcher", "Venom-Spire", "the Dread", "Ash-Wing", "Bile-Maw",
+        "the Hoarder", "Ruin-Scale", "Frost-Fury", "the Merciless", "Black-Talon"
+      ],
+      "proofs": [
+        "{given}'s Charred Ridge-Scale",
+        "{given}'s Barbed Wyrm-Talon",
+        "{given}'s Venomous Fang",
+        "{given}'s Scorched Horn-Tip"
+      ]
     },
+    "morbid": {
+      "monster_ids": [
+        "MorbidKing", "MorbidDefender", "MorbidKnight", "MorbidBehemoth",
+        "MorbidAssassin", "MorbidVastator", "MorbidTroll",
+        "CorpseGrinder", "BerserkCorpseGrinder", "Necrophagist"
+      ],
+      "names": [
+        "Kaelen", "Vorn", "Draxus", "Malrik", "Solvar", "Thorne",
+        "Drakus", "Soren", "Vorak", "Cassian", "Marduk", "Vael"
+      ],
+      "epithets": [
+        "the Flayer", "Black-Plate", "the Executioner", "Oath-Slayer",
+        "the Pitiless", "Iron-Shroud", "the Butcher", "Blood-Vow",
+        "the Dread", "Flesh-Render"
+      ],
+      "proofs": [
+        "{given}'s Cracked Black-Iron Crest",
+        "{given}'s Blood-Etched Pauldron Plate",
+        "{given}'s Dread Signet Ring",
+        "{given}'s Jagged Executioner's Seal"
+      ]
+    },
+    "beast": {
+      "monster_ids": [
+        "Gargoyle", "Doppelganger", "BerserkDoppelganger", "Harpy",
+        "Widow", "ChaosMonster", "Leviathan", "Gojira",
+        "Apocryphage", "QueenWasp", "SheStalker"
+      ],
+      "names": [
+        "Gorgor", "Skarr", "Ravok", "Malthor", "Kraven", "Vexor",
+        "Thrax", "Vorrik", "Skul", "Nyx", "Sable", "Mawrak"
+      ],
+      "epithets": [
+        "the Stalker", "Night-Rend", "the Abhorrent", "Flesh-Mimic",
+        "the Hungry", "Shadow-Spite", "the Twisted", "Carrion-Wing",
+        "the Dread", "Spine-Tearer"
+      ],
+      "proofs": [
+        "{given}'s Severed Trophy Claw",
+        "{given}'s Chitinous Crest",
+        "{given}'s Blackened Fang-Charm",
+        "{given}'s Twisted Horn-Fragment"
+      ]
+    }
+  },
+  "hooks": [
     {
-      "id": "dark_dwarf_reclaim",
-      "title": "Reclaim the Dwarf Tunnels",
+      "issuer_id": "lucino",
       "issuer": "Lucino, Master Blacksmith",
-      "min_depth": 5,
-      "max_depth": 14,
-      "target_ids": ["DarkDwarf", "DarkDwarfVeteran", "DarkDwarfWarlord", "Minotaur", "Troll", "Ogre"],
-      "target_label": "Dark Dwarves, Minotaurs, Trolls, or Ogres",
-      "count": 4,
-      "reward_gp": 420,
-      "reward_xp": 1400,
-      "description": "The lower masonry halls swarm with iron-clad Dark Dwarves and subterranean brutes. Thin their ranks by four."
+      "races": ["goblinoid", "raider", "dark_dwarf", "giant", "morbid"],
+      "description": "{full_name}, {article} {rank_label} {species} prowling Level {level}, has been stealing iron from Lucino's forge shipments. Hunt the wretch down and bring back proof of its demise.",
+      "encounter_intro": "Before you stands {full_name}, {article} {rank_label} {species} — stolen iron bars from Lucino's forge glinting beside its feet!"
     },
     {
-      "id": "deep_giants",
-      "title": "Fell the Deep Titans",
+      "issuer_id": "lucino",
+      "issuer": "Lucino, Master Blacksmith",
+      "races": ["raider", "dark_dwarf", "giant", "morbid", "dragon"],
+      "description": "{full_name}, {article} {rank_label} {species} lurking on Level {level}, has been looting old Tinbar steel from the crypt vaults. Put it in the dirt and bring back proof.",
+      "encounter_intro": "{full_name}, {article} {rank_label} {species}, hefts scavenged Tinbar iron as it turns to face you with murder in its eyes!"
+    },
+    {
+      "issuer_id": "jahns",
+      "issuer": "Jahns, Quantum Chemist",
+      "races": ["cultist", "undead", "dragon", "beast", "goblinoid"],
+      "description": "{full_name}, {article} {rank_label} {species} nesting on Level {level}, has been fouling the Wyrd-veins beneath Jahns's cellar and pilfering alchemical glassware. Bring back proof of its demise.",
+      "encounter_intro": "Shattered vials from Jahns's workshop crunch underfoot as {full_name}, {article} {rank_label} {species}, snarls and lunges from the gloom!"
+    },
+    {
+      "issuer_id": "jahns",
+      "issuer": "Jahns, Quantum Chemist",
+      "races": ["cultist", "dragon", "beast", "morbid"],
+      "description": "Jahns will pay handsomely for proof that {full_name}, {article} {rank_label} {species} stalking Level {level}, has been put down before its volatile Wyrdness ruptures the upper shafts.",
+      "encounter_intro": "Unstable Wyrdness crackles in the chill air around {full_name}, {article} {rank_label} {species} — Jahns's marked quarry!"
+    },
+    {
+      "issuer_id": "jenna",
+      "issuer": "Jenna of the Slumbering Bear",
+      "races": ["goblinoid", "raider", "undead", "beast", "giant"],
+      "description": "{full_name}, {article} {rank_label} {species} creeping out of Level {level}, has been raiding Fieldenberg's supply mules along the mountain road. End its raids and bring back proof.",
+      "encounter_intro": "Splintered provision crates from The Slumbering Bear lie scattered around {full_name}, {article} {rank_label} {species}!"
+    },
+    {
+      "issuer_id": "bramwell",
       "issuer": "Bramwell, Crypt Watchman",
-      "min_depth": 6,
-      "max_depth": 17,
-      "target_ids": ["HillGiant", "Cyclops", "FrostGiant", "FireGiant", "FireGiantCaptain", "FrostGiantChampion"],
-      "target_label": "Giants or Cyclopes",
-      "count": 3,
-      "reward_gp": 850,
-      "reward_xp": 3600,
-      "description": "Tremors rattle the tavern floorboards every time the deep giants march beneath the Black Mountain. Bring down three of the towering brutes."
+      "races": ["goblinoid", "raider", "cultist", "undead", "dark_dwarf", "giant", "morbid", "beast", "dragon"],
+      "description": "{full_name}, {article} {rank_label} {species} holding ground on Level {level}, drove back Bramwell's last watch patrol in blood. Track it down and bring back proof of its demise.",
+      "encounter_intro": "A cracked Fieldenberg watch-lantern lies extinguished beside {full_name}, {article} {rank_label} {species}, who rises to bar your way!"
     },
     {
-      "id": "morbid_legion",
-      "title": "Purge the Morbid Guard",
-      "issuer": "Bramwell, Crypt Watchman",
-      "min_depth": 7,
-      "max_depth": 18,
-      "target_ids": [
-        "MorbidDefender",
-        "MorbidKnight",
-        "MorbidBehemoth",
-        "MorbidAssassin",
-        "MorbidVastator",
-        "MorbidTroll",
-        "MorbidKing",
-        "CorpseGrinder",
-        "BerserkCorpseGrinder",
-        "Necrophagist"
-      ],
-      "target_label": "Morbid Guard, Corpsegrinders, or Necrophagists",
-      "count": 3,
-      "reward_gp": 1500,
-      "reward_xp": 7500,
-      "description": "The Queen's black-armored horrors patrol the granite sanctums without sleep or mercy. Break three of her Morbid elite."
-    },
-    {
-      "id": "quantum_manipulators",
-      "title": "Silence the Quantum Weavers",
+      "issuer_id": "maren",
       "issuer": "Maren of Fallen Tinbar",
-      "min_depth": 7,
-      "max_depth": 20,
-      "target_ids": [
-        "DarkElfManipulator",
-        "TorinManipulator",
-        "AbsconditusManipulator",
-        "AltiorManipulator",
-        "DiamondKingInitiate",
-        "DiamondKingPatrician",
-        "Mentor",
-        "QuantumMaster"
-      ],
-      "target_label": "Quantum Manipulators, Initiates, Mentors, or Masters",
-      "count": 3,
-      "reward_gp": 1200,
-      "reward_xp": 5500,
-      "description": "It was these Wyrd-weavers who tore Tinbar's wards apart before the Wicked Queen claimed the mountain. Hunt three of them in the Deep Realms."
+      "races": ["cultist", "undead", "morbid", "dragon", "dark_dwarf", "raider"],
+      "description": "Survivors whisper that {full_name}, {article} {rank_label} {species} prowling Level {level}, slaughtered Tinbar fugitives in the dark. Avenge them and bring back proof of its fall.",
+      "encounter_intro": "Cold malice burns in the eyes of {full_name}, {article} {rank_label} {species} — the Tinbar-slayer Maren begged you to put down!"
     }
   ]
 }

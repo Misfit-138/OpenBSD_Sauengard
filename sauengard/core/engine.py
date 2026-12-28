@@ -69,6 +69,7 @@ from sauengard.core.inventory import (
     consume_belt_slot,
     equip_item_into_slot,
     is_consumable_item,
+    is_placeholder_item,
     item_grid_size,
     migrate_legacy_consumables_to_pack,
     quick_equip_pack_entry,
@@ -160,6 +161,7 @@ class GameEngine:
         # Signal for graphical UI to open the side-by-side Spoils / Satchel tray for a dungeon tile
         self.pending_spoils_tray: dict[str, Any] | None = None
         self._combat_start_hp: int = 0
+        self._swapped_weapon_this_turn: bool = False
 
         # Non-blocking prompt & cutscene queues
         self.current_prompt: PendingPrompt | None = None
@@ -645,6 +647,34 @@ class GameEngine:
         if self.player is None:
             return (False, "No active hero.")
         return unequip_slot_to_pack(self.data, self.player, slot_key, target_xy=target_xy)
+
+    def inventory_equip_swap_weapon(self, item: Item) -> tuple[bool, Item | None, str]:
+        """Place a weapon into the Diablo-II secondary Swap slot (displacing any prior swap weapon)."""
+        if self.player is None:
+            return (False, None, "No active hero.")
+        if item.item_type != "Weapons" or is_placeholder_item(item):
+            return (False, None, f"{item.name} cannot be placed in the Swap weapon slot.")
+        p = self.player
+        old_swap = p.swap_weapon if (p.swap_weapon is not None and not is_placeholder_item(p.swap_weapon)) else None
+        p.swap_weapon = item
+        sync_legacy_views(p)
+        if old_swap is not None:
+            return (True, old_swap, f"Stowed {item.name} in Swap slot (displaced {old_swap.name}).")
+        return (True, None, f"Stowed {item.name} in Swap slot — press [X] to quick-swap.")
+
+    def inventory_unequip_swap_weapon(self) -> tuple[bool, str]:
+        """Move the secondary Swap weapon back into `pack_grid`."""
+        if self.player is None:
+            return (False, "No active hero.")
+        p = self.player
+        cur = p.swap_weapon
+        if cur is None or is_placeholder_item(cur):
+            return (False, "Swap weapon slot is empty.")
+        if p.pack_grid.add_auto(cur) is None:
+            return (False, f"Not enough space in your pack for {cur.name}.")
+        p.swap_weapon = None
+        sync_legacy_views(p)
+        return (True, f"Moved {cur.name} from Swap slot into pack.")
 
     def inventory_transfer_entry(self, source: str, entry: GridEntry) -> tuple[bool, str]:
         """Right-click transfer a placed entry between `pack_grid` and Fieldenberg's `10x8` `stash_grid`."""
@@ -8921,6 +8951,105 @@ class GameEngine:
 
         self._set_prompt(prompt_spot, _on_spot_continue, return_mode=GameMode.EXPLORING)
 
+    def _pick_pack_swap_candidate(self) -> Item | None:
+        """Pick the strongest backup weapon in Pack (preferring a different damage type than wielded_weapon)."""
+        p = self.player
+        if p is None:
+            return None
+        cur_type = p.wielded_weapon.weapon_damage_type
+        pack_wpns: list[Item] = []
+        if p.pack_grid is not None:
+            pack_wpns = [e.item for e in p.pack_grid.entries if e.item.item_type == "Weapons" and not is_placeholder_item(e.item)]
+        else:
+            pack_wpns = [it for it in p.pack.get("Weapons", []) if not is_placeholder_item(it)]
+        if not pack_wpns:
+            return None
+        # Prefer an alternate damage type (e.g. Iron Mace when holding Short Sword), breaking ties by power
+        pack_wpns.sort(
+            key=lambda it: (
+                1 if it.weapon_damage_type != cur_type else 0,
+                it.damage_bonus * 2 + it.to_hit_bonus,
+                it.buy_price,
+            ),
+            reverse=True,
+        )
+        return pack_wpns[0]
+
+    def _in_equipment_prompt(self) -> bool:
+        """Return True when the hero is currently viewing the Wargear & Pack overlay."""
+        return (
+            self.mode == GameMode.PROMPT
+            and self.current_prompt is not None
+            and self.current_prompt.kind == "equipment"
+        )
+
+    def can_quick_swap_weapon(self) -> bool:
+        """Return True if the hero has a secondary weapon in the Swap slot or Pack ready for [X] Quick-Swap."""
+        p = self.player
+        if p is None:
+            return False
+        if self.mode not in (GameMode.TOWN, GameMode.EXPLORING, GameMode.COMBAT) and not self._in_equipment_prompt():
+            return False
+        if self.mode == GameMode.COMBAT and self._swapped_weapon_this_turn:
+            return False
+        if p.swap_weapon is not None and not is_placeholder_item(p.swap_weapon):
+            return True
+        return self._pick_pack_swap_candidate() is not None
+
+    def quick_swap_weapon(self) -> StepResult:
+        """Diablo-II style [X] Quick-Swap between primary weapon and secondary Swap slot (or best Pack weapon).
+
+        Free in Town, Dungeon, and Wargear, and free once per combat turn so players can pivot from
+        Sword -> Mace/Flail/Axe on the fly when facing Skeletons, Gargoyles, Plate Knights, or Dragons!
+        """
+        if self.player is None:
+            return self._finish([])
+        p = self.player
+        if self.mode not in (GameMode.TOWN, GameMode.EXPLORING, GameMode.COMBAT) and not self._in_equipment_prompt():
+            return self._finish([])
+        if self.mode == GameMode.COMBAT and self._swapped_weapon_this_turn:
+            return self._finish([LogEvent("You already swapped weapons this turn — strike or act first.", "info")])
+
+        old_wpn = p.wielded_weapon
+        if p.swap_weapon is not None and not is_placeholder_item(p.swap_weapon):
+            new_wpn = p.swap_weapon
+            p.wielded_weapon = new_wpn
+            p.swap_weapon = None if is_placeholder_item(old_wpn) else old_wpn
+        else:
+            cand = self._pick_pack_swap_candidate()
+            if cand is None:
+                return self._finish(
+                    [LogEvent("No backup weapon ready — place a Mace, Flail, Axe, or Sword in your Swap slot or Pack.", "info")]
+                )
+            if p.pack_grid is not None:
+                p.pack_grid.remove_item_ref(cand)
+            if cand in p.pack.get("Weapons", []):
+                p.pack["Weapons"].remove(cand)
+            p.wielded_weapon = cand
+            p.swap_weapon = None if is_placeholder_item(old_wpn) else old_wpn
+            sync_legacy_views(p)
+            new_wpn = cand
+
+        if self.mode == GameMode.COMBAT:
+            self._swapped_weapon_this_turn = True
+
+        stowed_note = (
+            f" ({p.swap_weapon.name} ready in Swap)"
+            if p.swap_weapon is not None and not is_placeholder_item(p.swap_weapon)
+            else ""
+        )
+        msg = (
+            f"Quick-Swap: Wielding {new_wpn.name} [{new_wpn.weapon_type_label} "
+            f"{new_wpn.damage_bonus:+d}/{new_wpn.to_hit_bonus:+d}]{stowed_note}."
+        )
+        evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            AudioEvent("sfx", "weapon_swap", loop=False),
+            LogEvent(msg, "info"),
+        ]
+        if self.mode == GameMode.COMBAT:
+            self._record_combat_ticker(evs)
+        return self._finish(evs)
+
     def _start_encounter(
         self,
         kind: str,
@@ -8934,6 +9063,7 @@ class GameEngine:
         """Spawn an encounter monster (normal, boss, guardian, or unique bounty), run initiative, and enter combat."""
         assert self.player is not None
         p = self.player
+        self._swapped_weapon_this_turn = False
 
         # Secret Crimson Ghost Stage 0 -> 1 (Depths 15-19 Foreshadowing Apparition):
         # Stands like a real monster until you draw near, then smirks & dematerializes in crimson static!
@@ -9397,6 +9527,7 @@ class GameEngine:
     def _finish_player_combat_turn(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """After player acts (and monster survived), run ally attacks then monster turn."""
         assert self.player is not None and self.active_monster is not None
+        self._swapped_weapon_this_turn = False
         p = self.player
         m = self.active_monster
         events: list[LogEvent | AudioEvent | CombatFxEvent] = []

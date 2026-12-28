@@ -20,6 +20,7 @@ from typing import Any, Mapping, Sequence
 from sauengard.core.combat import pick_monster_encounter_sfx
 from sauengard.core.data_loader import GameData
 from sauengard.core.dice import ability_modifier
+from sauengard.core.models import BODY_ARCHETYPE_LABELS, classify_monster_body
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,8 @@ class BestiaryEntry:
     ecology: str
     tactics: str
     encounter_sfx: str
+    body_archetype: str = "flesh"
+    body_archetype_label: str = "Flesh"
 
 
 def _spec_range(
@@ -298,6 +301,15 @@ def build_bestiary(data: GameData) -> list[BestiaryEntry]:
                     "ecology": ecology,
                     "tactics": tactics,
                     "encounter_sfx": _encounter_sfx_for_spec(mid, display_name, undead, is_boss, boss_role),
+                    "body_archetype": (
+                        _body := classify_monster_body(
+                            mid,
+                            name,
+                            str(spec.get("armor_name", "hide") or "hide"),
+                            undead=undead,
+                        )
+                    ),
+                    "body_archetype_label": BODY_ARCHETYPE_LABELS[_body],
                 },
             )
         )

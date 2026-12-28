@@ -739,7 +739,8 @@ class GameHUD:
             n_surf = self.fonts.micro.render(disp, True, name_col)
             surface.blit(n_surf, (rx + 5 + t_surf.get_width() + 5, ry + 4))
 
-        wpn_stat = f"{p.wielded_weapon.damage_bonus:+d}/{p.wielded_weapon.to_hit_bonus:+d}"
+        wpn_short = {"crushing": "Crush", "cleaving": "Cleave", "slashing": "Slash"}[p.wielded_weapon.weapon_damage_type]
+        wpn_stat = f"{wpn_short} {p.wielded_weapon.damage_bonus:+d}/{p.wielded_weapon.to_hit_bonus:+d}"
         _gear_slot(
             x,
             y,
@@ -826,6 +827,9 @@ class GameHUD:
             badges.append((f"PROT +{p.ring_of_prot.protect}", QUANTUM_BRIGHT))
         if p.has_cyclotrode_shard:
             badges.append(("RELIC: CYCLOTRODE SHARD", (244, 72, 92)))
+        if p.swap_weapon is not None and p.swap_weapon.id not in ("", "BareFists"):
+            sw_short = {"crushing": "Crush", "cleaving": "Cleave", "slashing": "Slash"}[p.swap_weapon.weapon_damage_type]
+            badges.append((f"SWAP [X]: {p.swap_weapon.name} ({sw_short})", (214, 188, 128)))
 
         if badges:
             bx = x
@@ -867,6 +871,8 @@ class GameHUD:
             )
         )
         if show_enemy_card and engine.active_monster is not None:
+            from sauengard.core.models import BODY_ARCHETYPE_WEAKNESS_HINT
+
             m = engine.active_monster
             m_inner_w = max(120, w - 20)
             hdr_txt = f"{m.display_name}{'  [UNDEAD]' if m.undead else ''}"
@@ -878,6 +884,9 @@ class GameHUD:
             raw_rows.append(
                 (f"Challenge Lv {m.level}   •   AC {m.armor_class}   •   {m.number_of_hd}d{m.hit_dice}", TEXT_BONE)
             )
+            body_hint = BODY_ARCHETYPE_WEAKNESS_HINT.get(m.body_archetype, "")
+            body_txt = f"Body: {m.body_archetype_label}" + (f"  •  {body_hint}" if body_hint else "")
+            raw_rows.append((body_txt, (218, 194, 144)))
             mimic = getattr(m, "mimic_form", None)
             if isinstance(mimic, dict):
                 mkind = str(mimic.get("kind", ""))
@@ -1018,7 +1027,7 @@ class GameHUD:
         inventory_open: bool = False,
         combat_focus_action: str | None = None,
     ) -> None:
-        """Render the bottom action strip (Melee/Run in combat, Quantum, Gear, Wait, and belt consumables)."""
+        """Render the bottom action strip (Melee/Run/Swap in combat, Quantum, Gear, Swap, Wait, and belt consumables)."""
         from sauengard.core.inventory import pack_consumable_count, total_consumable_count
 
         draw_stone_panel(surface, rect, bg=(16, 14, 20), border=BORDER_IRON)
@@ -1043,31 +1052,34 @@ class GameHUD:
         if engine.mode == GameMode.COMBAT:
             can_evade = (not p.has_allies()) and (engine.active_monster is not None and not engine.active_monster.is_boss)
             specs = [
-                ("combat_attack", "Melee", "F", True, BLOOD_BRIGHT, 108),
-                ("open_grimoire", "Quantum", "Q", p.quantum_units > 0, QUANTUM_BRIGHT, 120),
-                ("combat_evade", "Evade", "E", can_evade, BORDER_IRON, 98),
-                ("use_h", _belt_lbl("Heal", "potions_of_healing"), "H", total_consumable_count(p, "potions_of_healing") > 0, EMERALD_OK, 118),
-                ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 104),
-                ("use_v", _belt_lbl("Anti", "antidotes"), "V", total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 106),
-                ("use_c", _belt_lbl("Elix", "elixirs"), "C", total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 104),
+                ("combat_attack", "Melee", "F", True, BLOOD_BRIGHT, 102),
+                ("open_grimoire", "Quantum", "Q", p.quantum_units > 0, QUANTUM_BRIGHT, 114),
+                ("combat_evade", "Evade", "E", can_evade, BORDER_IRON, 90),
+                ("swap_weapon", "Swap", "X", engine.can_quick_swap_weapon(), (198, 172, 118), 88),
+                ("use_h", _belt_lbl("Heal", "potions_of_healing"), "H", total_consumable_count(p, "potions_of_healing") > 0, EMERALD_OK, 110),
+                ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 98),
+                ("use_v", _belt_lbl("Anti", "antidotes"), "V", total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 98),
+                ("use_c", _belt_lbl("Elix", "elixirs"), "C", total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 96),
             ]
         elif engine.mode == GameMode.EXPLORING or (in_gear_menu and not p.in_town):
             specs = [
-                ("open_grimoire", "Quantum", "Q", (not in_gear_menu) and p.quantum_units > 0, QUANTUM_BRIGHT, 112),
-                ("open_equip", "Gear", "I", True, BORDER_GOLD, 88),
-                ("wait_turn", "Wait", "Spc", not in_gear_menu, BORDER_IRON, 92),
-                ("use_h", _belt_lbl("Heal", "potions_of_healing"), "H", (not in_gear_menu) and total_consumable_count(p, "potions_of_healing") > 0, EMERALD_OK, 112),
-                ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", (not in_gear_menu) and total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 96),
-                ("use_v", _belt_lbl("Anti", "antidotes"), "V", (not in_gear_menu) and total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 96),
-                ("use_c", _belt_lbl("Elix", "elixirs"), "C", (not in_gear_menu) and total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 94),
-                ("use_p", _belt_lbl("Reprieve", "town_portals"), "P", (not in_gear_menu) and total_consumable_count(p, "town_portals") > 0, (118, 206, 238), 124),
+                ("open_grimoire", "Quantum", "Q", (not in_gear_menu) and p.quantum_units > 0, QUANTUM_BRIGHT, 108),
+                ("open_equip", "Gear", "I", True, BORDER_GOLD, 84),
+                ("swap_weapon", "Swap", "X", (not in_gear_menu) and engine.can_quick_swap_weapon(), (198, 172, 118), 84),
+                ("wait_turn", "Wait", "Spc", not in_gear_menu, BORDER_IRON, 86),
+                ("use_h", _belt_lbl("Heal", "potions_of_healing"), "H", (not in_gear_menu) and total_consumable_count(p, "potions_of_healing") > 0, EMERALD_OK, 106),
+                ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", (not in_gear_menu) and total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 92),
+                ("use_v", _belt_lbl("Anti", "antidotes"), "V", (not in_gear_menu) and total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 92),
+                ("use_c", _belt_lbl("Elix", "elixirs"), "C", (not in_gear_menu) and total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 90),
+                ("use_p", _belt_lbl("Reprieve", "town_portals"), "P", (not in_gear_menu) and total_consumable_count(p, "town_portals") > 0, (118, 206, 238), 116),
             ]
         elif engine.mode == GameMode.TOWN or (in_gear_menu and p.in_town):
             specs = [
-                ("open_equip", "Gear", "I", True, BORDER_GOLD, 96),
-                ("open_bestiary", "Bestiary", "F", not in_gear_menu, (186, 152, 92), 124),
+                ("open_equip", "Gear", "I", True, BORDER_GOLD, 92),
+                ("swap_weapon", "Swap", "X", (not in_gear_menu) and engine.can_quick_swap_weapon(), (198, 172, 118), 92),
+                ("open_bestiary", "Bestiary", "F", not in_gear_menu, (186, 152, 92), 120),
             ]
-            # Draw the two global utility buttons then a clean walkable-town guidance note
+            # Draw the global utility buttons then a clean walkable-town guidance note
             bx = rect.x + 10
             for aid, lbl, hk, en, acc, bw in specs:
                 btn = UIButton(pygame.Rect(bx, y, bw, 38), aid, lbl, enabled=en, hotkey=hk, accent=acc)

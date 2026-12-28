@@ -1889,6 +1889,8 @@ class SauengardApp:
                 self._scroll_cutscene(-ev.y * 2)
             elif self.inventory_ui.is_open and not self.hud.log_rect.collidepoint(mouse_pos):
                 self.inventory_ui.handle_scroll(-ev.y, self.engine)
+            elif self.merchant_ui.is_open and not self.hud.log_rect.collidepoint(mouse_pos):
+                self.merchant_ui.handle_scroll(-ev.y)
             elif (
                 self.engine.mode == GameMode.PROMPT
                 and self.engine.current_prompt is not None
@@ -2489,6 +2491,10 @@ class SauengardApp:
             pre_m = self.engine.active_monster
             pre_t = self.engine.last_combat_tile
             self._consume_result(self.engine.combat_evade(), pre_monster=pre_m, pre_tile=pre_t)
+        elif action_id == "swap_weapon":
+            if self.engine.mode == GameMode.COMBAT and self.combat_anim.is_blocking_input():
+                return
+            self._consume_result(self.engine.quick_swap_weapon())
         elif action_id == "wait_turn":
             self._consume_result(self.engine.wait_turn())
         elif action_id == "open_equip":
@@ -2529,6 +2535,7 @@ class SauengardApp:
             ("combat_attack", True),
             ("open_grimoire", p.quantum_units > 0),
             ("combat_evade", can_evade),
+            ("swap_weapon", self.engine.can_quick_swap_weapon()),
             ("use_h", total_consumable_count(p, "potions_of_healing") > 0),
             ("use_g", total_consumable_count(p, "potions_of_strength") > 0),
             ("use_v", total_consumable_count(p, "antidotes") > 0 and p.poisoned),
@@ -3255,6 +3262,8 @@ class SauengardApp:
                         self._step_held_direction(direction, is_repeat=False)
             elif ev.key == pygame.K_i:
                 self._dispatch_button("open_equip")
+            elif ev.key == pygame.K_x:
+                self._dispatch_button("swap_weapon")
             elif ev.key == pygame.K_f:
                 self._dispatch_button("open_bestiary")
             elif ev.key == pygame.K_j:
@@ -3290,6 +3299,8 @@ class SauengardApp:
                 self._dispatch_button("open_grimoire")
             elif ev.key == pygame.K_i:
                 self._dispatch_button("open_equip")
+            elif ev.key == pygame.K_x:
+                self._dispatch_button("swap_weapon")
             elif ev.key == pygame.K_j:
                 self._dispatch_button("toggle_quest_log")
             elif ev.unicode and ev.unicode.lower() in ("h", "g", "v", "c", "p"):
@@ -3308,6 +3319,8 @@ class SauengardApp:
                 self._dispatch_button("toggle_quest_log")
             elif ev.key == pygame.K_e:
                 self._dispatch_button("combat_evade")
+            elif ev.key in (pygame.K_x, pygame.K_w):
+                self._dispatch_button("swap_weapon")
             elif ev.unicode and ev.unicode.lower() in ("h", "g", "v", "c"):
                 self._dispatch_button(f"use_{ev.unicode.lower()}")
 

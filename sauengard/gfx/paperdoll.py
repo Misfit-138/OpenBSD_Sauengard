@@ -268,10 +268,20 @@ def _resolve_v2_armor(armor_id: str) -> str:
 
 
 def _resolve_v2_weapon(weapon_id: str) -> str | None:
-    """Map an equipped weapon item ID to its visual silhouette family (`sword`, `axe`, `dagger`, `mace`, `staff`, or None)."""
+    """Map an equipped weapon item ID to its 3D v2 hand overlay (`wpn_*`) across swords, axes, maces & flails."""
     wl = (weapon_id or "ShortSword").lower()
     if "bare" in wl or "fist" in wl or wl in ("", "none"):
         return None
+    if "quantum" in wl and "flail" in wl:
+        return "wpn_quantum_flail"
+    if "elven" in wl and "flail" in wl:
+        return "wpn_elven_flail"
+    if "morning" in wl:
+        return "wpn_morningstar"
+    if "flail" in wl:
+        return "wpn_spiked_flail"
+    if "mace" in wl:
+        return "wpn_iron_mace"
     if "quantum" in wl and "axe" in wl:
         return "wpn_quantum_axe"
     if "quantum" in wl:

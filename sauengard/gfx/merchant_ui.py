@@ -115,6 +115,11 @@ class MerchantOverlay:
         self.buttons: list[UIButton] = []
         # Clickable ware slots: (kind, key, item_or_none, price, enabled, rect, meta_dict)
         self.ware_slots: list[tuple[str, str, Item | None, int, bool, pygame.Rect, dict[str, Any]]] = []
+        self.wares_shelf_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
+        self.wares_scroll_row: int = 0
+        self.wares_max_scroll_row: int = 0
+        self.wares_vis_rows: int = 5
+        self.wares_total_rows: int = 0
 
         # Wave 2 unified keyboard & Steam Deck / gamepad spatial focus cursor state
         self.kb_focus_active: bool = False
@@ -140,6 +145,7 @@ class MerchantOverlay:
             self.focus_zone = "wares"
             self.tab_idx = 0
             self.ware_idx = 0
+            self.wares_scroll_row = 0
             self.pack_cx = 0
             self.pack_cy = 0
             self.belt_idx = 0
@@ -147,6 +153,12 @@ class MerchantOverlay:
         self.merchant = merchant
         if quip:
             self.quip = quip
+
+    def handle_scroll(self, delta_rows: int) -> None:
+        """Scroll Lucino's wares shelf cleanly by `delta_rows` via mouse wheel."""
+        if not self.is_open or self.wares_max_scroll_row <= 0:
+            return
+        self.wares_scroll_row = max(0, min(self.wares_max_scroll_row, self.wares_scroll_row + int(delta_rows)))
 
     def close(self, engine: GameEngine) -> None:
         """Close the merchant UI safely, restoring any pack item held on cursor."""
@@ -291,20 +303,35 @@ class MerchantOverlay:
                 )
             )
 
-        # Wares shelf (2 columns of painted Diablo item cards)
+        # Wares shelf (2 columns of painted Diablo item cards — cleanly scrollable when stock exceeds shelf height!)
         stock = engine.merchant_blacksmith_stock(self.bs_tab)
         shelf_top = cr.y + 36
         services_h = 84
         shelf_h = max(180, cr.height - 36 - services_h - 10)
+        self.wares_shelf_rect = pygame.Rect(cr.x, shelf_top, cr.width, shelf_h)
         cols = 2
-        rows = max(1, (len(stock) + cols - 1) // cols)
+        total_rows = max(1, (len(stock) + cols - 1) // cols)
         card_gap = 6
-        card_w = (cr.width - card_gap * (cols - 1)) // cols
-        card_h = max(56, min(86, (shelf_h - card_gap * max(0, rows - 1)) // rows))
+        natural_h = (shelf_h - card_gap * max(0, total_rows - 1)) // total_rows
+        if natural_h >= 60:
+            card_h = min(84, natural_h)
+            vis_rows = total_rows
+        else:
+            card_h = 62
+            vis_rows = max(1, (shelf_h + card_gap) // (card_h + card_gap))
+        self.wares_total_rows = total_rows
+        self.wares_vis_rows = vis_rows
+        self.wares_max_scroll_row = max(0, total_rows - vis_rows)
+        self.wares_scroll_row = max(0, min(self.wares_max_scroll_row, self.wares_scroll_row))
 
-        for idx, it in enumerate(stock):
-            col = idx % cols
-            row = idx // cols
+        bar_reserve = 12 if self.wares_max_scroll_row > 0 else 0
+        card_w = (cr.width - bar_reserve - card_gap * (cols - 1)) // cols
+        start_idx = self.wares_scroll_row * cols
+        end_idx = min(len(stock), (self.wares_scroll_row + vis_rows) * cols)
+
+        for vis_i, it in enumerate(stock[start_idx:end_idx]):
+            col = vis_i % cols
+            row = vis_i // cols
             rx = cr.x + col * (card_w + card_gap)
             ry = shelf_top + row * (card_h + card_gap)
             dup = p.has_duplicate_item(it.item_type, it.name)
@@ -741,6 +768,7 @@ class MerchantOverlay:
                     self.tab_idx = step_focus_index(self.tab_idx, len(self.tab_buttons), dx)
                     self.bs_tab = self.tab_buttons[self.tab_idx].action_id.split(":", 1)[1]
                     self.ware_idx = 0
+                    self.wares_scroll_row = 0
                     return (True, ["sfx:scroll_read"])
                 if action == UIAction.NAV_DOWN:
                     self.focus_zone = "wares"
@@ -759,8 +787,16 @@ class MerchantOverlay:
                     cur_r = rects[self.ware_idx]
                     if action == UIAction.NAV_UP and self.merchant == "blacksmith":
                         if all(r.centery >= cur_r.centery - 4 for r in rects):
+                            if self.wares_scroll_row > 0:
+                                self.wares_scroll_row -= 1
+                                return (True, [])
                             self.focus_zone = "tabs"
                             return (True, [])
+                    if action == UIAction.NAV_DOWN and self.merchant == "blacksmith":
+                        if all(r.centery <= cur_r.centery + 4 for r in rects):
+                            if self.wares_scroll_row < self.wares_max_scroll_row:
+                                self.wares_scroll_row += 1
+                                return (True, [])
                     if action == UIAction.NAV_RIGHT:
                         if all(r.centerx <= cur_r.centerx + 4 for r in rects):
                             self.focus_zone = "pack"
@@ -823,6 +859,7 @@ class MerchantOverlay:
                 self.tab_idx = step_focus_index(self.tab_idx, len(self.tab_buttons), 1)
                 self.bs_tab = self.tab_buttons[self.tab_idx].action_id.split(":", 1)[1]
                 self.ware_idx = 0
+                self.wares_scroll_row = 0
                 return (True, ["sfx:scroll_read"])
             if self.focus_zone == "buttons" and self.buttons:
                 self.btn_idx = max(0, min(len(self.buttons) - 1, self.btn_idx))
@@ -870,6 +907,8 @@ class MerchantOverlay:
         for tb in self.tab_buttons:
             if tb.enabled and tb.rect.collidepoint(pos):
                 self.bs_tab = tb.action_id.split(":", 1)[1]
+                self.wares_scroll_row = 0
+                self.ware_idx = 0
                 return (True, ["sfx:scroll_read"])
 
         # 2. Action buttons
@@ -1316,7 +1355,7 @@ class MerchantOverlay:
                 while len(nm) > 4 and self.fonts.small_bold.size(nm)[0] > max_txt_w:
                     nm = nm[:-2].rstrip() + "…"
                 ns = self.fonts.small_bold.render(nm, True, RARITY_COLORS[tier][1] if en else TEXT_MUTED)
-                surface.blit(ns, (tx, rect.y + 6))
+                surface.blit(ns, (tx, rect.y + 5))
 
                 if meta.get("dup"):
                     st_txt, st_col = "Owned", EMERALD_OK
@@ -1325,7 +1364,7 @@ class MerchantOverlay:
                 else:
                     st_txt, st_col = f"{price} GP", TEXT_GOLD if meta.get("gold_ok") else BLOOD_BRIGHT
                 ps = self.fonts.small_bold.render(st_txt, True, st_col)
-                surface.blit(ps, (tx, rect.y + 25))
+                surface.blit(ps, (tx, rect.y + 23))
 
                 sub = self.fonts.micro.render(f"{gw}×{gh}  •  Lv {it.minimum_level}", True, TEXT_MUTED)
                 surface.blit(sub, (tx, rect.bottom - sub.get_height() - 4))
@@ -1348,6 +1387,15 @@ class MerchantOverlay:
                 surface.blit(title_s, (tx, rect.y + 8))
                 desc_s = self.fonts.micro.render(str(meta.get("desc", "")), True, TEXT_MUTED)
                 surface.blit(desc_s, (tx, rect.y + 32))
+
+        if self.merchant == "blacksmith" and self.wares_max_scroll_row > 0:
+            sr = self.wares_shelf_rect
+            track = pygame.Rect(sr.right - 7, sr.y + 2, 5, max(24, sr.height - 4))
+            pygame.draw.rect(surface, (28, 25, 34), track, border_radius=2)
+            thumb_h = max(24, int(track.height * (self.wares_vis_rows / max(1, self.wares_total_rows))))
+            frac = self.wares_scroll_row / float(max(1, self.wares_max_scroll_row))
+            thumb_y = track.y + int((track.height - thumb_h) * frac)
+            pygame.draw.rect(surface, BORDER_GOLD, (track.x, thumb_y, track.width, thumb_h), border_radius=2)
 
         if self.merchant == "chemist":
             note = self.fonts.micro.render(
@@ -1465,6 +1513,13 @@ class MerchantOverlay:
         ]
         if item.item_type == "Weapons":
             lines.append((f"Damage Bonus: +{item.damage_bonus}   |   To-Hit: +{item.to_hit_bonus}", TEXT_BONE, self.fonts.small))
+            w_col = (
+                (234, 184, 112)
+                if item.weapon_damage_type == "crushing"
+                else ((236, 152, 92) if item.weapon_damage_type == "cleaving" else (196, 206, 224))
+            )
+            lines.append((f"Damage Type: {item.weapon_type_label}", w_col, self.fonts.small_bold))
+            lines.append((item.weapon_matchup_summary, TEXT_SOFT, self.fonts.micro))
         elif item.item_type == "Armor":
             lines.append((f"Armor Class: +{item.ac + item.armor_bonus}  (Base {item.ac}, Bonus +{item.armor_bonus})", TEXT_BONE, self.fonts.small))
         elif item.item_type in ("Shields", "Boots"):
@@ -1492,7 +1547,7 @@ class MerchantOverlay:
             lines.append((hint, TEXT_MUTED, self.fonts.micro))
 
         max_w = max(f.size(t)[0] for t, _, f in lines)
-        box_w = min(360, max(220, max_w + 26))
+        box_w = min(450, max(220, max_w + 26))
         box_h = 18 + sum(f.get_height() + 4 for _, _, f in lines)
         sw, sh = surface.get_size()
         tx = mouse_pos[0] + 18

@@ -464,12 +464,78 @@ def _maybe_wear_item(item: Item, rng: DiceRoller, *, chance_denom: int = 4) -> L
     return None
 
 
+# Physical weapon damage-type matchup table:
+#   archetype -> {damage_type: multiplier}
+#   Option 1A (Classic Balanced Matrix): modest glancing penalties (0.75x-0.90x) + punchy
+#   tactical bonuses (1.10x-1.30x). Axes split the difference (never penalized); the mythic
+#   Wyrd Sword ignores physical resistances (clamped >= 1.0x).
+WEAPON_MATCHUP_TABLE: dict[str, dict[str, float]] = {
+    "bone": {"slashing": 0.75, "cleaving": 1.00, "crushing": 1.30},
+    "armored": {"slashing": 0.85, "cleaving": 1.10, "crushing": 1.20},
+    "flesh": {"slashing": 1.15, "cleaving": 1.10, "crushing": 1.00},
+    "scaled": {"slashing": 0.90, "cleaving": 1.20, "crushing": 1.00},
+    "spectral": {"slashing": 1.00, "cleaving": 1.00, "crushing": 1.00},
+}
+
+
+def weapon_matchup_multiplier(weapon: Item, monster: MonsterInstance) -> tuple[float, str, str]:
+    """Compute `(multiplier, fx_tag, log_note)` for `weapon` striking `monster`'s body archetype.
+
+    - Bone & Stone: Crushing 1.30x (SHATTER!), Cleaving 1.00x, Slashing 0.75x (GLANCED)
+    - Chitin & Plate: Crushing 1.20x (CRUSH!), Cleaving 1.10x, Slashing 0.85x (GLANCED)
+    - Flesh: Slashing 1.15x, Cleaving 1.10x, Crushing 1.00x
+    - Scaled: Cleaving 1.20x (CLEAVE!), Crushing 1.00x, Slashing 0.90x
+    - Spectral: +15% (1.15x) for enchanted / Elven / Quantum / Wyrd weapons, else 1.00x
+    - Mythic Wyrd Sword ignores physical resistances (never < 1.00x).
+    """
+    arch = monster.body_archetype
+    wtype = weapon.weapon_damage_type
+    if arch == "spectral":
+        if weapon.is_magic_or_enchanted:
+            return 1.15, "WYRD-BITE", " [enchanted +15%]"
+        return 1.00, "", ""
+
+    mult = WEAPON_MATCHUP_TABLE.get(arch, {}).get(wtype, 1.00)
+    if weapon.ignores_physical_resistance and mult < 1.00:
+        mult = 1.00
+
+    if mult >= 1.25:
+        return mult, "SHATTER!", f" [crushing {monster.body_archetype_label} +30%]"
+    if mult >= 1.18:
+        tag = "CRUSH!" if wtype == "crushing" else "CLEAVE!"
+        return mult, tag, f" [{weapon.weapon_type_label.lower()} vs {monster.body_archetype_label} +20%]"
+    if mult >= 1.12:
+        return mult, "", f" [{weapon.weapon_type_label.lower()} +15%]"
+    if mult >= 1.08:
+        return mult, "", f" [{weapon.weapon_type_label.lower()} +10%]"
+    if mult <= 0.78:
+        return mult, "GLANCED", f" [glances off {monster.body_archetype_label} -25%]"
+    if mult <= 0.88:
+        return mult, "GLANCED", f" [resisted by {monster.body_archetype_label} -15%]"
+    if mult <= 0.94:
+        return mult, "", f" [skids on {monster.body_archetype_label} -10%]"
+    return 1.00, "", ""
+
+
+def _pick_player_hit_sfx(weapon: Item, monster: MonsterInstance, *, is_crit: bool, mult: float) -> str:
+    """Choose tactile impact audio matching weapon family (crushing mace/flail/bone-crunch vs blade)."""
+    if weapon.id == "BareFists" or weapon.name == "Bare Fists":
+        return "fist_hit"
+    if weapon.weapon_damage_type == "crushing":
+        if monster.body_archetype == "bone" and mult >= 1.20:
+            return "bone_crunch"
+        if weapon.is_flail:
+            return "flail_hit"
+        return "mace_hit"
+    return "sword_crit" if is_crit else "sword_hit"
+
+
 def player_melee(
     player: PlayerState,
     monster: MonsterInstance,
     rng: DiceRoller,
 ) -> tuple[int, list[LogEvent | AudioEvent | CombatFxEvent]]:
-    """Resolve player melee attack (exact DEX-to-hit, crit margin >= 10, Lv5 extra attack, forge hone & wear)."""
+    """Resolve player melee attack (DEX-to-hit, crit margin >= 10, Lv5 extra attack, forge hone, wear & weapon matchups)."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if player.quantum_strength_effect:
         str_mult = 2.0
@@ -504,44 +570,53 @@ def player_melee(
     crit_mult = 2 if is_crit else 1
     is_unarmed = (player.wielded_weapon.id == "BareFists" or player.wielded_weapon.name == "Bare Fists")
     eff_wpn = "BareFists" if is_unarmed else wpn_id
+    match_mult, match_tag, match_note = weapon_matchup_multiplier(player.wielded_weapon, monster)
 
     if roll == 20 or total >= monster.armor_class:
         if is_unarmed:
-            # Classic D&D unarmed strike: 1d4 + STR modifier (2d4 on crit), scaled by strength buffs
+            # Classic D&D unarmed strike: 1d4 + STR modifier (2d4 on crit), scaled by strength buffs & matchup
             dmg_roll = rng.roll(crit_mult, 4)
-            dmg = max(1, math.ceil((dmg_roll + player.strength_modifier) * str_mult))
+            raw_dmg = max(1, math.ceil((dmg_roll + player.strength_modifier) * str_mult))
+            dmg = max(1, math.ceil(raw_dmg * match_mult))
             crit_str = "CRITICAL HIT! " if is_crit else ""
             events.append(AudioEvent("sfx", "fist_hit", loop=False))
             events.append(
                 LogEvent(
                     f"{crit_str}You land a bare-knuckle blow on {monster.named_ref} "
-                    f"({total} vs AC {monster.armor_class}{poison_note}) for {dmg} damage!",
+                    f"({total} vs AC {monster.armor_class}{poison_note}) for {dmg} damage{match_note}!",
                     "damage",
                 )
             )
         else:
             dmg_roll = rng.roll(player.level * crit_mult, player.hit_dice)
-            dmg = math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus + forge_dmg + wpn_wear) * str_mult)
-            dmg = max(1, dmg)
+            raw_dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus + forge_dmg + wpn_wear) * str_mult))
+            dmg = max(1, math.ceil(raw_dmg * match_mult))
             crit_str = "CRITICAL HIT! " if is_crit else ""
-            events.append(AudioEvent("sfx", "sword_crit" if is_crit else "sword_hit", loop=False))
+            hit_sfx = _pick_player_hit_sfx(player.wielded_weapon, monster, is_crit=is_crit, mult=match_mult)
+            events.append(AudioEvent("sfx", hit_sfx, loop=False))
             events.append(
                 LogEvent(
                     f"{crit_str}You strike {monster.named_ref} with your {player.wielded_weapon.name} "
-                    f"({total} vs AC {monster.armor_class}{poison_note}) for {dmg} damage!",
+                    f"({total} vs AC {monster.armor_class}{poison_note}) for {dmg} damage{match_note}!",
                     "damage",
                 )
             )
             wear_ev = _maybe_wear_item(player.wielded_weapon, rng, chance_denom=4)
             if wear_ev is not None:
                 events.append(wear_ev)
+        fx_lbl = f"{match_tag} -{dmg}" if match_tag else f"-{dmg}"
+        fx_col = (
+            (255, 190, 90)
+            if is_crit
+            else ((248, 210, 108) if match_mult >= 1.18 else ((185, 175, 192) if match_mult <= 0.85 else (235, 90, 80)))
+        )
         events.append(
             CombatFxEvent(
                 "crit" if is_crit else "damage",
                 "monster",
                 dmg,
-                (255, 190, 90) if is_crit else (235, 90, 80),
-                f"-{dmg}",
+                fx_col,
+                fx_lbl,
                 source="player",
                 effect_id=eff_wpn,
             )
@@ -568,22 +643,26 @@ def player_melee(
         if roll2 == 20 or total2 >= monster.armor_class:
             if is_unarmed:
                 dmg_roll = rng.roll(1, 4)
-                dmg = max(1, math.ceil((dmg_roll + player.strength_modifier) * str_mult))
+                raw_dmg = max(1, math.ceil((dmg_roll + player.strength_modifier) * str_mult))
+                dmg = max(1, math.ceil(raw_dmg * match_mult))
                 events.append(AudioEvent("sfx", "fist_hit", loop=False))
             else:
                 dmg_roll = rng.roll(player.level, player.hit_dice)
-                dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus + forge_dmg + wpn_wear) * str_mult))
-                events.append(AudioEvent("sfx", "sword_hit", loop=False))
+                raw_dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus + forge_dmg + wpn_wear) * str_mult))
+                dmg = max(1, math.ceil(raw_dmg * match_mult))
+                hit_sfx = _pick_player_hit_sfx(player.wielded_weapon, monster, is_crit=False, mult=match_mult)
+                events.append(AudioEvent("sfx", hit_sfx, loop=False))
                 wear_ev = _maybe_wear_item(player.wielded_weapon, rng, chance_denom=4)
                 if wear_ev is not None:
                     events.append(wear_ev)
             events.append(
                 LogEvent(
-                    f"Your first swing misses, but your Extra Attack lands ({total2} vs AC {monster.armor_class}{poison_note}) for {dmg} damage!",
+                    f"Your first swing misses, but your Extra Attack lands ({total2} vs AC {monster.armor_class}{poison_note}) for {dmg} damage{match_note}!",
                     "damage",
                 )
             )
-            events.append(CombatFxEvent("damage", "monster", dmg, (235, 110, 80), f"-{dmg}", source="player", effect_id=eff_wpn))
+            fx_lbl2 = f"{match_tag} -{dmg}" if match_tag else f"-{dmg}"
+            events.append(CombatFxEvent("damage", "monster", dmg, (235, 110, 80), fx_lbl2, source="player", effect_id=eff_wpn))
             if getattr(player, "has_cyclotrode_shard", False):
                 shock = rng.roll(1, 10) + max(1, int(player.dungeon_level) // 2)
                 dmg += shock

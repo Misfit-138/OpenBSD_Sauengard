@@ -36,10 +36,16 @@ class WeaponAnimSpec:
 
 
 def weapon_anim_spec(weapon_id: str) -> WeaponAnimSpec:
-    """Resolve melee swing style, enchantment blade trail color, and timing for any weapon ID."""
+    """Resolve melee swing style, enchantment blade/blunt trail color, and timing for any weapon ID."""
     wl = (weapon_id or "").lower()
     if not wl or "bare" in wl or "fist" in wl:
         return WeaponAnimSpec("jab", (245, 225, 190), (225, 180, 120), 0.28, 22.0)
+    if "quantum" in wl and "flail" in wl:
+        return WeaponAnimSpec("chop", (212, 152, 255), (150, 74, 255), 0.37, 42.0)
+    if "elven" in wl and "flail" in wl:
+        return WeaponAnimSpec("chop", (195, 248, 246), (112, 218, 222), 0.35, 40.0)
+    if "morning" in wl or "flail" in wl or "mace" in wl:
+        return WeaponAnimSpec("chop", (238, 214, 178), (196, 148, 92), 0.34, 38.0)
     if "quantum" in wl and "axe" in wl:
         return WeaponAnimSpec("chop", (205, 155, 255), (145, 78, 255), 0.36, 40.0)
     if "quantum" in wl:

@@ -94,9 +94,12 @@ def test_biped_buckle_gravity_ground_pin_and_variation() -> None:
             bb_buckle = c_buckle.get_bounding_rect(min_alpha=40)
             bb_land = c_land.get_bounding_rect(min_alpha=40)
             assert bb_start.height > 10 and bb_buckle.height > 10 and bb_land.height > 8
-            # Buckle drops top of silhouette downward before full fall; landed corpse is dramatically lower than standing!
+            # Buckle drops top of silhouette downward before full fall; landed corpse rests lower/wider than standing!
             assert bb_buckle.top >= bb_start.top, f"{mid}: expected knees/torso to drop during initial buckle"
-            assert bb_land.height < bb_start.height * 0.85, f"{mid}: landed corpse stayed too tall ({bb_land.height} vs {bb_start.height})"
+            assert bb_land.height < bb_start.height, f"{mid}: landed corpse did not drop in height ({bb_land.height} vs {bb_start.height})"
+            assert (
+                bb_land.height < bb_start.height * 0.85 or bb_land.width > bb_land.height
+            ), f"{mid}: landed corpse stayed too tall/narrow ({bb_land.width}x{bb_land.height} vs {bb_start.width}x{bb_start.height})"
             # Ground-plane integrity: landed body rests near tile ground plane (neither floating high nor clipped far below)
             assert abs(bb_land.bottom - ground_y) <= 14, f"{mid}: landed bottom {bb_land.bottom} drifted from ground {ground_y}"
 

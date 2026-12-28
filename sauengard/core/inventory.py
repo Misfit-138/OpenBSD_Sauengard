@@ -69,7 +69,7 @@ PLACEHOLDER_ITEM_IDS: frozenset[str] = frozenset(
     }
 )
 
-# Tall two-handed & legendary weapons occupy 1x3 cells; one-handed blades/axes occupy 1x2 cells
+# Tall two-handed & legendary weapons occupy 1x3 cells; one-handed blades/axes/maces occupy 1x2 cells
 TALL_WEAPON_IDS: frozenset[str] = frozenset(
     {
         "GreatSword",
@@ -79,6 +79,9 @@ TALL_WEAPON_IDS: frozenset[str] = frozenset(
         "GreatAxe",
         "ElvishGreatAxe",
         "QuantumAxe",
+        "Morningstar",
+        "ElvenFlail",
+        "QuantumFlail",
     }
 )
 

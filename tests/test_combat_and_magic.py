@@ -79,9 +79,9 @@ def test_player_melee_quantum_strength_and_extra_attack() -> None:
     m.armor_class = 15
 
     # First roll 2 -> total = 2 + 3 + 2 + 0 = 7 (miss), Extra Attack roll 15 -> total 20 (hit!), 5d10 all 5s = 25
-    # dmg = ceil((25 + 3 + 0) * 2.0) = 56
+    # Base dmg = ceil((25 + 3 + 0) * 2.0) = 56; Slashing Short Sword vs Flesh Orc (+15%) -> ceil(56 * 1.15) = 65
     dmg, events = player_melee(p, m, ScriptedRoller([2, 15, 5, 5, 5, 5, 5]))
-    assert dmg == 56
+    assert dmg == 65
     assert any("Extra Attack" in getattr(e, "text", "") for e in events)
 
 

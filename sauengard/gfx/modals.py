@@ -2514,8 +2514,20 @@ class ModalRenderer:
                 cx += cw + cell_gap
             cur_y += cell_h + 6
 
-        # Defenses Strip (Immunities / Resistances / Vulnerabilities — revealed only once dueled!)
+        # Defenses & Physical Body Archetype Strip (revealed only once encountered!)
         if show_stats:
+            from sauengard.core.models import BODY_ARCHETYPE_WEAKNESS_HINT
+
+            body_hint = BODY_ARCHETYPE_WEAKNESS_HINT.get(selected.body_archetype, "")
+            body_line = f"Body: {selected.body_archetype_label}" + (f"  •  {body_hint}" if body_hint else "")
+            bsurf = self.fonts.small_bold.render(
+                self._trunc_ascii(self.fonts.small_bold, body_line, rw),
+                True,
+                (218, 194, 144),
+            )
+            surface.blit(bsurf, (rx, cur_y + 1))
+            cur_y += 20
+
             def_parts: list[tuple[str, tuple[int, int, int]]] = []
             if selected.immunities:
                 def_parts.append((f"Immune: {', '.join(selected.immunities)}", TEXT_GOLD))

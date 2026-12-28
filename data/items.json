@@ -22,13 +22,18 @@
     ],
     "Weapons": [
       "ShortAxe",
+      "IronMace",
       "BroadSword",
-      "GreatSword",
-      "ElvishGreatSword",
-      "QuantumSword",
       "BattleAxe",
+      "SpikedFlail",
+      "GreatSword",
       "GreatAxe",
-      "QuantumAxe"
+      "Morningstar",
+      "ElvishGreatSword",
+      "ElvenFlail",
+      "QuantumSword",
+      "QuantumAxe",
+      "QuantumFlail"
     ],
     "Elixirs": [
       "Elixir"
@@ -56,14 +61,19 @@
     "Weapons": [
       "ShortSword",
       "ShortAxe",
+      "IronMace",
       "BroadSword",
-      "GreatSword",
-      "ElvishGreatSword",
-      "QuantumSword",
       "BattleAxe",
+      "SpikedFlail",
+      "GreatSword",
       "GreatAxe",
+      "Morningstar",
+      "ElvishGreatSword",
       "ElvishGreatAxe",
-      "QuantumAxe"
+      "ElvenFlail",
+      "QuantumSword",
+      "QuantumAxe",
+      "QuantumFlail"
     ],
     "Armor": [
       "LeatherArmor",
@@ -236,6 +246,66 @@
       "buy_price": 4800,
       "minimum_level": 12,
       "a_an": "an"
+    },
+    "IronMace": {
+      "id": "IronMace",
+      "base": "Weapon",
+      "name": "Iron Mace",
+      "item_type": "Weapons",
+      "damage_bonus": 1,
+      "to_hit_bonus": 0,
+      "sell_price": 18,
+      "buy_price": 45,
+      "minimum_level": 1,
+      "a_an": "an"
+    },
+    "SpikedFlail": {
+      "id": "SpikedFlail",
+      "base": "Weapon",
+      "name": "Spiked Flail",
+      "item_type": "Weapons",
+      "damage_bonus": 2,
+      "to_hit_bonus": 1,
+      "sell_price": 80,
+      "buy_price": 210,
+      "minimum_level": 3,
+      "a_an": "a"
+    },
+    "Morningstar": {
+      "id": "Morningstar",
+      "base": "Weapon",
+      "name": "Heavy Morning Star",
+      "item_type": "Weapons",
+      "damage_bonus": 4,
+      "to_hit_bonus": 1,
+      "sell_price": 250,
+      "buy_price": 700,
+      "minimum_level": 5,
+      "a_an": "a"
+    },
+    "ElvenFlail": {
+      "id": "ElvenFlail",
+      "base": "Weapon",
+      "name": "Elven War-Flail",
+      "item_type": "Weapons",
+      "damage_bonus": 11,
+      "to_hit_bonus": 4,
+      "sell_price": 1800,
+      "buy_price": 4500,
+      "minimum_level": 11,
+      "a_an": "an"
+    },
+    "QuantumFlail": {
+      "id": "QuantumFlail",
+      "base": "Weapon",
+      "name": "Quantum Flail",
+      "item_type": "Weapons",
+      "damage_bonus": 14,
+      "to_hit_bonus": 5,
+      "sell_price": 3160,
+      "buy_price": 7900,
+      "minimum_level": 12,
+      "a_an": "a"
     },
     "PaddedArmor": {
       "id": "PaddedArmor",

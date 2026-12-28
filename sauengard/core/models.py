@@ -174,6 +174,67 @@ class Item:
             return f"{self.name} ({self.protect:+d} Prot)"
         return self.name
 
+    @property
+    def weapon_damage_type(self) -> str:
+        """Return physical damage family for weapons: 'crushing', 'cleaving', or 'slashing'."""
+        low_id = (self.id or "").lower()
+        low_nm = (self.name or "").lower()
+        if any(k in low_id or k in low_nm for k in ("mace", "flail", "morning", "hammer", "club", "fist", "bare")):
+            return "crushing"
+        if "axe" in low_id or "axe" in low_nm:
+            return "cleaving"
+        return "slashing"
+
+    @property
+    def weapon_type_label(self) -> str:
+        """Return human-readable damage type name ('Crushing', 'Cleaving', or 'Slashing')."""
+        return {
+            "crushing": "Crushing",
+            "cleaving": "Cleaving",
+            "slashing": "Slashing",
+        }[self.weapon_damage_type]
+
+    @property
+    def is_flail(self) -> bool:
+        """Return True for chain-linked flails (drives distinct chain-whirl SFX/VFX)."""
+        low_id = (self.id or "").lower()
+        low_nm = (self.name or "").lower()
+        return "flail" in low_id or "flail" in low_nm
+
+    @property
+    def ignores_physical_resistance(self) -> bool:
+        """Return True for the mythic Wyrd Sword (never suffers physical glancing penalties)."""
+        low_id = (self.id or "").lower()
+        low_nm = (self.name or "").lower()
+        return low_id == "weirdsword" or "wyrd sword" in low_nm
+
+    @property
+    def is_magic_or_enchanted(self) -> bool:
+        """Return True for enchanted (+1/+2/+3), tempered, Elven, Quantum, or Wyrd weapons (+15% vs Spectral)."""
+        low_id = (self.id or "").lower()
+        low_nm = (self.name or "").lower()
+        return bool(
+            self.tempered
+            or self.ignores_physical_resistance
+            or any(k in low_id or k in low_nm for k in ("quantum", "elvish", "elven", "+1", "+2", "+3", "+4", "+5", "masterwork"))
+        )
+
+    @property
+    def weapon_matchup_summary(self) -> str:
+        """Concise player-facing tooltip line summarizing this weapon's physical matchup profile."""
+        if self.ignores_physical_resistance:
+            return "Wyrd-forged: ignores Bone/Plate glancing (+15% vs Flesh & Spectral)"
+        wtype = self.weapon_damage_type
+        if wtype == "crushing":
+            base = "+30% vs Bone/Stone • +20% vs Plate/Chitin"
+        elif wtype == "cleaving":
+            base = "+20% vs Scaled • +10% vs Plate & Flesh"
+        else:
+            base = "+15% vs Flesh • -25% vs Bone • -15% vs Plate"
+        if self.is_magic_or_enchanted:
+            return f"{base} • +15% Spectral"
+        return base
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize this equipment item to a plain JSON-safe dictionary for save files."""
         return {
@@ -407,6 +468,67 @@ def create_default_allies(data: GameData) -> dict[str, Ally]:
 # Monsters (Freshly instantiated from data/monsters.json — zero shared mutation!)
 # ---------------------------------------------------------------------------
 
+BODY_ARCHETYPE_LABELS: dict[str, str] = {
+    "bone": "Bone & Stone",
+    "armored": "Chitin & Plate",
+    "scaled": "Scaled",
+    "spectral": "Spectral",
+    "flesh": "Flesh",
+}
+
+BODY_ARCHETYPE_WEAKNESS_HINT: dict[str, str] = {
+    "bone": "Weak: Crushing (+30%) • Resist: Slashing",
+    "armored": "Weak: Crushing (+20%) / Cleaving",
+    "scaled": "Weak: Cleaving (+20%)",
+    "spectral": "Weak: Enchanted / Wyrd (+15%)",
+    "flesh": "Weak: Slashing (+15%) / Cleaving",
+}
+
+
+def classify_monster_body(monster_id: str, name: str, armor_name: str, undead: bool = False) -> str:
+    """Deterministically classify a monster's physical body/armor archetype for weapon-type matchups.
+
+    Returns one of: 'bone', 'armored', 'scaled', 'spectral', 'flesh'.
+    """
+    nl = (name or "").lower()
+    al = (armor_name or "").lower()
+    il = (monster_id or "").lower()
+
+    # 1. Spectral / Ethereal (ghostly/incorporeal forms)
+    if any(k in nl or k in il for k in ("shadow", "specter", "wraith", "crimson ghost", "crimsonghost", "void stalker", "voidstalker")):
+        return "spectral"
+    # 2. Chitin & Heavy Plate (checked before 'bone' because 'exoskeleton' contains 'skelet')
+    if any(
+        k in al or k in nl
+        for k in (
+            "exoskelet",
+            "chitin",
+            "plate",
+            "splint mail",
+            "heavy armor",
+            "quantum armor",
+            "breastplate",
+            "morbid knight",
+            "morbid defender",
+            "autokrator",
+            "tenebris",
+        )
+    ) and "bone" not in al:
+        return "armored"
+    # 3. Bone & Stone (skeletons, bone behemoths, stone gargoyles, basalt colossi, obsidian liches)
+    if any(k in nl or k in al for k in ("skeleton", "skeletal", "bone", "gargoyle", "colossus", "basalt", "obsidian lich", "stone")):
+        return "bone"
+    # 4. Scaled & Dragonhide (dragons, wyverns, wyrms, leviathans, kobolds, reptoranicus, gojira)
+    if (
+        "troll" not in nl
+        and "scale mail" not in al
+        and any(k in nl or k in al for k in ("dragon", "wyvern", "wyrm", "scale", "scaly", "leviathan", "reptoranicus", "gojira"))
+    ):
+        return "scaled"
+    # 5. Flesh & Soft Undead (goblins, orcs, ogres, zombies, ghouls, mummies, trolls, cultists, bosses)
+    return "flesh"
+
+
 @dataclass
 class MonsterInstance:
     """A live combatant monster spawned from data/monsters.json."""
@@ -516,6 +638,16 @@ class MonsterInstance:
     @property
     def is_dead(self) -> bool:
         return self.hit_points <= 0
+
+    @property
+    def body_archetype(self) -> str:
+        """Classify this foe's physical body/armor archetype ('bone', 'armored', 'scaled', 'spectral', 'flesh')."""
+        return classify_monster_body(self.id, self.name, self.armor_name, self.undead)
+
+    @property
+    def body_archetype_label(self) -> str:
+        """Human-readable body/armor archetype tag shown on the Enemy Combat Card and Codex of Wyrdness."""
+        return BODY_ARCHETYPE_LABELS[self.body_archetype]
 
     def reduce_health(self, damage: int) -> int:
         self.hit_points -= damage
@@ -634,8 +766,9 @@ class PlayerState:
     quantum_units: int = 2
     extra_attack: bool = False
 
-    # Equipped gear
+    # Equipped gear (plus Diablo-II style secondary quick-swap weapon slot [W])
     wielded_weapon: Item = field(default_factory=lambda: Item("ShortSword", "Short Sword", "Weapons"))
+    swap_weapon: Item | None = None
     armor: Item = field(default_factory=lambda: Item("PaddedArmor", "Padded Armor", "Armor", ac=10))
     shield: Item = field(default_factory=lambda: Item("NoShield", "No Shield", "Shields"))
     boots: Item = field(default_factory=lambda: Item("LeatherBoots", "Leather Boots", "Boots"))
@@ -1220,6 +1353,7 @@ class PlayerState:
             "quantum_units": self.quantum_units,
             "extra_attack": self.extra_attack,
             "wielded_weapon": self.wielded_weapon.to_dict(),
+            "swap_weapon": self.swap_weapon.to_dict() if self.swap_weapon is not None else None,
             "armor": self.armor.to_dict(),
             "shield": self.shield.to_dict(),
             "boots": self.boots.to_dict(),
@@ -1377,6 +1511,8 @@ class PlayerState:
             "cloak", "ring_of_reg", "ring_of_prot",
         ):
             d[slot] = Item.from_dict(d[slot])
+        raw_swap = d.get("swap_weapon")
+        d["swap_weapon"] = Item.from_dict(raw_swap) if isinstance(raw_swap, dict) else None
         d["pack"] = {
             cat: [Item.from_dict(it) for it in d.get("pack", {}).get(cat, [])]
             for cat in PACK_CATEGORIES

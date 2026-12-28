@@ -239,7 +239,10 @@ class InventoryOverlay:
             sync_legacy_views(p)
         elif held.origin_kind == "equip" and held.origin_slot:
             from sauengard.core.inventory import set_equipped_for_slot, sync_legacy_views
-            set_equipped_for_slot(p, held.origin_slot, it)
+            if held.origin_slot == "swap_weapon":
+                p.swap_weapon = it
+            else:
+                set_equipped_for_slot(p, held.origin_slot, it)
             sync_legacy_views(p)
         elif held.origin_kind == "satchel" and held.origin_tile is not None and engine.floor is not None:
             bucket = engine._floor_satchels.setdefault(engine.floor.floor_key, {})
@@ -356,14 +359,27 @@ class InventoryOverlay:
         self.equip_slot_rects["armor"] = pygame.Rect(cx - arm_w // 2, top_y, arm_w, arm_h)
         self.equip_slot_rects["boots"] = pygame.Rect(cx - boot_w // 2, top_y + arm_h + 10, boot_w, boot_h)
 
-        # Left flank: Weapon + Regen Ring
+        # Left flank: Swap Weapon (Diablo-II Quick-Swap) + Primary Weapon + Regen Ring
         left_x = self.equip_slot_rects["armor"].x - wep_w - 26
         self.equip_slot_rects["weapon"] = pygame.Rect(left_x, top_y, wep_w, wep_h)
+        swap_w = 58
+        swap_x = left_x - swap_w - 12
+        self.equip_slot_rects["swap_weapon"] = pygame.Rect(swap_x, top_y, swap_w, wep_h)
         self.equip_slot_rects["ring_of_reg"] = pygame.Rect(
             left_x + (wep_w - ring_sz) // 2,
             top_y + wep_h + 10,
             ring_sz,
             ring_sz,
+        )
+        self.buttons.append(
+            UIButton(
+                pygame.Rect(swap_x, top_y + wep_h + 16, swap_w, 34),
+                "inv_swap_weapon",
+                "Swap",
+                enabled=engine.can_quick_swap_weapon(),
+                hotkey="",
+                accent=(198, 172, 118),
+            )
         )
 
         # Right flank: Shield + Cloak + Prot Ring
@@ -551,9 +567,14 @@ class InventoryOverlay:
         if p is None or self.held is not None:
             return (None, "", "")
 
-        # 1. Paper-Doll slots
+        # 1. Paper-Doll slots (including Diablo-II Swap Weapon slot)
         for skey, rect in self.equip_slot_rects.items():
             if rect.collidepoint(mouse_pos):
+                if skey == "swap_weapon":
+                    sw = p.swap_weapon
+                    if sw is not None and not is_placeholder_item(sw):
+                        return (sw, "swap", "Quick-Swap [X]  •  Drag or R-Click to stow in pack")
+                    return (None, "", "")
                 it = get_equipped_for_slot(p, skey)
                 if not is_placeholder_item(it):
                     row_ph = next((r[4] for r in EQUIP_SLOTS if r[0] == skey), None)
@@ -960,6 +981,8 @@ class InventoryOverlay:
         if ev.key == pygame.K_i and self.mode == "gear":
             self.close(engine)
             return (True, ["close_inventory"])
+        if ev.key == pygame.K_x and self.mode == "gear":
+            return self._handle_button("inv_swap_weapon", engine)
         ui_act = translate_key_event(ev, allow_wasd=False, space_is_quick=True)
         if ui_act is not None:
             return self.handle_ui_action(ui_act, engine)
@@ -1032,9 +1055,23 @@ class InventoryOverlay:
                     return (True, ["sfx:scroll_read"])
             return (True, [])
 
-        # 3c. From Paper-Doll (removable slots only: weapon, shield, cloak, rings)
+        # 3c. From Paper-Doll (removable slots: weapon, swap_weapon, shield, cloak, rings)
         for skey, rect in self.equip_slot_rects.items():
             if rect.collidepoint(pos):
+                if skey == "swap_weapon":
+                    sw = p.swap_weapon
+                    if sw is not None and not is_placeholder_item(sw):
+                        from sauengard.core.inventory import sync_legacy_views
+                        p.swap_weapon = None
+                        sync_legacy_views(p)
+                        self.held = HeldItem(
+                            item=sw,
+                            origin_kind="equip",
+                            origin_slot="swap_weapon",
+                            press_pos=pos,
+                        )
+                        return (True, ["sfx:equip_gear"])
+                    return (True, [])
                 row = next((r for r in EQUIP_SLOTS if r[0] == skey), None)
                 cur = get_equipped_for_slot(p, skey)
                 if row is not None and not is_placeholder_item(cur):
@@ -1093,7 +1130,10 @@ class InventoryOverlay:
         # 1. Right-click Paper-Doll slot -> unequip into pack
         for skey, rect in self.equip_slot_rects.items():
             if rect.collidepoint(pos):
-                ok, msg = engine.inventory_unequip_slot(skey)
+                if skey == "swap_weapon":
+                    ok, msg = engine.inventory_unequip_swap_weapon()
+                else:
+                    ok, msg = engine.inventory_unequip_slot(skey)
                 self.set_status(msg, EMERALD_OK if ok else TEXT_GOLD)
                 return (True, ["sfx:equip_gear"] if ok else [])
 
@@ -1238,9 +1278,29 @@ class InventoryOverlay:
             self.set_status("Blocked — overlaps multiple items in Iron Coffer.", BLOOD_BRIGHT)
             return (True, [])
 
-        # 3. Drop onto Wargear Equipment Slot
+        # 3. Drop onto Wargear Equipment Slot (including Diablo-II Swap Weapon slot)
         for skey, rect in self.equip_slot_rects.items():
             if rect.collidepoint(pos):
+                if skey == "swap_weapon":
+                    if held.item.item_type != "Weapons":
+                        self.set_status("Only weapons can be placed in the Swap slot.", BLOOD_BRIGHT)
+                        return (True, [])
+                    ok, displaced, msg = engine.inventory_equip_swap_weapon(held.item)
+                    if ok:
+                        if displaced is not None:
+                            self.held = HeldItem(
+                                item=displaced,
+                                origin_kind="equip",
+                                origin_slot="swap_weapon",
+                                press_pos=pos,
+                                dragged=False,
+                            )
+                        else:
+                            self.held = None
+                        self.set_status(msg, EMERALD_OK)
+                        return (True, ["sfx:weapon_swap"])
+                    self.set_status(msg, BLOOD_BRIGHT)
+                    return (True, [])
                 expected = slot_key_for_item(held.item)
                 if expected != skey:
                     self.set_status(f"{held.item.name} does not fit that slot.", BLOOD_BRIGHT)
@@ -1300,6 +1360,16 @@ class InventoryOverlay:
         if action_id == "inv_close":
             self.close(engine)
             return (True, ["close_inventory"])
+        if action_id == "inv_swap_weapon":
+            if self.held is not None:
+                self._restore_held_item(engine)
+            if not engine.can_quick_swap_weapon():
+                self.set_status("Place a secondary weapon in the Swap slot or Pack first.", TEXT_MUTED)
+                return (True, [])
+            res = engine.quick_swap_weapon()
+            note = next((e.text for e in res.events if hasattr(e, "text")), "Swapped weapons.")
+            self.set_status(note, TEXT_GOLD, 2.4)
+            return (True, ["sfx:weapon_swap"])
         if action_id == "inv_sort_pack":
             if self.held is not None:
                 self._restore_held_item(engine)
@@ -1498,33 +1568,39 @@ class InventoryOverlay:
                 name_s = self.fonts.small_bold.render(f"{p.name} (Lv {p.level})", True, TEXT_GOLD)
                 surface.blit(name_s, (self.panel_rect.x + 18 + (hero_box_w - name_s.get_width()) // 2, chamber.bottom - 22))
 
-        for skey, _attr, _itype, label, _ph in EQUIP_SLOTS:
+        render_slots: list[tuple[str, str, Item | None]] = [
+            (skey, label, get_equipped_for_slot(p, skey)) for skey, _attr, _itype, label, _ph in EQUIP_SLOTS
+        ]
+        if "swap_weapon" in self.equip_slot_rects:
+            render_slots.append(("swap_weapon", "Swap", p.swap_weapon))
+
+        for skey, label, item in render_slots:
             rect = self.equip_slot_rects.get(skey)
             if rect is None:
                 continue
-            item = get_equipped_for_slot(p, skey)
-            empty = is_placeholder_item(item)
+            empty = (item is None) or is_placeholder_item(item)
             hovered = rect.collidepoint(mouse_pos)
 
             # Determine border color (drag-target highlight overrides normal rarity border!)
             border_col = (74, 65, 56)
-            fill_col = (22, 19, 25)
+            fill_col = (19, 17, 23) if skey == "swap_weapon" else (22, 19, 25)
             if self.held is not None:
                 expected = slot_key_for_item(self.held.item)
-                if expected == skey:
+                is_valid = (expected == skey) or (skey == "swap_weapon" and self.held.item.item_type == "Weapons")
+                if is_valid:
                     border_col = EMERALD_OK if hovered else BORDER_GOLD
                     fill_col = (26, 44, 34) if hovered else (32, 28, 22)
                 elif hovered:
                     border_col = BLOOD_BRIGHT
                     fill_col = (44, 20, 22)
-            elif not empty:
+            elif not empty and item is not None:
                 tier = item_rarity_tier(item)
                 border_col = RARITY_COLORS[tier][0]
                 if hovered:
                     border_col = TEXT_GOLD
 
             pygame.draw.rect(surface, fill_col, rect, border_radius=4)
-            if not empty:
+            if not empty and item is not None:
                 tier = item_rarity_tier(item)
                 tint = pygame.Surface((rect.width - 2, rect.height - 2), pygame.SRCALPHA)
                 tint.fill(RARITY_FILLS[tier])
@@ -1532,8 +1608,8 @@ class InventoryOverlay:
 
             pygame.draw.rect(surface, border_col, rect, 2 if hovered or not empty else 1, border_radius=4)
 
-            short_slot_lbl = {"ring_of_reg": "Regen", "ring_of_prot": "Prot"}.get(skey, label)
-            if empty:
+            short_slot_lbl = {"ring_of_reg": "Regen", "ring_of_prot": "Prot", "swap_weapon": "Swap"}.get(skey, label)
+            if empty or item is None:
                 lbl_s = self.fonts.micro.render(short_slot_lbl.upper(), True, (96, 88, 80))
                 surface.blit(lbl_s, (rect.centerx - lbl_s.get_width() // 2, rect.centery - lbl_s.get_height() // 2))
             else:
@@ -1810,6 +1886,13 @@ class InventoryOverlay:
         # Core stats
         if item.item_type == "Weapons":
             lines.append((f"Damage Bonus: +{item.damage_bonus}   |   To-Hit: +{item.to_hit_bonus}", TEXT_BONE, self.fonts.small))
+            w_col = (
+                (234, 184, 112)
+                if item.weapon_damage_type == "crushing"
+                else ((236, 152, 92) if item.weapon_damage_type == "cleaving" else (196, 206, 224))
+            )
+            lines.append((f"Damage Type: {item.weapon_type_label}", w_col, self.fonts.small_bold))
+            lines.append((item.weapon_matchup_summary, TEXT_SOFT, self.fonts.micro))
         elif item.item_type == "Armor":
             lines.append((f"Armor Class: +{item.ac + item.armor_bonus}  (Base {item.ac}, Bonus +{item.armor_bonus})", TEXT_BONE, self.fonts.small))
         elif item.item_type in ("Shields", "Boots"):
@@ -1859,7 +1942,7 @@ class InventoryOverlay:
 
         # Measure and clamp tooltip cleanly within screen bounds
         max_w = max(font.size(txt)[0] for txt, _, font in lines)
-        box_w = min(350, max(210, max_w + 26))
+        box_w = min(450, max(210, max_w + 26))
         box_h = 18 + sum(font.get_height() + 4 for _, _, font in lines)
         sw, sh = surface.get_size()
         tx = mouse_pos[0] + 18

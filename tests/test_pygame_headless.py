@@ -648,7 +648,8 @@ def test_death_collapse_strips_baked_ground_shadow(monkeypatch) -> None:
         assets = AssetManager(load_game_data())
         for mkey in ("goblin", "orc_warrior", "troll"):
             raw = assets.get_monster_sprite(mkey)
-            clean = strip_baked_ground_shadow(raw)
+            # Wave A stripped baked floor shadows off early sprites on disk; stamp a synthetic
+            # baked shadow oval onto a copy when raw_sh is already clean so we still verify stripping!
             w, h = raw.get_size()
 
             def _count_shadow_and_body(s: pygame.Surface) -> tuple[int, int]:
@@ -663,8 +664,17 @@ def test_death_collapse_strips_baked_ground_shadow(monkeypatch) -> None:
                 return sh, body
 
             raw_sh, raw_body = _count_shadow_and_body(raw)
+            probe = raw.copy()
+            if raw_sh <= 40:
+                sh_layer = pygame.Surface((w, h), pygame.SRCALPHA)
+                pygame.draw.ellipse(sh_layer, (4, 4, 6, 120), (int(w * 0.2), int(h * 0.84), int(w * 0.6), int(h * 0.12)))
+                sh_layer.blit(raw, (0, 0))
+                probe = sh_layer
+                raw_sh, raw_body = _count_shadow_and_body(probe)
+
+            clean = strip_baked_ground_shadow(probe)
             clean_sh, clean_body = _count_shadow_and_body(clean)
-            assert raw_sh > 40, f"Expected {mkey} sprite to have baked floor shadow"
+            assert raw_sh > 40, f"Expected {mkey} probe sprite to have baked floor shadow"
             assert clean_sh == 0, f"Expected all baked floor shadow pixels stripped for {mkey}, left {clean_sh}"
             assert clean_body == raw_body, f"Solid body/boot pixels must remain untouched for {mkey}"
 

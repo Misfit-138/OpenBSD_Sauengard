@@ -1732,12 +1732,14 @@ class DungeonRenderer:
                     m_rx, m_ry, _ = combat_anim.monster_impact_offset()
                 from sauengard.gfx.monster_motion import (
                     death_profile_for_monster,
+                    is_biped_monster,
                     render_monster_death_collapse,
                 )
 
                 base_tok = self.assets.get_monster_sprite(dm, flip_x=mon_flip)
                 d_prof = death_profile_for_monster(dm)
                 dm_key = f"{getattr(dm, 'id', '')} {getattr(dm, 'name', '')}".lower()
+                d_seed = int(dying_monster.get("death_seed", 0)) if dying_monster else 0
                 render_monster_death_collapse(
                     surface,
                     base_tok,
@@ -1750,6 +1752,8 @@ class DungeonRenderer:
                     anim_dx=m_rx,
                     anim_dy=m_ry,
                     is_crimson_ghost=("crimson" in dm_key and "ghost" in dm_key),
+                    is_biped=is_biped_monster(dm),
+                    death_seed=d_seed,
                 )
 
         # 5b. Active Player Weapon Slash Arcs, Shield Block Sparks, and All 29 Quantum Spell VFX

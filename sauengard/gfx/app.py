@@ -407,12 +407,18 @@ class SauengardApp:
         ):
             off_dur = self.combat_anim.total_offensive_duration()
             kill_dur = max(0.66, min(1.05, off_dur + 0.30))
+            kill_seq = getattr(self, "_death_anim_seq", 0) + 1
+            self._death_anim_seq = kill_seq
+            death_seed = ((kill_seq * 73856093) ^ (m_tile[0] * 19349663) ^ (m_tile[1] * 83492791) ^ len(pre_monster.id)) & 0x7FFFFFFF
+            if death_seed == 0:
+                death_seed = kill_seq
             self._dying_monster_ghost = {
                 "monster": pre_monster,
                 "tile": m_tile,
                 "flip_x": (p_tile[0] < m_tile[0]),
                 "age": 0.0,
                 "duration": kill_dur,
+                "death_seed": death_seed,
             }
             self._defer_prompt_timer = kill_dur
         elif self.engine.mode != GameMode.PROMPT or (

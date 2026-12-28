@@ -2781,28 +2781,18 @@ class SauengardApp:
                 return True
             return True
 
-        # 6. Spatial Inventory / Merchant overlays (Wave 2 adds full grid cursor; B/Esc already exits cleanly)
+        # 6. Wave 2 Spatial Inventory / Stash / Satchel & Town Merchant overlays (full keyboard & Steam Deck cursor!)
         if self.inventory_ui.is_open and not self.modals.grimoire_open:
-            if action in (UIAction.BACK, UIAction.INVENTORY):
-                if self.inventory_ui.held is not None:
-                    self.inventory_ui._restore_held_item(self.engine)
-                    self.audio.play_sfx("scroll_read")
-                else:
-                    self.inventory_ui.close(self.engine)
-                    self._apply_inventory_actions(["close_inventory"])
-                return True
-            return False
+            consumed, acts = self.inventory_ui.handle_ui_action(action, self.engine)
+            if acts:
+                self._apply_inventory_actions(acts)
+            return consumed
 
         if self.merchant_ui.is_open and not self.modals.grimoire_open:
-            if action == UIAction.BACK:
-                if self.merchant_ui.held is not None:
-                    self.merchant_ui._restore_held(self.engine)
-                    self.audio.play_sfx("scroll_read")
-                else:
-                    self.merchant_ui.close(self.engine)
-                    self._apply_merchant_actions(["merch_leave"])
-                return True
-            return False
+            consumed, acts = self.merchant_ui.handle_ui_action(action, self.engine)
+            if acts:
+                self._apply_merchant_actions(acts)
+            return consumed
 
         # 7. Victory / Game Over End Screen
         if self.engine.mode in (GameMode.GAME_OVER, GameMode.VICTORY):

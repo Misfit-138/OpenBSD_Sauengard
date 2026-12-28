@@ -148,6 +148,8 @@ def test_system_menu_sliders_bestiary_filters_and_quest_journal_safe_focus() -> 
     assert p is not None
 
     # 1. System Menu: Esc opens focused on Resume Expedition; Up moves to SFX & Music sliders
+    app.audio.set_music_volume(0.50, persist=False)
+    app.audio.set_sfx_volume(0.50, persist=False)
     app.handle_event(_key(pygame.K_ESCAPE))
     app.render_frame()
     assert app.modals.system_menu_open
@@ -313,3 +315,177 @@ def test_gamepad_menu_repeater_initial_delay_and_repeat_rate() -> None:
     # Release -> resets cleanly
     joy.ay = 0.0
     assert rep.poll({0: joy}, 0.05) is None
+
+
+def test_wave2_inventory_gear_spatial_cursor_pickup_place_swap_and_space_equip() -> None:
+    """Wave 2 Gear overlay supports Arrows/Tab/Enter pickup-place-swap and Space/Gamepad X quick-equip/unequip."""
+    app = _make_town_app(seed=919)
+    p = app.engine.player
+    assert p is not None
+    p.gold = 3000
+    p.level = 6
+    wpn_id = next(it.id for it in app.engine.merchant_blacksmith_stock("Weapons") if p.wielded_weapon is None or it.id != p.wielded_weapon.id)
+    arm_id = next(it.id for it in app.engine.merchant_blacksmith_stock("Armor") if p.armor is None or it.id != p.armor.id)
+    ok_buy1, _, _ = app.engine.merchant_buy_gear(wpn_id, target_xy=(0, 0))
+    ok_buy2, _, _ = app.engine.merchant_buy_gear(arm_id, target_xy=(2, 0))
+    assert ok_buy1 and ok_buy2
+
+    # Open Gear via keyboard 'I'
+    app.handle_event(_key(pygame.K_i))
+    app.render_frame()
+    inv = app.inventory_ui
+    assert inv.is_open and inv.mode == "gear"
+
+    # Pick up weapon at (0,0) with Enter, move right 4 cells to (4,0), place with Enter!
+    app.handle_event(_key(pygame.K_RETURN))
+    assert inv.kb_focus_active and inv.held is not None and inv.held.item.id == wpn_id
+    for _ in range(4):
+        app.handle_event(_key(pygame.K_RIGHT))
+    app.handle_event(_key(pygame.K_RETURN))
+    assert inv.held is None
+    placed = p.pack_grid.item_at(4, 0)
+    assert placed is not None and placed.item.id == wpn_id
+
+    # Quick-equip weapon directly from (4,0) using Space (Option A Quick-Action)!
+    app.handle_event(_key(pygame.K_SPACE))
+    assert p.wielded_weapon is not None and p.wielded_weapon.id == wpn_id
+
+    # Tab (RB) to Paper-Doll (starts on center Armor), step Left onto Weapon slot, press Gamepad X (2) -> unequips weapon!
+    app.handle_event(_pad_btn(5))  # RB -> paperdoll (center Armor)
+    assert inv.focus_zone == "paperdoll"
+    app.handle_event(_key(pygame.K_LEFT))  # 2D Paper-Doll step: Armor -> Weapon!
+    app.handle_event(_pad_btn(2))  # X -> quick unequip weapon
+    assert p.wielded_weapon is not None and p.wielded_weapon.id == "BareFists"
+    assert any(e.item.id == wpn_id for e in p.pack_grid.entries)
+
+    # Gamepad B closes Gear overlay cleanly
+    app.handle_event(_pad_btn(1))
+    assert not inv.is_open
+
+
+def test_wave2_stash_and_satchel_keyboard_gamepad_transfer() -> None:
+    """Wave 2 Iron Stash & Dungeon Satchel support Tab/Arrows/Enter spatial moves and Space/X instant transfers."""
+    app = _make_town_app(seed=929)
+    p = app.engine.player
+    assert p is not None
+    p.gold = 2000
+    p.level = 6
+    wpn_id = next(it.id for it in app.engine.merchant_blacksmith_stock("Weapons") if p.wielded_weapon is None or it.id != p.wielded_weapon.id)
+    ok_buy, _, _ = app.engine.merchant_buy_gear(wpn_id, target_xy=(0, 0))
+    assert ok_buy
+
+    # 1. Open Fieldenberg Iron Stash, Tab to Pack, press Space -> transfers weapon into 10x8 Stash!
+    app._consume_result(app.engine.town_action("stash"))
+    app.render_frame()
+    inv = app.inventory_ui
+    assert inv.is_open and inv.mode == "stash"
+    assert inv.focus_zone == "stash"
+
+    app.handle_event(_key(pygame.K_TAB))  # -> pack
+    assert inv.focus_zone == "pack"
+    app.handle_event(_key(pygame.K_SPACE))  # quick-transfer to stash
+    assert any(e.item.id == wpn_id for e in p.stash_grid.entries)
+    assert not any(e.item.id == wpn_id for e in p.pack_grid.entries)
+
+    # Shift+Tab back to Stash, press Gamepad X -> transfers weapon back into Pack!
+    app.handle_event(_key(pygame.K_TAB, shift=True))
+    assert inv.focus_zone == "stash"
+    app.handle_event(_pad_btn(2))
+    assert any(e.item.id == wpn_id for e in p.pack_grid.entries)
+    app.handle_event(_key(pygame.K_ESCAPE))
+    assert not inv.is_open
+
+    # 2. Dungeon Satchel: drop weapon to floor, open via Enter, press Space to take it back (auto-closes!)
+    app._consume_result(app.engine.enter_dungeon())
+    app._stairs_transition = None
+    for _ in range(4):
+        app.render_frame()
+        if app.engine.mode == GameMode.CUTSCENE:
+            app.handle_event(_pad_btn(0))
+    app.render_frame()
+
+    entry = next(e for e in p.pack_grid.entries if e.item.id == wpn_id)
+    app.engine.inventory_remove_entry("pack", entry)
+    ok_d, _, _ = app.engine.inventory_drop_item_to_floor(entry.item, open_tray=False)
+    assert ok_d
+
+    app.handle_event(_key(pygame.K_RETURN))  # Enter opens adjacent floor satchel
+    app.render_frame()
+    assert inv.is_open and inv.mode == "satchel" and inv.focus_zone == "satchel"
+    app.handle_event(_key(pygame.K_SPACE))  # Space quick-takes spoil & closes empty satchel
+    assert not inv.is_open
+    assert any(e.item.id == wpn_id for e in p.pack_grid.entries)
+
+
+def test_wave2_merchants_keyboard_gamepad_buy_place_sell_and_tabs() -> None:
+    """Wave 2 Town Merchants (Lucino, Jahns, Oswin) are 100% operable via Keyboard & Steam Deck Gamepad."""
+    from sauengard.core.inventory import total_consumable_count
+
+    app = _make_town_app(seed=939)
+    p = app.engine.player
+    assert p is not None
+    p.gold = 5000
+    p.level = 6
+    p.town_expansion_stage = 2  # Unlocks Oswin's Curio Cart in Fieldenberg
+
+    # 1. Lucino's Blacksmith: Up -> Tabs -> Right to Armor -> Down to Wares -> Enter picks up & jumps to Pack -> place at (3,0) -> Space instant-sells!
+    app._consume_result(app.engine.open_blacksmith())
+    app.render_frame()
+    m_ui = app.merchant_ui
+    assert m_ui.is_open and m_ui.merchant == "blacksmith"
+
+    app.handle_event(_key(pygame.K_UP))  # wares top row -> tabs
+    assert m_ui.focus_zone == "tabs"
+    app.handle_event(_key(pygame.K_RIGHT))  # Weapons -> Armor
+    assert m_ui.bs_tab == "Armor"
+    app.render_frame()
+
+    app.handle_event(_key(pygame.K_DOWN))  # tabs -> wares
+    assert m_ui.focus_zone == "wares"
+    gold_before = p.gold
+    app.handle_event(_key(pygame.K_RETURN))  # Lift first armor onto cursor -> auto-jumps into Pack!
+    assert m_ui.held is not None and m_ui.focus_zone == "pack"
+    for _ in range(3):
+        app.handle_event(_key(pygame.K_RIGHT))
+    app.handle_event(_key(pygame.K_RETURN))  # Place & buy at exact (3, 0)!
+    assert m_ui.held is None
+    assert p.gold < gold_before
+    bought = p.pack_grid.item_at(3, 0)
+    assert bought is not None
+
+    # Space (Quick-Action) on the bought armor in Pack instant-sells it to Lucino!
+    gold_mid = p.gold
+    app.handle_event(_key(pygame.K_SPACE))
+    assert p.gold > gold_mid
+    assert p.pack_grid.item_at(3, 0) is None
+
+    # Leave Lucino via Gamepad B
+    app.handle_event(_pad_btn(1))
+    assert not m_ui.is_open
+
+    # 2. Jahns' Quantum Chemist: Gamepad X instant-buys Healing Potion; Tab -> Pack -> Tab -> Belt -> Gamepad X sells 1 back!
+    app._consume_result(app.engine.town_action("chemist"))
+    app.render_frame()
+    assert m_ui.is_open and m_ui.merchant == "chemist"
+    heals_0 = total_consumable_count(p, "potions_of_healing")
+    app.handle_event(_pad_btn(2))  # Gamepad X instant-buy focused ware (Healing Potion)
+    assert total_consumable_count(p, "potions_of_healing") == heals_0 + 1
+
+    app.handle_event(_pad_btn(5))  # RB -> pack
+    app.handle_event(_pad_btn(5))  # RB -> belt
+    assert m_ui.focus_zone == "belt"
+    app.handle_event(_pad_btn(2))  # Gamepad X sells 1 Healing Potion from Belt/Pack!
+    assert total_consumable_count(p, "potions_of_healing") == heals_0
+    app.handle_event(_pad_btn(1))  # B leaves Chemist
+    assert not m_ui.is_open
+
+    # 3. Oswin's Curio Cart: Enter on Thieves' Lockpick buys Lockpick immediately; Esc leaves!
+    app._consume_result(app.engine.town_action("curio_cart"))
+    app.render_frame()
+    assert m_ui.is_open and m_ui.merchant == "curio_cart"
+    lp_before = p.lockpicks
+    app.handle_event(_key(pygame.K_RETURN))
+    assert p.lockpicks == lp_before + 1
+    app.handle_event(_key(pygame.K_ESCAPE))
+    assert not m_ui.is_open
+

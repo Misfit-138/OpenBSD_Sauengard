@@ -116,6 +116,17 @@ class MerchantOverlay:
         # Clickable ware slots: (kind, key, item_or_none, price, enabled, rect, meta_dict)
         self.ware_slots: list[tuple[str, str, Item | None, int, bool, pygame.Rect, dict[str, Any]]] = []
 
+        # Wave 2 unified keyboard & Steam Deck / gamepad spatial focus cursor state
+        self.kb_focus_active: bool = False
+        self.focus_zone: str = "wares"
+        self.tab_idx: int = 0
+        self.ware_idx: int = 0
+        self.pack_cx: int = 0
+        self.pack_cy: int = 0
+        self.belt_idx: int = 0
+        self.btn_idx: int = 0
+        self._last_mouse_pos: tuple[int, int] | None = None
+
     @property
     def is_open(self) -> bool:
         return self.merchant is not None
@@ -126,6 +137,13 @@ class MerchantOverlay:
             self.bs_tab = "Weapons"
             self.status_banner = ""
             self.status_timer = 0.0
+            self.focus_zone = "wares"
+            self.tab_idx = 0
+            self.ware_idx = 0
+            self.pack_cx = 0
+            self.pack_cy = 0
+            self.belt_idx = 0
+            self.btn_idx = 0
         self.merchant = merchant
         if quip:
             self.quip = quip
@@ -138,6 +156,7 @@ class MerchantOverlay:
         self.quip = ""
         self.status_banner = ""
         self.status_timer = 0.0
+        self.kb_focus_active = False
 
     def update(self, dt: float) -> None:
         if self.status_timer > 0.0:
@@ -565,19 +584,277 @@ class MerchantOverlay:
     # Input Handling (Dual Drag-and-Drop + Right-Click Instant Buy / Sell)
     # -----------------------------------------------------------------------
 
-    def handle_key(self, ev: pygame.event.Event, engine: GameEngine) -> tuple[bool, list[str]]:
-        if not self.is_open:
+    def _focus_zones(self) -> list[str]:
+        """Return ordered focus panes for the currently open merchant counter."""
+        if self.merchant == "blacksmith":
+            return ["tabs", "wares", "pack", "belt", "buttons"]
+        return ["wares", "pack", "belt", "buttons"]
+
+    def _clamp_pack_cursor(self, engine: GameEngine) -> tuple[int, int]:
+        p = engine.player
+        if p is None:
+            return (0, 0)
+        iw, ih = item_grid_size(self.held.item) if self.held is not None else (1, 1)
+        self.pack_cx = max(0, min(max(0, p.pack_grid.cols - iw), self.pack_cx))
+        self.pack_cy = max(0, min(max(0, p.pack_grid.rows - ih), self.pack_cy))
+        return (self.pack_cx, self.pack_cy)
+
+    def _step_pack_cursor(self, dx: int, dy: int, engine: GameEngine) -> None:
+        """Move cursor inside the 10x4 Pack Grid (with smooth left-edge hop onto the Merchant Sell Counter)."""
+        p = engine.player
+        if p is None:
+            return
+        cx, cy = self._clamp_pack_cursor(engine)
+        iw, ih = item_grid_size(self.held.item) if self.held is not None else (1, 1)
+        max_x = max(0, p.pack_grid.cols - iw)
+        max_y = max(0, p.pack_grid.rows - ih)
+
+        nx, ny = cx + dx, cy + dy
+        if self.held is None:
+            cur_entry = p.pack_grid.item_at(cx, cy)
+            if cur_entry is not None:
+                ew, eh = item_grid_size(cur_entry.item)
+                if dx > 0:
+                    nx = cur_entry.gx + ew
+                elif dx < 0:
+                    nx = cur_entry.gx - 1
+                elif dy > 0:
+                    ny = cur_entry.gy + eh
+                elif dy < 0:
+                    ny = cur_entry.gy - 1
+
+        if nx < 0:
+            # Crossing left out of the Pack hops directly onto the Merchant Counter (for browsing or selling!)
+            self.focus_zone = "wares"
+            return
+        if ny > max_y:
+            self.focus_zone = "belt"
+            return
+
+        self.pack_cx = max(0, min(max_x, nx))
+        self.pack_cy = max(0, min(max_y, ny))
+
+    def _focused_target_rect(self, engine: GameEngine) -> pygame.Rect | None:
+        """Return the screen Rect currently highlighted by the spatial keyboard/gamepad cursor."""
+        p = engine.player
+        if p is None or not self.is_open:
+            return None
+        zones = self._focus_zones()
+        if self.focus_zone not in zones:
+            self.focus_zone = zones[0]
+
+        if self.focus_zone == "tabs" and self.tab_buttons:
+            self.tab_idx = max(0, min(len(self.tab_buttons) - 1, self.tab_idx))
+            return self.tab_buttons[self.tab_idx].rect
+
+        if self.focus_zone == "wares":
+            if self.held is not None and self.held.source == "pack":
+                # Holding a Pack item over the counter highlights the whole golden Sell Counter!
+                return self.counter_rect
+            if self.ware_slots:
+                self.ware_idx = max(0, min(len(self.ware_slots) - 1, self.ware_idx))
+                return self.ware_slots[self.ware_idx][5]
+            return self.counter_rect
+
+        if self.focus_zone == "pack" and self.pack_grid_rect.width > 4:
+            cx, cy = self._clamp_pack_cursor(engine)
+            if self.held is not None:
+                iw, ih = item_grid_size(self.held.item)
+                return pygame.Rect(
+                    self.pack_grid_rect.x + cx * self.pack_cell_px,
+                    self.pack_grid_rect.y + cy * self.pack_cell_px,
+                    iw * self.pack_cell_px,
+                    ih * self.pack_cell_px,
+                )
+            entry = p.pack_grid.item_at(cx, cy)
+            if entry is not None:
+                ew, eh = item_grid_size(entry.item)
+                return pygame.Rect(
+                    self.pack_grid_rect.x + entry.gx * self.pack_cell_px,
+                    self.pack_grid_rect.y + entry.gy * self.pack_cell_px,
+                    ew * self.pack_cell_px,
+                    eh * self.pack_cell_px,
+                )
+            return pygame.Rect(
+                self.pack_grid_rect.x + cx * self.pack_cell_px,
+                self.pack_grid_rect.y + cy * self.pack_cell_px,
+                self.pack_cell_px,
+                self.pack_cell_px,
+            )
+
+        if self.focus_zone == "belt":
+            keys = list(self.belt_slot_rects.keys())
+            if keys:
+                self.belt_idx = max(0, min(len(keys) - 1, self.belt_idx))
+                return self.belt_slot_rects[keys[self.belt_idx]]
+
+        if self.focus_zone == "buttons" and self.buttons:
+            self.btn_idx = max(0, min(len(self.buttons) - 1, self.btn_idx))
+            return self.buttons[self.btn_idx].rect
+
+        return None
+
+    def _focused_target_pos(self, engine: GameEngine) -> tuple[int, int] | None:
+        r = self._focused_target_rect(engine)
+        return r.center if r is not None else None
+
+    def _effective_pointer_pos(self, engine: GameEngine, mouse_pos: tuple[int, int]) -> tuple[int, int]:
+        if self.kb_focus_active:
+            fp = self._focused_target_pos(engine)
+            if fp is not None:
+                return fp
+        return mouse_pos
+
+    def handle_ui_action(self, action: Any, engine: GameEngine) -> tuple[bool, list[str]]:
+        """Handle unified keyboard & Steam Deck / gamepad `UIAction` commands inside MerchantOverlay."""
+        from sauengard.gfx.focus import UIAction, step_2d_focus, step_focus_id, step_focus_index
+
+        if not self.is_open or engine.player is None:
             return (False, [])
-        if ev.key == pygame.K_ESCAPE:
+
+        if action == UIAction.BACK:
             if self.held is not None:
                 self._restore_held(engine)
                 self.set_status("Cancelled.", TEXT_MUTED, 1.5)
                 return (True, ["sfx:scroll_read"])
             self.close(engine)
             return (True, ["merch_leave"])
+
+        self.kb_focus_active = True
+        zones = self._focus_zones()
+        if self.focus_zone not in zones:
+            self.focus_zone = zones[0]
+
+        # Zone jumping (Tab / Shift+Tab / RB / LB)
+        if action in (UIAction.NEXT_ZONE, UIAction.PREV_ZONE):
+            delta = 1 if action == UIAction.NEXT_ZONE else -1
+            self.focus_zone = step_focus_id(self.focus_zone, zones, delta)
+            return (True, [])
+
+        # Directional navigation inside active zone
+        if action in (UIAction.NAV_UP, UIAction.NAV_DOWN, UIAction.NAV_LEFT, UIAction.NAV_RIGHT):
+            dx = -1 if action == UIAction.NAV_LEFT else (1 if action == UIAction.NAV_RIGHT else 0)
+            dy = -1 if action == UIAction.NAV_UP else (1 if action == UIAction.NAV_DOWN else 0)
+
+            if self.focus_zone == "tabs" and self.tab_buttons:
+                if dx != 0:
+                    self.tab_idx = step_focus_index(self.tab_idx, len(self.tab_buttons), dx)
+                    self.bs_tab = self.tab_buttons[self.tab_idx].action_id.split(":", 1)[1]
+                    self.ware_idx = 0
+                    return (True, ["sfx:scroll_read"])
+                if action == UIAction.NAV_DOWN:
+                    self.focus_zone = "wares"
+                    self.ware_idx = 0
+                return (True, [])
+
+            if self.focus_zone == "wares":
+                if self.held is not None and self.held.source == "pack":
+                    if action == UIAction.NAV_RIGHT:
+                        self.focus_zone = "pack"
+                        self.pack_cx = 0
+                    return (True, [])
+                if self.ware_slots:
+                    rects = [s[5] for s in self.ware_slots]
+                    self.ware_idx = max(0, min(len(rects) - 1, self.ware_idx))
+                    cur_r = rects[self.ware_idx]
+                    if action == UIAction.NAV_UP and self.merchant == "blacksmith":
+                        if all(r.centery >= cur_r.centery - 4 for r in rects):
+                            self.focus_zone = "tabs"
+                            return (True, [])
+                    if action == UIAction.NAV_RIGHT:
+                        if all(r.centerx <= cur_r.centerx + 4 for r in rects):
+                            self.focus_zone = "pack"
+                            self.pack_cx = 0
+                            return (True, [])
+                    self.ware_idx = step_2d_focus(rects, self.ware_idx, action)
+                return (True, [])
+
+            if self.focus_zone == "pack":
+                self._step_pack_cursor(dx, dy, engine)
+                return (True, [])
+
+            if self.focus_zone == "belt":
+                keys = list(self.belt_slot_rects.keys())
+                if keys:
+                    if dx != 0:
+                        self.belt_idx = step_focus_index(self.belt_idx, len(keys), dx)
+                    elif action == UIAction.NAV_UP:
+                        self.focus_zone = "pack"
+                    elif action == UIAction.NAV_DOWN:
+                        self.focus_zone = "buttons"
+                return (True, [])
+
+            if self.focus_zone == "buttons" and self.buttons:
+                rects = [b.rect for b in self.buttons]
+                mask = [bool(b.enabled) for b in self.buttons]
+                self.btn_idx = step_2d_focus(rects, self.btn_idx, action, mask)
+                return (True, [])
+
+        # Confirm (Enter / Gamepad A): Pick Up / Place / Sell Held / Activate Service Button
+        if action == UIAction.CONFIRM:
+            if self.focus_zone == "tabs":
+                self.focus_zone = "wares"
+                self.ware_idx = 0
+                return (True, [])
+            if self.focus_zone == "buttons" and self.buttons:
+                self.btn_idx = max(0, min(len(self.buttons) - 1, self.btn_idx))
+                btn = self.buttons[self.btn_idx]
+                if btn.enabled:
+                    return self._dispatch_merchant_button(btn.action_id, engine)
+                return (True, [])
+            pos = self._focused_target_pos(engine)
+            if pos is not None:
+                was_holding = (self.held is not None)
+                consumed, acts = self.handle_left_down(pos, engine)
+                # Lifting a ware onto cursor hops smoothly into the 10x4 Pack so user can pick its exact cell!
+                if not was_holding and self.held is not None:
+                    if self.held.source in ("ware_gear", "ware_consumable"):
+                        self.focus_zone = "pack"
+                        self.pack_cx = 0
+                        self.pack_cy = 0
+                    elif self.held.source == "pack":
+                        self.pack_cx, self.pack_cy = self.held.origin_gx, self.held.origin_gy
+                return (consumed, acts)
+            return (True, [])
+
+        # Quick-Action (Space / Gamepad X): Same as Right-Click (Instant Buy Ware / Instant Sell Pack or Belt!)
+        if action == UIAction.QUICK_ACTION:
+            if self.focus_zone == "tabs" and self.tab_buttons:
+                self.tab_idx = step_focus_index(self.tab_idx, len(self.tab_buttons), 1)
+                self.bs_tab = self.tab_buttons[self.tab_idx].action_id.split(":", 1)[1]
+                self.ware_idx = 0
+                return (True, ["sfx:scroll_read"])
+            if self.focus_zone == "buttons" and self.buttons:
+                self.btn_idx = max(0, min(len(self.buttons) - 1, self.btn_idx))
+                btn = self.buttons[self.btn_idx]
+                if btn.enabled:
+                    return self._dispatch_merchant_button(btn.action_id, engine)
+                return (True, [])
+            pos = self._focused_target_pos(engine)
+            if pos is not None:
+                return self.handle_right_click(pos, engine)
+            return (True, [])
+
+        return (True, [])
+
+    def handle_key(self, ev: pygame.event.Event, engine: GameEngine) -> tuple[bool, list[str]]:
+        """Handle keyboard navigation, Pick-Up/Place (Enter), Instant Buy/Sell (Space), and Esc inside MerchantOverlay."""
+        from sauengard.gfx.focus import translate_key_event
+
+        if not self.is_open:
+            return (False, [])
+        ui_act = translate_key_event(ev, allow_wasd=False, space_is_quick=True)
+        if ui_act is not None:
+            return self.handle_ui_action(ui_act, engine)
         return (True, [])
 
     def handle_mouse_motion(self, pos: tuple[int, int]) -> None:
+        if self._last_mouse_pos is not None:
+            mx = pos[0] - self._last_mouse_pos[0]
+            my = pos[1] - self._last_mouse_pos[1]
+            if mx * mx + my * my >= 16:
+                self.kb_focus_active = False
+        self._last_mouse_pos = pos
         if self.held is not None and not self.held.dragged:
             dx = pos[0] - self.held.press_pos[0]
             dy = pos[1] - self.held.press_pos[1]
@@ -943,18 +1220,29 @@ class MerchantOverlay:
 
         pygame.draw.line(surface, (70, 58, 48), (pr.x + 16, pr.y + 96), (pr.right - 16, pr.y + 96), 1)
 
-        # 2. Left Column: Merchant Wares Counter (with golden Sell Drop-Zone highlight when dragging pack item!)
-        self._draw_left_counter(surface, engine, mouse_pos)
+        eff_pos = self._effective_pointer_pos(engine, mouse_pos)
+
+        # 2. Left Column: Merchant Wares Counter (with golden Sell Drop-Zone highlight when holding pack item!)
+        self._draw_left_counter(surface, engine, eff_pos)
 
         # 3. Right Column: Hero's Live 10x4 Pack Grid + Quick Belt
-        self._draw_pack_grid(surface, engine, mouse_pos)
-        self._draw_quick_belt(surface, engine, mouse_pos)
+        self._draw_pack_grid(surface, engine, eff_pos)
+        self._draw_quick_belt(surface, engine, eff_pos)
 
         # 4. Tabs & Action Buttons
-        for tb in self.tab_buttons:
-            draw_button(surface, tb, self.fonts, mouse_pos)
-        for btn in self.buttons:
-            draw_button(surface, btn, self.fonts, mouse_pos)
+        for tidx, tb in enumerate(self.tab_buttons):
+            is_tfoc = (self.kb_focus_active and self.focus_zone == "tabs" and tidx == self.tab_idx)
+            draw_button(surface, tb, self.fonts, eff_pos, focused=is_tfoc)
+        for bidx, btn in enumerate(self.buttons):
+            is_bfoc = (self.kb_focus_active and self.focus_zone == "buttons" and bidx == self.btn_idx)
+            draw_button(surface, btn, self.fonts, eff_pos, focused=is_bfoc)
+
+        # Crisp gold spatial focus reticle for wares, 10x4 Pack cells, and Quick Belt slots
+        if self.kb_focus_active and self.focus_zone not in ("tabs", "buttons"):
+            fr = self._focused_target_rect(engine)
+            if fr is not None:
+                pygame.draw.rect(surface, TEXT_GOLD, fr.inflate(4, 4), 2, border_radius=4)
+                pygame.draw.rect(surface, (255, 244, 198), fr.inflate(2, 2), 1, border_radius=3)
 
         # 5. Footer status / controls hint
         foot_y = pr.bottom - 24
@@ -963,20 +1251,20 @@ class MerchantOverlay:
             surface.blit(ss, (pr.x + 18, foot_y))
         else:
             hints = {
-                "blacksmith": "Click / R-Click / Drag wares into Pack to buy  •  R-Click or Drag Pack gear left to sell  •  Esc: Leave",
-                "chemist": "Click / R-Click / Drag phials to buy  •  R-Click Pack/Belt consumables (or drag left) to sell  •  Esc: Leave",
-                "curio_cart": "Click wares to purchase  •  Drag inside 10×4 Pack to make room for Mystery Curios  •  Esc: Leave",
+                "blacksmith": "Arrows/Tab + Enter (Place/Move) • Space/R-Click (Instant Buy/Sell) • Esc: Leave",
+                "chemist": "Arrows/Tab + Enter (Place/Move) • Space/R-Click (Buy/Sell Pack & Belt) • Esc: Leave",
+                "curio_cart": "Arrows/Tab + Enter (Buy/Move Pack) • Space/R-Click (Instant Buy) • Esc: Leave",
             }[self.merchant]
             hs = self.fonts.micro.render(hints, True, TEXT_MUTED)
             surface.blit(hs, (pr.x + 18, foot_y + 2))
 
-        # 6. Floating cursor item OR Diablo hover tooltip
+        # 6. Floating cursor item OR Diablo hover tooltip (follows either mouse or spatial cursor!)
         if self.held is not None:
-            self._draw_held_cursor_item(surface, mouse_pos)
+            self._draw_held_cursor_item(surface, eff_pos)
         else:
-            h_item, h_kind, h_price, h_hint = self._hovered_tooltip_data(engine, mouse_pos)
+            h_item, h_kind, h_price, h_hint = self._hovered_tooltip_data(engine, eff_pos)
             if h_item is not None:
-                self._draw_merchant_tooltip(surface, engine, h_item, h_kind, h_price, h_hint, mouse_pos)
+                self._draw_merchant_tooltip(surface, engine, h_item, h_kind, h_price, h_hint, eff_pos)
 
     def _draw_left_counter(self, surface: pygame.Surface, engine: GameEngine, mouse_pos: tuple[int, int]) -> None:
         cr = self.counter_rect

@@ -145,6 +145,19 @@ class InventoryOverlay:
         self.drop_zone_rect: pygame.Rect | None = None
         self.buttons: list[UIButton] = []
 
+        # Wave 2 unified keyboard & Steam Deck / gamepad spatial focus cursor state
+        self.kb_focus_active: bool = False
+        self.focus_zone: str = "pack"
+        self.pack_cx: int = 0
+        self.pack_cy: int = 0
+        self.stash_cx: int = 0
+        self.stash_cy: int = 0
+        self.equip_idx: int = 0
+        self.belt_idx: int = 0
+        self.satchel_idx: int = 0
+        self.btn_idx: int = 0
+        self._last_mouse_pos: tuple[int, int] | None = None
+
     @property
     def is_open(self) -> bool:
         return self.mode is not None
@@ -163,6 +176,16 @@ class InventoryOverlay:
         self.satchel_scroll = 0
         self.status_banner = ""
         self.status_timer = 0.0
+        # Reset spatial cursor cleanly to the primary pane for this mode
+        self.focus_zone = "stash" if mode == "stash" else ("satchel" if mode == "satchel" else "pack")
+        self.pack_cx = 0
+        self.pack_cy = 0
+        self.stash_cx = 0
+        self.stash_cy = 0
+        self.equip_idx = 0
+        self.belt_idx = 0
+        self.satchel_idx = 0
+        self.btn_idx = 0
 
     def close(self, engine: GameEngine) -> None:
         """Close the overlay cleanly, snapping any cursor-held item safely back to its origin first."""
@@ -173,6 +196,7 @@ class InventoryOverlay:
         self.satchel_reason = ""
         self.status_banner = ""
         self.status_timer = 0.0
+        self.kb_focus_active = False
         engine.pending_spoils_tray = None
 
     def update(self, dt: float) -> None:
@@ -606,23 +630,348 @@ class InventoryOverlay:
             return True
         return True
 
-    def handle_key(self, ev: pygame.event.Event, engine: GameEngine) -> tuple[bool, list[str]]:
-        """Handle Escape / I inside the overlay. Returns `(consumed, actions)`."""
-        if not self.is_open:
+    def _focus_zones(self) -> list[str]:
+        """Return ordered focus panes for the currently open inventory mode."""
+        if self.mode == "stash":
+            return ["stash", "pack", "belt", "buttons"]
+        if self.mode == "satchel":
+            zones = ["satchel", "pack", "belt"]
+            if self.drop_zone_rect is not None:
+                zones.append("drop")
+            zones.append("buttons")
+            return zones
+        zones = ["pack", "paperdoll", "belt"]
+        if self.drop_zone_rect is not None:
+            zones.append("drop")
+        zones.append("buttons")
+        return zones
+
+    def _clamp_grid_cursor(self, which: str, engine: GameEngine) -> tuple[int, int]:
+        """Clamp `(cx, cy)` inside grid bounds (accounting for held item footprint when holding)."""
+        p = engine.player
+        if p is None:
+            return (0, 0)
+        grid = p.stash_grid if which == "stash" else p.pack_grid
+        iw, ih = item_grid_size(self.held.item) if self.held is not None else (1, 1)
+        max_x = max(0, grid.cols - iw)
+        max_y = max(0, grid.rows - ih)
+        if which == "stash":
+            self.stash_cx = max(0, min(max_x, self.stash_cx))
+            self.stash_cy = max(0, min(max_y, self.stash_cy))
+            return (self.stash_cx, self.stash_cy)
+        self.pack_cx = max(0, min(max_x, self.pack_cx))
+        self.pack_cy = max(0, min(max_y, self.pack_cy))
+        return (self.pack_cx, self.pack_cy)
+
+    def _step_grid_cursor(self, which: str, dx: int, dy: int, engine: GameEngine) -> bool:
+        """Move grid cursor cleanly; skips over multi-cell item interiors when browsing without holding."""
+        p = engine.player
+        if p is None:
+            return False
+        grid = p.stash_grid if which == "stash" else p.pack_grid
+        cx, cy = self._clamp_grid_cursor(which, engine)
+        iw, ih = item_grid_size(self.held.item) if self.held is not None else (1, 1)
+        max_x = max(0, grid.cols - iw)
+        max_y = max(0, grid.rows - ih)
+
+        nx, ny = cx + dx, cy + dy
+        if self.held is None:
+            cur_entry = grid.item_at(cx, cy)
+            if cur_entry is not None:
+                ew, eh = item_grid_size(cur_entry.item)
+                if dx > 0:
+                    nx = cur_entry.gx + ew
+                elif dx < 0:
+                    nx = cur_entry.gx - 1
+                elif dy > 0:
+                    ny = cur_entry.gy + eh
+                elif dy < 0:
+                    ny = cur_entry.gy - 1
+
+        # Smooth cross-pane edge transitions between Stash <-> Pack or Satchel <-> Pack!
+        if nx < 0:
+            if which == "pack" and self.mode == "stash":
+                self.focus_zone = "stash"
+                self.stash_cx = p.stash_grid.cols - iw
+                self.stash_cy = min(p.stash_grid.rows - ih, cy)
+                return True
+            if which == "pack" and self.mode == "satchel":
+                self.focus_zone = "satchel"
+                return True
+            if which == "pack" and self.mode == "gear":
+                self.focus_zone = "paperdoll"
+                return True
+            nx = 0
+        elif nx > max_x:
+            if which == "stash":
+                self.focus_zone = "pack"
+                self.pack_cx = 0
+                self.pack_cy = min(p.pack_grid.rows - ih, cy)
+                return True
+            nx = max_x
+
+        ny = max(0, min(max_y, ny))
+        if which == "stash":
+            self.stash_cx, self.stash_cy = nx, ny
+        else:
+            self.pack_cx, self.pack_cy = nx, ny
+        return True
+
+    def _focused_target_rect(self, engine: GameEngine) -> pygame.Rect | None:
+        """Return the screen Rect currently highlighted by the spatial keyboard/gamepad cursor."""
+        p = engine.player
+        if p is None or not self.is_open:
+            return None
+        zones = self._focus_zones()
+        if self.focus_zone not in zones:
+            self.focus_zone = zones[0]
+
+        if self.focus_zone == "pack" and self.pack_grid_rect.width > 4:
+            cx, cy = self._clamp_grid_cursor("pack", engine)
+            if self.held is not None:
+                iw, ih = item_grid_size(self.held.item)
+                return pygame.Rect(
+                    self.pack_grid_rect.x + cx * self.pack_cell_px,
+                    self.pack_grid_rect.y + cy * self.pack_cell_px,
+                    iw * self.pack_cell_px,
+                    ih * self.pack_cell_px,
+                )
+            entry = p.pack_grid.item_at(cx, cy)
+            if entry is not None:
+                ew, eh = item_grid_size(entry.item)
+                return pygame.Rect(
+                    self.pack_grid_rect.x + entry.gx * self.pack_cell_px,
+                    self.pack_grid_rect.y + entry.gy * self.pack_cell_px,
+                    ew * self.pack_cell_px,
+                    eh * self.pack_cell_px,
+                )
+            return pygame.Rect(
+                self.pack_grid_rect.x + cx * self.pack_cell_px,
+                self.pack_grid_rect.y + cy * self.pack_cell_px,
+                self.pack_cell_px,
+                self.pack_cell_px,
+            )
+
+        if self.focus_zone == "stash" and self.stash_grid_rect.width > 4:
+            cx, cy = self._clamp_grid_cursor("stash", engine)
+            if self.held is not None:
+                iw, ih = item_grid_size(self.held.item)
+                return pygame.Rect(
+                    self.stash_grid_rect.x + cx * self.stash_cell_px,
+                    self.stash_grid_rect.y + cy * self.stash_cell_px,
+                    iw * self.stash_cell_px,
+                    ih * self.stash_cell_px,
+                )
+            entry = p.stash_grid.item_at(cx, cy)
+            if entry is not None:
+                ew, eh = item_grid_size(entry.item)
+                return pygame.Rect(
+                    self.stash_grid_rect.x + entry.gx * self.stash_cell_px,
+                    self.stash_grid_rect.y + entry.gy * self.stash_cell_px,
+                    ew * self.stash_cell_px,
+                    eh * self.stash_cell_px,
+                )
+            return pygame.Rect(
+                self.stash_grid_rect.x + cx * self.stash_cell_px,
+                self.stash_grid_rect.y + cy * self.stash_cell_px,
+                self.stash_cell_px,
+                self.stash_cell_px,
+            )
+
+        if self.focus_zone == "paperdoll":
+            keys = list(self.equip_slot_rects.keys())
+            if keys:
+                self.equip_idx = max(0, min(len(keys) - 1, self.equip_idx))
+                return self.equip_slot_rects[keys[self.equip_idx]]
+
+        if self.focus_zone == "belt":
+            keys = list(self.belt_slot_rects.keys())
+            if keys:
+                self.belt_idx = max(0, min(len(keys) - 1, self.belt_idx))
+                return self.belt_slot_rects[keys[self.belt_idx]]
+
+        if self.focus_zone == "satchel":
+            items = self._active_satchel_items(engine)
+            if items and self.satchel_item_rects:
+                self.satchel_idx = max(0, min(len(items) - 1, self.satchel_idx))
+                for idx, rect in self.satchel_item_rects:
+                    if idx == self.satchel_idx:
+                        return rect
+                return self.satchel_item_rects[0][1]
+
+        if self.focus_zone == "drop" and self.drop_zone_rect is not None:
+            return self.drop_zone_rect
+
+        if self.focus_zone == "buttons" and self.buttons:
+            self.btn_idx = max(0, min(len(self.buttons) - 1, self.btn_idx))
+            return self.buttons[self.btn_idx].rect
+
+        return None
+
+    def _focused_target_pos(self, engine: GameEngine) -> tuple[int, int] | None:
+        """Return the exact pointer center corresponding to the focused slot, cell, or button."""
+        r = self._focused_target_rect(engine)
+        return r.center if r is not None else None
+
+    def _effective_pointer_pos(self, engine: GameEngine, mouse_pos: tuple[int, int]) -> tuple[int, int]:
+        """Use the spatial cursor center when navigating via keyboard/gamepad, else live mouse_pos."""
+        if self.kb_focus_active:
+            fp = self._focused_target_pos(engine)
+            if fp is not None:
+                return fp
+        return mouse_pos
+
+    def handle_ui_action(self, action: Any, engine: GameEngine) -> tuple[bool, list[str]]:
+        """Handle semantic keyboard & Steam Deck / gamepad `UIAction` commands inside InventoryOverlay."""
+        from sauengard.gfx.focus import UIAction, step_2d_focus, step_focus_id, step_focus_index
+
+        if not self.is_open or engine.player is None:
             return (False, [])
-        if ev.key == pygame.K_ESCAPE:
+
+        if action == UIAction.BACK:
             if self.held is not None:
                 self._restore_held_item(engine)
                 self.set_status("Returned item cleanly.", TEXT_MUTED, 1.8)
                 return (True, ["sfx:scroll_read"])
             self.close(engine)
             return (True, ["close_inventory"])
+
+        if action == UIAction.INVENTORY and self.mode == "gear":
+            self.close(engine)
+            return (True, ["close_inventory"])
+
+        self.kb_focus_active = True
+        zones = self._focus_zones()
+        if self.focus_zone not in zones:
+            self.focus_zone = zones[0]
+
+        # Zone jumping (Tab / Shift+Tab / RB / LB)
+        if action in (UIAction.NEXT_ZONE, UIAction.PREV_ZONE):
+            delta = 1 if action == UIAction.NEXT_ZONE else -1
+            self.focus_zone = step_focus_id(self.focus_zone, zones, delta)
+            return (True, [])
+
+        # Directional movement inside active pane
+        if action in (UIAction.NAV_UP, UIAction.NAV_DOWN, UIAction.NAV_LEFT, UIAction.NAV_RIGHT):
+            dx = -1 if action == UIAction.NAV_LEFT else (1 if action == UIAction.NAV_RIGHT else 0)
+            dy = -1 if action == UIAction.NAV_UP else (1 if action == UIAction.NAV_DOWN else 0)
+
+            if self.focus_zone in ("pack", "stash"):
+                self._step_grid_cursor(self.focus_zone, dx, dy, engine)
+                return (True, [])
+
+            if self.focus_zone == "paperdoll":
+                keys = list(self.equip_slot_rects.keys())
+                if keys:
+                    rects = [self.equip_slot_rects[k] for k in keys]
+                    if action == UIAction.NAV_RIGHT and self.equip_idx < len(rects):
+                        # Pressing Right from rightmost paper-doll column hops naturally into Pack!
+                        cur_x = rects[self.equip_idx].centerx
+                        if all(r.centerx <= cur_x + 4 for r in rects):
+                            self.focus_zone = "pack"
+                            self.pack_cx = 0
+                            return (True, [])
+                    self.equip_idx = step_2d_focus(rects, self.equip_idx, action)
+                return (True, [])
+
+            if self.focus_zone == "belt":
+                keys = list(self.belt_slot_rects.keys())
+                if keys:
+                    if dx != 0:
+                        self.belt_idx = step_focus_index(self.belt_idx, len(keys), dx)
+                    elif action == UIAction.NAV_UP:
+                        self.focus_zone = "pack"
+                    elif action == UIAction.NAV_DOWN:
+                        self.focus_zone = "buttons"
+                return (True, [])
+
+            if self.focus_zone == "satchel":
+                items = self._active_satchel_items(engine)
+                if action == UIAction.NAV_RIGHT:
+                    self.focus_zone = "pack"
+                    self.pack_cx = 0
+                    return (True, [])
+                if items and dy != 0:
+                    self.satchel_idx = max(0, min(len(items) - 1, self.satchel_idx + dy))
+                    # Keep focused satchel row scrolled cleanly inside the visible tray window
+                    vis_rows = max(1, len(self.satchel_item_rects))
+                    if self.satchel_idx < self.satchel_scroll:
+                        self.satchel_scroll = self.satchel_idx
+                    elif self.satchel_idx >= self.satchel_scroll + vis_rows:
+                        self.satchel_scroll = self.satchel_idx - vis_rows + 1
+                return (True, [])
+
+            if self.focus_zone == "buttons":
+                if self.buttons:
+                    delta = 1 if action in (UIAction.NAV_RIGHT, UIAction.NAV_DOWN) else -1
+                    mask = [bool(b.enabled) for b in self.buttons]
+                    self.btn_idx = step_focus_index(self.btn_idx, len(self.buttons), delta, mask)
+                return (True, [])
+
+            if self.focus_zone == "drop":
+                if action in (UIAction.NAV_UP, UIAction.NAV_LEFT):
+                    self.focus_zone = "pack"
+                elif action in (UIAction.NAV_DOWN, UIAction.NAV_RIGHT):
+                    self.focus_zone = "buttons"
+                return (True, [])
+
+        # Confirm (Enter / Gamepad A): Pick up / Place / Swap / Activate Button
+        if action == UIAction.CONFIRM:
+            if self.focus_zone == "buttons" and self.buttons:
+                self.btn_idx = max(0, min(len(self.buttons) - 1, self.btn_idx))
+                btn = self.buttons[self.btn_idx]
+                if btn.enabled:
+                    return self._handle_button(btn.action_id, engine)
+                return (True, [])
+            pos = self._focused_target_pos(engine)
+            if pos is not None:
+                was_holding = (self.held is not None)
+                consumed, acts = self.handle_left_down(pos, engine)
+                # Anchor grid cursor to top-left origin when picking up a multi-cell item
+                if not was_holding and self.held is not None:
+                    if self.held.origin_kind == "pack":
+                        self.pack_cx, self.pack_cy = self.held.origin_gx, self.held.origin_gy
+                    elif self.held.origin_kind == "stash":
+                        self.stash_cx, self.stash_cy = self.held.origin_gx, self.held.origin_gy
+                return (consumed, acts)
+            return (True, [])
+
+        # Quick-Action (Space / Gamepad X): Same as Right-Click (Equip/Unequip/Drink/Transfer/Take)
+        if action == UIAction.QUICK_ACTION:
+            if self.focus_zone == "buttons" and self.buttons:
+                self.btn_idx = max(0, min(len(self.buttons) - 1, self.btn_idx))
+                btn = self.buttons[self.btn_idx]
+                if btn.enabled:
+                    return self._handle_button(btn.action_id, engine)
+                return (True, [])
+            pos = self._focused_target_pos(engine)
+            if pos is not None:
+                return self.handle_right_click(pos, engine)
+            return (True, [])
+
+        return (True, [])
+
+    def handle_key(self, ev: pygame.event.Event, engine: GameEngine) -> tuple[bool, list[str]]:
+        """Handle keyboard navigation, Pick-Up/Place (Enter), Quick-Action (Space), and Esc/I inside InventoryOverlay."""
+        from sauengard.gfx.focus import translate_key_event
+
+        if not self.is_open:
+            return (False, [])
         if ev.key == pygame.K_i and self.mode == "gear":
             self.close(engine)
             return (True, ["close_inventory"])
+        ui_act = translate_key_event(ev, allow_wasd=False, space_is_quick=True)
+        if ui_act is not None:
+            return self.handle_ui_action(ui_act, engine)
         return (True, [])
 
     def handle_mouse_motion(self, pos: tuple[int, int]) -> None:
+        if self._last_mouse_pos is not None:
+            mx = pos[0] - self._last_mouse_pos[0]
+            my = pos[1] - self._last_mouse_pos[1]
+            if mx * mx + my * my >= 16:  # Real mouse motion cleanly hands hover back to pointer
+                self.kb_focus_active = False
+        self._last_mouse_pos = pos
         if self.held is not None and not self.held.dragged:
             dx = pos[0] - self.held.press_pos[0]
             dy = pos[1] - self.held.press_pos[1]
@@ -1032,19 +1381,21 @@ class InventoryOverlay:
         surface.blit(st_surf, (pr.right - 114 - st_surf.get_width(), pr.y + 16))
         pygame.draw.line(surface, (68, 56, 46), (pr.x + 16, pr.y + 46), (pr.right - 16, pr.y + 46), 1)
 
-        # Render mode-specific interior
+        eff_pos = self._effective_pointer_pos(engine, mouse_pos)
+
+        # Render mode-specific interior (effective pointer drives live footprint previews & slot hover!)
         if self.mode == "gear":
-            self._draw_paper_doll(surface, engine, mouse_pos)
-            self._draw_quick_belt(surface, engine, mouse_pos)
+            self._draw_paper_doll(surface, engine, eff_pos)
+            self._draw_quick_belt(surface, engine, eff_pos)
             self._draw_spatial_grid(
                 surface,
                 self.pack_grid_rect,
                 self.pack_cell_px,
                 p.pack_grid,
                 "10×4 ADVENTURER'S PACK",
-                mouse_pos,
+                eff_pos,
             )
-            self._draw_drop_zone(surface, mouse_pos)
+            self._draw_drop_zone(surface, eff_pos)
         elif self.mode == "stash":
             self._draw_spatial_grid(
                 surface,
@@ -1052,7 +1403,7 @@ class InventoryOverlay:
                 self.stash_cell_px,
                 p.stash_grid,
                 f"IRON STASH ({p.stash_grid.cols}×{p.stash_grid.rows})",
-                mouse_pos,
+                eff_pos,
             )
             self._draw_spatial_grid(
                 surface,
@@ -1060,25 +1411,33 @@ class InventoryOverlay:
                 self.pack_cell_px,
                 p.pack_grid,
                 "10×4 PACK",
-                mouse_pos,
+                eff_pos,
             )
-            self._draw_quick_belt(surface, engine, mouse_pos, compact=True)
+            self._draw_quick_belt(surface, engine, eff_pos, compact=True)
         elif self.mode == "satchel":
-            self._draw_satchel_tray(surface, engine, mouse_pos)
+            self._draw_satchel_tray(surface, engine, eff_pos)
             self._draw_spatial_grid(
                 surface,
                 self.pack_grid_rect,
                 self.pack_cell_px,
                 p.pack_grid,
                 "10×4 ADVENTURER'S PACK",
-                mouse_pos,
+                eff_pos,
             )
-            self._draw_quick_belt(surface, engine, mouse_pos, compact=True)
-            self._draw_drop_zone(surface, mouse_pos, label="Drop to Satchel")
+            self._draw_quick_belt(surface, engine, eff_pos, compact=True)
+            self._draw_drop_zone(surface, eff_pos, label="Drop to Satchel")
 
         # Action buttons (Close, Tidy Pack, Tidy Stash, Take All)
-        for btn in self.buttons:
-            draw_button(surface, btn, self.fonts, mouse_pos)
+        for idx, btn in enumerate(self.buttons):
+            is_foc = (self.kb_focus_active and self.focus_zone == "buttons" and idx == self.btn_idx)
+            draw_button(surface, btn, self.fonts, eff_pos, focused=is_foc)
+
+        # Crisp gold focus reticle when navigating non-button panes via keyboard or Steam Deck / gamepad
+        if self.kb_focus_active and self.focus_zone != "buttons":
+            fr = self._focused_target_rect(engine)
+            if fr is not None:
+                pygame.draw.rect(surface, TEXT_GOLD, fr.inflate(4, 4), 2, border_radius=4)
+                pygame.draw.rect(surface, (255, 244, 198), fr.inflate(2, 2), 1, border_radius=3)
 
         # Footer status / controls hint
         foot_y = pr.bottom - 26
@@ -1087,21 +1446,21 @@ class InventoryOverlay:
             surface.blit(msg_s, (pr.x + 20, foot_y))
         else:
             default_hint = {
-                "gear": "Drag or L-Click to move/swap  •  R-Click: Quick-Equip / Unequip / Drink  •  Esc / I: Close",
-                "stash": "Drag between Iron Stash & Pack  •  R-Click: Instant Transfer  •  Esc: Close",
-                "satchel": "Drag spoils into Pack  •  R-Click: Quick Take / Drop  •  Satchels left behind vanish on quit",
+                "gear": "Arrows/Tab + Enter (Move/Swap) • Space/R-Click (Equip/Drink) • Esc/I: Close",
+                "stash": "Arrows/Tab + Enter (Move) • Space/R-Click (Transfer) • Esc: Close",
+                "satchel": "Arrows/Tab + Enter (Move) • Space/R-Click (Take/Drop) • Satchels vanish on quit",
             }.get(self.mode or "gear", "")
             hint_s = self.fonts.micro.render(default_hint, True, TEXT_MUTED)
             surface.blit(hint_s, (pr.x + 20, foot_y + 2))
 
-        # Floating cursor-held item (always drawn above panels & buttons)
+        # Floating cursor-held item (follows either mouse or spatial keyboard/gamepad cursor!)
         if self.held is not None:
-            self._draw_held_cursor_item(surface, mouse_pos)
+            self._draw_held_cursor_item(surface, eff_pos)
         else:
             # Rich Diablo hover tooltip (always clamped cleanly inside screen)
-            h_item, h_src, h_hint = self._hovered_item_info(engine, mouse_pos)
+            h_item, h_src, h_hint = self._hovered_item_info(engine, eff_pos)
             if h_item is not None:
-                self._draw_item_tooltip(surface, engine, h_item, h_src, h_hint, mouse_pos)
+                self._draw_item_tooltip(surface, engine, h_item, h_src, h_hint, eff_pos)
 
     def _draw_paper_doll(
         self,

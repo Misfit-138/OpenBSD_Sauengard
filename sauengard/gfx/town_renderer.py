@@ -407,10 +407,11 @@ class TownRenderer:
         return chosen
 
     def _select_npc_bark(self, npc: TownNPC, engine: GameEngine) -> str:
-        """Choose a context-reactive overhead bark based on HP, active Town Portal, or dungeon depth."""
+        """Choose a context-reactive overhead bark based on HP, slain bosses/bounties, construction, and town mood."""
         if not npc.barks or engine.player is None:
             return ""
         p = engine.player
+        st = p.town_expansion_stage
         hurt = (
             p.hit_points < max(1, int(p.maximum_hit_points * 0.55))
             or p.poisoned
@@ -418,6 +419,18 @@ class TownRenderer:
         )
         if hurt and npc.barks.get("low_hp"):
             return self._pick_bark_line(npc.id, npc.barks["low_hp"])
+        if p.last_slain_boss and npc.barks.get("boss_slain") and self._rng.random() < 0.55:
+            raw = self._pick_bark_line(npc.id, npc.barks["boss_slain"])
+            return raw.replace("{boss}", p.last_slain_boss)
+        if st in (1, 3) and npc.barks.get("construction") and self._rng.random() < 0.58:
+            return self._pick_bark_line(npc.id, npc.barks["construction"])
+        if p.last_bounty_victim and npc.barks.get("bounty_slain") and self._rng.random() < 0.52:
+            raw = self._pick_bark_line(npc.id, npc.barks["bounty_slain"])
+            return raw.replace("{bounty}", p.last_bounty_victim)
+        if st >= 4 and npc.barks.get("thriving") and self._rng.random() < 0.55:
+            return self._pick_bark_line(npc.id, npc.barks["thriving"])
+        if st in (2, 3) and npc.barks.get("hopeful") and self._rng.random() < 0.45:
+            return self._pick_bark_line(npc.id, npc.barks["hopeful"])
         if p.town_portal_exists and npc.barks.get("portal") and self._rng.random() < 0.55:
             return self._pick_bark_line(npc.id, npc.barks["portal"])
         if p.dungeon_level >= 5 and npc.barks.get("deep") and self._rng.random() < 0.60:
@@ -432,6 +445,7 @@ class TownRenderer:
             return
         p = engine.player
         town = engine.town
+        st = p.town_expansion_stage
 
         # 1. Age active overhead barks & cooldowns
         expired = []
@@ -456,9 +470,11 @@ class TownRenderer:
             else:
                 self._critter_react_timers[cid] = rem
 
-        # 2. Quiet Tristram-style proximity barks when walking near Lucino, Jahns, Bramwell, Maren, or relaxing allies
+        # 2. Quiet Tristram-style proximity barks when walking near Lucino, Jahns, Bramwell, Maren, Oswin, or allies
         if len(self._active_barks) < 2:
             for npc in town.npcs:
+                if not npc.is_unlocked(st):
+                    continue
                 if not npc.barks or npc.id in self._active_barks or self._bark_cooldowns.get(npc.id, 0.0) > 0.0:
                     continue
                 dist = math.hypot(self.visual_x - npc.x, self.visual_y - npc.y)
@@ -529,27 +545,36 @@ class TownRenderer:
             elif dist > 3.2:
                 self._critter_nearby.discard(cr.id)
 
-        # 4. Subtle positional building ambient soundscape (hearth crackle, forge clink, alembic bubbles, crypt draft)
+        # 4. Subtle positional building ambient soundscape (hearth crackle, forge clink, carpentry saw/hammer, etc.)
         self._ambient_timer -= dt
         if self._ambient_timer <= 0.0:
             self._ambient_timer = self._rng.uniform(4.8, 7.6)
             best_bldg: TownBuilding | None = None
-            best_dist = 5.4
+            best_sfx = ""
+            best_dist = 6.2
             for b in town.buildings:
-                if not b.ambient_sfx or not b.is_unlocked(p.unlocked_town_stairways):
+                if not b.is_unlocked(p.unlocked_town_stairways, town_stage=st):
+                    continue
+                sfx_id = b.active_ambient_sfx(st)
+                if not sfx_id:
                     continue
                 bx = b.x + b.w * 0.5
                 by = b.y + b.h * 0.5
                 d = math.hypot(self.visual_x - bx, self.visual_y - by)
-                if d < best_dist:
-                    best_dist = d
+                # Slightly prioritize active construction carpentry so players hear town growth from the plaza
+                eff_d = d - (1.2 if sfx_id == "ambient_carpentry" else 0.0)
+                if eff_d < best_dist:
+                    best_dist = eff_d
                     best_bldg = b
-            if best_bldg is not None:
+                    best_sfx = sfx_id
+            if best_bldg is not None and best_sfx:
                 # Smooth distance attenuation from 0.48 up close to 0.16 at edge of hearing
-                falloff = max(0.0, 1.0 - (best_dist / 5.6))
+                falloff = max(0.0, 1.0 - (max(0.0, best_dist) / 6.2))
                 vol = 0.16 + 0.32 * (falloff ** 1.1)
-                self._pending_ambient_sfx.append((best_bldg.ambient_sfx, vol))
-                if best_bldg.ambient_sfx == "ambient_forge_clink" or best_bldg.action == "blacksmith":
+                self._pending_ambient_sfx.append((best_sfx, vol))
+                if best_sfx == "ambient_carpentry":
+                    self._spawn_carpentry_sawdust(best_bldg)
+                elif best_sfx == "ambient_forge_clink" or best_bldg.action in ("blacksmith", "forge_annex"):
                     self._spawn_forge_sparks(best_bldg)
 
     def _spawn_forge_sparks(self, bldg: TownBuilding) -> None:
@@ -567,6 +592,25 @@ class TownRenderer:
                 "age": 0.0,
                 "ttl": self._rng.uniform(0.55, 0.95),
                 "hot": 1.0 if self._rng.random() < 0.5 else 0.0,
+            })
+        if len(self._forge_sparks) > 28:
+            self._forge_sparks = self._forge_sparks[-28:]
+
+    def _spawn_carpentry_sawdust(self, bldg: TownBuilding) -> None:
+        """Emit a light scatter of fresh pine sawdust specks synced to carpentry saw & hammer blows."""
+        origin_x = float(bldg.x) + bldg.w * 0.50
+        origin_y = float(bldg.y) + bldg.h * 0.55
+        for _ in range(8):
+            ang = self._rng.uniform(-2.8, -0.3)
+            spd = self._rng.uniform(0.18, 0.55)
+            self._forge_sparks.append({
+                "x": origin_x + self._rng.uniform(-0.32, 0.32),
+                "y": origin_y + self._rng.uniform(-0.22, 0.18),
+                "vx": math.cos(ang) * spd,
+                "vy": math.sin(ang) * spd - 0.15,
+                "age": 0.0,
+                "ttl": self._rng.uniform(0.65, 1.15),
+                "hot": -1.0,  # negative sentinel renders warm pine sawdust chips instead of ember sparks
             })
         if len(self._forge_sparks) > 28:
             self._forge_sparks = self._forge_sparks[-28:]
@@ -639,6 +683,8 @@ class TownRenderer:
             if rect.collidepoint(pos):
                 return (cr.x, cr.y), "critter", cr
 
+        st = p.town_expansion_stage
+        ust = p.unlocked_town_stairways
         # 5. Interactive buildings & landmarks (front-to-back order, alpha-accurate on sprites!)
         for vis_rect, full_rect, spr, bldg in reversed(self._building_hit_targets):
             if not vis_rect.collidepoint(pos):
@@ -649,7 +695,7 @@ class TownRenderer:
                 if 0 <= lx < spr.get_width() and 0 <= ly < spr.get_height():
                     if spr.get_at((lx, ly)).a < 24:
                         continue
-            return town.nearest_walkable_door(bldg, (p.town_x, p.town_y)), "building", bldg
+            return town.nearest_walkable_door(bldg, (p.town_x, p.town_y), town_stage=st, unlocked_stairways=ust), "building", bldg
 
         # 5. Tile fallback (including doorway thresholds & building footprints)
         tile = self.screen_to_tile(viewport, town, pos)
@@ -657,12 +703,12 @@ class TownRenderer:
             return None, "none", None
         if p.town_portal_exists and tile == town.portal_tile:
             return tile, "portal", None
-        npc = town.npc_at_click(tile[0], tile[1])
+        npc = town.npc_at_click(tile[0], tile[1], town_stage=st)
         if npc is not None:
             return tile, "npc", npc
-        bldg = town.building_at_click(tile[0], tile[1], unlocked_stairways=p.unlocked_town_stairways)
+        bldg = town.building_at_click(tile[0], tile[1], unlocked_stairways=ust, town_stage=st)
         if bldg is not None:
-            return town.nearest_walkable_door(bldg, (p.town_x, p.town_y)), "building", bldg
+            return town.nearest_walkable_door(bldg, (p.town_x, p.town_y), town_stage=st, unlocked_stairways=ust), "building", bldg
         return tile, "tile", None
 
     def _get_radial_light(self, rgb: tuple[int, int, int], radius: int) -> pygame.Surface:
@@ -1198,9 +1244,15 @@ class TownRenderer:
                 rad = 5 if idx == len(path_queue) - 1 else 3
                 pygame.draw.circle(surface, (230, 198, 122), (qsx + ts // 2, qsy + ts // 2), rad)
 
-        # 4. Warm building light pools on cobblestones (additive ground spill)
+        # 4. Warm building light pools on cobblestones (additive ground spill; skipped while under construction)
+        st = p.town_expansion_stage
+        ust = p.unlocked_town_stairways
         for b in town.buildings:
-            if b.light_rgb is None or not b.is_unlocked(p.unlocked_town_stairways):
+            if (
+                b.light_rgb is None
+                or not b.is_unlocked(ust, town_stage=st)
+                or b.is_under_construction(st)
+            ):
                 continue
             lx = b.x + b.w * b.light_offset_tiles[0]
             ly = b.y + b.h * b.light_offset_tiles[1]
@@ -1215,10 +1267,12 @@ class TownRenderer:
         draw_queue: list[tuple[float, int, str, Any]] = []
 
         for b in town.buildings:
-            if not b.is_unlocked(p.unlocked_town_stairways):
+            if not b.is_unlocked(ust, town_stage=st):
                 continue
             draw_queue.append((b.sort_y + 0.15, 5, "building", b))
         for pr in town.props:
+            if not pr.is_unlocked(st):
+                continue
             if pr.kind == "mountain_peak":
                 draw_queue.append((float(pr.y) + 0.02, 1, "prop", pr))
             elif pr.kind == "cliff_flank":
@@ -1226,6 +1280,8 @@ class TownRenderer:
             else:
                 draw_queue.append((float(pr.y) + 0.08, 3, "prop", pr))
         for npc in town.npcs:
+            if not npc.is_unlocked(st):
+                continue
             draw_queue.append((float(npc.y) + 0.18, 8, "npc", npc))
         for cr in town.active_critters(p.dungeon_level):
             # Perched ravens sort slightly above the landmark they perch upon
@@ -1257,7 +1313,7 @@ class TownRenderer:
                 b: TownBuilding = obj
                 target_w = int(round(b.w * ts * b.render_scale))
                 target_h = int(round((b.h + (1.45 if b.w >= 3 else 1.15)) * ts * b.render_scale))
-                spr = self.assets.get_town_sprite(b.sprite, target_w, target_h)
+                spr = self.assets.get_town_sprite(b.active_sprite(st), target_w, target_h)
                 fx0, fy0 = self.tile_to_screen(viewport, town, b.x, b.y)
                 foot_cx = fx0 + (b.w * ts) // 2
                 foot_bottom = fy0 + b.h * ts + b.render_offset_y_px
@@ -1423,16 +1479,21 @@ class TownRenderer:
                     and isinstance(p.active_bounty, dict)
                     and int(p.active_bounty.get("progress", 0)) >= max(1, int(p.active_bounty.get("count", 1)))
                 )
-                if is_hov or (b.w >= 3 and tag_visible) or (cairn_bounty_ready and tag_visible):
+                is_expansion_bldg = (b.id == "curio_cart") or (
+                    b.id == "forge_annex" and b.is_under_construction(st)
+                )
+                if is_hov or ((b.w >= 3 or is_expansion_bldg) and tag_visible) or (cairn_bounty_ready and tag_visible):
+                    active_title = b.active_name(st)
+                    active_sub = b.active_subtitle(st)
                     lbl_title = (
-                        f"{b.name} — Bounty Ready!"
+                        f"{active_title} — Bounty Ready!"
                         if cairn_bounty_ready
-                        else b.name
+                        else active_title
                     )
                     lbl_sub = (
                         "Click to claim your bounty reward"
                         if (cairn_bounty_ready and is_hov)
-                        else (b.subtitle if is_hov else "")
+                        else (active_sub if is_hov else "")
                     )
                     lbl_acc = (92, 224, 138) if cairn_bounty_ready else b.accent_rgb
                     nameplate_queue.append((
@@ -1524,6 +1585,7 @@ class TownRenderer:
                     "crypt_watchman": 1.29,  # ~72px including raised lantern-staff (~66px body)
                     "jahns": 1.20,           # ~67px lean alchemist
                     "tinbar_refugee": 1.14,  # ~64px cloaked refugee woman
+                    "oswin_peddler": 1.21,   # ~68px hooded traveling curio peddler
                 }.get(npc.id, 1.22)
                 if npc.id == "crypt_watchman":
                     # Warm flickering halo from Bramwell's raised iron lantern-staff
@@ -1532,6 +1594,13 @@ class TownRenderer:
                     light = self._get_radial_light((255, 174, 78), lrad)
                     lx_off = int(ts * (0.74 if npc.facing_left else 0.26))
                     surface.blit(light, (nsx + lx_off - lrad, nsy - 4 - lrad), special_flags=pygame.BLEND_RGB_ADD)
+                elif npc.id == "oswin_peddler":
+                    # Soft amber lantern glow from Oswin's brass hand-lantern
+                    flick = 0.90 + 0.10 * math.sin(self._time * 7.8 + 2.3)
+                    lrad = int(ts * 1.10 * flick)
+                    light = self._get_radial_light((255, 186, 86), lrad)
+                    lx_off = int(ts * (0.28 if npc.facing_left else 0.72))
+                    surface.blit(light, (nsx + lx_off - lrad, nsy + 8 - lrad), special_flags=pygame.BLEND_RGB_ADD)
                 spr = self.assets.get_town_sprite(
                     npc.sprite, int(ts * 1.10), int(round(ts * npc_height_scale)), flip_x=npc.facing_left
                 )
@@ -1763,7 +1832,7 @@ class TownRenderer:
             seed_val = sum(ord(ch) for ch in sp_key) * 0.37
             self._draw_cold_breath_plume(surface, mx_a, my_a, d_sign, phase_seed=seed_val)
 
-        # 5c. Audio-synced golden-orange anvil spark bursts drifting out of Lucino's forge
+        # 5c. Audio-synced golden-orange anvil sparks & carpentry pine sawdust specks
         for sp in self._forge_sparks:
             ssx, ssy = self.tile_to_screen(viewport, town, sp["x"], sp["y"])
             if not viewport.collidepoint((ssx, ssy)):
@@ -1771,7 +1840,11 @@ class TownRenderer:
             life = max(0.0, 1.0 - (sp["age"] / max(0.1, sp["ttl"])))
             sa = int(round(230 * (life ** 1.1)))
             if sa > 8:
-                scol = (255, 224, 128, sa) if sp["hot"] > 0.5 else (255, 146, 52, sa)
+                if sp["hot"] < 0.0:
+                    # Fresh-sawn golden pine sawdust chips drifting from active timber scaffolding
+                    scol = (224, 186, 122, int(sa * 0.85))
+                else:
+                    scol = (255, 224, 128, sa) if sp["hot"] > 0.5 else (255, 146, 52, sa)
                 dot = pygame.Surface((6, 6), pygame.SRCALPHA)
                 pygame.draw.circle(dot, scol, (3, 3), 2 if life > 0.45 else 1)
                 surface.blit(dot, (ssx - 3, ssy - 3))

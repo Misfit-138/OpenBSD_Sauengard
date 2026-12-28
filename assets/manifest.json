@@ -128,6 +128,7 @@
     "portrait.jahns": "assets/portraits/jahns.png",
     "portrait.watchman": "assets/portraits/watchman.png",
     "portrait.refugee": "assets/portraits/refugee.png",
+    "portrait.oswin": "assets/portraits/peddler_oswin.png",
     "portrait.hero_warrior_grim": "assets/portraits/hero_warrior_grim.png",
     "portrait.hero_warrior_veteran": "assets/portraits/hero_warrior_veteran.png",
     "portrait.hero_warrior_hooded": "assets/portraits/hero_warrior_hooded.png",
@@ -200,6 +201,10 @@
     "prop_tinbar_shrine": "assets/town/prop_tinbar_shrine.png",
     "prop_mountain_peak": "assets/town/prop_mountain_peak.png",
     "prop_cliff_flank": "assets/town/prop_cliff_flank.png",
-    "prop_side_stairway": "assets/town/prop_side_stairway.png"
+    "prop_side_stairway": "assets/town/prop_side_stairway.png",
+    "bldg_scaffolding": "assets/town/bldg_scaffolding.png",
+    "bldg_curio_cart": "assets/town/bldg_curio_cart.png",
+    "bldg_forge_annex": "assets/town/bldg_forge_annex.png",
+    "npc_peddler": "assets/town/npc_peddler.png"
   }
 }

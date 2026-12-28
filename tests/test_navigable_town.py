@@ -37,22 +37,26 @@ def test_fieldenberg_data_driven_layout_and_paths() -> None:
     actions = {b.action for b in town.buildings}
     assert {"dungeon", "tavern", "blacksmith", "chemist", "well", "cairn"}.issubset(actions)
 
-    # Every building doorway and exit tile is reachable from spawn via 8-way A*
+    # Every building doorway and exit tile is reachable from spawn via 8-way A* when unlocked
     for b in town.buildings:
-        door = town.nearest_walkable_door(b, town.spawn_tile)
-        assert town.is_walkable(*door), f"Door {door} for {b.id} must be walkable"
-        assert town.is_walkable(*b.exit_tile), f"Exit {b.exit_tile} for {b.id} must be walkable"
-        path = find_town_path_8way(town, town.spawn_tile, door)
+        st = max(b.min_town_stage, b.construction_stage)
+        ust = {b.unlock_stairway_level} if b.unlock_stairway_level > 0 else None
+        door = town.nearest_walkable_door(b, town.spawn_tile, town_stage=st, unlocked_stairways=ust)
+        assert town.is_walkable(*door, town_stage=st, unlocked_stairways=ust), f"Door {door} for {b.id} must be walkable"
+        assert town.is_walkable(*b.exit_tile, town_stage=st, unlocked_stairways=ust), f"Exit {b.exit_tile} for {b.id} must be walkable"
+        path = find_town_path_8way(town, town.spawn_tile, door, town_stage=st, unlocked_stairways=ust)
         assert len(path) > 0, f"No 8-way A* path from spawn to {b.id} door {door}"
         assert (path[-1][1], path[-1][2]) == door
 
-    # Both outdoor NPCs (Lucino & Jahns) have reachable talk tiles
+    # All outdoor NPCs have solid collision & reachable talk tiles once unlocked at their town stage
     npc_ids = {n.id for n in town.npcs}
-    assert {"lucino", "jahns"}.issubset(npc_ids)
+    assert {"lucino", "jahns", "oswin_peddler"}.issubset(npc_ids)
     for npc in town.npcs:
-        assert not town.is_walkable(npc.x, npc.y)  # Solid collision on NPC tile
-        talk_tile = town.nearest_talk_tile(npc, town.spawn_tile)
-        path = find_town_path_8way(town, town.spawn_tile, talk_tile)
+        if npc.min_town_stage > 0:
+            assert town.is_walkable(npc.x, npc.y, town_stage=0)  # Walkable before stage unlocks
+        assert not town.is_walkable(npc.x, npc.y, town_stage=npc.min_town_stage)  # Solid once present
+        talk_tile = town.nearest_talk_tile(npc, town.spawn_tile, town_stage=npc.min_town_stage)
+        path = find_town_path_8way(town, town.spawn_tile, talk_tile, town_stage=npc.min_town_stage)
         assert len(path) > 0, f"No path to outdoor NPC {npc.id}"
 
 

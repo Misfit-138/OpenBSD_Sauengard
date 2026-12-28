@@ -1721,6 +1721,7 @@ class ModalRenderer:
             ("playtest:warp_depth:20", "D20"),
             (f"playtest:warp_depth:{max(1, p.dungeon_level - 1)}", "-1"),
             (f"playtest:warp_depth:{min(20, p.dungeon_level + 1)}", "+1"),
+            ("playtest:set_town_stage:next", f"Stg {p.town_expansion_stage}"),
         ]
         cols = 7
         gap = 6

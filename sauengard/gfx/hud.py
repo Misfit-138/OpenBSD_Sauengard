@@ -455,12 +455,33 @@ class GameHUD:
         gear_h = 22
         half_w = (w - 6) // 2
 
-        def _gear_slot(rx: int, ry: int, rw: int, tag: str, name: str, stat: str, highlight: bool = False) -> None:
+        def _gear_slot(
+            rx: int,
+            ry: int,
+            rw: int,
+            tag: str,
+            name: str,
+            stat: str,
+            highlight: bool = False,
+            wear_penalty: int = 0,
+        ) -> None:
             r = pygame.Rect(rx, ry, rw, gear_h)
             pygame.draw.rect(surface, PANEL_INNER, r, border_radius=3)
-            pygame.draw.rect(surface, (62, 54, 68) if highlight else (44, 40, 50), r, 1, border_radius=3)
+            if wear_penalty <= -2:
+                bdr_col = BLOOD_BRIGHT
+                stat_col = BLOOD_BRIGHT
+                stat_txt = f"{stat} !"
+            elif wear_penalty == -1:
+                bdr_col = (218, 154, 62)
+                stat_col = (236, 174, 78)
+                stat_txt = f"{stat} *"
+            else:
+                bdr_col = (62, 54, 68) if highlight else (44, 40, 50)
+                stat_col = TEXT_GOLD if highlight else TEXT_SOFT
+                stat_txt = stat
+            pygame.draw.rect(surface, bdr_col, r, 1, border_radius=3)
             t_surf = self.fonts.micro.render(tag, True, TEXT_MUTED)
-            s_surf = self.fonts.micro.render(stat, True, TEXT_GOLD if highlight else TEXT_SOFT)
+            s_surf = self.fonts.micro.render(stat_txt, True, stat_col)
             surface.blit(t_surf, (rx + 5, ry + 4))
             surface.blit(s_surf, (r.right - s_surf.get_width() - 5, ry + 4))
             max_name_w = rw - t_surf.get_width() - s_surf.get_width() - 16
@@ -472,23 +493,60 @@ class GameHUD:
                 while len(trimmed) > 4 and self.fonts.micro.size(trimmed + "...")[0] > max_name_w:
                     trimmed = trimmed[:-1].rstrip()
                 disp = trimmed + "..."
-            n_surf = self.fonts.micro.render(disp, True, TEXT_BONE if highlight else TEXT_SOFT)
+            name_col = stat_col if wear_penalty < 0 else (TEXT_BONE if highlight else TEXT_SOFT)
+            n_surf = self.fonts.micro.render(disp, True, name_col)
             surface.blit(n_surf, (rx + 5 + t_surf.get_width() + 5, ry + 4))
 
         wpn_stat = f"{p.wielded_weapon.damage_bonus:+d}/{p.wielded_weapon.to_hit_bonus:+d}"
-        _gear_slot(x, y, w, "WPN", p.wielded_weapon.name, wpn_stat, highlight=(p.wielded_weapon.damage_bonus > 0 or p.wielded_weapon.to_hit_bonus > 0))
+        _gear_slot(
+            x,
+            y,
+            w,
+            "WPN",
+            p.wielded_weapon.name,
+            wpn_stat,
+            highlight=(p.wielded_weapon.damage_bonus > 0 or p.wielded_weapon.to_hit_bonus > 0),
+            wear_penalty=p.wielded_weapon.wear_penalty,
+        )
         y += gear_h + 4
 
         arm_ac = p.armor.ac + p.armor.armor_bonus
-        _gear_slot(x, y, half_w, "ARM", p.armor.name, f"AC {arm_ac}", highlight=(p.armor.armor_bonus > 0 or arm_ac > 11))
-        _gear_slot(x + half_w + 6, y, w - half_w - 6, "SHD", p.shield.name, f"+{p.shield.ac} AC", highlight=(p.shield.ac > 0))
+        _gear_slot(
+            x,
+            y,
+            half_w,
+            "ARM",
+            p.armor.name,
+            f"AC {arm_ac}",
+            highlight=(p.armor.armor_bonus > 0 or arm_ac > 11),
+            wear_penalty=p.armor.wear_penalty,
+        )
+        _gear_slot(
+            x + half_w + 6,
+            y,
+            w - half_w - 6,
+            "SHD",
+            p.shield.name,
+            f"+{p.shield.ac} AC",
+            highlight=(p.shield.ac > 0),
+            wear_penalty=p.shield.wear_penalty,
+        )
         y += gear_h + 4
 
-        _gear_slot(x, y, half_w, "BTS", p.boots.name, f"+{p.boots.ac} AC", highlight=(p.boots.ac > 0))
+        _gear_slot(
+            x,
+            y,
+            half_w,
+            "BTS",
+            p.boots.name,
+            f"+{p.boots.ac} AC",
+            highlight=(p.boots.ac > 0),
+            wear_penalty=p.boots.wear_penalty,
+        )
         _gear_slot(x + half_w + 6, y, w - half_w - 6, "CLK", p.cloak.name, f"+{p.cloak.stealth} Stl", highlight=(p.cloak.stealth > 0))
         y += gear_h + 7
 
-        # Status, Pursuit, & Ring Pills
+        # Status, Pursuit, Forge Prep, Lockpick & Ring Pills
         badges: list[tuple[str, tuple[int, int, int]]] = []
         if engine.pursuer is not None:
             badges.append(("TRACKED!", BLOOD_BRIGHT))
@@ -496,6 +554,21 @@ class GameHUD:
             badges.append(("POISONED", POISON_GREEN))
         if p.necrotic:
             badges.append(("NECROTIC", NECRO_PURPLE))
+        worn_labels = [
+            it.condition_label
+            for _, it in p.equipped_repairable_items()
+            if it.wear_penalty < 0
+        ]
+        if "Battered" in worn_labels:
+            badges.append(("GEAR BATTERED", BLOOD_BRIGHT))
+        elif "Notched" in worn_labels:
+            badges.append(("GEAR NOTCHED", (236, 174, 78)))
+        if isinstance(p.forge_buff, dict):
+            badges.append((f"FORGE: {p.forge_buff.get('summary', 'HONED')}", (246, 176, 84)))
+        if isinstance(p.shrine_blessing, dict):
+            badges.append((f"WYRD: {p.shrine_blessing.get('summary', 'TUNED')}", (142, 212, 186)))
+        if p.lockpicks > 0:
+            badges.append((f"PICKS x{p.lockpicks}", TEXT_GOLD))
         if p.quantum_strength_effect:
             q_rem = max(1, p.max_quantum_strength_uses - max(0, p.quantum_strength_uses))
             badges.append((f"QUANTUM STR ({q_rem}t)", BLOOD_BRIGHT))

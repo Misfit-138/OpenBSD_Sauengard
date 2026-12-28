@@ -219,6 +219,57 @@
       "light_offset_tiles": [0.48, 0.78],
       "render_scale": 1.92,
       "render_offset_y_px": 12
+    },
+    {
+      "id": "curio_cart",
+      "name": "Oswin's Curio Cart",
+      "subtitle": "Lockpicks, spare delve supplies, and one rotating Mystery Curio per delve",
+      "sprite": "bldg_curio_cart",
+      "action": "curio_cart",
+      "x": 16,
+      "y": 15,
+      "w": 2,
+      "h": 2,
+      "door_tiles": [[15, 15], [16, 14]],
+      "exit_tile": [15, 15],
+      "accent_rgb": [224, 178, 96],
+      "light_rgb": [255, 188, 92],
+      "light_offset_tiles": [0.46, 0.56],
+      "render_scale": 1.38,
+      "render_offset_y_px": 12,
+      "enter_sfx": "door_tavern",
+      "construction_stage": 1,
+      "min_town_stage": 2,
+      "construction_sprite": "bldg_scaffolding",
+      "construction_name": "Merchant Stall (Under Construction)",
+      "construction_subtitle": "Fresh pine beams, saw-horses, and hammers — a traveling peddler is setting up shop",
+      "construction_sfx": "ambient_carpentry"
+    },
+    {
+      "id": "forge_annex",
+      "name": "Lucino's Tempering Forge",
+      "subtitle": "Expanded bellows & quench-barrel — Masterwork Tempering (+1) unlocked",
+      "sprite": "bldg_forge_annex",
+      "action": "forge_annex",
+      "x": 20,
+      "y": 10,
+      "w": 1,
+      "h": 1,
+      "door_tiles": [[19, 10], [19, 11]],
+      "exit_tile": [18, 11],
+      "accent_rgb": [246, 142, 64],
+      "light_rgb": [255, 134, 52],
+      "light_offset_tiles": [0.48, 0.62],
+      "render_scale": 2.22,
+      "render_offset_y_px": 12,
+      "enter_sfx": "door_blacksmith",
+      "ambient_sfx": "ambient_forge_clink",
+      "construction_stage": 3,
+      "min_town_stage": 4,
+      "construction_sprite": "bldg_scaffolding",
+      "construction_name": "Forge Expansion (Under Construction)",
+      "construction_subtitle": "Timber scaffolding beside Lucino's smithy — a tempering furnace is being raised",
+      "construction_sfx": "ambient_carpentry"
     }
   ],
   "npcs": [
@@ -235,22 +286,42 @@
       "accent_rgb": [236, 146, 76],
       "barks": {
         "idle": [
-          "Steel's still warm if ye need an edge.",
+          "Steel's still warm if ye need an edge or a repair.",
           "Hear that ring? Good Tinbar iron, that.",
-          "Brought up any dwarf-forged scrap from below?",
+          "Dull blade or split shield? Bring it to the anvil.",
           "A thick shield's cheaper than a headstone."
         ],
         "low_hp": [
           "Gods, you're bleeding—get to the well or Jenna's hearth!",
-          "Rough crawl down there? Patch yourself up before stepping back in."
+          "Rough crawl down there? Patch yourself up and let me mend that mail."
         ],
         "portal": [
           "Don't leave that blue rift gaping too long—things listen below.",
-          "Portal's humming loud today. Ready to dive back in?"
+          "Portal's humming loud today. Need a quick whetstone before diving back?"
         ],
         "deep": [
           "The Black Mountain's groaning louder tonight. Keep your blade sharp.",
           "Even my anvil feels cold with that Wyrd mist creeping up the valley."
+        ],
+        "boss_slain": [
+          "Word's all over the square—you brought down {boss}! Drinks are on me tonight.",
+          "Let me inspect that edge after tangling with {boss}. Fine work, friend."
+        ],
+        "bounty_slain": [
+          "{bounty} won't be raiding the pass anymore. Honest steel pays off.",
+          "Saw the bounty mark crossed off for {bounty}. The caravans will breathe easier."
+        ],
+        "construction": [
+          "Hear those saws and mallets? First real building Fieldenberg's seen in ten winters!",
+          "Timber's going up fast—folks finally reckon the mountain might let us live."
+        ],
+        "hopeful": [
+          "Oswin's cart drew two trade wagons up the lane already. Good for business.",
+          "Folk are walking with their heads up again since you started clearing those halls."
+        ],
+        "thriving": [
+          "New tempering hearth's burning white-hot! Bring me mundane steel and I'll forge it Masterwork.",
+          "Fieldenberg's got a pulse again—iron, trade, and real lanternlight down the road."
         ]
       }
     },
@@ -283,6 +354,26 @@
         "deep": [
           "Wyrd mist is seeping up the well-shafts. Queen Jannbrielle stirs.",
           "My glassware's been rattling since dusk—something ancient's awake down there."
+        ],
+        "boss_slain": [
+          "My barometers steadied the very hour you felled {boss}! Remarkable!",
+          "You truly bested {boss}? The Wyrd pressure beneath the plaza dropped at once!"
+        ],
+        "bounty_slain": [
+          "With {bounty} gone, my herb-runners can actually cross the south ridge again.",
+          "Splendid work on {bounty}! Half the village is talking about you."
+        ],
+        "construction": [
+          "Sawdust in my reagent trays—yet I can't even be cross! The town is growing again.",
+          "Carpenters hammering in Fieldenberg! Who would have believed it a month ago?"
+        ],
+        "hopeful": [
+          "That peddler Oswin brought proper brass lockpicks and curious relics up the road.",
+          "Even the mist feels less sour since you pushed back the upper halls."
+        ],
+        "thriving": [
+          "Lucino's new forge glow warms half the square—and merchants are trading safely again!",
+          "Fieldenberg hasn't felt this alive since before Tinbar's smoke darkened the pass."
         ]
       }
     },
@@ -315,6 +406,26 @@
         "deep": [
           "Never seen Wyrd mist climb this high before. Gods keep you down there.",
           "The iron portcullis was vibrating at midnight. Something big's awake."
+        ],
+        "boss_slain": [
+          "Hah! You actually put {boss} in the dirt! Had to wipe my chalk-slate twice.",
+          "Been watching this gate twenty years—never thought I'd see {boss} felled."
+        ],
+        "bounty_slain": [
+          "Crossed {bounty} off the board, eh? The gate's been quieter since.",
+          "Good riddance to {bounty}. That's one less terror creeping up the stairs."
+        ],
+        "construction": [
+          "Hammers ringing in the square instead of alarm bells. Almost forgot that sound.",
+          "Carving new beams in Fieldenberg—means folk believe we'll see spring."
+        ],
+        "hopeful": [
+          "Even the ravens aren't screaming like they used to. You're turning the tide.",
+          "A peddler cart in the square! First merchant brave enough to stay overnight."
+        ],
+        "thriving": [
+          "Look at those new road lanterns glowing south—Fieldenberg's standing tall again.",
+          "Forty-seven went down before you. You're the one who broke the mountain's grip."
         ]
       }
     },
@@ -347,6 +458,71 @@
         "deep": [
           "They whisper you're hunting the Wicked Queen herself. Bring peace to Tinbar.",
           "The chill off the mountain's sharper tonight, but you give us hope."
+        ],
+        "boss_slain": [
+          "The whole village heard you slew {boss}... I slept without nightmares for once.",
+          "May Tinbar's ghosts rest easier knowing {boss} is gone. Thank you."
+        ],
+        "bounty_slain": [
+          "I heard {bounty} is dead! Folk in the inn actually laughed tonight.",
+          "You cleared {bounty} from the dark—people are starting to look up again."
+        ],
+        "construction": [
+          "Fresh-cut pine and hammering... it smells like a real town rebuilding.",
+          "Seeing new timbers rise in the square warms me more than these coals."
+        ],
+        "hopeful": [
+          "Oswin brought cloth and salted fish from the south road—we're not cut off anymore!",
+          "Even Jenna's singing behind the bar again. You've changed this place."
+        ],
+        "thriving": [
+          "Lanterns down the south road, Lucino's forge roaring... Fieldenberg feels like home.",
+          "For the first time since Tinbar fell, I believe tomorrow will be brighter."
+        ]
+      }
+    },
+    {
+      "id": "oswin_peddler",
+      "name": "Oswin",
+      "title": "Traveling Curio Peddler",
+      "sprite": "npc_peddler",
+      "x": 15,
+      "y": 16,
+      "action": "curio_cart",
+      "talk_tiles": [[14, 16], [15, 15], [14, 15]],
+      "facing_left": true,
+      "accent_rgb": [224, 178, 96],
+      "min_town_stage": 2,
+      "barks": {
+        "idle": [
+          "Fine lockpicks, honest prybars—and one mystery curio fresh from the coast!",
+          "Heard the Black Mountain was getting quieter. Where heroes tread, coin follows!",
+          "Never touch an iron safe bare-handed—buy a pick from Oswin first.",
+          "Care to try your luck on today's wrapped relic? One per delve!"
+        ],
+        "low_hp": [
+          "Oof—you look like you argued with an ogre! Grab a draught before you browse.",
+          "Tough delve? Patch up first—dead customers never settle tabs."
+        ],
+        "portal": [
+          "Ooh, a live Town Portal! Mind if I sketch the runes? No? Fair enough.",
+          "Step right out of the blue light and straight to Oswin's bargain counter!"
+        ],
+        "boss_slain": [
+          "They say you dropped {boss}! Let me pull something choice from the bottom crate.",
+          "A hero who felled {boss} deserves first look at today's mystery curio!"
+        ],
+        "bounty_slain": [
+          "With {bounty} out of the way, my mule didn't bolt once on the mountain road!",
+          "Word of {bounty}'s end reached the valley tollhouse—business is booming!"
+        ],
+        "construction": [
+          "Lucino's raising a whole tempering annex! Soon we'll be a proper market town!",
+          "Love the sound of saws and hammers—smells like fresh gold to me."
+        ],
+        "thriving": [
+          "Look at this square now—warm lanterns, roaring forge, full tavern! Glad I stayed.",
+          "Best trade post north of old Tinbar—and all thanks to your blade."
         ]
       }
     }
@@ -502,6 +678,8 @@
     {"kind": "lantern", "x": 9, "y": 13, "blocking": true},
     {"kind": "lantern", "x": 10, "y": 6, "blocking": true},
     {"kind": "lantern", "x": 14, "y": 6, "blocking": true},
+    {"kind": "lantern", "x": 10, "y": 16, "blocking": true, "min_town_stage": 4},
+    {"kind": "lantern", "x": 13, "y": 16, "blocking": true, "min_town_stage": 4},
 
     {"kind": "mountain_peak", "x": 11, "y": 3, "blocking": false, "scale": 1.38, "flip_x": false},
     {"kind": "mountain_peak", "x": 7, "y": 3, "blocking": false, "scale": 1.24, "flip_x": true},
@@ -522,7 +700,7 @@
     {"kind": "pine", "x": 2, "y": 11, "blocking": true, "scale": 1.10},
     {"kind": "pine", "x": 21, "y": 11, "blocking": true, "scale": 1.08},
     {"kind": "pine", "x": 20, "y": 14, "blocking": true, "scale": 1.16},
-    {"kind": "pine", "x": 18, "y": 16, "blocking": true, "scale": 1.06},
+    {"kind": "pine", "x": 19, "y": 16, "blocking": true, "scale": 1.06},
     {"kind": "pine", "x": 14, "y": 17, "blocking": true, "scale": 1.04},
     {"kind": "pine", "x": 9, "y": 17, "blocking": true, "scale": 1.12},
     {"kind": "pine", "x": 3, "y": 16, "blocking": true, "scale": 1.08},

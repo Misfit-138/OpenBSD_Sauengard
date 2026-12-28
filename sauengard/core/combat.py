@@ -412,12 +412,26 @@ def roll_initiative(player: PlayerState, monster: MonsterInstance, rng: DiceRoll
     return player_first, LogEvent(msg, "initiative" if player_first else "combat")
 
 
+def _maybe_wear_item(item: Item, rng: DiceRoller, *, chance_denom: int = 4) -> LogEvent | None:
+    """Occasionally apply 1 point of Diablo 1-style combat wear, logging only when crossing Notched/Battered."""
+    if not item.is_repairable or item.durability <= 0:
+        return None
+    if rng.randint(1, max(1, chance_denom)) != 1:
+        return None
+    crossed = item.apply_wear(1)
+    if crossed == "Notched":
+        return LogEvent(f"Your {item.name} is growing notched — visit Lucino to mend it.", "warning")
+    if crossed == "Battered":
+        return LogEvent(f"Your {item.name} is badly battered! Have Lucino repair it soon.", "warning")
+    return None
+
+
 def player_melee(
     player: PlayerState,
     monster: MonsterInstance,
     rng: DiceRoller,
 ) -> tuple[int, list[LogEvent | AudioEvent | CombatFxEvent]]:
-    """Resolve player melee attack (exact DEX-to-hit, crit margin >= 10, Lv5 extra attack)."""
+    """Resolve player melee attack (exact DEX-to-hit, crit margin >= 10, Lv5 extra attack, forge hone & wear)."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if player.quantum_strength_effect:
         str_mult = 2.0
@@ -434,7 +448,10 @@ def player_melee(
         events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS", source="player", effect_id=wpn_id))
         return 0, events
 
-    total = roll + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus + player.shrine_to_hit_bonus
+    forge_hit = player.forge_to_hit_bonus
+    forge_dmg = player.forge_damage_bonus
+    wpn_wear = player.wielded_weapon.wear_penalty
+    total = roll + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus + player.shrine_to_hit_bonus + forge_hit
     is_crit = (roll == 20) or ((total - monster.armor_class) >= 10)
     crit_mult = 2 if is_crit else 1
     is_unarmed = (player.wielded_weapon.id == "BareFists" or player.wielded_weapon.name == "Bare Fists")
@@ -456,7 +473,7 @@ def player_melee(
             )
         else:
             dmg_roll = rng.roll(player.level * crit_mult, player.hit_dice)
-            dmg = math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus) * str_mult)
+            dmg = math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus + forge_dmg + wpn_wear) * str_mult)
             dmg = max(1, dmg)
             crit_str = "CRITICAL HIT! " if is_crit else ""
             events.append(AudioEvent("sfx", "sword_crit" if is_crit else "sword_hit", loop=False))
@@ -467,6 +484,9 @@ def player_melee(
                     "damage",
                 )
             )
+            wear_ev = _maybe_wear_item(player.wielded_weapon, rng, chance_denom=4)
+            if wear_ev is not None:
+                events.append(wear_ev)
         events.append(
             CombatFxEvent(
                 "crit" if is_crit else "damage",
@@ -483,7 +503,7 @@ def player_melee(
     # Level 5+ Extra Attack triggers on non-nat-1 miss
     if player.extra_attack:
         roll2 = rng.d20()
-        total2 = roll2 + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus
+        total2 = roll2 + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus + forge_hit
         if roll2 == 20 or total2 >= monster.armor_class:
             if is_unarmed:
                 dmg_roll = rng.roll(1, 4)
@@ -491,8 +511,11 @@ def player_melee(
                 events.append(AudioEvent("sfx", "fist_hit", loop=False))
             else:
                 dmg_roll = rng.roll(player.level, player.hit_dice)
-                dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus) * str_mult))
+                dmg = max(1, math.ceil((dmg_roll + player.strength_modifier + player.wielded_weapon.damage_bonus + forge_dmg + wpn_wear) * str_mult))
                 events.append(AudioEvent("sfx", "sword_hit", loop=False))
+                wear_ev = _maybe_wear_item(player.wielded_weapon, rng, chance_denom=4)
+                if wear_ev is not None:
+                    events.append(wear_ev)
             events.append(
                 LogEvent(
                     f"Your first swing misses, but your Extra Attack lands ({total2} vs AC {monster.armor_class}) for {dmg} damage!",
@@ -1164,6 +1187,12 @@ def _monster_melee_attack(
                 events.append(LogEvent(phrase, "combat"))
             events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
             events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}", source="monster", effect_id=anim_id))
+            # Gentle Diablo 1 defensive gear wear on landed blows (armor/shield/boots)
+            def_gear = [it for it in (player.armor, player.shield, player.boots) if it.is_repairable]
+            if def_gear:
+                wear_ev = _maybe_wear_item(rng.choice(def_gear), rng, chance_denom=4)
+                if wear_ev is not None:
+                    events.append(wear_ev)
         else:
             def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=total, absorbed=True)
             def_eff = "shield_block" if ("shield" in def_sfx) else "armor_absorb"

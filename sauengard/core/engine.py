@@ -338,6 +338,9 @@ class GameEngine:
         """Generate or retrieve the active dungeon/pit floor, restore cleared rooms, and place active bounties."""
         assert self.player is not None
         p = self.player
+        p.max_depth_reached = max(int(p.max_depth_reached), int(p.dungeon_level))
+        if not p.in_town and p.town_expansion_stage in (1, 3):
+            p.delved_since_construction = True
         floor_key = f"pit_{p.dungeon_level}" if p.in_a_pit else f"level_{p.dungeon_level}"
         cleared = set(p.cleared_rooms.get(floor_key, []))
         self.floor = build_floor(
@@ -731,7 +734,14 @@ class GameEngine:
         if delta is None:
             return False
         if self.mode == GameMode.TOWN:
-            return self.town.can_step(self.player.town_x, self.player.town_y, delta[0], delta[1])
+            return self.town.can_step(
+                self.player.town_x,
+                self.player.town_y,
+                delta[0],
+                delta[1],
+                town_stage=self.player.town_expansion_stage,
+                unlocked_stairways=self.player.unlocked_town_stairways,
+            )
         if self.floor is None or self.mode != GameMode.EXPLORING:
             return False
         return can_step_diagonal(self.floor, self.player.x, self.player.y, delta[0], delta[1])
@@ -741,19 +751,22 @@ class GameEngine:
         if self.player is None:
             return []
         if self.mode == GameMode.TOWN:
-            origin = (self.player.town_x, self.player.town_y)
+            p = self.player
+            st = p.town_expansion_stage
+            ust = p.unlocked_town_stairways
+            origin = (p.town_x, p.town_y)
             target = goal
-            if not self.town.is_walkable(target[0], target[1]):
+            if not self.town.is_walkable(target[0], target[1], town_stage=st, unlocked_stairways=ust):
                 b = self.town.building_at_click(
-                    target[0], target[1], unlocked_stairways=self.player.unlocked_town_stairways
+                    target[0], target[1], unlocked_stairways=ust, town_stage=st
                 )
                 if b is not None:
-                    target = self.town.nearest_walkable_door(b, origin)
+                    target = self.town.nearest_walkable_door(b, origin, town_stage=st, unlocked_stairways=ust)
                 else:
-                    npc = self.town.npc_at_click(target[0], target[1])
+                    npc = self.town.npc_at_click(target[0], target[1], town_stage=st)
                     if npc is not None:
-                        target = self.town.nearest_talk_tile(npc, origin)
-            steps = find_town_path_8way(self.town, origin, target)
+                        target = self.town.nearest_talk_tile(npc, origin, town_stage=st, unlocked_stairways=ust)
+            steps = find_town_path_8way(self.town, origin, target, town_stage=st, unlocked_stairways=ust)
             return [(tx, ty) for _, tx, ty in steps]
         if self.floor is None or self.mode != GameMode.EXPLORING:
             return []
@@ -919,32 +932,42 @@ class GameEngine:
         """Load the hero's current town map and place them on a guaranteed walkable tile."""
         assert self.player is not None
         p = self.player
+        st = p.town_expansion_stage
+        ust = p.unlocked_town_stairways
         self.town = self.data.town(p.town_id)
-        if tile is not None and self.town.is_walkable(tile[0], tile[1]):
+        if tile is not None and self.town.is_walkable(tile[0], tile[1], town_stage=st, unlocked_stairways=ust):
             p.town_x, p.town_y = tile
-        elif not self.town.is_walkable(p.town_x, p.town_y):
+        elif not self.town.is_walkable(p.town_x, p.town_y, town_stage=st, unlocked_stairways=ust):
             p.town_x, p.town_y = self.town.spawn_tile
         self.current_location_note = self.town.describe_tile(
-            p.town_x, p.town_y, portal_active=p.town_portal_exists, unlocked_stairways=p.unlocked_town_stairways
+            p.town_x, p.town_y, portal_active=p.town_portal_exists, unlocked_stairways=ust, town_stage=st
         )
 
     def _leave_town_building(self, action: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Close a town interior/landmark prompt and step the hero cleanly onto the building's exit tile."""
         assert self.player is not None
         p = self.player
+        st = p.town_expansion_stage
+        ust = p.unlocked_town_stairways
         b = self.town.building_by_action(action)
         if b is not None and (p.town_x, p.town_y) in b.door_tiles:
-            if self.town.is_walkable(b.exit_tile[0], b.exit_tile[1]):
+            if self.town.is_walkable(b.exit_tile[0], b.exit_tile[1], town_stage=st, unlocked_stairways=ust):
                 p.town_x, p.town_y = b.exit_tile
         self._clear_prompt(GameMode.TOWN)
         self.current_location_note = self.town.describe_tile(
-            p.town_x, p.town_y, portal_active=p.town_portal_exists, unlocked_stairways=p.unlocked_town_stairways
+            p.town_x, p.town_y, portal_active=p.town_portal_exists, unlocked_stairways=ust, town_stage=st
         )
         return [AudioEvent("music", "town", loop=True)]
 
     def _building_enter_sfx(self, action: str) -> list[AudioEvent]:
+        """Return the active doorway or construction-site SFX cue for a town building."""
         b = self.town.building_by_action(action)
-        if b is not None and b.enter_sfx:
+        if b is None:
+            return []
+        st = self.player.town_expansion_stage if self.player is not None else 0
+        if b.is_under_construction(st):
+            return [AudioEvent("sfx", b.construction_sfx, loop=False)] if b.construction_sfx else []
+        if b.enter_sfx:
             return [AudioEvent("sfx", b.enter_sfx, loop=False)]
         return []
 
@@ -1008,6 +1031,32 @@ class GameEngine:
             res = self.open_blacksmith()
             res.events.extend(self._building_enter_sfx("blacksmith"))
             return res
+        if act == "forge_annex":
+            st = self.player.town_expansion_stage
+            b = self.town.building_by_action("forge_annex")
+            if b is not None and b.is_under_construction(st):
+                res = self._prompt_construction_site(b)
+                res.events.extend(self._building_enter_sfx("forge_annex"))
+                return res
+            if st >= 4:
+                res = self.open_blacksmith(
+                    quip="Welcome to the new tempering hearth! Bring me honest mundane steel and I'll forge it Masterwork."
+                )
+                res.events.extend(self._building_enter_sfx("forge_annex"))
+                return res
+            return self._finish([])
+        if act == "curio_cart":
+            st = self.player.town_expansion_stage
+            b = self.town.building_by_action("curio_cart")
+            if b is not None and b.is_under_construction(st):
+                res = self._prompt_construction_site(b)
+                res.events.extend(self._building_enter_sfx("curio_cart"))
+                return res
+            if st >= 2:
+                res = self.open_curio_cart()
+                res.events.extend(self._building_enter_sfx("curio_cart"))
+                return res
+            return self._finish([])
         if act in ("c", "chemist"):
             res = self.open_chemist()
             res.events.extend(self._building_enter_sfx("chemist"))
@@ -1053,6 +1102,31 @@ class GameEngine:
                 "Bramwell lifts his flickering lantern-staff, squinting at the blood and soot on your gear.\n\n"
                 "\"Hah—you're still vertical, at least. Don't bleed out on my cobbles, friend. "
                 "The village well's clean and free, or Jenna's got a warm bed at the Slumbering Bear.\""
+            )
+        elif p.last_slain_boss:
+            body = (
+                "Bramwell taps his iron lantern-staff on the cobbles and lets out a rare, approving bark of laughter.\n\n"
+                f"\"Word reached the gate before you did—you actually put {p.last_slain_boss} in the dirt! "
+                f"Folk in the square aren't bolting their shutters at dusk anymore. Forty winters on this watch, {p.name}, "
+                "and I never thought I'd see the mountain lose its grip.\""
+            )
+        elif p.town_expansion_stage in (1, 3):
+            body = (
+                "Bramwell tilts his head toward the rhythmic sawing and hammering ringing across the square.\n\n"
+                "\"Hear that racket? Timber going up in Fieldenberg instead of funeral cairns. "
+                f"People reckon the road's safe enough to build again—and we both know whose blade paid for it, {p.name}.\""
+            )
+        elif p.town_expansion_stage >= 4:
+            body = (
+                "Bramwell looks south across the newly lit road lanterns and the bright blaze of Lucino's expanded forge.\n\n"
+                f"\"Look at this hamlet now, {p.name}. Trade wagons, warm iron, and folk laughing past sunset. "
+                f"Forty-seven went down before you—you're the one who brought Fieldenberg back to life.\""
+            )
+        elif p.last_bounty_victim:
+            body = (
+                "Bramwell nods slowly, resting his gauntleted hands on his lantern-staff.\n\n"
+                f"\"Saw {p.last_bounty_victim} crossed off the Notice Board. The draft off the stairs has been quieter ever since. "
+                f"Keep pressing into Depth {p.dungeon_level} ({biome_name}), and don't let your guard drop.\""
             )
         elif p.dungeon_level >= 10:
             body = (
@@ -1151,6 +1225,30 @@ class GameEngine:
                 "Maren draws her patched blue shawl tighter and looks up from the glowing brazier in alarm.\n\n"
                 f"\"{p.name}! You're pale as birch-ash and bleeding through your armor. "
                 "Please—drink from the village well or let Jenna tend you before you go near that mountain again.\""
+            )
+        elif p.last_slain_boss:
+            body = (
+                "Maren clasps her hands warmly as embers rise from the brazier, an unguarded smile brightening her face.\n\n"
+                f"\"Everyone in the square heard you felled {p.last_slain_boss}, {p.name}! "
+                "For the first night since we fled Tinbar, I slept straight through without waking to nightmares.\""
+            )
+        elif p.town_expansion_stage >= 4:
+            body = (
+                "Maren gazes fondly across the lantern-lit square toward Oswin's wagon and Lucino's roaring tempering annex.\n\n"
+                f"\"Look at Fieldenberg tonight, {p.name}. Warm lanterns down the south road, honest trade, and folk talking of spring again. "
+                "You didn't just fight the dark below—you gave us back a home.\""
+            )
+        elif p.town_expansion_stage in (1, 3):
+            body = (
+                "Maren breathes in the scent of fresh-sawn pine drifting over the brazier smoke.\n\n"
+                f"\"That smell of sawed timber and hammering... my husband kept a carpenter's stall in Tinbar, {p.name}. "
+                "Hearing Fieldenberg build again makes my chest ache—in the very best way.\""
+            )
+        elif p.last_bounty_victim:
+            body = (
+                "Maren smiles gently over the amber coals.\n\n"
+                f"\"Jenna told us you put an end to {p.last_bounty_victim}. "
+                "Folk in the Slumbering Bear actually laughed over their supper tonight—everyone knows you're watching over us.\""
             )
         elif p.dungeon_level >= 10 or hints_found >= 2:
             body = (
@@ -1669,6 +1767,7 @@ class GameEngine:
             ab["progress"] = 1
             ab["proof_collected"] = True
             uname = str(ab.get("unique_name") or ab.get("title") or monster_name)
+            self.player.last_bounty_victim = uname
             proof = str(ab.get("proof_name") or f"{uname}'s Trophy")
             rgp = int(ab.get("reward_gp", 0))
             rxp = int(ab.get("reward_xp", 0))
@@ -1688,6 +1787,7 @@ class GameEngine:
         ab["progress"] = cur
         title = str(ab.get("title") or "Village Bounty")
         if cur >= need:
+            self.player.last_bounty_victim = title
             return [
                 LogEvent(
                     f"BOUNTY COMPLETE — {title} ({cur}/{need})! Return to Fieldenberg's Notice Board to claim your reward.",
@@ -1765,18 +1865,95 @@ class GameEngine:
             "clues": clues,
         }
 
-    def _expire_shrine_blessing_on_town_return(self) -> list[LogEvent]:
-        """Clear a 1-delve Tinbar Wyrd-Bell tuning cleanly upon returning from the dungeon."""
-        if self.player is None or not isinstance(self.player.shrine_blessing, dict):
+    def _advance_town_expansion_on_return(self) -> list[LogEvent]:
+        """Advance Fieldenberg's 2-stage town expansion (scaffolding -> completion) when milestones are met."""
+        if self.player is None:
             return []
-        name = str(self.player.shrine_blessing.get("name") or "Wyrd Resonance")
-        self.player.shrine_blessing = None
-        return [
-            LogEvent(
-                f"Your {name} dissipates into faint static as you return to the mountain air of Fieldenberg.",
-                "lore",
+        p = self.player
+        p.max_depth_reached = max(int(p.max_depth_reached), int(p.dungeon_level))
+        bounties_done = len(p.completed_bounties)
+        events: list[LogEvent] = []
+
+        if p.town_expansion_stage == 0:
+            if p.max_depth_reached >= 3 or bounties_done >= 2:
+                p.town_expansion_stage = 1
+                p.delved_since_construction = False
+                events.append(
+                    LogEvent(
+                        "FIELDENBERG EXPANDING — Saw-horses and fresh pine timbers stand in the south-east square! "
+                        "Word of your deeds has drawn carpenters to raise a traveling curio stall.",
+                        "lore",
+                    )
+                )
+        elif p.town_expansion_stage == 1 and p.delved_since_construction:
+            p.town_expansion_stage = 2
+            p.delved_since_construction = False
+            events.append(
+                LogEvent(
+                    "OSWIN'S CURIO CART OPEN — The scaffolding is down in the south-east square! "
+                    "Oswin the Peddler now trades lockpicks, delve supplies, and a rotating Mystery Curio.",
+                    "lore",
+                )
             )
-        ]
+        elif p.town_expansion_stage == 2:
+            if p.max_depth_reached >= 6 or bounties_done >= 4:
+                p.town_expansion_stage = 3
+                p.delved_since_construction = False
+                events.append(
+                    LogEvent(
+                        "FORGE EXPANSION BEGUN — Timber scaffolding now flanks Lucino's Blacksmith! "
+                        "Buoyed by renewed trade, Lucino is raising a Masterwork Tempering Forge.",
+                        "lore",
+                    )
+                )
+        elif p.town_expansion_stage == 3 and p.delved_since_construction:
+            p.town_expansion_stage = 4
+            p.delved_since_construction = False
+            events.append(
+                LogEvent(
+                    "FIELDENBERG PROSPERING — Lucino's Tempering Forge roars to life and warm lanterns line the southern road! "
+                    "Masterwork Tempering (+1) is now unlocked at the Blacksmith.",
+                    "lore",
+                )
+            )
+
+        if events and not self.town.is_walkable(
+            p.town_x,
+            p.town_y,
+            town_stage=p.town_expansion_stage,
+            unlocked_stairways=p.unlocked_town_stairways,
+        ):
+            p.town_x, p.town_y = self.town.spawn_tile
+        return events
+
+    def _expire_shrine_blessing_on_town_return(self) -> list[LogEvent]:
+        """Clear 1-delve Wyrd-Bell & Blacksmith buffs, rotate Oswin's Curio offer, and progress town expansion."""
+        if self.player is None:
+            return []
+        p = self.player
+        events: list[LogEvent] = []
+        if isinstance(p.shrine_blessing, dict):
+            name = str(p.shrine_blessing.get("name") or "Wyrd Resonance")
+            p.shrine_blessing = None
+            events.append(
+                LogEvent(
+                    f"Your {name} dissipates into faint static as you return to the mountain air of Fieldenberg.",
+                    "lore",
+                )
+            )
+        if isinstance(p.forge_buff, dict):
+            fname = str(p.forge_buff.get("name") or "Forge Preparation")
+            p.forge_buff = None
+            events.append(
+                LogEvent(
+                    f"Lucino's {fname} wears off after the delve — visit the forge before descending again.",
+                    "info",
+                )
+            )
+        # Refresh Oswin's 1-per-delve Mystery Curio stock on return to town
+        p.curio_offer = None
+        events.extend(self._advance_town_expansion_on_return())
+        return events
 
     def _prompt_memorial_cairn(self, *, status_note: str | None = None) -> StepResult:
         """Town Notice Board & Memorial Cairn — Village Bounties, Boss Trophies, Bestiary, and Chronicle saves."""
@@ -2569,7 +2746,30 @@ class GameEngine:
             or p.poisoned
             or p.necrotic
         )
-        lead = status_note or "Jenna wipes down the scarred oak bar as hearthlight flickers across weary patrons."
+        if status_note:
+            lead = status_note
+        elif p.last_slain_boss:
+            lead = (
+                f"A warm cheer rises from the tables as you step inside—word of {p.last_slain_boss}'s fall has reached "
+                "every corner of the Slumbering Bear. Jenna pours you a fresh mug with a broad grin."
+            )
+        elif p.town_expansion_stage >= 4:
+            lead = (
+                "The Slumbering Bear hums with merchants, warm stew, and laughter—Fieldenberg's hearth hasn't felt "
+                "this hopeful in years. Jenna waves warmly from behind the oak bar."
+            )
+        elif p.town_expansion_stage in (1, 3):
+            lead = (
+                "Sawdust clings to the boots of two carpenters resting by the hearth. Jenna smiles from behind the bar: "
+                "\"Hear those hammers outside? Folk are finally building again.\""
+            )
+        elif p.last_bounty_victim:
+            lead = (
+                f"Jenna nods approvingly as she wipes down the scarred oak bar. "
+                f"\"Heard you settled {p.last_bounty_victim}'s account—the patrons have been toasting your name all evening.\""
+            )
+        else:
+            lead = "Jenna wipes down the scarred oak bar as hearthlight flickers across weary patrons."
         prompt = PendingPrompt(
             kind="tavern",
             title="The Slumbering Bear Inn — Bar",
@@ -2769,35 +2969,155 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return [LogEvent(log_line, "lore")]
 
-    def open_blacksmith(self) -> StepResult:
-        """Open Lucino's Forge menu (Buy / Sell / Liquidate All / Manage)."""
+    def open_blacksmith(self, *, quip: str | None = None) -> StepResult:
+        """Open Lucino's Forge menu (Repair / Whetstone Hone / Masterwork Temper / Buy / Sell / Manage)."""
         assert self.player is not None
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("music", "blacksmith", loop=True)]
-        self._show_blacksmith_root()
+        self._show_blacksmith_root(quip=quip)
         return self._finish(events)
 
+    def _blacksmith_reactive_greet(self) -> str:
+        """Pick a grounded Lucino greeting reflecting slain bosses, bounties, and forge expansion."""
+        assert self.player is not None
+        p = self.player
+        if p.last_slain_boss:
+            return f"Word reached the anvil before you did—you dropped {p.last_slain_boss}! Let's check that edge."
+        if p.town_expansion_stage >= 4:
+            return "The new tempering furnace is roaring white-hot! Repairs, honing, or Masterwork Tempering—name it."
+        if p.town_expansion_stage in (1, 3):
+            return "Hear those saws and mallets outside? First honest building Fieldenberg's seen in ten winters!"
+        if p.last_bounty_victim:
+            return f"Saw {p.last_bounty_victim} crossed off the Notice Board. Honest steel pays off, friend."
+        return self._merchant_quip("lucino", "greet", "Steel keeps you breathing down there.")
+
+    @staticmethod
+    def _item_is_temperable(item: Item) -> bool:
+        """Return True if an equipped piece of combat gear is mundane, untempered, and eligible for +1 Masterwork Tempering."""
+        if not item.is_repairable or item.tempered:
+            return False
+        low = item.name.lower()
+        if "+" in item.name or "masterwork" in low or "weird" in low or "wyrd" in low:
+            return False
+        if item.item_type == "Armor" and item.armor_bonus > 0:
+            return False
+        return item.item_type in ("Weapons", "Armor", "Shields", "Boots")
+
+    @staticmethod
+    def _temper_cost(item: Item) -> int:
+        """Compute earned gold fee for Lucino's permanent +1 Masterwork Tempering."""
+        base_val = max(160, int(item.buy_price or (item.sell_price * 3)))
+        return max(120, int(round(base_val * 0.75)))
+
+    def _all_worn_items(self) -> list[tuple[str, Item]]:
+        """Collect all equipped and pack repairable items currently missing durability."""
+        assert self.player is not None
+        p = self.player
+        worn: list[tuple[str, Item]] = []
+        for slot_lbl, it in p.equipped_repairable_items():
+            if it.durability < it.max_durability:
+                worn.append((f"Equipped {slot_lbl}", it))
+        for cat in ("Weapons", "Armor", "Shields", "Boots"):
+            for it in p.pack.get(cat, []):
+                if it.is_repairable and it.durability < it.max_durability:
+                    worn.append((f"Pack {cat[:-1] if cat.endswith('s') else cat}", it))
+        return worn
+
     def _show_blacksmith_root(self, *, quip: str | None = None) -> None:
-        """Open Lucino's Blacksmith root menu (buy categories, sell pack gear, or manage equipment)."""
+        """Open Lucino's classic Diablo 1 Blacksmith menu (Repair, Hone, Temper, Buy, Sell, Manage)."""
         assert self.player is not None
         p = self.player
         pack_total = sum(len(v) for v in p.pack.values())
-        line = quip or self._merchant_quip("lucino", "greet", "Steel keeps you breathing down there.")
+        repair_all_cost = p.total_equipped_repair_cost()
+        worn_any = self._all_worn_items()
+        line = quip or self._blacksmith_reactive_greet()
+
+        # Compact status lines for equipped gear wear and active delve forge prep
+        worn_eq = [
+            f"{it.name} ({it.condition_label} {it.durability}/{it.max_durability})"
+            for _, it in p.equipped_repairable_items()
+            if it.durability < it.max_durability
+        ]
+        wear_line = (
+            "Equipped Wear: " + ", ".join(worn_eq[:3])
+            if worn_eq
+            else "Equipped Gear: All Pristine"
+        )
+        if isinstance(p.forge_buff, dict):
+            buff_line = f"Forge Prep: {p.forge_buff.get('name')} ({p.forge_buff.get('summary')}) — active this delve"
+        else:
+            buff_line = "Forge Prep: None (1 Whetstone Hone or Strap Tighten per delve)"
+
+        repair_all_lbl = (
+            f"Repair All Equipped Gear ({repair_all_cost} GP)"
+            if repair_all_cost > 0
+            else "Repair All Equipped Gear (All Pristine)"
+        )
+        hone_lbl = (
+            "Whetstone Hone / Tighten Straps (Applied for this delve)"
+            if isinstance(p.forge_buff, dict)
+            else "Whetstone Hone / Tighten Straps (25 GP — 1 per delve)"
+        )
+
+        options: list[PromptOption] = [
+            PromptOption(
+                "repair_all",
+                repair_all_lbl,
+                enabled=(repair_all_cost > 0 and p.gold >= repair_all_cost),
+            ),
+            PromptOption(
+                "repair_one",
+                f"Repair Specific Item... ({len(worn_any)} worn)",
+                enabled=(len(worn_any) > 0),
+            ),
+            PromptOption(
+                "hone",
+                hone_lbl,
+                enabled=(not isinstance(p.forge_buff, dict)),
+            ),
+        ]
+        if p.town_expansion_stage >= 4:
+            temperables = [
+                it for _, it in p.equipped_repairable_items() if self._item_is_temperable(it)
+            ]
+            options.append(
+                PromptOption(
+                    "temper",
+                    f"Masterwork Temper (+1) [Expanded Forge] ({len(temperables)} eligible)",
+                    enabled=(len(temperables) > 0),
+                )
+            )
+        elif p.town_expansion_stage == 3:
+            options.append(
+                PromptOption(
+                    "temper",
+                    "Masterwork Temper (+1) — Forge Annex Under Construction",
+                    enabled=False,
+                )
+            )
+
+        options.extend([
+            PromptOption("buy:weapons", "Buy Weapons"),
+            PromptOption("buy:armor", "Buy Armor"),
+            PromptOption("buy:shields", "Buy Shields"),
+            PromptOption("buy:bootscloaks", "Buy Boots & Cloaks"),
+            PromptOption("sell", f"Sell Individual Pack Items ({pack_total} items)", enabled=(pack_total > 0)),
+            PromptOption("liquidate", f"Liquidate Entire Pack ({pack_total} items)", enabled=(pack_total > 0)),
+            PromptOption("manage", "Manage / Equip Gear"),
+            PromptOption("exit", "Exit Blacksmith"),
+        ])
+
+        title = "Lucino's Expanded Blacksmith" if p.town_expansion_stage >= 4 else "Lucino's Blacksmith"
         prompt = PendingPrompt(
             kind="blacksmith",
-            title="Lucino's Blacksmith",
-            body=f"Lucino: \"{line}\"\n\nGold: {p.gold} GP  |  Pack items: {pack_total}",
+            title=title,
+            body=(
+                f"Lucino: \"{line}\"\n\n"
+                f"Gold: {p.gold} GP  |  Pack items: {pack_total}\n"
+                f"{wear_line}\n{buff_line}"
+            ),
             portrait="portrait.lucino",
             context={"backdrop": "blacksmith", "pointer_menu": True},
-            options=[
-                PromptOption("buy:weapons", "Buy Weapons"),
-                PromptOption("buy:armor", "Buy Armor"),
-                PromptOption("buy:shields", "Buy Shields"),
-                PromptOption("buy:bootscloaks", "Buy Boots & Cloaks"),
-                PromptOption("sell", f"Sell Individual Pack Items ({pack_total} items)", enabled=(pack_total > 0)),
-                PromptOption("liquidate", f"Liquidate Entire Pack ({pack_total} items)", enabled=(pack_total > 0)),
-                PromptOption("manage", "Manage / Equip Gear"),
-                PromptOption("exit", "Exit Blacksmith"),
-            ],
+            options=options,
             allow_cancel=True,
         )
 
@@ -2809,6 +3129,38 @@ class GameEngine:
         }
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == "repair_all":
+                cost_now = p.total_equipped_repair_cost()
+                if cost_now <= 0:
+                    self._show_blacksmith_root(quip="Your steel's already true—keep your coin.")
+                    return []
+                if p.gold < cost_now:
+                    self._show_blacksmith_root(quip="Short on coin, friend. Bring back a little more gold.")
+                    return [LogEvent(f"You need {cost_now} GP to repair all equipped gear.", "warning")]
+                p.gold -= cost_now
+                repaired_names: list[str] = []
+                for _, it in p.equipped_repairable_items():
+                    if it.durability < it.max_durability:
+                        it.repair_full()
+                        repaired_names.append(it.name)
+                say = "Good as the day it left the quench-barrel! Swing true down there."
+                self._show_blacksmith_root(quip=say)
+                return [
+                    AudioEvent("sfx", "forge_repair", loop=False),
+                    LogEvent(
+                        f"Lucino repairs {', '.join(repaired_names)} to Pristine condition for {cost_now} GP.",
+                        "loot",
+                    ),
+                ]
+            if choice == "repair_one":
+                self._show_blacksmith_repair()
+                return []
+            if choice == "hone":
+                self._show_blacksmith_hone()
+                return []
+            if choice == "temper" and p.town_expansion_stage >= 4:
+                self._show_blacksmith_temper()
+                return []
             if choice.startswith("buy:"):
                 cat = cat_map.get(choice.split(":", 1)[1].lower())
                 if cat is not None:
@@ -2836,7 +3188,509 @@ class GameEngine:
             if choice == "manage":
                 self._show_equipment_manager(on_close=self._show_blacksmith_root)
                 return []
+            # Handle clean step-out whether entered via main smithy door or expanded Forge Annex door
+            annex = self.town.building_by_action("forge_annex")
+            if annex is not None and (p.town_x, p.town_y) in annex.door_tiles:
+                return self._leave_town_building("forge_annex")
             return self._leave_town_building("blacksmith")
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+    def _show_blacksmith_repair(self, *, quip: str | None = None) -> None:
+        """Open Lucino's individual item repair workbench (equipped & pack combat gear)."""
+        assert self.player is not None
+        p = self.player
+        worn = self._all_worn_items()
+        if not worn:
+            self._show_blacksmith_root(quip="Every blade and buckle you carry is clean and sound.")
+            return
+        options: list[PromptOption] = []
+        for idx, (slot_lbl, it) in enumerate(worn):
+            cost = it.repair_cost()
+            options.append(
+                PromptOption(
+                    f"rep:{idx}",
+                    f"[{slot_lbl}] {it.name} — {it.condition_label} ({it.durability}/{it.max_durability}) — {cost} GP",
+                    enabled=(p.gold >= cost),
+                )
+            )
+        options.append(PromptOption("back", "Back to Blacksmith Menu"))
+        line = quip or "Lay the notched piece on the anvil and I'll hammer it straight."
+        prompt = PendingPrompt(
+            kind="blacksmith_repair",
+            title="Lucino's Anvil — Repair Item",
+            body=f"Lucino: \"{line}\"\n\nGold: {p.gold} GP",
+            portrait="portrait.lucino",
+            context={"backdrop": "blacksmith", "pointer_menu": True},
+            options=options,
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice.startswith("rep:"):
+                try:
+                    idx = int(choice.split(":", 1)[1])
+                except ValueError:
+                    idx = -1
+                if 0 <= idx < len(worn):
+                    _, it = worn[idx]
+                    cost = it.repair_cost()
+                    if p.gold < cost:
+                        self._show_blacksmith_repair(quip="You're a bit short for that mending job.")
+                        return [LogEvent(f"You need {cost} GP to repair {it.name}.", "warning")]
+                    p.gold -= cost
+                    it.repair_full()
+                    self._show_blacksmith_repair(quip=f"There—{it.name} rings true again.")
+                    return [
+                        AudioEvent("sfx", "forge_repair", loop=False),
+                        LogEvent(f"Lucino repairs {it.name} to Pristine condition for {cost} GP.", "loot"),
+                    ]
+            self._show_blacksmith_root()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+    def _show_blacksmith_hone(self, *, quip: str | None = None) -> None:
+        """Offer Lucino's 1-per-delve Whetstone Hone (+1 Hit/+1 Dmg) or Armor Strap Tighten (+1 AC)."""
+        assert self.player is not None
+        p = self.player
+        cost = 25
+        already = isinstance(p.forge_buff, dict)
+        has_weapon = p.wielded_weapon.is_repairable
+        has_armor = p.armor.is_repairable or p.shield.is_repairable or p.boots.is_repairable
+        line = quip or (
+            "Five minutes on the oilstone or a fresh leather buckle can mean the difference between climbing back up or staying below."
+        )
+        prompt = PendingPrompt(
+            kind="blacksmith_hone",
+            title="Lucino's Workbench — Delve Preparation",
+            body=(
+                f"Lucino: \"{line}\"\n\n"
+                f"Gold: {p.gold} GP  |  Limit: 1 preparation per delve (fades upon returning to Fieldenberg)"
+            ),
+            portrait="portrait.lucino",
+            context={"backdrop": "blacksmith", "pointer_menu": True},
+            options=[
+                PromptOption(
+                    "hone_blade",
+                    f"Whetstone Hone on {p.wielded_weapon.name} (+1 Hit, +1 Dmg — {cost} GP)",
+                    enabled=(not already and has_weapon and p.gold >= cost),
+                ),
+                PromptOption(
+                    "tighten_armor",
+                    f"Tighten Armor Straps & Rivets (+1 AC — {cost} GP)",
+                    enabled=(not already and has_armor and p.gold >= cost),
+                ),
+                PromptOption("back", "Back to Blacksmith Menu"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == "hone_blade" and not already and has_weapon:
+                if p.gold < cost:
+                    self._show_blacksmith_hone(quip="Need 25 GP for fresh oilstone work.")
+                    return [LogEvent("Not enough gold.", "warning")]
+                p.gold -= cost
+                p.forge_buff = {
+                    "id": "whetstone_hone",
+                    "name": "Whetstone Hone",
+                    "to_hit": 1,
+                    "damage": 1,
+                    "ac": 0,
+                    "summary": "+1 Hit / +1 Dmg",
+                }
+                self._show_blacksmith_root(quip=f"Razor keen! {p.wielded_weapon.name} will bite deep this delve.")
+                return [
+                    AudioEvent("sfx", "forge_hone", loop=False),
+                    LogEvent(
+                        f"Lucino draws your {p.wielded_weapon.name} across the oilstone (+1 Hit / +1 Dmg for this delve).",
+                        "loot",
+                    ),
+                ]
+            if choice == "tighten_armor" and not already and has_armor:
+                if p.gold < cost:
+                    self._show_blacksmith_hone(quip="Need 25 GP for fresh harness rivets and oil.")
+                    return [LogEvent("Not enough gold.", "warning")]
+                p.gold -= cost
+                p.forge_buff = {
+                    "id": "armor_straps",
+                    "name": "Tightened Straps",
+                    "to_hit": 0,
+                    "damage": 0,
+                    "ac": 1,
+                    "summary": "+1 AC",
+                }
+                self._show_blacksmith_root(quip="Snug plates, fresh oil, zero rattle. That'll turn a wicked blow.")
+                return [
+                    AudioEvent("sfx", "forge_hone", loop=False),
+                    LogEvent(
+                        "Lucino tightens your armor straps and rivets (+1 AC for this delve).",
+                        "loot",
+                    ),
+                ]
+            self._show_blacksmith_root()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+    def _show_blacksmith_temper(self, *, quip: str | None = None) -> None:
+        """Masterwork Tempering (+1) unlocked by Lucino's Stage-4 Expanded Forge Annex."""
+        assert self.player is not None
+        p = self.player
+        eligible = [
+            (slot_lbl, it)
+            for slot_lbl, it in p.equipped_repairable_items()
+            if self._item_is_temperable(it)
+        ]
+        if not eligible:
+            self._show_blacksmith_root(
+                quip="Everything you're wearing is already enchanted or masterwork. Bring me a mundane piece when you want it forged anew."
+            )
+            return
+        options: list[PromptOption] = []
+        for idx, (slot_lbl, it) in enumerate(eligible):
+            cost = self._temper_cost(it)
+            gain_txt = "+1 Hit / +1 Dmg" if it.item_type == "Weapons" else "+1 AC"
+            options.append(
+                PromptOption(
+                    f"tmp:{idx}",
+                    f"Temper [{slot_lbl}] {it.name} -> Masterwork (+1, {gain_txt}) — {cost} GP",
+                    enabled=(p.gold >= cost),
+                )
+            )
+        options.append(PromptOption("back", "Back to Blacksmith Menu"))
+        line = quip or (
+            "With the new tempering bellows roaring, I can fold and quench any mundane blade, mail, or shield into permanent Masterwork steel."
+        )
+        prompt = PendingPrompt(
+            kind="blacksmith_temper",
+            title="Lucino's Tempering Forge — Masterwork (+1)",
+            body=f"Lucino: \"{line}\"\n\nGold: {p.gold} GP  |  Permanent +1 upgrade & +15 Max Durability (once per item)",
+            portrait="portrait.lucino",
+            context={"backdrop": "blacksmith", "pointer_menu": True},
+            options=options,
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice.startswith("tmp:"):
+                try:
+                    idx = int(choice.split(":", 1)[1])
+                except ValueError:
+                    idx = -1
+                if 0 <= idx < len(eligible):
+                    _, it = eligible[idx]
+                    cost = self._temper_cost(it)
+                    if p.gold < cost:
+                        self._show_blacksmith_temper(quip="White-hot coal and Tinbar alloy aren't cheap, friend.")
+                        return [LogEvent(f"You need {cost} GP to temper {it.name}.", "warning")]
+                    p.gold -= cost
+                    old_name = it.name
+                    it.tempered = True
+                    it.name = f"Masterwork {old_name} (+1)"
+                    if it.item_type == "Weapons":
+                        it.damage_bonus += 1
+                        it.to_hit_bonus += 1
+                    elif it.item_type == "Armor":
+                        it.armor_bonus += 1
+                    else:
+                        it.ac += 1
+                    it.max_durability += 15
+                    it.repair_full()
+                    it.sell_price = max(it.sell_price + 30, int(round(it.sell_price * 1.4)))
+                    self._show_blacksmith_root(
+                        quip=f"Finest work I've hammered all year! Wield {it.name} with pride."
+                    )
+                    return [
+                        AudioEvent("sfx", "forge_repair", loop=False),
+                        LogEvent(
+                            f"MASTERWORK TEMPERED — Lucino reforges your {old_name} into {it.name} for {cost} GP!",
+                            "loot",
+                        ),
+                    ]
+            self._show_blacksmith_root()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+
+    def _prompt_construction_site(self, building: Any) -> StepResult:
+        """Describe an active Fieldenberg carpentry site while timber scaffolding is up (Stages 1 & 3)."""
+        assert self.player is not None
+        p = self.player
+        st = p.town_expansion_stage
+        is_forge = (building.id == "forge_annex")
+        if is_forge:
+            body = (
+                "Carpenters haul seasoned pine beams and firebrick beside Lucino's smithy, filling the crisp air "
+                "with hand-saws, mallet blows, and pine shavings.\n\n"
+                "A mason wipes soot from his brow and grins: \"With the road safer and trade rolling back into Fieldenberg, "
+                "Lucino's raising a proper Masterwork Tempering Forge. Take one more delve beneath the Black Mountain "
+                "and it'll be lit and roaring when you climb back up!\""
+            )
+        else:
+            body = (
+                "Two village carpenters saw pine timbers and drive iron pegs along the south-east edge of the plaza, "
+                "framing out a sturdy covered merchant stand.\n\n"
+                "One of them calls down from the ladder: \"Word of your delving made it down the valley! A curio peddler "
+                "named Oswin paid us to ready his pitch before nightfall. Make one more delve into the mountain and his "
+                "wagon will be open for trade when you return.\""
+            )
+        prompt = PendingPrompt(
+            kind="construction_site",
+            title=building.active_name(st).upper(),
+            body=body,
+            options=[PromptOption("leave", "Step back and let the carpenters work")],
+            allow_cancel=True,
+            context={"pointer_menu": True, "accent": [224, 178, 96]},
+        )
+
+        def _handle(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            return self._leave_town_building(building.action)
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _ensure_oswin_curio_offer(self) -> dict[str, Any]:
+        """Return or roll Oswin's 1-per-delve wrapped Mystery Curio (classic Diablo 1 Wirt/Gheed gamble)."""
+        assert self.player is not None
+        p = self.player
+        if isinstance(p.curio_offer, dict) and p.curio_offer.get("slot"):
+            return p.curio_offer
+        depth = max(1, int(p.max_depth_reached), int(p.dungeon_level))
+        slot_specs = [
+            ("Weapons", "Wrapped Oilcloth Parcel — Heavy Blade or Hafted Weapon?", 115 + depth * 28),
+            ("Armor", "Iron-Strapped Crate — Scaled Mail or Fitted Breastplate?", 125 + depth * 30),
+            ("Shields", "Canvas-Bound Bundle — Rim-Shod Buckler or Heater Shield?", 95 + depth * 24),
+            ("Boots", "Waxed Leather Satchel — Reinforced Delver Boots?", 90 + depth * 22),
+            ("Rings", "Velvet-Lined Tin Case — Tarnished Signet or Wyrd Ring?", 165 + depth * 36),
+        ]
+        slot, label, base_price = self.rng.choice(slot_specs)
+        # Round nicely to nearest 5 GP for crisp tabletop pricing
+        price = max(85, int(round(base_price / 5.0)) * 5)
+        offer = {
+            "slot": slot,
+            "label": label,
+            "price": price,
+            "depth": depth,
+            "purchased": False,
+        }
+        p.curio_offer = offer
+        return offer
+
+    def _reveal_oswin_curio_item(self, offer: dict[str, Any]) -> Item:
+        """Unwrap Oswin's Mystery Curio into a depth-scaled item with genuine +1/+2 upside."""
+        slot = str(offer.get("slot", "Weapons"))
+        depth = max(1, int(offer.get("depth", 1)))
+        # Target item level window slightly generous for gambling excitement
+        max_lvl = min(20, depth + 3)
+        min_lvl = max(1, depth - 2)
+
+        def _valid_curio(it_raw: dict[str, Any]) -> bool:
+            iid = str(it_raw.get("id", "")).lower()
+            iname = str(it_raw.get("name", "")).lower()
+            if iid.startswith(("no", "bare")) or iname.startswith(("no ", "bare ")) or iid == "weirdsword":
+                return False
+            return int(it_raw.get("buy_price", 0)) > 0 or int(it_raw.get("sell_price", 0)) > 0
+
+        if slot == "Rings":
+            candidates = [
+                it_raw for it_raw in self.data.items.values()
+                if it_raw.get("item_type") in ("Rings of Protection", "Rings of Regeneration", "Cloaks")
+                and int(it_raw.get("minimum_level", 1)) <= max_lvl
+                and _valid_curio(it_raw)
+            ]
+        else:
+            candidates = [
+                it_raw for it_raw in self.data.items.values()
+                if it_raw.get("item_type") == slot
+                and int(it_raw.get("minimum_level", 1)) <= max_lvl
+                and _valid_curio(it_raw)
+            ]
+
+        if not candidates:
+            return Item.from_catalog(self.data, "BroadSword")
+
+        tier_matched = [c for c in candidates if int(c.get("minimum_level", 1)) >= min_lvl]
+        pool = tier_matched or candidates
+        # Weight slightly toward higher minimum_level & enhanced gear (Wirt/Gheed thrill)
+        enhanced = [c for c in pool if "+" in str(c.get("name", ""))]
+        if enhanced and self.rng.chance(0.55):
+            chosen_raw = self.rng.choice(enhanced)
+        else:
+            chosen_raw = self.rng.choice(pool)
+        item = Item.from_catalog(self.data, str(chosen_raw["id"]))
+        # Bonus surprise polish: 20% chance a mundane curio turns out to be a forgotten Masterwork (+1) relic!
+        if self._item_is_temperable(item) and self.rng.chance(0.20):
+            item.tempered = True
+            item.name = f"Fine {item.name} (+1)"
+            if item.item_type == "Weapons":
+                item.damage_bonus += 1
+                item.to_hit_bonus += 1
+            elif item.item_type == "Armor":
+                item.armor_bonus += 1
+            else:
+                item.ac += 1
+            item.max_durability += 10
+            item.repair_full()
+            item.sell_price = max(item.sell_price + 25, int(round(item.sell_price * 1.35)))
+        return item
+
+    def open_curio_cart(self) -> StepResult:
+        """Open Oswin's Traveling Curio Cart (Thieves' Lockpicks, delve provisions, and 1 Mystery Curio per delve)."""
+        assert self.player is not None
+        self._show_curio_cart_menu()
+        return self._finish([])
+
+    def _show_curio_cart_menu(self, *, quip: str | None = None) -> None:
+        """Render Oswin's Curio Cart merchant drawer with lockpicks, provisions, and mystery relic gambling."""
+        assert self.player is not None
+        p = self.player
+        offer = self._ensure_oswin_curio_offer()
+        lockpick_price = 35
+        max_lockpicks = 5
+        portal_price = 85
+        potion_price = 35
+
+        if quip:
+            line = quip
+        elif p.last_slain_boss:
+            line = f"They're singing in the taproom about how you felled {p.last_slain_boss}! Let me pull something choice from the bottom crate."
+        elif p.town_expansion_stage >= 4:
+            line = "Warm road lanterns, Lucino's forge booming—Fieldenberg's the best trade post north of old Tinbar!"
+        elif p.last_bounty_victim:
+            line = f"My mule didn't shy once on the mountain switchbacks since you dealt with {p.last_bounty_victim}!"
+        else:
+            line = "Keep your coin purse close and your lockpicks closer, friend. Care to test your luck on today's wrapped curio?"
+
+        curio_bought = bool(offer.get("purchased", False))
+        curio_price = int(offer.get("price", 120))
+        curio_lbl = (
+            "Mystery Curio — Sold Out (Fresh relic arrives after your next delve)"
+            if curio_bought
+            else f"Gamble Mystery Curio: {offer['label']} ({curio_price} GP)"
+        )
+
+        options = [
+            PromptOption(
+                "buy:lockpick",
+                f"Buy Thieves' Lockpick / Prybar ({lockpick_price} GP) [Have: {p.lockpicks}/{max_lockpicks}]",
+                enabled=(p.lockpicks < max_lockpicks and p.gold >= lockpick_price),
+                detail="+4 bonus to Iron Safe dials & Chest trap disarming (consumed on use)",
+            ),
+            PromptOption(
+                "buy:curio",
+                curio_lbl,
+                enabled=(not curio_bought and p.gold >= curio_price),
+                detail="1 wrapped relic per delve — chance of enchanted +1/+2 gear or rare ring",
+            ),
+            PromptOption(
+                "buy:portal",
+                f"Buy Trader's Scroll of Town Portal ({portal_price} GP) [Have: {p.town_portals}]",
+                enabled=(p.gold >= portal_price),
+            ),
+            PromptOption(
+                "buy:potion",
+                f"Buy Road-Brewed Healing Draught ({potion_price} GP) [Have: {p.potions_of_healing}]",
+                enabled=(p.gold >= potion_price),
+            ),
+            PromptOption("gossip", "Ask Oswin about trade & the mountain road"),
+            PromptOption("exit", "Step away from Oswin's Cart"),
+        ]
+
+        prompt = PendingPrompt(
+            kind="curio_cart",
+            title="OSWIN'S CURIO CART",
+            body=(
+                f"Oswin: \"{line}\"\n\n"
+                f"Gold: {p.gold} GP  |  Lockpicks: {p.lockpicks}/{max_lockpicks}  |  "
+                f"Portals: {p.town_portals}  |  Healing: {p.potions_of_healing}"
+            ),
+            portrait="portrait.oswin",
+            context={"pointer_menu": True, "accent": [224, 178, 96]},
+            options=options,
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == "buy:lockpick":
+                if p.lockpicks >= max_lockpicks:
+                    self._show_curio_cart_menu(quip="Your belt's already bristling with five picks—save room for loot!")
+                    return []
+                if p.gold < lockpick_price:
+                    self._show_curio_cart_menu(quip="Good spring-steel costs 35 GP—no credit on the mountain road!")
+                    return [LogEvent("Not enough gold for a Thieves' Lockpick.", "warning")]
+                p.gold -= lockpick_price
+                p.lockpicks += 1
+                self._show_curio_cart_menu(
+                    quip="Fine tempered brass and steel. Slip one into an iron safe dial or chest latch for +4!"
+                )
+                return [
+                    AudioEvent("sfx", "gold_coins", loop=False),
+                    LogEvent(f"Bought a Thieves' Lockpick for {lockpick_price} GP (Carry: {p.lockpicks}).", "loot"),
+                ]
+            if choice == "buy:curio":
+                if offer.get("purchased"):
+                    self._show_curio_cart_menu(quip="Already sold today's parcel—I'll dig up another after your next delve.")
+                    return []
+                if p.gold < curio_price:
+                    self._show_curio_cart_menu(quip="A mystery relic takes real coin, friend.")
+                    return [LogEvent(f"You need {curio_price} GP for Oswin's Mystery Curio.", "warning")]
+                p.gold -= curio_price
+                offer["purchased"] = True
+                found = self._reveal_oswin_curio_item(offer)
+                evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                    AudioEvent("sfx", "gold_coins", loop=False),
+                    LogEvent(
+                        f"You unwrap Oswin's Mystery Curio ({curio_price} GP) and uncover: {found.summary()}!",
+                        "loot",
+                    ),
+                ]
+                self._open_equip_prompt(found)
+                return evs
+            if choice == "buy:portal":
+                if p.gold < portal_price:
+                    self._show_curio_cart_menu(quip="Short a few coins for that scroll.")
+                    return [LogEvent("Not enough gold.", "warning")]
+                p.gold -= portal_price
+                p.town_portals += 1
+                self._show_curio_cart_menu(quip="Cheaper than Jahns's shop—just don't tell him I undercut his ink!")
+                return [
+                    AudioEvent("sfx", "gold_coins", loop=False),
+                    LogEvent(f"Bought a Scroll of Town Portal from Oswin for {portal_price} GP.", "loot"),
+                ]
+            if choice == "buy:potion":
+                if p.gold < potion_price:
+                    self._show_curio_cart_menu(quip="Not quite enough coin for that draught.")
+                    return [LogEvent("Not enough gold.", "warning")]
+                p.gold -= potion_price
+                p.potions_of_healing += 1
+                self._show_curio_cart_menu(quip="Tastes like crushed juniper and iron, works like a charm.")
+                return [
+                    AudioEvent("sfx", "gold_coins", loop=False),
+                    LogEvent(f"Bought a Potion of Healing from Oswin for {potion_price} GP.", "loot"),
+                ]
+            if choice == "gossip":
+                if p.town_expansion_stage >= 4:
+                    g = (
+                        "\"When I first wheeled up this pass, half the shutters in Fieldenberg were nailed shut. "
+                        "Now look—Lucino's tempering forge glows half the night, road lanterns guide wagons in, "
+                        "and folk actually sleep soundly. All on the back of your delves.\""
+                    )
+                elif p.town_expansion_stage == 3:
+                    g = (
+                        "\"Hear Lucino's carpenters hammering away? Once that tempering annex fires up, "
+                        "he'll be able to reforge mundane blades and mail into genuine Masterwork gear!\""
+                    )
+                else:
+                    g = (
+                        "\"I trade between the valley river-towns and whatever mountain hamlets are still standing. "
+                        "Word reached the tollhouse that someone was clearing the Black Mountain—so I hitched the mule "
+                        "and brought lockpicks and curios straight to your square.\""
+                    )
+                self._show_curio_cart_menu(quip=g.strip('"'))
+                return [LogEvent(f"Oswin: {g}", "lore")]
+            return self._leave_town_building("curio_cart")
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
 
@@ -3011,7 +3865,18 @@ class GameEngine:
         options.append(PromptOption("sell", "Sell Excess Consumables (20-25 GP each)"))
         options.append(PromptOption("exit", "Exit Chemist"))
 
-        line = quip or self._merchant_quip("jahns", "greet", "Welcome, welcome! Try not to inhale near the blue alembic.")
+        if quip:
+            line = quip
+        elif p.last_slain_boss:
+            line = f"My barometers steadied the very hour you felled {p.last_slain_boss}! Remarkable work!"
+        elif p.town_expansion_stage >= 4:
+            line = "Fieldenberg hasn't hummed with this much trade and lanternlight since before Tinbar fell!"
+        elif p.town_expansion_stage in (1, 3):
+            line = "Sawdust drifting into my reagent trays—yet I can't even be cross! The town is rebuilding!"
+        elif p.last_bounty_victim:
+            line = f"With {p.last_bounty_victim} cleared from the dark, my herb-runners can cross the south ridge safely again!"
+        else:
+            line = self._merchant_quip("jahns", "greet", "Welcome, welcome! Try not to inhale near the blue alembic.")
         prompt = PendingPrompt(
             kind="chemist",
             title="Jahns — Quantum Chemist",
@@ -3215,12 +4080,14 @@ class GameEngine:
         if max(abs(dx), abs(dy)) != 1:
             return self._finish([LogEvent("Cannot skip tiles.", "warning")])
 
-        if not self.town.can_step(p.town_x, p.town_y, dx, dy):
+        st = p.town_expansion_stage
+        ust = p.unlocked_town_stairways
+        if not self.town.can_step(p.town_x, p.town_y, dx, dy, town_stage=st, unlocked_stairways=ust):
             return self._finish([AudioEvent("sfx", "wall_bump")])
 
         p.town_x, p.town_y = nx, ny
         self.current_location_note = self.town.describe_tile(
-            nx, ny, portal_active=p.town_portal_exists, unlocked_stairways=p.unlocked_town_stairways
+            nx, ny, portal_active=p.town_portal_exists, unlocked_stairways=ust, town_stage=st
         )
         ch = self.town.terrain_at(nx, ny)
         if ch in (".", "s"):
@@ -3234,7 +4101,7 @@ class GameEngine:
 
         # Stepping onto a building doorway triggers its building interior or landmark prompt (with doorway foley!)
         if trigger_doors:
-            b = self.town.door_building_at(nx, ny, unlocked_stairways=p.unlocked_town_stairways)
+            b = self.town.door_building_at(nx, ny, unlocked_stairways=ust, town_stage=st)
             if b is not None:
                 if b.action == "dungeon":
                     return self.town_action("crypt")
@@ -4536,7 +5403,11 @@ class GameEngine:
                 return self._open_treasure_chest(quantum=False)
 
             # Automatic OSR dice check to notice & disarm/avoid the hidden trap as you open the lid!
-            roll = self.rng.d20() + max(p.dexterity_modifier, p.intelligence_modifier)
+            pick_bonus = 0
+            if p.lockpicks > 0:
+                p.lockpicks -= 1
+                pick_bonus = 4
+            roll = self.rng.d20() + max(p.dexterity_modifier, p.intelligence_modifier) + pick_bonus
             if roll >= disarm_dc:
                 trap_names = {
                     "poison_needle": "poisoned needle trap",
@@ -4544,11 +5415,19 @@ class GameEngine:
                     "dart": "spring-loaded iron dart",
                     "blade": "concealed scythe blade",
                 }
-                avoid_note = f"Your sharp eyes spot and disarm a {trap_names[trap_kind]} before lifting the lid!"
+                if pick_bonus > 0:
+                    avoid_note = (
+                        f"Using a Thieves' Lockpick (+4), you deftly disarm a {trap_names[trap_kind]} before lifting the lid! "
+                        f"({p.lockpicks} remaining)"
+                    )
+                else:
+                    avoid_note = f"Your sharp eyes spot and disarm a {trap_names[trap_kind]} before lifting the lid!"
                 return [LogEvent(avoid_note, "loot")] + self._open_treasure_chest(quantum=False, header_note=avoid_note)
 
             # Failed check -> trap springs!
             trap_evs, trap_note = _spring_trap()
+            if pick_bonus > 0:
+                trap_evs.insert(0, LogEvent(f"Your Thieves' Lockpick snaps inside the latch ({p.lockpicks} remaining).", "warning"))
             if p.hit_points <= 0:
                 trap_evs.extend(self._begin_death_saves())
                 return trap_evs
@@ -5555,12 +6434,14 @@ class GameEngine:
             "tarnished brass rivets and a rusted mechanical combination dial."
         )
         body = f"{base}\n\n{note}" if note else f"{base}\n\nHeavy coin shifts inside when you tap its iron flank."
+        p_open = self.player
+        pick_lbl = f" +4 Lockpick (Have: {p_open.lockpicks})" if p_open.lockpicks > 0 else ""
         prompt = PendingPrompt(
             kind="iron_safe",
             title="Locked Iron Safe",
             body=body,
             options=[
-                PromptOption("crack", "Crack the Combination Dial (INT / DEX)", enabled=(not dial_tried)),
+                PromptOption("crack", f"Crack the Combination Dial (INT / DEX{pick_lbl})", enabled=(not dial_tried)),
                 PromptOption("force", "Force the Iron Bolts Open (STR)"),
                 PromptOption("leave", "Leave the safe locked"),
             ],
@@ -5669,7 +6550,11 @@ class GameEngine:
             lvl = self.floor.level
             if choice == "crack" and self._cube_studied.get(dial_key) is None:
                 self._cube_studied[dial_key] = "1"
-                mod = max(p.intelligence_modifier, p.dexterity_modifier)
+                pick_bonus = 0
+                if p.lockpicks > 0:
+                    p.lockpicks -= 1
+                    pick_bonus = 4
+                mod = max(p.intelligence_modifier, p.dexterity_modifier) + pick_bonus
                 dc = 12 + (lvl // 3)
                 d20 = self.rng.d20()
                 ok = (d20 == 20) or (d20 != 1 and (d20 + mod) >= dc)
@@ -5677,7 +6562,10 @@ class GameEngine:
                     self._clear_prompt(GameMode.EXPLORING)
                     if tag not in p.discovered_interactives:
                         p.discovered_interactives.append(tag)
-                    return _resolve_safe_open(forced=False, roll_total=d20 + mod, dc=dc)
+                    evs = _resolve_safe_open(forced=False, roll_total=d20 + mod, dc=dc)
+                    if pick_bonus > 0:
+                        evs.insert(0, LogEvent(f"Your Thieves' Lockpick (+4) slips the tumbler neatly ({p.lockpicks} remaining).", "info"))
+                    return evs
                 # Failed dial -> poison needle trap!
                 dmg = self.rng.roll(1, max(4, lvl + 2))
                 if p.hit_points > 2 and dmg >= p.hit_points:
@@ -7522,6 +8410,19 @@ class GameEngine:
 
         p.vanquished_foes += 1
         p.slain_counts[m.id] = int(p.slain_counts.get(m.id, 0)) + 1
+        # Track notable boss kills so Fieldenberg townsfolk react to your deeds on return
+        if m.is_boss or (m.boss_kind in ("exit", "queen", "mini", "guardian")) or m.id in (
+            "SkeletonKing",
+            "MorbidKing",
+            "SpecterKing",
+            "CrimsonGhost",
+            "AncientDragon",
+            "Leviathan",
+            "QueenJannbrielle",
+        ):
+            p.last_slain_boss = m.display_name
+            if m.display_name not in p.notable_slain_bosses:
+                p.notable_slain_bosses.append(m.display_name)
         events.append(LogEvent(f"VICTORY! You vanquished {m.named_ref}!", "loot"))
         bounty_logs = self._advance_bounty_on_kill(m.id, m.display_name, bounty_id=m.bounty_id)
         events.extend(bounty_logs)
@@ -8161,6 +9062,28 @@ class GameEngine:
             self.last_combat_tile = None
             self.mode = GameMode.EXPLORING
             events.extend(self._start_encounter("regular", monster_id=mid))
+            return self._finish(events)
+
+        if action == "set_town_stage":
+            if arg.strip().lower() == "next":
+                nxt = (p.town_expansion_stage + 1) % 5
+            else:
+                try:
+                    nxt = max(0, min(4, int(arg or "0")))
+                except ValueError:
+                    nxt = 0
+            p.town_expansion_stage = nxt
+            p.delved_since_construction = False
+            if p.in_town:
+                self._place_in_town((p.town_x, p.town_y))
+            stage_names = {
+                0: "Stage 0 (Besieged Fieldenberg)",
+                1: "Stage 1 (Curio Stall Scaffolding)",
+                2: "Stage 2 (Oswin's Curio Cart Open)",
+                3: "Stage 3 (Forge Annex Scaffolding)",
+                4: "Stage 4 (Prospering Fieldenberg & Masterwork Tempering)",
+            }
+            events.append(LogEvent(f"Playtest Town Expansion: {stage_names[nxt]}.", "system"))
             return self._finish(events)
 
         return self._finish(events)

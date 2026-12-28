@@ -60,14 +60,52 @@ class TownBuilding:
     enter_sfx: str = ""
     ambient_sfx: str = ""
     unlock_stairway_level: int = 0  # 0 = always visible; >0 = hidden until that floor's town_staircase is used
+    # Dynamic town expansion gating (0 = present from start; construction_stage shows scaffolding + saw/hammer SFX)
+    min_town_stage: int = 0
+    construction_stage: int = 0
+    construction_sprite: str = ""
+    construction_name: str = ""
+    construction_subtitle: str = ""
+    construction_sfx: str = ""
 
-    def is_unlocked(self, unlocked_stairways: Any = None) -> bool:
-        """Return True when this structure is visible & interactive in town."""
-        if self.unlock_stairway_level <= 0:
-            return True
-        if not unlocked_stairways:
-            return False
-        return self.unlock_stairway_level in unlocked_stairways
+    def is_under_construction(self, town_stage: int = 0) -> bool:
+        """Return True while this building is in its timber-scaffolding carpentry stage."""
+        return self.construction_stage > 0 and int(town_stage) == self.construction_stage
+
+    def is_unlocked(self, unlocked_stairways: Any = None, *, town_stage: int = 0) -> bool:
+        """Return True when this structure (or its active construction site) is visible in town."""
+        if self.unlock_stairway_level > 0:
+            if not unlocked_stairways or self.unlock_stairway_level not in unlocked_stairways:
+                return False
+        if self.min_town_stage > 0:
+            if self.is_under_construction(town_stage):
+                return True
+            return int(town_stage) >= self.min_town_stage
+        return True
+
+    def active_sprite(self, town_stage: int = 0) -> str:
+        """Return scaffolding sprite while under construction, otherwise the finished building sprite."""
+        if self.is_under_construction(town_stage) and self.construction_sprite:
+            return self.construction_sprite
+        return self.sprite
+
+    def active_name(self, town_stage: int = 0) -> str:
+        """Return construction nameplate while framing, otherwise the completed shop name."""
+        if self.is_under_construction(town_stage) and self.construction_name:
+            return self.construction_name
+        return self.name
+
+    def active_subtitle(self, town_stage: int = 0) -> str:
+        """Return construction subtitle while framing, otherwise the completed shop subtitle."""
+        if self.is_under_construction(town_stage) and self.construction_subtitle:
+            return self.construction_subtitle
+        return self.subtitle
+
+    def active_ambient_sfx(self, town_stage: int = 0) -> str:
+        """Return hand-saw/hammer carpentry SFX while under construction, otherwise normal building ambient SFX."""
+        if self.is_under_construction(town_stage) and self.construction_sfx:
+            return self.construction_sfx
+        return self.ambient_sfx
 
     def contains_footprint(self, tx: int, ty: int) -> bool:
         return self.x <= tx < self.x + self.w and self.y <= ty < self.y + self.h
@@ -115,6 +153,12 @@ class TownBuilding:
             enter_sfx=str(raw.get("enter_sfx", "")),
             ambient_sfx=str(raw.get("ambient_sfx", "")),
             unlock_stairway_level=int(raw.get("unlock_stairway_level", 0)),
+            min_town_stage=int(raw.get("min_town_stage", 0)),
+            construction_stage=int(raw.get("construction_stage", 0)),
+            construction_sprite=str(raw.get("construction_sprite", "")),
+            construction_name=str(raw.get("construction_name", "")),
+            construction_subtitle=str(raw.get("construction_subtitle", "")),
+            construction_sfx=str(raw.get("construction_sfx", "")),
         )
 
 
@@ -133,6 +177,11 @@ class TownNPC:
     facing_left: bool = False
     accent_rgb: tuple[int, int, int] = (212, 174, 96)
     barks: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    min_town_stage: int = 0
+
+    def is_unlocked(self, town_stage: int = 0) -> bool:
+        """Return True when this NPC has arrived in town."""
+        return int(town_stage) >= self.min_town_stage
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TownNPC":
@@ -156,6 +205,7 @@ class TownNPC:
             facing_left=bool(raw.get("facing_left", False)),
             accent_rgb=tuple(int(c) for c in raw.get("accent_rgb", [212, 174, 96])),  # type: ignore[arg-type]
             barks=parsed_barks,
+            min_town_stage=int(raw.get("min_town_stage", 0)),
         )
 
 
@@ -244,9 +294,15 @@ class TownProp:
     blocking: bool = True
     scale: float = 1.0
     flip_x: bool = False
+    min_town_stage: int = 0
+
+    def is_unlocked(self, town_stage: int = 0) -> bool:
+        """Return True when this exterior prop is active at the current town expansion stage."""
+        return int(town_stage) >= self.min_town_stage
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TownProp":
+        """Parse an exterior town prop record (pine, lantern, brazier, cliff) from JSON."""
         return cls(
             kind=str(raw["kind"]),
             x=int(raw["x"]),
@@ -254,6 +310,7 @@ class TownProp:
             blocking=bool(raw.get("blocking", True)),
             scale=float(raw.get("scale", 1.0)),
             flip_x=bool(raw.get("flip_x", False)),
+            min_town_stage=int(raw.get("min_town_stage", 0)),
         )
 
 
@@ -278,6 +335,9 @@ class TownMap:
 
     def __post_init__(self) -> None:
         self._blocked: set[tuple[int, int]] = set()
+        self._dynamic_buildings: list[TownBuilding] = []
+        self._dynamic_npcs: list[TownNPC] = []
+        self._dynamic_props: list[TownProp] = []
         for y in range(self.height):
             row = self.terrain[y] if y < len(self.terrain) else ""
             for x in range(self.width):
@@ -285,14 +345,24 @@ class TownMap:
                 if ch == "#":
                     self._blocked.add((x, y))
         for b in self.buildings:
+            if b.min_town_stage > 0 or b.construction_stage > 0 or b.unlock_stairway_level > 0:
+                self._dynamic_buildings.append(b)
+                continue
             for by in range(b.y, b.y + b.h):
                 for bx in range(b.x, b.x + b.w):
                     self._blocked.add((bx, by))
         for npc in self.npcs:
+            if npc.min_town_stage > 0:
+                self._dynamic_npcs.append(npc)
+                continue
             self._blocked.add((npc.x, npc.y))
         for pr in self.props:
-            if pr.blocking:
-                self._blocked.add((pr.x, pr.y))
+            if not pr.blocking:
+                continue
+            if pr.min_town_stage > 0:
+                self._dynamic_props.append(pr)
+                continue
+            self._blocked.add((pr.x, pr.y))
         for cr in self.critters:
             if cr.blocking:
                 self._blocked.add((cr.x, cr.y))
@@ -339,12 +409,20 @@ class TownMap:
     def ally_spot(self, ally_id: str) -> TownAllySpot | None:
         return self.ally_spots.get(ally_id)
 
-    def nearest_adjacent_tile(self, tx: int, ty: int, origin: tuple[int, int]) -> tuple[int, int]:
+    def nearest_adjacent_tile(
+        self,
+        tx: int,
+        ty: int,
+        origin: tuple[int, int],
+        *,
+        town_stage: int = 0,
+        unlocked_stairways: Any = None,
+    ) -> tuple[int, int]:
         """Return the closest walkable tile adjacent to `(tx, ty)` (for chatting with a relaxing companion)."""
         valid = []
         for _, dx, dy in ALL_DIRS:
             cand = (tx + dx, ty + dy)
-            if self.is_walkable(cand[0], cand[1]):
+            if self.is_walkable(cand[0], cand[1], town_stage=town_stage, unlocked_stairways=unlocked_stairways):
                 valid.append(cand)
         if not valid:
             return self.spawn_tile
@@ -360,10 +438,24 @@ class TownMap:
                 return c
         return None
 
-    def nearest_critter_tile(self, critter: TownCritter, origin: tuple[int, int]) -> tuple[int, int]:
-        if self.is_walkable(critter.x, critter.y):
+    def nearest_critter_tile(
+        self,
+        critter: TownCritter,
+        origin: tuple[int, int],
+        *,
+        town_stage: int = 0,
+        unlocked_stairways: Any = None,
+    ) -> tuple[int, int]:
+        """Return the closest walkable tile to interact with an outdoor town critter."""
+        if self.is_walkable(critter.x, critter.y, town_stage=town_stage, unlocked_stairways=unlocked_stairways):
             return (critter.x, critter.y)
-        return self.nearest_adjacent_tile(critter.x, critter.y, origin)
+        return self.nearest_adjacent_tile(
+            critter.x,
+            critter.y,
+            origin,
+            town_stage=town_stage,
+            unlocked_stairways=unlocked_stairways,
+        )
 
     def in_bounds(self, x: int, y: int) -> bool:
         return 0 <= x < self.width and 0 <= y < self.height
@@ -374,15 +466,51 @@ class TownMap:
         row = self.terrain[y]
         return row[x] if x < len(row) else "#"
 
-    def is_walkable(self, x: int, y: int) -> bool:
-        return self.in_bounds(x, y) and (x, y) not in self._blocked
+    def is_walkable(
+        self,
+        x: int,
+        y: int,
+        *,
+        town_stage: int = 0,
+        unlocked_stairways: Any = None,
+    ) -> bool:
+        """Return True if `(x, y)` is free of static and currently unlocked expansion obstacles."""
+        if not self.in_bounds(x, y) or (x, y) in self._blocked:
+            return False
+        for b in self._dynamic_buildings:
+            if not b.is_unlocked(unlocked_stairways, town_stage=town_stage):
+                continue
+            if (x, y) in b.door_tiles or (x, y) == b.exit_tile:
+                continue
+            if b.x <= x < b.x + b.w and b.y <= y < b.y + b.h:
+                return False
+        for npc in self._dynamic_npcs:
+            if npc.is_unlocked(town_stage) and (npc.x, npc.y) == (x, y):
+                return False
+        for pr in self._dynamic_props:
+            if pr.is_unlocked(town_stage) and (pr.x, pr.y) == (x, y):
+                return False
+        return True
 
-    def can_step(self, x: int, y: int, dx: int, dy: int) -> bool:
+    def can_step(
+        self,
+        x: int,
+        y: int,
+        dx: int,
+        dy: int,
+        *,
+        town_stage: int = 0,
+        unlocked_stairways: Any = None,
+    ) -> bool:
+        """Return True if stepping by `(dx, dy)` from `(x, y)` is clear without corner clipping."""
         nx, ny = x + dx, y + dy
-        if not self.is_walkable(nx, ny):
+        if not self.is_walkable(nx, ny, town_stage=town_stage, unlocked_stairways=unlocked_stairways):
             return False
         if dx != 0 and dy != 0:
-            return self.is_walkable(x + dx, y) and self.is_walkable(x, y + dy)
+            return (
+                self.is_walkable(x + dx, y, town_stage=town_stage, unlocked_stairways=unlocked_stairways)
+                and self.is_walkable(x, y + dy, town_stage=town_stage, unlocked_stairways=unlocked_stairways)
+            )
         return True
 
     def building_by_id(self, bid: str) -> TownBuilding | None:
@@ -397,44 +525,80 @@ class TownMap:
                 return b
         return None
 
-    def door_building_at(self, x: int, y: int, *, unlocked_stairways: Any = None) -> TownBuilding | None:
+    def door_building_at(
+        self,
+        x: int,
+        y: int,
+        *,
+        unlocked_stairways: Any = None,
+        town_stage: int = 0,
+    ) -> TownBuilding | None:
         """Return the building whose interactive door threshold includes `(x, y)`."""
         for b in self.buildings:
-            if not b.is_unlocked(unlocked_stairways):
+            if not b.is_unlocked(unlocked_stairways, town_stage=town_stage):
                 continue
             if (x, y) in b.door_tiles:
                 return b
         return None
 
-    def building_at_click(self, x: int, y: int, *, unlocked_stairways: Any = None) -> TownBuilding | None:
+    def building_at_click(
+        self,
+        x: int,
+        y: int,
+        *,
+        unlocked_stairways: Any = None,
+        town_stage: int = 0,
+    ) -> TownBuilding | None:
         """Return a building if `(x, y)` hits its door, footprint, or overhanging roof."""
         for b in self.buildings:
-            if not b.is_unlocked(unlocked_stairways):
+            if not b.is_unlocked(unlocked_stairways, town_stage=town_stage):
                 continue
             if (x, y) in b.door_tiles or b.contains_visual_bounds(x, y):
                 return b
         return None
 
-    def npc_at_click(self, x: int, y: int) -> TownNPC | None:
+    def npc_at_click(self, x: int, y: int, *, town_stage: int = 0) -> TownNPC | None:
         for npc in self.npcs:
+            if not npc.is_unlocked(town_stage):
+                continue
             if (npc.x, npc.y) == (x, y):
                 return npc
         return None
 
-    def nearest_walkable_door(self, building: TownBuilding, origin: tuple[int, int]) -> tuple[int, int]:
+    def nearest_walkable_door(
+        self,
+        building: TownBuilding,
+        origin: tuple[int, int],
+        *,
+        town_stage: int = 0,
+        unlocked_stairways: Any = None,
+    ) -> tuple[int, int]:
         """Choose the closest walkable door tile of `building` to `origin`."""
-        valid = [t for t in building.door_tiles if self.is_walkable(t[0], t[1])]
+        valid = [
+            t for t in building.door_tiles
+            if self.is_walkable(t[0], t[1], town_stage=town_stage, unlocked_stairways=unlocked_stairways)
+        ]
         if not valid:
             return building.exit_tile
         return min(valid, key=lambda t: abs(t[0] - origin[0]) + abs(t[1] - origin[1]))
 
-    def nearest_talk_tile(self, npc: TownNPC, origin: tuple[int, int]) -> tuple[int, int]:
+    def nearest_talk_tile(
+        self,
+        npc: TownNPC,
+        origin: tuple[int, int],
+        *,
+        town_stage: int = 0,
+        unlocked_stairways: Any = None,
+    ) -> tuple[int, int]:
         """Choose the closest walkable conversation tile beside `npc` (falling back to adjacent tiles)."""
-        valid = [t for t in npc.talk_tiles if self.is_walkable(t[0], t[1])]
+        valid = [
+            t for t in npc.talk_tiles
+            if self.is_walkable(t[0], t[1], town_stage=town_stage, unlocked_stairways=unlocked_stairways)
+        ]
         if not valid:
             for _, dx, dy in ALL_DIRS:
                 cand = (npc.x + dx, npc.y + dy)
-                if self.is_walkable(cand[0], cand[1]):
+                if self.is_walkable(cand[0], cand[1], town_stage=town_stage, unlocked_stairways=unlocked_stairways):
                     valid.append(cand)
         if not valid:
             return self.spawn_tile
@@ -447,20 +611,21 @@ class TownMap:
         *,
         portal_active: bool = False,
         unlocked_stairways: Any = None,
+        town_stage: int = 0,
     ) -> str:
         """Generate atmospheric prose for the hero's current spot in Fieldenberg."""
-        b = self.door_building_at(x, y, unlocked_stairways=unlocked_stairways)
+        b = self.door_building_at(x, y, unlocked_stairways=unlocked_stairways, town_stage=town_stage)
         if b is not None:
-            return f"[{self.name}] Standing before {b.name} — {b.subtitle}."
+            return f"[{self.name}] Standing before {b.active_name(town_stage)} — {b.active_subtitle(town_stage)}."
         if portal_active and abs(x - self.portal_tile[0]) <= 1 and abs(y - self.portal_tile[1]) <= 1:
             return f"[{self.name}] A roaring blue Town Portal shimmers over the ancient plaza stones, waiting to carry you back below."
         for bld in self.buildings:
-            if not bld.is_unlocked(unlocked_stairways):
+            if not bld.is_unlocked(unlocked_stairways, town_stage=town_stage):
                 continue
             cx = bld.x + bld.w / 2.0
             cy = bld.y + bld.h / 2.0
             if math.hypot(x - cx, y - cy) <= 3.3:
-                return f"[{self.name}] Damp cobblestones wind past {bld.name}. {self.subtitle}"
+                return f"[{self.name}] Damp cobblestones wind past {bld.active_name(town_stage)}. {self.subtitle}"
         return f"[{self.name}] {self.subtitle} Walk to a doorway or click any building to enter."
 
 
@@ -468,9 +633,12 @@ def find_town_path_8way(
     town: TownMap,
     start: tuple[int, int],
     goal: tuple[int, int],
+    *,
+    town_stage: int = 0,
+    unlocked_stairways: Any = None,
 ) -> list[tuple[str, int, int]]:
     """8-way A* pathfinder across `town` returning `[(dir, x, y), ...]`."""
-    if start == goal or not town.is_walkable(goal[0], goal[1]):
+    if start == goal or not town.is_walkable(goal[0], goal[1], town_stage=town_stage, unlocked_stairways=unlocked_stairways):
         return []
 
     def _h(a: tuple[int, int], b: tuple[int, int]) -> float:
@@ -496,7 +664,7 @@ def find_town_path_8way(
             continue
         cx, cy = cur
         for dname, dx, dy in ALL_DIRS:
-            if not town.can_step(cx, cy, dx, dy):
+            if not town.can_step(cx, cy, dx, dy, town_stage=town_stage, unlocked_stairways=unlocked_stairways):
                 continue
             nxt = (cx + dx, cy + dy)
             step_cost = math.sqrt(2.0) if (dx != 0 and dy != 0) else 1.0

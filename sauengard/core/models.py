@@ -43,6 +43,97 @@ class Item:
     stealth: int = 0
     regenerate: int = 0
     protect: int = 0
+    # Classic Diablo 1 equipment wear & Lucino masterwork tempering (0 max_durability = never wears)
+    max_durability: int = 0
+    durability: int = -1
+    tempered: bool = False
+
+    def __post_init__(self) -> None:
+        if self.max_durability == 0:
+            self.max_durability = self._default_max_durability()
+        if self.durability < 0:
+            self.durability = self.max_durability
+        else:
+            self.durability = max(0, min(self.max_durability, int(self.durability)))
+
+    def _default_max_durability(self) -> int:
+        """Compute baseline durability for repairable combat gear (bare hands / no-gear / rings never wear)."""
+        low_id = (self.id or "").lower()
+        low_name = (self.name or "").lower()
+        if low_id in ("barefists", "noarmor", "noshield", "noboots", "nocloak") or low_name.startswith(("bare ", "no ")):
+            return 0
+        lvl = max(1, int(self.minimum_level))
+        if self.item_type == "Weapons":
+            return 36 + lvl * 3
+        if self.item_type == "Armor":
+            return 42 + lvl * 4
+        if self.item_type == "Shields":
+            return 38 + lvl * 3
+        if self.item_type == "Boots":
+            return 34 + lvl * 2
+        return 0
+
+    @property
+    def is_repairable(self) -> bool:
+        """Return True if this item accumulates combat wear and can be mended at Lucino's forge."""
+        return self.max_durability > 0
+
+    @property
+    def durability_ratio(self) -> float:
+        """Fraction of remaining durability in `[0.0, 1.0]` (1.0 for non-wearing items)."""
+        if self.max_durability <= 0:
+            return 1.0
+        return max(0.0, min(1.0, self.durability / float(self.max_durability)))
+
+    @property
+    def condition_label(self) -> str:
+        """Human-readable grimdark gear condition tier (`Pristine`, `Worn`, `Notched`, `Battered`)."""
+        if self.max_durability <= 0:
+            return "Pristine"
+        ratio = self.durability_ratio
+        if ratio >= 0.75:
+            return "Pristine"
+        if ratio >= 0.35:
+            return "Worn"
+        if ratio > 0.10:
+            return "Notched"
+        return "Battered"
+
+    @property
+    def wear_penalty(self) -> int:
+        """Combat effectiveness penalty when neglected (0 while Pristine/Worn, -1 Notched, -2 Battered)."""
+        if self.max_durability <= 0:
+            return 0
+        ratio = self.durability_ratio
+        if ratio >= 0.35:
+            return 0
+        if ratio > 0.10:
+            return -1
+        return -2
+
+    def repair_cost(self) -> int:
+        """Gold required for Lucino to restore this item to full durability (0 if already pristine)."""
+        if self.max_durability <= 0 or self.durability >= self.max_durability:
+            return 0
+        missing = (self.max_durability - self.durability) / float(self.max_durability)
+        base_val = max(22, int(self.buy_price or (self.sell_price * 3)))
+        return max(3, int(round(base_val * 0.22 * missing)))
+
+    def apply_wear(self, amount: int = 1) -> str | None:
+        """Reduce durability by `amount`; returns the new condition label only on crossing into Notched/Battered."""
+        if self.max_durability <= 0 or amount <= 0 or self.durability <= 0:
+            return None
+        before = self.condition_label
+        self.durability = max(0, self.durability - int(amount))
+        after = self.condition_label
+        if after != before and after in ("Notched", "Battered"):
+            return after
+        return None
+
+    def repair_full(self) -> None:
+        """Restore this item to 100% durability."""
+        if self.max_durability > 0:
+            self.durability = self.max_durability
 
     @classmethod
     def from_catalog(cls, data: GameData, item_id: str) -> "Item":
@@ -67,13 +158,14 @@ class Item:
 
     def summary(self) -> str:
         """Concise human-readable stat summary for HUD/shop/inventory."""
+        cond_tag = f" [{self.condition_label}]" if self.wear_penalty < 0 else ""
         if self.item_type == "Weapons":
-            return f"{self.name} (Dmg {self.damage_bonus:+d}, Hit {self.to_hit_bonus:+d})"
+            return f"{self.name} (Dmg {self.damage_bonus:+d}, Hit {self.to_hit_bonus:+d}){cond_tag}"
         if self.item_type == "Armor":
             extra = f" {self.armor_bonus:+d}" if self.armor_bonus else ""
-            return f"{self.name} (AC {self.ac}{extra})"
+            return f"{self.name} (AC {self.ac}{extra}){cond_tag}"
         if self.item_type in ("Shields", "Boots"):
-            return f"{self.name} (AC {self.ac:+d})"
+            return f"{self.name} (AC {self.ac:+d}){cond_tag}"
         if self.item_type == "Cloaks":
             return f"{self.name} (Stealth {self.stealth:+d})"
         if self.item_type == "Rings of Regeneration":
@@ -99,11 +191,19 @@ class Item:
             "stealth": self.stealth,
             "regenerate": self.regenerate,
             "protect": self.protect,
+            "max_durability": self.max_durability,
+            "durability": self.durability,
+            "tempered": self.tempered,
         }
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "Item":
-        return cls(**raw)
+        """Deserialize an Item from save JSON (tolerating older saves missing durability fields)."""
+        d = dict(raw)
+        d.setdefault("max_durability", 0)
+        d.setdefault("durability", -1)
+        d.setdefault("tempered", False)
+        return cls(**d)
 
 
 # ---------------------------------------------------------------------------
@@ -605,12 +705,21 @@ class PlayerState:
     vanquished_foes: int = 0
     slain_counts: dict[str, int] = field(default_factory=dict)
 
-    # Fieldenberg Town Wave 3 persistent features (Iron Stash Chest, Village Bounties, Tinbar Bell Shrine)
+    # Fieldenberg Town persistent features (Stash, Bounties, Wyrd-Bell, Expansion, Forge Buff, Curio Cart, Deeds)
     town_stash: list[Item] = field(default_factory=list)
     active_bounty: dict[str, Any] | None = None
     completed_bounties: list[str] = field(default_factory=list)
     shrine_blessing: dict[str, Any] | None = None
     unlocked_town_stairways: list[int] = field(default_factory=list)  # Dungeon levels whose hidden town side-stairway is open
+    lockpicks: int = 0
+    forge_buff: dict[str, Any] | None = None  # Lucino's Whetstone Hone / Armor Strap Tighten (expires on town return)
+    town_expansion_stage: int = 0  # 0=besieged, 1=cart framing, 2=cart open, 3=forge annex framing, 4=prospering
+    delved_since_construction: bool = False
+    max_depth_reached: int = 1
+    curio_offer: dict[str, Any] | None = None  # Oswin's rotating 1-per-delve mystery curio offer
+    last_slain_boss: str = ""
+    last_bounty_victim: str = ""
+    notable_slain_bosses: list[str] = field(default_factory=list)
 
     # Allies (Bug 5 fixed: all 4 flags are independent, queried via active_allies())
     sikira_ally: bool = False
@@ -667,9 +776,49 @@ class PlayerState:
         return 0
 
     @property
+    def forge_to_hit_bonus(self) -> int:
+        """Temporary single-delve weapon to-hit bonus from Lucino's whetstone honing."""
+        if isinstance(self.forge_buff, dict):
+            return int(self.forge_buff.get("to_hit", 0))
+        return 0
+
+    @property
+    def forge_damage_bonus(self) -> int:
+        """Temporary single-delve weapon damage bonus from Lucino's whetstone honing."""
+        if isinstance(self.forge_buff, dict):
+            return int(self.forge_buff.get("damage", 0))
+        return 0
+
+    @property
+    def forge_ac_bonus(self) -> int:
+        """Temporary single-delve Armor Class bonus from Lucino tightening armor straps."""
+        if isinstance(self.forge_buff, dict):
+            return int(self.forge_buff.get("ac", 0))
+        return 0
+
+    def equipped_repairable_items(self) -> list[tuple[str, Item]]:
+        """Return `(slot_label, Item)` pairs for equipped combat gear that can wear and be repaired."""
+        slots = (
+            ("Weapon", self.wielded_weapon),
+            ("Armor", self.armor),
+            ("Shield", self.shield),
+            ("Boots", self.boots),
+        )
+        return [(lbl, it) for lbl, it in slots if it.is_repairable]
+
+    def total_equipped_repair_cost(self) -> int:
+        """Return combined gold required to mend all worn equipped gear to 100% durability."""
+        return sum(it.repair_cost() for _, it in self.equipped_repairable_items())
+
+    @property
     def armor_class(self) -> int:
-        """Compute total hero Armor Class from armor, shield, boots, DEX modifier, and active shrine ward."""
+        """Compute total hero Armor Class from armor, shield, boots, DEX modifier, wear, forge buff, and shrine ward."""
         shrine_ac = int(self.shrine_blessing.get("ac", 0)) if isinstance(self.shrine_blessing, dict) else 0
+        # Neglected armor/shield/boots shed AC slightly once Notched (-1) or Battered (-2), capped at -2 total
+        wear_ac = max(
+            -2,
+            self.armor.wear_penalty + self.shield.wear_penalty + self.boots.wear_penalty,
+        )
         return (
             self.armor.ac
             + self.armor.armor_bonus
@@ -677,6 +826,8 @@ class PlayerState:
             + self.boots.ac
             + self.dexterity_modifier
             + shrine_ac
+            + self.forge_ac_bonus
+            + wear_ac
         )
 
     @property
@@ -986,6 +1137,15 @@ class PlayerState:
             "completed_bounties": list(self.completed_bounties),
             "shrine_blessing": dict(self.shrine_blessing) if isinstance(self.shrine_blessing, dict) else None,
             "unlocked_town_stairways": [int(lvl) for lvl in self.unlocked_town_stairways],
+            "lockpicks": int(self.lockpicks),
+            "forge_buff": dict(self.forge_buff) if isinstance(self.forge_buff, dict) else None,
+            "town_expansion_stage": int(self.town_expansion_stage),
+            "delved_since_construction": bool(self.delved_since_construction),
+            "max_depth_reached": int(self.max_depth_reached),
+            "curio_offer": dict(self.curio_offer) if isinstance(self.curio_offer, dict) else None,
+            "last_slain_boss": str(self.last_slain_boss),
+            "last_bounty_victim": str(self.last_bounty_victim),
+            "notable_slain_bosses": list(self.notable_slain_bosses),
             "sikira_ally": self.sikira_ally,
             "torbron_ally": self.torbron_ally,
             "magnus_ally": self.magnus_ally,
@@ -1030,6 +1190,20 @@ class PlayerState:
         raw_stairs = d.get("unlocked_town_stairways")
         d["unlocked_town_stairways"] = (
             [int(lvl) for lvl in raw_stairs] if isinstance(raw_stairs, list) else []
+        )
+        d["lockpicks"] = int(d.get("lockpicks", 0))
+        raw_fbuff = d.get("forge_buff")
+        d["forge_buff"] = dict(raw_fbuff) if isinstance(raw_fbuff, dict) else None
+        d["town_expansion_stage"] = int(d.get("town_expansion_stage", 0))
+        d["delved_since_construction"] = bool(d.get("delved_since_construction", False))
+        d["max_depth_reached"] = max(int(d.get("dungeon_level", 1)), int(d.get("max_depth_reached", 1)))
+        raw_curio = d.get("curio_offer")
+        d["curio_offer"] = dict(raw_curio) if isinstance(raw_curio, dict) else None
+        d["last_slain_boss"] = str(d.get("last_slain_boss", ""))
+        d["last_bounty_victim"] = str(d.get("last_bounty_victim", ""))
+        raw_notable = d.get("notable_slain_bosses")
+        d["notable_slain_bosses"] = (
+            [str(b) for b in raw_notable] if isinstance(raw_notable, list) else []
         )
         raw_slain = d.get("slain_counts")
         d["slain_counts"] = (

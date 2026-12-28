@@ -1870,18 +1870,20 @@ class SauengardApp:
                     if path:
                         self.path_queue = path
                 return
+            st = p.town_expansion_stage
+            ust = p.unlocked_town_stairways
             if hkind == "building" and hobj is not None:
                 if origin in hobj.door_tiles:
                     act = "crypt" if hobj.action == "dungeon" else hobj.action
                     self._consume_result(self.engine.town_action(act))
                 else:
-                    door = self.engine.town.nearest_walkable_door(hobj, origin)
+                    door = self.engine.town.nearest_walkable_door(hobj, origin, town_stage=st, unlocked_stairways=ust)
                     path = self.engine.compute_path_to(door)
                     if path:
                         self.path_queue = path
                 return
             if hkind == "npc" and hobj is not None:
-                talk_tile = self.engine.town.nearest_talk_tile(hobj, origin)
+                talk_tile = self.engine.town.nearest_talk_tile(hobj, origin, town_stage=st, unlocked_stairways=ust)
                 if origin == talk_tile:
                     self._consume_result(self.engine.town_action(hobj.action))
                 else:
@@ -1893,7 +1895,7 @@ class SauengardApp:
             if hkind == "ally" and hobj is not None:
                 spot = self.engine.town.ally_spot(hobj.id)
                 ax, ay = (spot.x, spot.y) if spot is not None else origin
-                chat_tile = self.engine.town.nearest_adjacent_tile(ax, ay, origin)
+                chat_tile = self.engine.town.nearest_adjacent_tile(ax, ay, origin, town_stage=st, unlocked_stairways=ust)
                 if origin == chat_tile or max(abs(origin[0] - ax), abs(origin[1] - ay)) <= 1:
                     self._consume_result(self.engine.town_action(f"ally:{hobj.id}"))
                 else:

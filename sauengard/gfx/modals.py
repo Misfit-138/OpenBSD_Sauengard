@@ -674,6 +674,7 @@ class ModalRenderer:
             "ascend_staircase",
             "outcome",
             "chest_outcome",
+            "safe_outcome",
             "cube_outcome",
             "equip_item",
         }

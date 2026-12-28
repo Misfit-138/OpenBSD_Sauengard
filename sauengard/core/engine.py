@@ -4333,6 +4333,27 @@ class GameEngine:
                 out.append(f"{n} × {b}")
         return out
 
+    @staticmethod
+    def _classify_loot_glow(gold: int, drops: list[Item]) -> str:
+        """Classify container interior glow telegraph: purple (Quantum/Wyrd/Ring) > green (+1/+2/+3) > gold > dark."""
+        for it in drops:
+            id_low = (it.id or "").lower()
+            name_low = (it.name or "").lower()
+            if (
+                "quantum" in id_low
+                or "quantum" in name_low
+                or "wyrd" in name_low
+                or "weird" in id_low
+                or it.item_type in ("Rings of Regeneration", "Rings of Protection")
+            ):
+                return "purple"
+        for it in drops:
+            if " +" in (it.name or ""):
+                return "green"
+        if gold > 0:
+            return "gold"
+        return "dark"
+
     def _open_treasure_chest(
         self,
         *,
@@ -4349,11 +4370,22 @@ class GameEngine:
         gold = self.rng.d20() * p.dungeon_level + 1
         if in_pit:
             gold = max(gold + 15, int(round(gold * 1.75)))
+        dc = int(self.data.rules["loot"]["chest_loot_dc"])
+        if in_pit:
+            dc = max(8, dc - 2)
+        bonus = int(self.data.rules["loot"]["quantum_chest_level_bonus"]) if quantum else 0
+        if in_pit:
+            bonus += 1
+        drops = roll_loot_drops(self.data, p, self.rng, loot_dc=dc, level_bonus=bonus)
+        glow_tier = self._classify_loot_glow(gold, drops)
         self.pending_chest_open_fx = {
+            "kind": "chest",
+            "sfx": "chest_open",
             "tile": fx_tile,
             "quantum": bool(quantum),
             "floor_key": (self.floor.floor_key if self.floor is not None else ""),
             "has_gold": bool(gold > 0),
+            "glow_tier": glow_tier,
         }
         p.gold += gold
         label = ("Pit Quantum Hoard" if in_pit else "Quantum Treasure Chest") if quantum else ("Pit Treasure Chest" if in_pit else "Treasure Chest")
@@ -4370,14 +4402,7 @@ class GameEngine:
             modal_lines.append("")
         modal_lines.append(claim_line)
 
-        dc = int(self.data.rules["loot"]["chest_loot_dc"])
-        if in_pit:
-            dc = max(8, dc - 2)
-        bonus = int(self.data.rules["loot"]["quantum_chest_level_bonus"]) if quantum else 0
-        if in_pit:
-            bonus += 1
         chest_ctx = {"hoard_chest": True} if hoard_chest else None
-        drops = roll_loot_drops(self.data, p, self.rng, loot_dc=dc, level_bonus=bonus)
         if not drops:
             empty_line = "Besides the gold are nought but cobwebs and dust..."
             events.append(LogEvent(empty_line, "info"))
@@ -5520,6 +5545,101 @@ class GameEngine:
             context={"pointer_menu": True},
         )
 
+        def _resolve_safe_open(
+            *,
+            forced: bool,
+            roll_total: int,
+            dc: int,
+        ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            assert self.player is not None and self.floor is not None
+            p_now = self.player
+            lvl_now = self.floor.level
+            safe_tile = self.floor.landmarks.get("iron_safe") or (p_now.x, p_now.y)
+
+            # Option A Vault Treasure Table:
+            # ~10% (crack) / ~12% (force) raided/empty coin compartment (dark interior unless magic gear tucked inside)
+            has_coin = not self.rng.chance(0.12 if forced else 0.10)
+            gold = (
+                self.rng.randint(40, 75) * max(1, lvl_now)
+                if forced
+                else self.rng.randint(45, 85) * max(1, lvl_now)
+            ) if has_coin else 0
+
+            # Chance for tucked-away vault gear (can roll +1/+2/+3 -> green glow, or Quantum/Wyrd/Ring -> purple glow!)
+            drops: list[Item] = []
+            gear_chance = 0.16 if forced else 0.28
+            if self.rng.chance(gear_chance):
+                rolled = roll_loot_drops(
+                    self.data,
+                    p_now,
+                    self.rng,
+                    loot_dc=(12 if forced else 10),
+                    level_bonus=(0 if forced else 1),
+                )
+                drops = rolled[:2]
+            elif (not forced) and self.rng.chance(0.55):
+                # Classic velvet pouch supply bonus when no separate vault gear rolled
+                bonus_id = "TownPortalImplements" if self.rng.chance(0.5) else "HealingPotion"
+                drops = [Item.from_catalog(self.data, bonus_id)]
+
+            glow_tier = self._classify_loot_glow(gold, drops)
+            sfx_id = "safe_force" if forced else "safe_open"
+            self.pending_chest_open_fx = {
+                "kind": "iron_safe",
+                "forced": bool(forced),
+                "sfx": sfx_id,
+                "tile": safe_tile,
+                "quantum": (glow_tier == "purple"),
+                "floor_key": self.floor.floor_key,
+                "has_gold": bool(gold > 0),
+                "glow_tier": glow_tier,
+            }
+
+            evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                AudioEvent("sfx", sfx_id, loop=False),
+            ]
+            if gold > 0:
+                p_now.gold += gold
+                evs.append(AudioEvent("sfx", "gold_coins", loop=False))
+
+            if forced:
+                if gold > 0:
+                    lead = f"With a deafening shriek of shearing iron ({roll_total} vs DC {dc}), you pry the safe door open and claim {gold} GP!"
+                else:
+                    lead = f"With a deafening shriek of shearing iron ({roll_total} vs DC {dc}), you pry the heavy safe door open — the coin tray lies empty and dark."
+            else:
+                if gold > 0:
+                    lead = f"Click! The combination tumbler drops cleanly ({roll_total} vs DC {dc}). Inside the iron vault you claim {gold} Gold Pieces!"
+                else:
+                    lead = f"Click! The combination tumbler drops cleanly ({roll_total} vs DC {dc}) — though someone already cleaned out the coin tray."
+
+            evs.append(LogEvent(lead, "loot" if (gold > 0 or drops) else "info"))
+            modal_lines: list[str] = [lead]
+            equip_items: list[Item] = []
+            if drops:
+                item_logs, item_summaries, equip_items = self._describe_found_items(drops)
+                evs.extend(item_logs)
+                modal_lines.append("")
+                modal_lines.append("Tucked inside the iron vault you uncover:")
+                for sl in self._coalesce_loot_bullets(item_summaries):
+                    modal_lines.append(f"  - {sl}")
+            elif gold == 0:
+                modal_lines.append("")
+                modal_lines.append("Only cold dust and a faint smell of old brass remain inside.")
+
+            if forced and self.rng.chance(0.50):
+                evs.append(LogEvent("The thunderous clang echoes down the halls — a monster charges toward the noise!", "warning"))
+                for eq_it in equip_items:
+                    p_now.pack[eq_it.item_type].append(eq_it)
+                evs.extend(self._start_encounter("regular"))
+                return evs
+
+            title = "Iron Safe Forced Open!" if forced else "Iron Safe Cracked!"
+            self._queue_outcome_prompt(title, modal_lines, kind="safe_outcome")
+            for eq_it in equip_items:
+                self._post_prompt_queue.append(lambda item=eq_it: self._open_equip_prompt(item))
+            return evs
+
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             assert self.player is not None and self.floor is not None
             p = self.player
@@ -5534,19 +5654,7 @@ class GameEngine:
                     self._clear_prompt(GameMode.EXPLORING)
                     if tag not in p.discovered_interactives:
                         p.discovered_interactives.append(tag)
-                    gold = self.rng.randint(45, 85) * max(1, lvl)
-                    p.gold += gold
-                    extra_txt = ""
-                    if self.rng.chance(0.55):
-                        if self.rng.chance(0.5):
-                            p.town_portals += 1
-                            extra_txt = " Inside a velvet pouch you also recover a Scroll of Town Portal!"
-                        else:
-                            p.potions_of_healing += 1
-                            extra_txt = " Inside you also recover a Potion of Healing!"
-                    msg = f"Click! The combination tumbler drops cleanly ({d20 + mod} vs DC {dc}). You claim {gold} Gold Pieces!{extra_txt}"
-                    self._queue_outcome_prompt("Iron Safe Cracked!", [msg], kind="outcome")
-                    return [AudioEvent("sfx", "chest_open", loop=False), AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
+                    return _resolve_safe_open(forced=False, roll_total=d20 + mod, dc=dc)
                 # Failed dial -> poison needle trap!
                 dmg = self.rng.roll(1, max(4, lvl + 2))
                 if p.hit_points > 2 and dmg >= p.hit_points:
@@ -5583,20 +5691,7 @@ class GameEngine:
                 d20 = self.rng.d20()
                 ok = (d20 == 20) or (d20 != 1 and (d20 + p.strength_modifier) >= dc)
                 if ok:
-                    gold = self.rng.randint(40, 75) * max(1, lvl)
-                    p.gold += gold
-                    msg = f"With a deafening shriek of shearing iron ({d20 + p.strength_modifier} vs DC {dc}), you pry the safe door open and claim {gold} GP!"
-                    evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
-                        AudioEvent("sfx", "chest_open", loop=False),
-                        AudioEvent("sfx", "gold_coins", loop=False),
-                        LogEvent(msg, "loot"),
-                    ]
-                    if self.rng.chance(0.50):
-                        evs.append(LogEvent("The thunderous clang echoes down the halls — a monster charges toward the noise!", "warning"))
-                        evs.extend(self._start_encounter("regular"))
-                        return evs
-                    self._queue_outcome_prompt("Iron Safe Forced Open!", [msg], kind="outcome")
-                    return evs
+                    return _resolve_safe_open(forced=True, roll_total=d20 + p.strength_modifier, dc=dc)
                 msg = f"The heavy bolts refuse to yield ({d20 + p.strength_modifier} vs DC {dc}), and the ringing clang draws danger from the dark!"
                 return [AudioEvent("sfx", "armor_metal", loop=False), LogEvent(msg, "warning")] + self._start_encounter("regular")
 

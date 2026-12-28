@@ -167,6 +167,8 @@
     "equip_gear": "assets/sfx/equip_gear.ogg",
     "chest_open": "assets/sfx/chest_open.ogg",
     "chest_trap": "assets/sfx/chest_trap.ogg",
+    "safe_open": "assets/sfx/safe_open.ogg",
+    "safe_force": "assets/sfx/safe_force.ogg",
     "gold_coins": "assets/sfx/gold_coins.ogg",
     "quantum_zap": "assets/sfx/quantum_zap.ogg",
     "monster_bite": "assets/sfx/monster_bite.ogg",

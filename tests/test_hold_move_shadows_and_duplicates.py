@@ -437,3 +437,92 @@ def test_symmetric_emerald_player_initiative_card() -> None:
     assert res2.mode == GameMode.COMBAT
     assert res2.prompt is None
 
+
+def test_iron_safe_animation_sfx_and_four_color_loot_glow() -> None:
+    """Verify unified 4-color loot glow (purple > green > gold > dark), safe_open/safe_force SFX, and safe door rendering."""
+    from sauengard.core.events import AudioEvent
+
+    data = load_game_data()
+    # 1. Both dedicated iron safe SFX files exist and are registered
+    for key in ("safe_open", "safe_force"):
+        assert key in data.rules["audio_tracks"]
+        p_sfx = data.root / data.rules["audio_tracks"][key]
+        assert p_sfx.is_file() and p_sfx.stat().st_size > 2048
+
+    # 2. Unified 4-color glow priority: purple (Quantum/Wyrd/Ring) > green (+1/+2/+3) > gold > dark
+    pot = Item.from_catalog(data, "HealingPotion")
+    enh = Item.from_catalog(data, "BroadSword")
+    enh.name = "Broad Sword +1"
+    q_wpn = Item.from_catalog(data, "QuantumSword")
+    ring = Item.from_catalog(data, "RingOfProtection")
+    assert GameEngine._classify_loot_glow(0, []) == "dark"
+    assert GameEngine._classify_loot_glow(0, [pot]) == "dark"
+    assert GameEngine._classify_loot_glow(50, [pot]) == "gold"
+    assert GameEngine._classify_loot_glow(50, [pot, enh]) == "green"
+    assert GameEngine._classify_loot_glow(0, [enh]) == "green"
+    assert GameEngine._classify_loot_glow(50, [enh, q_wpn]) == "purple"
+    assert GameEngine._classify_loot_glow(0, [ring]) == "purple"
+
+    # 3. Cracking and forcing an Iron Safe emit safe_open / safe_force and populate pending_chest_open_fx
+    eng = GameEngine(data=data, rng=DiceRoller(seed=31))
+    eng.new_game("Safecracker", world_seed=31, skip_intro=True)
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    assert eng.player is not None and eng.floor is not None
+    eng.player.intelligence = 20
+    eng.player.strength = 20
+    eng.floor.landmarks["iron_safe"] = (eng.player.x, eng.player.y)
+    orig_d20 = eng.rng.d20
+
+    def _force_next_d20_20() -> None:
+        used = [False]
+
+        def _one_shot() -> int:
+            if not used[0]:
+                used[0] = True
+                return 20
+            return orig_d20()
+
+        eng.rng.d20 = _one_shot  # type: ignore[method-assign]
+
+    _force_next_d20_20()
+    eng._prompt_iron_safe("level 1 iron safe")
+    res_crack = eng.respond("crack")
+    crack_sfx = [e.track_id for e in res_crack.events if isinstance(e, AudioEvent) and e.channel == "sfx"]
+    assert "safe_open" in crack_sfx
+    assert eng.pending_chest_open_fx is not None
+    assert eng.pending_chest_open_fx["kind"] == "iron_safe"
+    assert eng.pending_chest_open_fx["forced"] is False
+    assert eng.pending_chest_open_fx["glow_tier"] in ("dark", "gold", "green", "purple")
+
+    # Force open branch emits safe_force & forced=True
+    eng.pending_chest_open_fx = None
+    _force_next_d20_20()
+    eng._prompt_iron_safe("level 1 iron safe force")
+    res_force = eng.respond("force")
+    force_sfx = [e.track_id for e in res_force.events if isinstance(e, AudioEvent) and e.channel == "sfx"]
+    assert "safe_force" in force_sfx
+    assert eng.pending_chest_open_fx is not None
+    assert eng.pending_chest_open_fx["kind"] == "iron_safe"
+    assert eng.pending_chest_open_fx["forced"] is True
+
+    # 4. Headless render check across all 4 glow tiers for both Iron Safe and Chest
+    app = SauengardApp(width=1280, height=760, engine=eng)
+    app.splash_active = False
+    for kind in ("iron_safe", "chest"):
+        for tier in ("dark", "gold", "green", "purple"):
+            for age in (0.14, 0.50, 0.96):
+                app._chest_open_fx = {
+                    "kind": kind,
+                    "forced": (age < 0.2 and kind == "iron_safe"),
+                    "tile": (eng.player.x, eng.player.y),
+                    "quantum": (tier == "purple"),
+                    "floor_key": eng.floor.floor_key,
+                    "has_gold": (tier != "dark"),
+                    "glow_tier": tier,
+                    "age": age,
+                    "duration": 1.02,
+                }
+                app.render_frame()
+
+

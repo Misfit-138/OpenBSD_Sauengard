@@ -952,8 +952,8 @@ class DungeonRenderer:
                 continue
             if (lx, ly) not in (visible | explored):
                 continue
-            # Hide already-opened chests / actively animating chest / demolished altars / consumed cubes
-            if lkey in ("treasure_chest", "quantum_treasure_chest") and anim_chest_tile == (lx, ly):
+            # Hide already-opened chests/safes / actively animating container / demolished altars / consumed cubes
+            if lkey in ("treasure_chest", "quantum_treasure_chest", "iron_safe") and anim_chest_tile == (lx, ly):
                 continue
             if lkey == "treasure_chest" and f"level {floor.level} {pit_pfx}treasure chest" in discovered:
                 continue
@@ -1577,14 +1577,18 @@ class DungeonRenderer:
         viewport: pygame.Rect,
         fx: dict[str, Any],
     ) -> None:
-        """Animate a dungeon chest unlocking and swinging its heavy hinged lid open.
+        """Animate a dungeon chest (or delegate an Iron Safe) unlocking and opening with 4-color loot glow.
 
-        Synced directly to `chest_open.ogg` (~0.94s):
-        - 0.00..0.18: padlock/clasp unlock rattle + brief metallic glint
-        - 0.18..0.76: heavy wooden/obsidian lid hinges upward & back, revealing either coins nestled
-          inside a subtle warm interior glow (`has_gold=True`) or a dark empty interior (`has_gold=False`)
-        - 0.76..1.00+: open chest holds its grounded interior look while the loot content screen displays
+        Glow tiers (strictly contained inside the open cavity, never cartoonish floating orbs):
+        - `purple`: Quantum/Wyrd gear or fused Ring inside
+        - `green`:  Enhanced (+1/+2/+3) gear inside
+        - `gold`:   Gold coins inside
+        - `dark`:   No gold or enhanced/quantum gear (empty or mundane supplies)
         """
+        if fx.get("kind") == "iron_safe":
+            self._draw_opening_safe(surface, viewport, fx)
+            return
+
         tile = fx.get("tile")
         if tile is None:
             return
@@ -1593,6 +1597,7 @@ class DungeonRenderer:
         ts = self.ts
         is_quantum = bool(fx.get("quantum"))
         has_gold = bool(fx.get("has_gold", True))
+        glow_tier = str(fx.get("glow_tier") or (("purple" if is_quantum else "gold") if has_gold else "dark"))
         age = max(0.0, float(fx.get("age", 0.0)))
         dur = max(0.40, float(fx.get("duration", 0.94)))
         u = min(1.0, age / dur)
@@ -1634,7 +1639,6 @@ class DungeonRenderer:
         if open_u <= 0.01:
             surface.blit(lid_src, (cx_t + shake_x, cy_t))
         else:
-            # Foreshorten lid smoothly as it swings past vertical on its rear hinges
             lid_scale_y = max(0.38, 1.0 - open_u * 0.56)
             lid_scale_x = 1.0 - open_u * 0.06
             new_lw = max(8, int(round(cw * lid_scale_x)))
@@ -1655,8 +1659,7 @@ class DungeonRenderer:
             cav_box_h = cav_h + 4
             cav_surf = pygame.Surface((cav_w, cav_box_h), pygame.SRCALPHA)
 
-            if not has_gold:
-                # Dark, shadowed interior when the chest holds no gold
+            if glow_tier == "dark":
                 cav_bg = (11, 7, 15) if is_quantum else (9, 6, 5)
                 cav_deep = (5, 3, 8) if is_quantum else (4, 3, 2)
                 cav_rim = (76, 50, 108) if is_quantum else (60, 44, 28)
@@ -1664,28 +1667,49 @@ class DungeonRenderer:
                 if cav_w > 6 and cav_box_h > 4:
                     pygame.draw.rect(cav_surf, cav_deep, (2, 2, cav_w - 4, cav_box_h - 3), border_radius=2)
                 pygame.draw.rect(cav_surf, cav_rim, (0, 0, cav_w, cav_box_h), 1, border_radius=3)
-            elif is_quantum:
-                # Obsidian interior with tucked coins bathed in an understated inner amethyst glow
-                cav_bg = (18, 9, 28)
-                cav_rim = (122, 74, 178)
+            elif glow_tier == "purple":
+                cav_bg = (18, 9, 30)
+                cav_rim = (138, 78, 206)
                 pygame.draw.rect(cav_surf, cav_bg, (0, 0, cav_w, cav_box_h), border_radius=3)
-                # Subtle inner arcane wash confined strictly inside the cavity
                 inner_g = pygame.Surface((cav_w, cav_box_h), pygame.SRCALPHA)
                 pygame.draw.ellipse(
                     inner_g,
-                    (146, 78, 224, int(round(92 * open_u * pulse))),
-                    (2, max(1, cav_box_h // 5), max(6, cav_w - 4), max(4, cav_box_h)),
+                    (164, 82, 246, int(round(108 * open_u * pulse))),
+                    (2, max(1, cav_box_h // 6), max(6, cav_w - 4), max(4, cav_box_h)),
                 )
                 cav_surf.blit(inner_g, (0, 0))
-                # Nestled dark-gold coins resting low inside the cavity
-                for ci in range(7):
-                    gx = 4 + int((ci / 6.0) * max(4, cav_w - 9))
-                    gy = cav_box_h - 3 - (ci % 2) * 2
-                    col = (218, 176, 86) if ci % 2 == 0 else (182, 136, 52)
-                    pygame.draw.ellipse(cav_surf, col, (gx - 3, gy - 2, 6, 3))
+                if has_gold:
+                    for ci in range(7):
+                        gx = 4 + int((ci / 6.0) * max(4, cav_w - 9))
+                        gy = cav_box_h - 3 - (ci % 2) * 2
+                        col = (218, 176, 86) if ci % 2 == 0 else (182, 136, 52)
+                        pygame.draw.ellipse(cav_surf, col, (gx - 3, gy - 2, 6, 3))
                 pygame.draw.ellipse(
                     cav_surf,
-                    (198, 148, 255, int(round(70 * open_u * pulse))),
+                    (208, 152, 255, int(round(78 * open_u * pulse))),
+                    (cav_w // 5, max(2, cav_box_h // 3), max(6, (cav_w * 3) // 5), max(3, cav_box_h // 2)),
+                )
+                pygame.draw.rect(cav_surf, cav_rim, (0, 0, cav_w, cav_box_h), 1, border_radius=3)
+            elif glow_tier == "green":
+                cav_bg = (10, 24, 15)
+                cav_rim = (68, 176, 108)
+                pygame.draw.rect(cav_surf, cav_bg, (0, 0, cav_w, cav_box_h), border_radius=3)
+                inner_g = pygame.Surface((cav_w, cav_box_h), pygame.SRCALPHA)
+                pygame.draw.ellipse(
+                    inner_g,
+                    (66, 224, 126, int(round(102 * open_u * pulse))),
+                    (2, max(1, cav_box_h // 6), max(6, cav_w - 4), max(4, cav_box_h)),
+                )
+                cav_surf.blit(inner_g, (0, 0))
+                if has_gold:
+                    for ci in range(7):
+                        gx = 4 + int((ci / 6.0) * max(4, cav_w - 9))
+                        gy = cav_box_h - 3 - (ci % 2) * 2
+                        col = (214, 184, 86) if ci % 2 == 0 else (178, 146, 56)
+                        pygame.draw.ellipse(cav_surf, col, (gx - 3, gy - 2, 6, 3))
+                pygame.draw.ellipse(
+                    cav_surf,
+                    (152, 250, 186, int(round(76 * open_u * pulse))),
                     (cav_w // 5, max(2, cav_box_h // 3), max(6, (cav_w * 3) // 5), max(3, cav_box_h // 2)),
                 )
                 pygame.draw.rect(cav_surf, cav_rim, (0, 0, cav_w, cav_box_h), 1, border_radius=3)
@@ -1694,7 +1718,6 @@ class DungeonRenderer:
                 cav_bg = (24, 15, 8)
                 cav_rim = (104, 76, 38)
                 pygame.draw.rect(cav_surf, cav_bg, (0, 0, cav_w, cav_box_h), border_radius=3)
-                # Soft warm amber inner glow hugging the recessed oak cavity walls
                 inner_g = pygame.Surface((cav_w, cav_box_h), pygame.SRCALPHA)
                 pygame.draw.ellipse(
                     inner_g,
@@ -1702,18 +1725,15 @@ class DungeonRenderer:
                     (2, max(1, cav_box_h // 6), max(6, cav_w - 4), max(4, cav_box_h)),
                 )
                 cav_surf.blit(inner_g, (0, 0))
-                # Back row of deeper antique gold coins tucked well inside the cavity
                 for ci in range(6):
                     gx = 5 + int((ci / 5.0) * max(4, cav_w - 11))
                     gy = cav_box_h - 5 - (ci % 2)
                     pygame.draw.ellipse(cav_surf, (176, 124, 34), (gx - 3, gy - 2, 6, 3))
-                # Front row of warm gleaming coins resting inside the chest floor
                 for ci in range(7):
                     gx = 4 + int((ci / 6.0) * max(4, cav_w - 9))
                     gy = cav_box_h - 3 - (ci % 2)
                     col = (232, 184, 66) if ci % 2 == 0 else (206, 154, 46)
                     pygame.draw.ellipse(cav_surf, col, (gx - 3, gy - 2, 6, 3))
-                # Subtle specular warm glints resting directly on the nestled coins
                 for si in (1, 3, 5):
                     sx = 4 + int((si / 6.0) * max(4, cav_w - 9))
                     sy = cav_box_h - 4
@@ -1722,12 +1742,17 @@ class DungeonRenderer:
 
             surface.blit(cav_surf, (cav_x, cav_y))
 
-            # Tight, understated interior glow softly warming just the open cavity mouth (only when has_gold)
-            if has_gold:
+            # Tight, understated interior glow softly warming just the open cavity mouth
+            if glow_tier != "dark":
                 gcx = cav_x + cav_w // 2
                 gcy = cav_y + max(2, cav_h // 2)
-                glow_col = (158, 86, 232) if is_quantum else (242, 182, 72)
-                for step_i, (rx_f, ry_f, base_a) in enumerate(((0.58, 0.85, 16), (0.44, 0.65, 22), (0.28, 0.45, 26))):
+                glow_map = {
+                    "purple": (166, 86, 244),
+                    "green": (72, 224, 132),
+                    "gold": (242, 182, 72),
+                }
+                glow_col = glow_map.get(glow_tier, (242, 182, 72))
+                for rx_f, ry_f, base_a in ((0.60, 0.88, 18), (0.45, 0.66, 24), (0.28, 0.45, 28)):
                     rx_i = max(4, int(round(cav_w * rx_f)))
                     ry_i = max(3, int(round(max(6, cav_h) * ry_f)))
                     a_i = int(round(base_a * open_u * pulse))
@@ -1745,12 +1770,250 @@ class DungeonRenderer:
             if glint_a > 8:
                 gx = cx_t + cw // 2 + shake_x
                 gy = cy_t + split_y + 4
-                glint_col = (196, 162, 248) if is_quantum else ((246, 222, 148) if has_gold else (190, 196, 206))
+                glint_map = {
+                    "purple": (204, 162, 255),
+                    "green": (146, 246, 180),
+                    "gold": (246, 222, 148),
+                    "dark": (190, 196, 206),
+                }
+                glint_col = glint_map.get(glow_tier, (246, 222, 148))
                 gl = pygame.Surface((18, 18), pygame.SRCALPHA)
                 pygame.draw.line(gl, (*glint_col, glint_a), (3, 9), (15, 9), 1)
                 pygame.draw.line(gl, (*glint_col, glint_a), (9, 3), (9, 15), 1)
                 pygame.draw.circle(gl, (255, 250, 236, glint_a), (9, 9), 2)
                 surface.blit(gl, (gx - 9, gy - 9))
+
+    def _draw_opening_safe(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        fx: dict[str, Any],
+    ) -> None:
+        """Animate the heavy riveted Iron Safe cracking or being forced open on its front-left hinges.
+
+        Synced to `safe_open.ogg` (~1.05s) or `safe_force.ogg` (~1.00s):
+        - Phase 1 (0.00..0.28): brass tumbler dial click & gleam (crack) OR iron bolt jolt + sparks (force)
+        - Phase 2 (0.28..0.82): riveted iron door pivots smoothly outward ~112° on its right hinges,
+          exposing the recessed iron vault interior bathed in dark / gold / emerald green / violet purple
+        - Phase 3 (0.82..1.00+): vault door stays cleanly ajar while the spoils card displays
+        """
+        tile = fx.get("tile")
+        if tile is None:
+            return
+        tx, ty = int(tile[0]), int(tile[1])
+        cx_t, cy_t = self.tile_to_screen(viewport, tx, ty)
+        ts = self.ts
+        forced = bool(fx.get("forced", False))
+        has_gold = bool(fx.get("has_gold", True))
+        glow_tier = str(fx.get("glow_tier") or ("gold" if has_gold else "dark"))
+        age = max(0.0, float(fx.get("age", 0.0)))
+        dur = max(0.45, float(fx.get("duration", 1.02)))
+        u = min(1.0, age / dur)
+
+        safe_spr = self.assets.get_prop("iron_safe")
+        sw, sh = safe_spr.get_size()
+
+        # Phase 1 mechanical rattle (delicate dial clicks on crack vs violent iron jolt on force)
+        shake_x = 0
+        shake_y = 0
+        if u < 0.28:
+            p1 = u / 0.28
+            if forced:
+                shake_x = int(round(math.sin(p1 * math.pi * 7.0) * 3.2 * (1.0 - p1 * 0.35)))
+                shake_y = int(round(math.cos(p1 * math.pi * 5.0) * 1.4 * (1.0 - p1 * 0.5)))
+            else:
+                shake_x = int(round(math.sin(p1 * math.pi * 6.0) * 1.4 * (1.0 - p1 * 0.4)))
+
+        # Phase 2 smooth hinged door swing (with slight metallic rebound on force)
+        if u <= 0.28:
+            open_u = 0.0
+        elif u < 0.82:
+            raw_o = (u - 0.28) / 0.54
+            open_u = 1.0 - ((1.0 - raw_o) ** (2.6 if forced else 2.2))
+            if forced and raw_o > 0.78:
+                open_u = min(1.04, open_u + 0.04 * math.sin((raw_o - 0.78) / 0.22 * math.pi))
+        else:
+            open_u = 1.0
+
+        ox = cx_t + shake_x
+        oy = cy_t + shake_y
+
+        # Grounded drop shadow beneath the bolted iron strongbox
+        sh_w = max(26, int(ts * 0.78))
+        sh_h = max(9, int(ts * 0.24))
+        sh_s = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+        pygame.draw.ellipse(sh_s, (5, 3, 9, 155), (0, 0, sh_w, sh_h))
+        surface.blit(sh_s, (ox + (ts - sh_w) // 2, oy + ts - sh_h - 2))
+
+        # Base iron safe housing
+        surface.blit(safe_spr, (ox, oy))
+
+        # Isometric front-left vault doorway vertices matching assets/props/iron_safe.png
+        p_tl = (ox + sw * 0.195, oy + sh * 0.355)
+        p_tr = (ox + sw * 0.492, oy + sh * 0.502)
+        p_br = (ox + sw * 0.492, oy + sh * 0.842)
+        p_bl = (ox + sw * 0.195, oy + sh * 0.692)
+        door_poly = [(int(round(x)), int(round(y))) for x, y in (p_tl, p_tr, p_br, p_bl)]
+
+        pulse = 0.90 + 0.10 * math.sin(self._time * 4.5 + tx)
+
+        if open_u > 0.01:
+            # 1. Recessed steel vault interior cavity inside the front-left opening
+            cav_palettes = {
+                "dark":   ((10, 9, 12),   (5, 4, 7),    (62, 58, 66),   None),
+                "gold":   ((22, 16, 10),  (12, 8, 5),   (126, 94, 46),  (242, 184, 68)),
+                "green":  ((10, 24, 15),  (6, 14, 9),   (72, 188, 114), (68, 228, 128)),
+                "purple": ((20, 10, 32),  (11, 5, 19),  (148, 84, 218), (168, 84, 248)),
+            }
+            cav_bg, cav_deep, cav_rim, glow_col = cav_palettes.get(glow_tier, cav_palettes["dark"])
+
+            pygame.draw.polygon(surface, cav_bg, door_poly)
+            # Inner vault ceiling & back wall depth inset for crisp 3D box interior
+            inner_poly = [
+                (int(round(p_tl[0] + sw * 0.045)), int(round(p_tl[1] + sh * 0.052))),
+                (int(round(p_tr[0] - sw * 0.020)), int(round(p_tr[1] + sh * 0.025))),
+                (int(round(p_br[0] - sw * 0.020)), int(round(p_br[1] - sh * 0.050))),
+                (int(round(p_bl[0] + sw * 0.045)), int(round(p_bl[1] - sh * 0.028))),
+            ]
+            pygame.draw.polygon(surface, cav_deep, inner_poly)
+
+            # Interior glow wash clipped cleanly to the vault opening
+            if glow_col is not None:
+                cav_layer = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                local_poly = [(px - ox, py - oy) for px, py in door_poly]
+                cx_c = int(round(sum(px for px, _ in local_poly) / 4.0))
+                cy_c = int(round(sum(py for _, py in local_poly) / 4.0))
+                rx_g = max(8, int(round(sw * 0.16)))
+                ry_g = max(8, int(round(sh * 0.18)))
+                # Masked radial wash inside vault cavity
+                mask_s = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                pygame.draw.polygon(mask_s, (255, 255, 255, 255), local_poly)
+                for mul, a_base in ((1.05, 86), (0.72, 118), (0.42, 138)):
+                    a_v = int(round(a_base * min(1.0, open_u) * pulse))
+                    if a_v > 2:
+                        rxi = max(3, int(round(rx_g * mul)))
+                        ryi = max(3, int(round(ry_g * mul)))
+                        pygame.draw.ellipse(cav_layer, (*glow_col, a_v), (cx_c - rxi, cy_c - ryi, rxi * 2, ryi * 2))
+                cav_layer.blit(mask_s, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+                surface.blit(cav_layer, (ox, oy))
+
+            # Nestled antique gold coins resting on the lower vault floor when gold is inside
+            if has_gold:
+                for ci in range(5):
+                    frac = (ci + 0.5) / 5.0
+                    gx = int(round(p_bl[0] + (p_br[0] - p_bl[0]) * (0.18 + 0.64 * frac)))
+                    gy = int(round(p_bl[1] + (p_br[1] - p_bl[1]) * (0.18 + 0.64 * frac) - sh * (0.045 + (ci % 2) * 0.022)))
+                    ccol = (236, 188, 70) if ci % 2 == 0 else (204, 152, 44)
+                    pygame.draw.ellipse(surface, ccol, (gx - 3, gy - 2, 6, 3))
+                    if ci in (1, 3):
+                        pygame.draw.line(surface, (254, 232, 146), (gx - 1, gy - 1), (gx + 1, gy - 1), 1)
+
+            # Heavy recessed steel doorframe rim
+            pygame.draw.polygon(surface, cav_rim, door_poly, 2)
+
+            # Subtle restrained doorway mouth spill light (only when glowing, zero floating orbs)
+            if glow_col is not None:
+                gcx = int(round((p_tl[0] + p_br[0]) * 0.5))
+                gcy = int(round((p_tl[1] + p_br[1]) * 0.5))
+                for rx_f, ry_f, base_a in ((0.22, 0.24, 18), (0.15, 0.17, 24)):
+                    rx_i = max(5, int(round(sw * rx_f)))
+                    ry_i = max(5, int(round(sh * ry_f)))
+                    a_i = int(round(base_a * min(1.0, open_u) * pulse))
+                    if a_i > 1:
+                        ring_s = pygame.Surface((rx_i * 2, ry_i * 2), pygame.SRCALPHA)
+                        pygame.draw.ellipse(ring_s, (*glow_col, a_i), (0, 0, rx_i * 2, ry_i * 2))
+                        surface.blit(ring_s, (gcx - rx_i, gcy - ry_i))
+
+            # 2. Heavy riveted iron vault door swinging outward ~136° on its right hinges (p_tr -> p_br)
+            # Shows full outer brass dial mid-swing and clean inner iron backing when resting wide open!
+            ang = min(1.04, open_u) * 2.38  # 0 .. ~136 deg
+            ux, uy = -0.297 * sw, -0.147 * sh   # vector along closed front-left face
+            nx, ny = -0.185 * sw, +0.165 * sh   # outward normal vector pointing toward viewer-left
+            c_a, s_a = math.cos(ang), math.sin(ang)
+            dvx = ux * c_a + nx * s_a
+            dvy = uy * c_a + ny * s_a
+
+            d_tr = (int(round(p_tr[0])), int(round(p_tr[1])))
+            d_br = (int(round(p_br[0])), int(round(p_br[1])))
+            d_tl = (int(round(p_tr[0] + dvx)), int(round(p_tr[1] + dvy)))
+            d_bl = (int(round(p_br[0] + dvx)), int(round(p_br[1] + dvy)))
+            swing_poly = [d_tl, d_tr, d_br, d_bl]
+
+            # Thick cast-iron door edge thickness slab
+            thick_dx = max(2, int(round(sw * 0.032)))
+            thick_dy = max(1, int(round(sh * 0.015)))
+            edge_poly = [
+                d_tl,
+                (d_tl[0] + thick_dx, d_tl[1] - thick_dy),
+                (d_bl[0] + thick_dx, d_bl[1] - thick_dy),
+                d_bl,
+            ]
+            pygame.draw.polygon(surface, (86, 84, 90), edge_poly)
+            pygame.draw.polygon(surface, (36, 34, 38), edge_poly, 1)
+
+            # Door face shading shifts darker as it swings open (inner iron backing visible past ~80°)
+            seeing_inner = ang > 1.38
+            face_col = (54, 52, 58) if seeing_inner else (68, 66, 72)
+            rim_col = (114, 102, 76) if not seeing_inner else (92, 88, 96)
+            pygame.draw.polygon(surface, face_col, swing_poly)
+            pygame.draw.polygon(surface, rim_col, swing_poly, 2)
+
+            # Subtle steel locking bolts on the exposed free edge of the heavy door
+            for bf in (0.30, 0.70):
+                bx = int(round(d_tl[0] + (d_bl[0] - d_tl[0]) * bf))
+                by = int(round(d_tl[1] + (d_bl[1] - d_tl[1]) * bf))
+                pygame.draw.circle(surface, (148, 144, 150), (bx, by), max(2, int(round(sw * 0.016))))
+
+            if seeing_inner:
+                # Inner horizontal iron reinforcement straps on the open door back
+                for sf in (0.28, 0.72):
+                    sx1 = int(round(d_tl[0] + (d_bl[0] - d_tl[0]) * sf))
+                    sy1 = int(round(d_tl[1] + (d_bl[1] - d_tl[1]) * sf))
+                    sx2 = int(round(d_tr[0] + (d_br[0] - d_tr[0]) * sf))
+                    sy2 = int(round(d_tr[1] + (d_br[1] - d_tr[1]) * sf))
+                    pygame.draw.line(surface, (38, 36, 42), (sx1, sy1), (sx2, sy2), 2)
+            else:
+                # Outer brass spoked combination wheel foreshortened as the door swings open
+                wcx = int(round((d_tl[0] + d_br[0]) * 0.5))
+                wcy = int(round((d_tl[1] + d_br[1]) * 0.5))
+                wrx = max(2, int(round(sw * 0.068 * max(0.25, abs(c_a)))))
+                wry = max(4, int(round(sh * 0.072)))
+                pygame.draw.ellipse(surface, (146, 110, 52), (wcx - wrx, wcy - wry, wrx * 2, wry * 2), 2)
+                pygame.draw.circle(surface, (186, 144, 72), (wcx, wcy), max(2, wrx // 2))
+
+            # Heavy right-hand iron hinges anchored cleanly on the doorframe
+            for hf in (0.26, 0.74):
+                hx = int(round(p_tr[0]))
+                hy = int(round(p_tr[1] + (p_br[1] - p_tr[1]) * hf))
+                pygame.draw.rect(surface, (108, 102, 98), (hx - 2, hy - 3, 5, 6), border_radius=1)
+
+        # Phase 1 visual feedback: crisp brass tumbler gleam (crack) OR bright steel shear sparks (force)
+        if u < 0.30:
+            if forced:
+                lx = int(round(ox + sw * 0.185))
+                ly = int(round(oy + sh * 0.535))
+                spark_a = int(round(235 * math.sin((u / 0.30) * math.pi)))
+                if spark_a > 12:
+                    sp = pygame.Surface((sw, sh), pygame.SRCALPHA)
+                    for idx_s, (ang_s, spd) in enumerate(((-2.5, 16), (-1.9, 20), (-1.2, 14), (2.4, 15), (1.7, 18))):
+                        dist = spd * (u / 0.30)
+                        sx1 = int(round(lx - ox + math.cos(ang_s) * dist * 0.45))
+                        sy1 = int(round(ly - oy + math.sin(ang_s) * dist * 0.45))
+                        sx2 = int(round(lx - ox + math.cos(ang_s) * dist))
+                        sy2 = int(round(ly - oy + math.sin(ang_s) * dist))
+                        scol = (255, 232, 148, spark_a) if idx_s % 2 == 0 else (255, 158, 62, spark_a)
+                        pygame.draw.line(sp, scol, (sx1, sy1), (sx2, sy2), 2)
+                    surface.blit(sp, (ox, oy))
+            else:
+                glint_a = int(round(190 * math.sin((u / 0.30) * math.pi)))
+                if glint_a > 10:
+                    dx_w = int(round(ox + sw * 0.335))
+                    dy_w = int(round(oy + sh * 0.595))
+                    gl = pygame.Surface((22, 22), pygame.SRCALPHA)
+                    pygame.draw.line(gl, (246, 214, 128, glint_a), (3, 11), (19, 11), 1)
+                    pygame.draw.line(gl, (246, 214, 128, glint_a), (11, 3), (11, 19), 1)
+                    pygame.draw.circle(gl, (255, 246, 210, glint_a), (11, 11), 2)
+                    surface.blit(gl, (dx_w - 11, dy_w - 11))
 
     def _get_web_pattern(self, w: int, h: int) -> pygame.Surface:
         """Build a reusable white-grey spiderwebbing shroud pattern sized to `(w, h)`."""

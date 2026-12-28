@@ -480,7 +480,8 @@ class SauengardApp:
         if self.engine.pending_chest_open_fx is not None:
             ch_fx = dict(self.engine.pending_chest_open_fx)
             self.engine.pending_chest_open_fx = None
-            dur = max(0.86, min(1.04, self.audio.sfx_duration("chest_open", default=0.94)))
+            sfx_key = str(ch_fx.get("sfx") or "chest_open")
+            dur = max(0.86, min(1.12, self.audio.sfx_duration(sfx_key, default=0.98)))
             ch_fx["age"] = 0.0
             ch_fx["duration"] = dur
             self._chest_open_fx = ch_fx
@@ -714,7 +715,7 @@ class SauengardApp:
             loot_prompt_active = (
                 self.engine.mode == GameMode.PROMPT
                 and self.engine.current_prompt is not None
-                and self.engine.current_prompt.kind in ("chest_outcome", "equip_sub")
+                and self.engine.current_prompt.kind in ("chest_outcome", "safe_outcome", "equip_sub", "equip_item")
             )
             if (not same_floor) or (
                 self._chest_open_fx["age"] >= self._chest_open_fx["duration"] and not loot_prompt_active
@@ -1047,7 +1048,7 @@ class SauengardApp:
         if (
             self.engine.mode == GameMode.PROMPT
             and self.engine.current_prompt is not None
-            and self.engine.current_prompt.kind in ("chest_outcome", "outcome")
+            and self.engine.current_prompt.kind in ("chest_outcome", "safe_outcome", "outcome")
         ):
             dock_h_for_cam = 0
         self.renderer.set_dock_offset(dock_h_for_cam)

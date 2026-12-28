@@ -286,6 +286,7 @@ class ModalRenderer:
         fullscreen: bool = False,
         mouse_pos: tuple[int, int],
     ) -> None:
+        """Render the Character Creation & Load Hero title screen over the atmospheric title backdrop."""
         self.buttons.clear()
         w, h = surface.get_size()
         surface.fill(BG_ABYSS)
@@ -486,6 +487,7 @@ class ModalRenderer:
         engine: GameEngine,
         mouse_pos: tuple[int, int],
     ) -> None:
+        """Render the legacy fallback Fieldenberg hub card menu (superseded by navigable 2.5D town)."""
         self.buttons.clear()
         surface.fill((10, 9, 14), viewport)
 
@@ -572,6 +574,7 @@ class ModalRenderer:
         engine: GameEngine,
         mouse_pos: tuple[int, int],
     ) -> None:
+        """Render the Quantum Spellbook modal listing unlocked spells, QE costs, and cast buttons."""
         self.buttons.clear()
         if engine.player is None:
             return
@@ -1243,6 +1246,7 @@ class ModalRenderer:
         cutscene: CutscenePayload,
         mouse_pos: tuple[int, int],
     ) -> None:
+        """Render full-screen illustrated story cutscenes with smooth auto-crawl and manual scroll support."""
         self.buttons.clear()
         w, h = surface.get_size()
         surface.fill(BG_ABYSS)

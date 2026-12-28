@@ -153,6 +153,7 @@ def _level_advantage(player: PlayerState, monster: MonsterInstance) -> int:
 
 
 def _monster_stat_mod(monster: MonsterInstance, stat: str) -> int:
+    """Return the monster's ability modifier for the given 3-letter save stat code."""
     if stat == "STR":
         return monster.strength_modifier
     if stat == "DEX":
@@ -169,6 +170,7 @@ def _monster_stat_mod(monster: MonsterInstance, stat: str) -> int:
 
 
 def _vfx_color(meta: dict) -> tuple[int, int, int]:
+    """Extract the RGB tuple used for floating combat text and spell flash effects."""
     c = meta.get("vfx_color", [140, 210, 255])
     return (int(c[0]), int(c[1]), int(c[2]))
 
@@ -179,6 +181,7 @@ def _vfx_color(meta: dict) -> tuple[int, int, int]:
 
 @register_spell("quantum_medicine")
 def _spell_quantum_medicine(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Restore 75% of the player's maximum Hit Points (refunds turn if already full)."""
     if player.hit_points >= player.maximum_hit_points:
         return SpellResult(consumed_turn=False, events=[LogEvent("Your Hit Points are already at maximum.", "info")])
     player.quantum_units -= int(meta["qe_cost"])
@@ -196,6 +199,7 @@ def _spell_quantum_medicine(player: PlayerState, monster: MonsterInstance | None
 
 @register_spell("protection_from_evil")
 def _spell_protection_from_evil(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Grant a temporary AC and Quantum-save protection ward scaling with Acumen (fails on nat 1)."""
     player.quantum_units -= int(meta["qe_cost"])
     roll = rng.d20()
     if roll == 1:
@@ -216,6 +220,7 @@ def _spell_protection_from_evil(player: PlayerState, monster: MonsterInstance | 
 
 @register_spell("quantum_purify")
 def _spell_quantum_purify(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Cleanse active poison and necrotic rot while restoring 66%-75% of maximum HP if wounded."""
     if not (player.poisoned or player.necrotic):
         return SpellResult(consumed_turn=False, events=[LogEvent("You are neither poisoned nor necrotic.", "info")])
     player.quantum_units -= int(meta["qe_cost"])
@@ -240,6 +245,7 @@ def _spell_quantum_purify(player: PlayerState, monster: MonsterInstance | None, 
 
 @register_spell("quantum_strength")
 def _spell_quantum_strength(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Double melee damage for the encounter and top off the player's Hit Points."""
     player.quantum_units -= int(meta["qe_cost"])
     player.quantum_strength_effect = True
     player.quantum_strength_uses = -1
@@ -255,6 +261,7 @@ def _spell_quantum_strength(player: PlayerState, monster: MonsterInstance | None
 
 @register_spell("quantum_medicine_enhanced")
 def _spell_quantum_medicine_enhanced(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Rally and fully heal all active allies while restoring 90% of the hero's maximum HP."""
     events: list[LogEvent | CombatFxEvent] = []
     healed_any = False
 
@@ -300,6 +307,7 @@ def _resolve_banish_family(
     success_text: str,
     fail_text: str,
 ) -> SpellResult:
+    """Shared resolver for Turn Undead / Fear / Banish spells (awards XP only, forfeits gold and drops)."""
     player.quantum_units -= int(meta["qe_cost"])
     tag = meta["tag"]
     if meta.get("undead_only") and not monster.undead:
@@ -388,6 +396,7 @@ def _resolve_incapacitate_kill(
     incap_text: str,
     finish_text: str,
 ) -> SpellResult:
+    """Two-stage crowd-control execution: monster save vs spell DC, then weapon coup-de-grace vs AC."""
     player.quantum_units -= int(meta["qe_cost"])
     tag = meta["tag"]
     if meta.get("living_only") and monster.undead:
@@ -451,6 +460,7 @@ def _resolve_incapacitate_kill(
 
 @register_spell("quantum_sleep")
 def _spell_sleep(p: PlayerState, m: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Incapacitate living foes via INT vs WIS save, then attempt an instant execution strike."""
     assert m is not None
     return _resolve_incapacitate_kill(
         p, m, meta, rng,
@@ -466,6 +476,7 @@ def _spell_sleep(p: PlayerState, m: MonsterInstance | None, meta: dict, rng: Dic
 
 @register_spell("quantum_web")
 def _spell_web(p: PlayerState, m: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Entangle the foe via WIS vs DEX save (leaving visible webbing if the coup-de-grace glances)."""
     assert m is not None
     return _resolve_incapacitate_kill(
         p, m, meta, rng,
@@ -481,6 +492,7 @@ def _spell_web(p: PlayerState, m: MonsterInstance | None, meta: dict, rng: DiceR
 
 @register_spell("quantum_charm")
 def _spell_charm(p: PlayerState, m: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Entrance living foes via CHA vs WIS save, followed by a finishing strike."""
     assert m is not None
     return _resolve_incapacitate_kill(
         p, m, meta, rng,
@@ -496,6 +508,7 @@ def _spell_charm(p: PlayerState, m: MonsterInstance | None, meta: dict, rng: Dic
 
 @register_spell("hold_monster")
 def _spell_hold_monster(p: PlayerState, m: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Freeze any vulnerable monster in place via WIS vs STR save, then attempt execution."""
     assert m is not None
     return _resolve_incapacitate_kill(
         p, m, meta, rng,
@@ -515,6 +528,7 @@ def _spell_hold_monster(p: PlayerState, m: MonsterInstance | None, meta: dict, r
 
 @register_spell("quantum_petrifaction")
 def _spell_petrifaction(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Turn the foe to stone and shatter it repeatedly until it passes a CON save, dies, or fails 3 saves."""
     assert monster is not None
     player.quantum_units -= int(meta["qe_cost"])
     if _is_immune(monster, "Petrifaction"):
@@ -556,6 +570,7 @@ def _spell_petrifaction(player: PlayerState, monster: MonsterInstance | None, me
 
 @register_spell("gravity_well")
 def _spell_gravity_well(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Crush the foe inside a repeating singularity loop until it passes a STR save or is erased (XP only)."""
     assert monster is not None
     player.quantum_units -= int(meta["qe_cost"])
     if _is_immune(monster, "Gravity Well"):
@@ -616,6 +631,7 @@ def _direct_offensive(
     custom_n: Callable[[int], int] | None = None,
     erase_on_kill: bool = False,
 ) -> SpellResult:
+    """Shared resolver for AC-targeted and save-targeted offensive Quantum spells (handles crit/vuln/resist)."""
     player.quantum_units -= int(meta["qe_cost"])
     tag = meta["tag"]
     if meta.get("living_only") and monster.undead:
@@ -804,6 +820,7 @@ def _spell_fire_storm(p: PlayerState, m: MonsterInstance | None, meta: dict, rng
 
 @register_spell("quantum_spoken_word")
 def _spell_spoken_word(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
+    """Instantly slay any non-immune monster under 125 HP (fails on focus nat 1 unless vulnerable)."""
     assert monster is not None
     player.quantum_units -= int(meta["qe_cost"])
     if _is_immune(monster, "Spoken Word"):

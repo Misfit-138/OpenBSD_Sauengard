@@ -27,6 +27,7 @@ from sauengard.core.events import CombatFxEvent
 
 @dataclass(frozen=True)
 class WeaponAnimSpec:
+    """Visual animation style and trail/glow palette for a player or companion weapon class."""
     style: str  # "slash", "heavy_slash", "chop", "jab"
     trail_rgb: tuple[int, int, int]
     glow_rgb: tuple[int, int, int]
@@ -1020,6 +1021,7 @@ class CombatAnimManager:
         *,
         ts: int = 56,
     ) -> None:
+        """Render monster-originated attack VFX (claws, bites, breath, arrows, bolts, venom, and eldritch strikes)."""
         p = b.progress
         eff = b.effect_id
 
@@ -1740,6 +1742,7 @@ class CombatAnimManager:
         *,
         ts: int = 56,
     ) -> None:
+        """Render directional player and companion weapon slash, chop, jab, and cleave trails."""
         p = b.progress
         if p < 0.24 or p > 0.88:
             return
@@ -1821,6 +1824,7 @@ class CombatAnimManager:
         surface.blit(ov, (mid_x - ocx, mid_y - ocy))
 
     def _draw_block_sparks(self, surface: pygame.Surface, b: CombatAnimBeat, p_pos: tuple[int, int]) -> None:
+        """Draw metallic parry/shield-block spark bursts radiating from the defender's tile."""
         u = b.progress
         ov = pygame.Surface((110, 110), pygame.SRCALPHA)
         cx, cy = 55, 55
@@ -1842,6 +1846,7 @@ class CombatAnimManager:
         surface.blit(ov, (p_pos[0] - cx, p_pos[1] - cy))
 
     def _draw_hit_flash(self, surface: pygame.Surface, b: CombatAnimBeat, p_pos: tuple[int, int]) -> None:
+        """Draw a brief translucent impact flash ring over the struck combatant."""
         u = b.progress
         ov = pygame.Surface((96, 96), pygame.SRCALPHA)
         cx, cy = 48, 48
@@ -1863,6 +1868,7 @@ class CombatAnimManager:
         p0: tuple[int, int],
         p1: tuple[int, int],
     ) -> None:
+        """Render world-space VFX for all Quantum spell families (bolts, arcs, blasts, webs, wards, singularities)."""
         spec = SPELL_VFX_SPECS.get(b.effect_id, ("bolt", (165, 130, 255), (120, 235, 255), 0.45, False))
         family, c1, c2, _, _ = spec
         u = b.progress

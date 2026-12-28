@@ -292,6 +292,7 @@ class DungeonRenderer:
             self.facing_left = False
 
     def _get_font(self) -> pygame.font.Font:
+        """Lazily load and cache the compact Gothic serif font used for floating combat text and badges."""
         if self._font_small is None:
             gothica = self.assets.data.root / "assets" / "fonts" / "Gothica-Book.ttf"
             if gothica.is_file():
@@ -306,6 +307,7 @@ class DungeonRenderer:
         return self._font_small
 
     def _get_tiny_font(self) -> pygame.font.Font:
+        """Lazily load and cache the micro-sized font used for companion recovery badges and automap labels."""
         if self._font_tiny is None:
             gothica = self.assets.data.root / "assets" / "fonts" / "Gothica-Book.ttf"
             if gothica.is_file():
@@ -2428,6 +2430,7 @@ class DungeonRenderer:
         return (px, max(0, py - 1))
 
     def _get_vignette(self, w: int, h: int) -> pygame.Surface:
+        """Build and cache the claustrophobic dark-edge dungeon viewport vignette for `(w, h)`."""
         key = (w, h)
         if key in self._vignette_cache:
             return self._vignette_cache[key]
@@ -2442,6 +2445,7 @@ class DungeonRenderer:
         return surf
 
     def _draw_automap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> int:
+        """Render the Tab-toggled translucent dungeon automap (disabled in uncharted Pits) and exit badge."""
         assert engine.floor is not None and engine.player is not None
         floor = engine.floor
         p = engine.player

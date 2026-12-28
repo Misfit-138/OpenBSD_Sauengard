@@ -83,6 +83,7 @@ class Item:
         return self.name
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize this equipment item to a plain JSON-safe dictionary for save files."""
         return {
             "id": self.id,
             "name": self.name,
@@ -169,6 +170,7 @@ class Ally:
 
     @property
     def armor_class(self) -> int:
+        """Compute companion Armor Class from armor, shield, boots, and DEX modifier."""
         return (
             self.armor.ac
             + self.armor.armor_bonus
@@ -194,6 +196,7 @@ class Ally:
         return False
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize companion stats, retreat state, and equipped gear for save files."""
         return {
             "id": self.id,
             "name": self.name,
@@ -665,6 +668,7 @@ class PlayerState:
 
     @property
     def armor_class(self) -> int:
+        """Compute total hero Armor Class from armor, shield, boots, DEX modifier, and active shrine ward."""
         shrine_ac = int(self.shrine_blessing.get("ac", 0)) if isinstance(self.shrine_blessing, dict) else 0
         return (
             self.armor.ac

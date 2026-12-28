@@ -276,6 +276,7 @@ class GameEngine:
         *,
         return_mode: GameMode | None = None,
     ) -> None:
+        """Activate a modal prompt and register the callback that handles player choices."""
         if return_mode is not None:
             self._return_mode = return_mode
         elif self.mode not in (GameMode.PROMPT, GameMode.CUTSCENE):
@@ -285,6 +286,7 @@ class GameEngine:
         self.mode = GameMode.PROMPT
 
     def _clear_prompt(self, next_mode: GameMode | None = None) -> None:
+        """Dismiss the active modal prompt and restore the previous (or requested) game mode."""
         self.current_prompt = None
         self._prompt_handler = None
         if next_mode is not None:
@@ -303,6 +305,7 @@ class GameEngine:
         custom_body: str | None = None,
         after: Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]] | None = None,
     ) -> list[AudioEvent]:
+        """Build and activate a story cutscene payload (with optional continuation callback after dismissal)."""
         meta = self.data.lore_data["cutscenes"][cutscene_id]
         if custom_body is not None:
             body = custom_body
@@ -332,6 +335,7 @@ class GameEngine:
         return [AudioEvent("music", music, loop=True)] if music else []
 
     def _load_current_floor(self, *, update_fov: bool = True) -> DungeonFloor:
+        """Generate or retrieve the active dungeon/pit floor, restore cleared rooms, and place active bounties."""
         assert self.player is not None
         p = self.player
         floor_key = f"pit_{p.dungeon_level}" if p.in_a_pit else f"level_{p.dungeon_level}"
@@ -432,6 +436,7 @@ class GameEngine:
         return round(max(2.15, min(6.25, base_sight + gloom)), 2)
 
     def _update_fov(self) -> None:
+        """Recompute shadowcast visibility, Wyrd-Sight radius, and persistent explored tiles on the current floor."""
         if self.player is None or self.floor is None:
             return
         p = self.player
@@ -2554,6 +2559,7 @@ class GameEngine:
         return self._pick_fresh_line(f"merchant:{merchant}:{category}", list(pool), fallback)
 
     def _show_tavern_menu(self, *, status_note: str | None = None) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Open The Slumbering Bear Inn drawer (resting, saving to disk, bar rumors, and tavern talk)."""
         assert self.player is not None
         p = self.player
         cost = int(self.data.rules["town"]["tavern_room_cost"])
@@ -2771,6 +2777,7 @@ class GameEngine:
         return self._finish(events)
 
     def _show_blacksmith_root(self, *, quip: str | None = None) -> None:
+        """Open Lucino's Blacksmith root menu (buy categories, sell pack gear, or manage equipment)."""
         assert self.player is not None
         p = self.player
         pack_total = sum(len(v) for v in p.pack.values())
@@ -2901,6 +2908,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
 
     def _show_blacksmith_buy(self, category: str, *, quip: str | None = None) -> None:
+        """Display level-gated weapons, armor, shields, or boots/cloaks available for purchase from Lucino."""
         assert self.player is not None
         p = self.player
         stock = self.data.items_data["blacksmith_stock"]
@@ -2978,6 +2986,7 @@ class GameEngine:
         return self._finish(events)
 
     def _show_chemist_menu(self, *, quip: str | None = None) -> None:
+        """Open Jahns's Quantum Chemist shop menu for buying potions, elixirs, and Scrolls of Town Portal."""
         assert self.player is not None
         p = self.player
         aroma = self.rng.choice(CHEMIST_AROMAS)
@@ -3037,6 +3046,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
 
     def _show_chemist_sell(self, *, quip: str | None = None) -> None:
+        """Open Jahns's buyback menu for selling spare belt potions, antidotes, elixirs, and portal scrolls."""
         assert self.player is not None
         p = self.player
         sell_map = [
@@ -3088,6 +3098,7 @@ class GameEngine:
         return self._finish([])
 
     def _show_equipment_manager(self, on_close: Callable[[], None] | None) -> None:
+        """Open the Hero Gear & Pack drawer allowing instant equipping, swapping, or dropping of items."""
         assert self.player is not None
         p = self.player
         grouped: list[tuple[str, int, Item, int]] = []
@@ -3619,6 +3630,7 @@ class GameEngine:
         *,
         reinteract: bool = False,
     ) -> tuple[list[LogEvent | AudioEvent | CombatFxEvent], bool]:
+        """Dispatch interactive dungeon landmarks at `(x, y)` (stairs, chests, shrines, safes, cubes, pits, bosses)."""
         assert self.player is not None
         p = self.player
         events: list[LogEvent | AudioEvent | CombatFxEvent] = []
@@ -4367,6 +4379,7 @@ class GameEngine:
         chest_tile: tuple[int, int] | None = None,
         on_dismiss: Callable[[], None] | None = None,
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Roll gold, supplies, and equipment for an opened chest and trigger its animated 4-tier glow FX."""
         assert self.player is not None
         p = self.player
         in_pit = bool(self.floor is not None and self.floor.is_pit)
@@ -4544,6 +4557,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _prompt_quantum_chest(self, tag: str) -> None:
+        """Present the Quantum Treasure Chest encounter (WIS-gated ward disarm, force open, or leave)."""
         assert self.player is not None
         p = self.player
         gut = self._stat_gut_feeling(p.wisdom, aspect="mind")
@@ -4594,6 +4608,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _prompt_altar(self, tag: str) -> None:
+        """Present the Bloodstained Altar choices (examine runes, offer gold, smash into rubble, or depart)."""
         assert self.player is not None
         p = self.player
         gut_ward = self._stat_gut_feeling(p.intelligence, aspect="mind")
@@ -4670,6 +4685,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _prompt_throne(self, level: int) -> None:
+        """Present the Jeweled Throne encounter (sit for a random boon/curse, pry loose gems, or leave)."""
         assert self.player is not None
         p = self.player
         pried_tag = f"level {level} throne gems"
@@ -4773,6 +4789,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _prompt_fountain(self, tag: str | None = None) -> None:
+        """Present the Dungeon Fountain encounter with OSR finite-drink depletion (eventually drying up)."""
         assert self.player is not None
         p = self.player
         if tag is None:
@@ -5136,6 +5153,7 @@ class GameEngine:
 
     @staticmethod
     def _cube_study_reading(resonance: str) -> str:
+        """Return atmospheric prose revealing a Multicolored Cube's true resonance after an INT study check."""
         if resonance == "boon":
             return (
                 "Through the smoked crystal, a warm chord of emerald and molten gold harmonizes within the iron runes — "
@@ -5466,6 +5484,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _resolve_grey_misty_cube(self, nature: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Resolve stepping into a Grey Misty Cube (warp, boon, restoration, or ambush depending on `nature`)."""
         assert self.player is not None and self.floor is not None
         p = self.player
         floor = self.floor
@@ -6223,6 +6242,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _trigger_pit(self, floor: DungeonFloor, *, safe_edge: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Handle stepping onto a dungeon pit edge (DEX/INT save to avoid tumbling in, or optional descent)."""
         assert self.player is not None
         p = self.player
         check = 20 if safe_edge else (self.rng.d20() + p.dexterity_modifier + p.intelligence_modifier)
@@ -6257,6 +6277,7 @@ class GameEngine:
         return self._enter_pit_now(fell=True)
 
     def _enter_pit_now(self, *, fell: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Load the current level's Putrid Pit sub-floor, apply fall damage if tumbled, and play pit ambiance."""
         assert self.player is not None
         p = self.player
         p.in_a_pit = True
@@ -6391,6 +6412,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _trigger_elevator(self, floor: DungeonFloor, *, safe_entry: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Offer the rusted iron cage elevator back up from a Putrid Pit (or trigger automatic hoist on low INT)."""
         assert self.player is not None
         p = self.player
         if safe_entry or (self.rng.d20() + p.intelligence_modifier >= 9):
@@ -6473,6 +6495,7 @@ class GameEngine:
         return main_floor.landmarks.get("elevator_landing", main_floor.landmarks["staircase"])
 
     def _exit_pit_now(self, *, auto: bool, via_rope: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Return from a Putrid Pit to a safe floor tile adjacent to the pit shaft on the parent dungeon level."""
         assert self.player is not None
         p = self.player
         p.in_a_pit = False
@@ -6560,6 +6583,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _apply_heal_event(self) -> list[LogEvent | CombatFxEvent]:
+        """Fully restore player HP/QE and cleanse poison and necrotic rot (used by shrines, fountains, and boons)."""
         assert self.player is not None
         p = self.player
         p.poisoned = False
@@ -6595,6 +6619,7 @@ class GameEngine:
         ]
 
     def _adjust_random_ability(self, delta: int, *, max_cap: int = 22) -> list[LogEvent]:
+        """Permanently raise or drain one random primary ability score within `[3, max_cap]`."""
         assert self.player is not None
         stats = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
         if delta > 0:
@@ -6618,6 +6643,7 @@ class GameEngine:
         return logs
 
     def _adjust_lowest_ability(self, delta: int, *, max_cap: int = 22) -> list[LogEvent]:
+        """Adjust the hero's lowest primary ability score by `delta` (respecting `max_cap`)."""
         assert self.player is not None
         stats = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
         lowest = min(stats, key=lambda s: getattr(self.player, s))
@@ -6636,6 +6662,7 @@ class GameEngine:
         return logs
 
     def _lose_random_item(self) -> list[LogEvent]:
+        """Unravel one random pack item or belt consumable as a cursed Quantum/Wyrd penalty."""
         assert self.player is not None
         p = self.player
         non_empty = [cat for cat in PACK_CATEGORIES if p.pack[cat]]
@@ -7216,6 +7243,7 @@ class GameEngine:
         monster_id: str | None = None,
         bounty_contract: dict[str, Any] | None = None,
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Spawn an encounter monster (normal, boss, guardian, or unique bounty), run initiative, and enter combat."""
         assert self.player is not None
         p = self.player
         active_b_contract = bounty_contract
@@ -7445,6 +7473,7 @@ class GameEngine:
         return events
 
     def _mark_guardian_cleared(self, gpos: tuple[int, int]) -> None:
+        """Remove a defeated room guardian from the floor and record its room ID as permanently cleared."""
         if self.player is None or self.floor is None:
             return
         ginfo = self.floor.guardians.pop(gpos, None)
@@ -7721,6 +7750,7 @@ class GameEngine:
         return []
 
     def _award_boss_clue(self) -> list[LogEvent]:
+        """Unlock the next main-story Queen Jannbrielle clue upon clearing biome milestone exit guardians."""
         assert self.player is not None
         p = self.player
         m = self.data.lore_data["story_milestones"]
@@ -7737,6 +7767,7 @@ class GameEngine:
         return []
 
     def _process_loot_items(self, items: list[Item], *, announce_auto: bool = False) -> list[LogEvent]:
+        """Add rolled consumables directly to the belt and queue dropped equipment into the loot equip flow."""
         assert self.player is not None
         logs, summaries, equip_items = self._describe_found_items(items)
         equip_counts = Counter(eq.summary() for eq in equip_items)
@@ -7759,6 +7790,7 @@ class GameEngine:
         return logs
 
     def _open_equip_prompt(self, item: Item) -> list[LogEvent]:
+        """Show a side-by-side comparison drawer allowing the player to equip, pack, or leave a found item."""
         assert self.player is not None
         p = self.player
         current_map = {
@@ -7814,6 +7846,7 @@ class GameEngine:
             self._post_prompt_queue.append(self._open_augment_prompt)
 
     def _open_augment_prompt(self) -> list[LogEvent]:
+        """Present the level-up Ability Augmentation drawer letting the player permanently boost one core stat."""
         assert self.player is not None
         p = self.player
         stats = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
@@ -7887,6 +7920,7 @@ class GameEngine:
         return "dungeon"
 
     def _begin_death_saves(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Initialize the 3-success / 3-failure OSR Death Saving Throw sequence when HP drops to 0."""
         if self.player is not None and self.player.invulnerable:
             self.player.hit_points = 1
             return [LogEvent("Playtest Invulnerability catches you at 1 HP!", "system")]
@@ -7900,6 +7934,7 @@ class GameEngine:
         ]
 
     def _show_death_save_prompt(self) -> None:
+        """Render the Death Saving Throw drawer and resolve stabilize vs. permanent fall on each d20 roll."""
         prompt = PendingPrompt(
             kind="death_save",
             title="On the Brink of Death",

@@ -1099,6 +1099,7 @@ def _monster_melee_attack(
     *,
     data: GameData | None = None,
 ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    """Resolve one physical monster melee strike against the player's AC (including Doppelganger mimic prose)."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     atk_bonus, phrase = _pick_attack_slot(monster.attacks, rng)
     mimic = monster.mimic_form if monster.is_doppelganger else None
@@ -1136,6 +1137,7 @@ def _monster_melee_attack(
     anim_id = classify_monster_attack_anim(phrase, is_quantum=False)
     roll = rng.d20()
     if roll == 1:
+        # Natural 1 always misses cleanly and triggers a player parry/block/deflect cue
         def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=1, nat1=True)
         def_eff = "shield_block" if ("shield" in def_sfx) else ("parry" if "sword" in def_sfx else "armor_absorb")
         events.append(AudioEvent("sfx", def_sfx, loop=False))
@@ -1144,6 +1146,7 @@ def _monster_melee_attack(
         return events
 
     total = roll + monster.dexterity_modifier + monster.to_hit_bonus + monster.evil_bonus + mimic_to_hit_bonus
+    # Critical hit on natural 20 or beating player AC by 10+ (doubles rolled hit dice)
     is_crit = (roll == 20) or ((total - player.armor_class) >= 10)
     crit = 2 if is_crit else 1
 
@@ -1169,6 +1172,7 @@ def _monster_melee_attack(
             events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=f"{def_eff}:{anim_id}"))
     else:
         if total >= 10:
+            # Close miss (>= 10): armor, shield, or blade turned the blow aside
             def_sfx, def_msg, def_lbl = pick_player_defense_feedback(player, monster.display_name, total=total)
             def_eff = "shield_block" if ("shield" in def_sfx) else ("parry" if "sword" in def_sfx else "armor_absorb")
             events.append(AudioEvent("sfx", def_sfx, loop=False))
@@ -1182,6 +1186,7 @@ def _monster_melee_attack(
 
 
 def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    """Resolve an enemy Quantum energy assault contested by the player's WIS + Protection bonuses."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     atk_bonus, phrase = _pick_attack_slot(monster.quantum_attacks or monster.attacks, rng)
     anim_id = classify_monster_attack_anim(phrase, is_quantum=True)
@@ -1216,6 +1221,7 @@ def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: 
 
 
 def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    """Attempt to inflict recurring poison damage (monster INT vs player CON save)."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if monster.poison_phrase:
         events.append(LogEvent(monster.poison_phrase, "status"))
@@ -1243,6 +1249,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
 
 
 def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    """Attempt to inflict recurring necrotic rot (monster WIS vs player CON save)."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if monster.necrotic_phrase:
         events.append(LogEvent(monster.necrotic_phrase, "status"))
@@ -1270,6 +1277,7 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
 
 
 def _monster_paralyze(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    """Roll for enemy paralysis; if failed, the monster lands free double-HD attacks while the hero is frozen."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if rng.d20() <= 10:
         return events

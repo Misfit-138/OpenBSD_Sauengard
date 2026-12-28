@@ -86,6 +86,7 @@ class TownBuilding:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TownBuilding":
+        """Parse a building definition from town JSON data."""
         doors = tuple((int(pt[0]), int(pt[1])) for pt in raw.get("door_tiles", []))
         ex_raw = raw.get("exit_tile") or (doors[0] if doors else [raw["x"], raw["y"] + raw["h"]])
         light_raw = raw.get("light_rgb")
@@ -135,6 +136,7 @@ class TownNPC:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TownNPC":
+        """Parse an outdoor town NPC record (including contextual ambient barks) from JSON."""
         tt = tuple((int(pt[0]), int(pt[1])) for pt in raw.get("talk_tiles", []))
         raw_barks = raw.get("barks", {})
         parsed_barks: dict[str, tuple[str, ...]] = {}
@@ -180,6 +182,7 @@ class TownCritter:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TownCritter":
+        """Parse an ambient town critter record from JSON."""
         off = raw.get("offset_px", [0, 0])
         return cls(
             id=str(raw["id"]),
@@ -217,6 +220,7 @@ class TownAllySpot:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TownAllySpot":
+        """Parse a recruited companion's town resting spot from JSON."""
         return cls(
             ally_id=str(raw["ally_id"]),
             x=int(raw["x"]),
@@ -303,6 +307,7 @@ class TownMap:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TownMap":
+        """Construct a complete navigable `TownMap` with buildings, NPCs, props, critters, and ally spots."""
         terrain = [str(r) for r in raw["terrain"]]
         h = len(terrain)
         w = max((len(r) for r in terrain), default=0)
@@ -424,6 +429,7 @@ class TownMap:
         return min(valid, key=lambda t: abs(t[0] - origin[0]) + abs(t[1] - origin[1]))
 
     def nearest_talk_tile(self, npc: TownNPC, origin: tuple[int, int]) -> tuple[int, int]:
+        """Choose the closest walkable conversation tile beside `npc` (falling back to adjacent tiles)."""
         valid = [t for t in npc.talk_tiles if self.is_walkable(t[0], t[1])]
         if not valid:
             for _, dx, dy in ALL_DIRS:

@@ -66,6 +66,7 @@ def eligible_monsters_for_level(data: GameData, target_level: int) -> list[str]:
 
 
 def _pick_rank(data: GameData, target_level: int, rng: DiceRoller, *, forced_rank: str | None = None) -> dict[str, Any]:
+    """Select a weighted bounty rank tier (Elite, Captain, etc.) unlocked at `target_level`."""
     ranks = list(data.bounties_data.get("ranks") or [])
     if not ranks:
         return {
@@ -95,6 +96,7 @@ def _pick_rank(data: GameData, target_level: int, rng: DiceRoller, *, forced_ran
 
 
 def _pick_hook(data: GameData, race_key: str, rng: DiceRoller) -> dict[str, Any]:
+    """Pick a lore-appropriate Fieldenberg bounty notice hook for the target monster's race."""
     hooks = list(data.bounties_data.get("hooks") or [])
     matched = [h for h in hooks if race_key in (h.get("races") or ())]
     pool = matched or hooks

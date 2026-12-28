@@ -230,6 +230,7 @@ class GameHUD:
         quest_log_open: bool = False,
         mouse_pos: tuple[int, int],
     ) -> None:
+        """Render the top banner showing floor depth/biome and global controls (Quests, Map, Mute, Fullscreen, Menu)."""
         draw_stone_panel(surface, rect, bg=(15, 13, 19), border=BORDER_IRON)
         p = engine.player
 
@@ -337,6 +338,7 @@ class GameHUD:
             draw_text_shadow(surface, self.fonts.body_bold, loc_txt, TEXT_BONE, (loc_x, rect.y + 12))
 
     def _draw_sidebar(self, surface: pygame.Surface, rect: pygame.Rect, engine: GameEngine) -> None:
+        """Render the left Hero Sheet (portrait, HP/QE/XP bars, stats, gear slots, active buffs, and chronicle log)."""
         draw_stone_panel(surface, rect, bg=PANEL_DARK, border=BORDER_IRON, ornate=True)
         p = engine.player
         if p is None:
@@ -661,6 +663,7 @@ class GameHUD:
         *,
         mouse_pos: tuple[int, int],
     ) -> None:
+        """Render the bottom action strip (Melee/Run in combat, Quantum, Gear, Wait, and belt consumables)."""
         draw_stone_panel(surface, rect, bg=(16, 14, 20), border=BORDER_IRON)
         p = engine.player
         if p is None:

@@ -144,6 +144,7 @@ class TownRenderer:
             self.facing_left = False
 
     def snap_to_player(self, engine: GameEngine) -> None:
+        """Snap visual hero, camera, and companion positions immediately to their current town tiles."""
         if engine.player is None:
             return
         p = engine.player
@@ -593,6 +594,7 @@ class TownRenderer:
         return sx, sy
 
     def screen_to_tile(self, viewport: pygame.Rect, town: TownMap, pos: tuple[int, int]) -> tuple[int, int] | None:
+        """Convert a viewport screen coordinate into the corresponding town `(tx, ty)` tile index."""
         if not viewport.collidepoint(pos):
             return None
         cx, cy = self._clamped_camera(viewport, town)
@@ -664,6 +666,7 @@ class TownRenderer:
         return tile, "tile", None
 
     def _get_radial_light(self, rgb: tuple[int, int, int], radius: int) -> pygame.Surface:
+        """Build and cache a smooth concentric additive light pool surface for town lanterns and doorways."""
         r = max(16, int(radius))
         key = (rgb, r)
         cached = self._light_cache.get(key)

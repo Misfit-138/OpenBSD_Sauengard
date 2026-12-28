@@ -409,6 +409,7 @@ class SplashScreen:
                 p["x"] = 1.12
 
     def _ensure_layout(self, w: int, h: int) -> None:
+        """Cache viewport-scaled background artwork, Gold Box banner geometry, and mist layer for `(w, h)`."""
         if self._cached_size == (w, h):
             return
         self._cached_size = (w, h)
@@ -468,6 +469,7 @@ class SplashScreen:
         self._prompt_font = _load_gothica_font(self.font_path, prompt_sz, bold=True)
 
     def _get_mist_puff(self, radius: int, is_cyan: bool) -> pygame.Surface:
+        """Return a cached soft radial mist puff surface (cool cyan or alpine silver)."""
         r = max(16, int(radius // 8) * 8)
         key = r * 2 + (1 if is_cyan else 0)
         cached = self._mist_surf_cache.get(key)
@@ -504,6 +506,7 @@ class SplashScreen:
         return surf
 
     def draw(self, surface: pygame.Surface) -> None:
+        """Composite the animated splash screen (backdrop, mist, embers, Gold Box banner, and prompt)."""
         w, h = surface.get_size()
         self._ensure_layout(w, h)
         assert self._scaled_bg is not None

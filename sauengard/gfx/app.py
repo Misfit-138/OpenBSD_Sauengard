@@ -1574,6 +1574,7 @@ class SauengardApp:
         self.screen.blit(ov, viewport.topleft)
 
     def _draw_end_screen(self, mouse_pos: tuple[int, int]) -> None:
+        """Render the full-screen Victory or Game Over epitaph modal with Return-to-Title controls."""
         from sauengard.gfx.ui_theme import BLOOD_BRIGHT, BORDER_GOLD, TEXT_BONE, TEXT_GOLD, UIButton, draw_button, draw_ornate_medieval_frame
 
         w, h = self.screen.get_size()
@@ -1610,6 +1611,7 @@ class SauengardApp:
     # -----------------------------------------------------------------------
 
     def handle_event(self, ev: pygame.event.Event) -> None:
+        """Route pygame window, mouse, wheel, gamepad, and keyboard events to the active mode handler."""
         if ev.type == pygame.QUIT:
             self.running = False
             return
@@ -1742,6 +1744,7 @@ class SauengardApp:
         return False
 
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
+        """Dispatch left-clicks across HUD buttons, modal drawers, town targets, and 8-way dungeon A* pathing."""
         if self.splash_active and self.engine.mode == GameMode.TITLE:
             self.splash_active = False
             return
@@ -1939,6 +1942,7 @@ class SauengardApp:
                         self._step_held_direction(m_dir, is_repeat=False)
 
     def _dispatch_button(self, action_id: str) -> None:
+        """Execute a clicked UIButton action across title, HUD, overlays, prompts, combat, and playtest tools."""
         if action_id not in ("toggle_mute", "toggle_fullscreen"):
             self.splash_active = False
         if action_id == "toggle_mute":
@@ -2140,6 +2144,7 @@ class SauengardApp:
             self._consume_result(self.engine.use_consumable(action_id.split("_")[1]), pre_monster=pre_m, pre_tile=pre_t)
 
     def _handle_key(self, ev: pygame.event.Event) -> None:
+        """Process global hotkeys, movement keys, modal shortcuts, and combat/prompt keybindings."""
         # GLOBAL FULLSCREEN TOGGLE — works everywhere via F11 or Alt+Enter!
         mods = getattr(ev, "mod", 0)
         if ev.key == pygame.K_F11 or (ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and (mods & pygame.KMOD_ALT)):

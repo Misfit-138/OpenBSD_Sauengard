@@ -47,6 +47,7 @@ class AssetManager:
         self._raw_png_cache: dict[str, pygame.Surface | None] = {}
 
     def _try_load_png(self, rel_path: str | None) -> pygame.Surface | None:
+        """Load and cache a raw PNG surface from `rel_path` (returning None gracefully if missing or unreadable)."""
         if not rel_path:
             return None
         if rel_path in self._raw_png_cache:

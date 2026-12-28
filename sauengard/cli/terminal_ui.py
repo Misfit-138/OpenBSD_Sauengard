@@ -21,6 +21,7 @@ def _print_events(result: StepResult) -> None:
 
 
 def _print_hud(engine: GameEngine) -> None:
+    """Print the compact ASCII hero status line and explored dungeon map for the terminal fallback UI."""
     p = engine.player
     if p is None:
         return
@@ -140,6 +141,7 @@ def run_cli() -> None:
 
 
 def _cli_cast_menu(engine: GameEngine, *, in_combat: bool) -> None:
+    """Prompt the terminal player to pick and cast an available Quantum spell."""
     assert engine.player is not None
     p = engine.player
     castable = []

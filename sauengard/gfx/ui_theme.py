@@ -93,6 +93,7 @@ def _load_font(
     *,
     bold: bool = False,
 ) -> pygame.font.Font:
+    """Load the first available bundled TTF font, falling back cleanly to system serif/monospace fonts."""
     chosen = _first_existing(custom_paths)
     if chosen is not None:
         try:
@@ -134,6 +135,7 @@ class SafeDisplayFont:
         return text.replace("—", "-").replace("•", "-")
 
     def _split_runs(self, text: str) -> list[tuple[str, bool]]:
+        """Partition `text` into contiguous `(substring, use_primary_font)` glyph runs."""
         norm = self._normalize(text)
         if not norm:
             return []
@@ -152,6 +154,7 @@ class SafeDisplayFont:
         return runs
 
     def size(self, text: str) -> tuple[int, int]:
+        """Measure combined pixel `(width, height)` across primary and fallback glyph runs."""
         runs = self._split_runs(text)
         if not runs:
             return (0, self._primary.get_height())
@@ -178,6 +181,7 @@ class SafeDisplayFont:
         antialias: bool,
         color: tuple[int, int, int],
     ) -> pygame.Surface:
+        """Render `text` seamlessly across primary medieval font and Unicode fallback font."""
         runs = self._split_runs(text)
         if not runs:
             return pygame.Surface((1, self._primary.get_height()), pygame.SRCALPHA)

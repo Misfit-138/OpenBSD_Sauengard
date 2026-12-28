@@ -252,6 +252,7 @@ def _resolve_head_layer(
 
 
 def _resolve_v2_armor(armor_id: str) -> str:
+    """Map an equipped armor item ID to its corresponding v2 4-direction hero sprite tier key."""
     al = (armor_id or "PaddedArmor").lower()
     if "fullplate" in al:
         return "armor_full_plate"
@@ -267,6 +268,7 @@ def _resolve_v2_armor(armor_id: str) -> str:
 
 
 def _resolve_v2_weapon(weapon_id: str) -> str | None:
+    """Map an equipped weapon item ID to its visual silhouette family (`sword`, `axe`, `dagger`, `mace`, `staff`, or None)."""
     wl = (weapon_id or "ShortSword").lower()
     if "bare" in wl or "fist" in wl or wl in ("", "none"):
         return None

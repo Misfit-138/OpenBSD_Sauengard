@@ -128,6 +128,8 @@ class AudioManager:
                 self.play_sfx(event.track_id, volume_scale=0.36)
             elif event.track_id == "hound_happy":
                 self.play_sfx(event.track_id, volume_scale=0.68)
+            elif event.track_id == "wall_bump":
+                self.play_sfx(event.track_id, volume_scale=0.90)
             else:
                 self.play_sfx(event.track_id)
         elif event.channel == "voice":

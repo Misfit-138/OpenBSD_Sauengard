@@ -438,6 +438,33 @@ def strip_baked_ground_shadow(surf: pygame.Surface) -> pygame.Surface:
     return out
 
 
+def _draw_dynamic_ground_shadow(
+    surface: pygame.Surface,
+    cx: int,
+    cy: int,
+    rx: int,
+    ry: int,
+    alpha: int,
+) -> None:
+    """Draw a soft, feathered floor-pinned elliptical shadow on the dungeon flagstones."""
+    a = max(0, min(255, int(alpha)))
+    if a <= 3 or rx < 3 or ry < 2:
+        return
+    pad = 4
+    sw = rx * 2 + pad * 2
+    sh = ry * 2 + pad * 2
+    ov = pygame.Surface((sw, sh), pygame.SRCALPHA)
+    # Soft 3-ring penumbra -> umbra falloff matching the dungeon's dark cool-slate stone shadows
+    pygame.draw.ellipse(ov, (6, 5, 10, int(a * 0.32)), (pad, pad, rx * 2, ry * 2))
+    irx = max(2, int(round(rx * 0.76)))
+    iry = max(2, int(round(ry * 0.74)))
+    pygame.draw.ellipse(ov, (5, 4, 9, int(a * 0.44)), (sw // 2 - irx, sh // 2 - iry, irx * 2, iry * 2))
+    crx = max(2, int(round(rx * 0.48)))
+    cry = max(1, int(round(ry * 0.48)))
+    pygame.draw.ellipse(ov, (4, 3, 7, int(a * 0.48)), (sw // 2 - crx, sh // 2 - cry, crx * 2, cry * 2))
+    surface.blit(ov, (cx - sw // 2, cy - sh // 2))
+
+
 def render_monster_death_collapse(
     surface: pygame.Surface,
     base_tok: pygame.Surface,
@@ -461,7 +488,8 @@ def render_monster_death_collapse(
     if w < 4 or h < 4:
         return
 
-    # Remove the baked ground shadow first so it never rotates/travels in an arc as the creature falls
+    # Strip the baked-in sprite shadow so it never rotates into midair; instead we render a
+    # separate floor-pinned dynamic shadow that tracks and slides beneath the falling body!
     if profile != "spectral_dissolve":
         base_tok = strip_baked_ground_shadow(base_tok)
 
@@ -469,14 +497,19 @@ def render_monster_death_collapse(
     fall_dir = 1.0 if flip_x else -1.0
     anchor_cx = tile_x + ts // 2 + anim_dx
     anchor_bot = tile_y + ts + anim_dy
+    base_sh_rx = max(10, int(round(w * 0.28)))
+    base_sh_ry = max(4, int(round(ts * 0.095)))
+    base_sh_y = anchor_bot - 5
 
     # Phase 0 (0.00..0.24): solid impact flash & stagger recoil while the player's killing swing lands!
     if f < 0.24:
         p0 = f / 0.24
+        stagger_x = int(round(fall_dir * math.sin(p0 * math.pi) * 6.0))
+        if profile != "spectral_dissolve":
+            _draw_dynamic_ground_shadow(surface, anchor_cx + stagger_x, base_sh_y, base_sh_rx, base_sh_ry, 155)
         tok = base_tok.copy()
         if p0 < 0.65:
             tok.fill((255, 185, 185, 255), special_flags=pygame.BLEND_RGBA_MULT)
-        stagger_x = int(round(fall_dir * math.sin(p0 * math.pi) * 6.0))
         surface.blit(tok, (anchor_cx - w // 2 + stagger_x, anchor_bot - h))
         return
 
@@ -485,6 +518,16 @@ def render_monster_death_collapse(
     ocx, ocy = 110, 148  # Anchor near bottom-center so tall topples & rising mists stay inside overlay
 
     if profile == "shatter_bones":
+        # Grounded shadow widens slightly under the scattering bone heap and fades cleanly with it
+        sh_fade = 1.0 - max(0.0, (u - 0.42) / 0.58)
+        _draw_dynamic_ground_shadow(
+            surface,
+            anchor_cx,
+            base_sh_y,
+            int(round(base_sh_rx * (1.0 + u * 0.36))),
+            int(round(base_sh_ry * (1.0 + u * 0.22))),
+            int(round(150 * sh_fade)),
+        )
         # Brittle bone collapse + 14 tumbling ivory splinters & skull fragments clattering onto stone!
         if u < 0.62:
             bu = u / 0.62
@@ -568,6 +611,14 @@ def render_monster_death_collapse(
         if u < 0.66:
             iu = u / 0.66
             sc = max(0.08, 1.0 - iu ** 1.6 * 0.90)
+            _draw_dynamic_ground_shadow(
+                surface,
+                anchor_cx,
+                base_sh_y,
+                max(3, int(round(base_sh_rx * sc))),
+                max(2, int(round(base_sh_ry * sc))),
+                int(round(150 * (1.0 - iu))),
+            )
             nw = max(4, int(round(w * sc)))
             nh = max(4, int(round(h * sc)))
             tok = pygame.transform.smoothscale(base_tok, (nw, nh))
@@ -614,7 +665,26 @@ def render_monster_death_collapse(
             rot.set_alpha(max(0, fade_a))
             shift_x = int(round(fall_dir * fall_u * (h * 0.28)))
             drop_y = int(round((fall_u ** 2) * (h * 0.16)))
-            surface.blit(rot, (anchor_cx - rot.get_width() // 2 + shift_x, anchor_bot - rot.get_height() + drop_y))
+            spr_x = anchor_cx - rot.get_width() // 2 + shift_x
+            spr_y = anchor_bot - rot.get_height() + drop_y
+
+            # Floor-pinned shadow tracks the rotated silhouette's exact ground projection, sliding
+            # beneath the falling upper torso, stretching to match its landed span, and fading rapidly with it!
+            g_u = fall_u ** 1.45
+            bb = rot.get_bounding_rect(min_alpha=24)
+            if bb.width > 0 and bb.height > 0:
+                sh_cx = spr_x + bb.centerx + int(round(fall_dir * g_u * 4.0))
+                sh_cy = int(round(base_sh_y * (1.0 - g_u) + (spr_y + bb.bottom - 3) * g_u))
+                sh_rx = max(base_sh_rx, int(round(base_sh_rx * (1.0 - g_u) + (bb.width * 0.48) * g_u)))
+            else:
+                sh_cx = anchor_cx + int(round(fall_dir * g_u * (h * 0.34)))
+                sh_cy = base_sh_y
+                sh_rx = int(round(base_sh_rx + g_u * max(8.0, h * 0.44 - base_sh_rx)))
+            sh_ry = int(round(base_sh_ry * (1.0 + g_u * 0.18)))
+            sh_alpha = int(round((152.0 + 44.0 * g_u) * ((fade_a / 255.0) ** 1.25)))
+            _draw_dynamic_ground_shadow(surface, sh_cx, sh_cy, sh_rx, sh_ry, sh_alpha)
+
+            surface.blit(rot, (spr_x, spr_y))
 
         # Ground-slam dust shockwave & stone rubble plume upon impact (`u >= 0.56`)!
         if u >= 0.56:
@@ -632,6 +702,16 @@ def render_monster_death_collapse(
         return
 
     if profile == "ichor_burst":
+        # Grounded contact shadow widens gently under the collapsing body & fades with the ooze
+        pa = int(round(238 * (1.0 - max(0.0, (u - 0.50) / 0.50))))
+        _draw_dynamic_ground_shadow(
+            surface,
+            anchor_cx,
+            base_sh_y,
+            int(round(base_sh_rx * (1.0 + u * 0.35))),
+            int(round(base_sh_ry * (1.0 + u * 0.24))),
+            int(round(145 * (pa / 238.0))),
+        )
         # Visceral downward slump-squash + all-green corrupted slime splatter, dripping streaks & bubbling ooze pool!
         if u < 0.78:
             su = u / 0.78
@@ -642,7 +722,6 @@ def render_monster_death_collapse(
             tok.set_alpha(max(0, int(round(255 * (1.0 - su * 0.85)))))
             surface.blit(tok, (anchor_cx - sq_w // 2, anchor_bot - sq_h))
 
-        pa = int(round(238 * (1.0 - max(0.0, (u - 0.50) / 0.50))))
         # Dark viscous green slime puddle spreading on the flagstones
         prx = int(round(12 + u * 28))
         pry = int(round(5 + u * 11))
@@ -681,7 +760,26 @@ def render_monster_death_collapse(
         rot.set_alpha(max(0, fade_a))
         shift_x = int(round(fall_dir * fall_u * (h * 0.24)))
         drop_y = int(round((fall_u ** 2) * (h * 0.14)))
-        surface.blit(rot, (anchor_cx - rot.get_width() // 2 + shift_x, anchor_bot - rot.get_height() + drop_y))
+        spr_x = anchor_cx - rot.get_width() // 2 + shift_x
+        spr_y = anchor_bot - rot.get_height() + drop_y
+
+        # Floor-pinned shadow tracks the rotated silhouette's exact ground projection, sliding
+        # beneath the falling upper torso, widening to match its landed span, and fading rapidly with it!
+        g_u = fall_u ** 1.40
+        bb = rot.get_bounding_rect(min_alpha=24)
+        if bb.width > 0 and bb.height > 0:
+            sh_cx = spr_x + bb.centerx + int(round(fall_dir * g_u * 3.0))
+            sh_cy = int(round(base_sh_y * (1.0 - g_u) + (spr_y + bb.bottom - 2) * g_u))
+            sh_rx = max(base_sh_rx, int(round(base_sh_rx * (1.0 - g_u) + (bb.width * 0.46) * g_u)))
+        else:
+            sh_cx = anchor_cx + int(round(fall_dir * g_u * (h * 0.30)))
+            sh_cy = base_sh_y
+            sh_rx = int(round(base_sh_rx + g_u * max(6.0, h * 0.42 - base_sh_rx)))
+        sh_ry = int(round(base_sh_ry * (1.0 + g_u * 0.15)))
+        sh_alpha = int(round((150.0 + 42.0 * g_u) * ((fade_a / 255.0) ** 1.25)))
+        _draw_dynamic_ground_shadow(surface, sh_cx, sh_cy, sh_rx, sh_ry, sh_alpha)
+
+        surface.blit(rot, (spr_x, spr_y))
     if u >= 0.48:
         du = (u - 0.48) / 0.52
         da = int(round(205 * (1.0 - du)))

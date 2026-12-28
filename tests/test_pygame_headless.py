@@ -590,11 +590,31 @@ def test_death_collapse_strips_baked_ground_shadow(monkeypatch) -> None:
             assert clean_sh == 0, f"Expected all baked floor shadow pixels stripped for {mkey}, left {clean_sh}"
             assert clean_body == raw_body, f"Solid body/boot pixels must remain untouched for {mkey}"
 
-            # Exercise active death topple rendering cleanly
-            canvas = pygame.Surface((200, 200), pygame.SRCALPHA)
-            render_monster_death_collapse(
-                canvas, raw, profile="warrior_fall", frac=0.55, tile_x=68, tile_y=68, ts=64
-            )
+            # Exercise active death topple rendering cleanly across impact -> fall -> fade
+            for prof in ("warrior_fall", "colossal_topple"):
+                c_early = pygame.Surface((220, 220), pygame.SRCALPHA)
+                c_fall = pygame.Surface((220, 220), pygame.SRCALPHA)
+                c_end = pygame.Surface((220, 220), pygame.SRCALPHA)
+                render_monster_death_collapse(c_early, raw, profile=prof, frac=0.05, tile_x=68, tile_y=68, ts=64, flip_x=True)
+                render_monster_death_collapse(c_fall, raw, profile=prof, frac=0.66, tile_x=68, tile_y=68, ts=64, flip_x=True)
+                render_monster_death_collapse(c_end, raw, profile=prof, frac=0.99, tile_x=68, tile_y=68, ts=64, flip_x=True)
+
+                def _shadow_centroid_and_count(s: pygame.Surface) -> tuple[float, int]:
+                    xs: list[int] = []
+                    for y in range(114, 152):
+                        for x in range(40, 190):
+                            r, g, b, a = s.get_at((x, y))
+                            if 8 <= a < 220 and max(r, g, b) <= 14:
+                                xs.append(x)
+                    return (sum(xs) / len(xs) if xs else 0.0), len(xs)
+
+                cx_early, n_early = _shadow_centroid_and_count(c_early)
+                cx_fall, n_fall = _shadow_centroid_and_count(c_fall)
+                _cx_end, n_end = _shadow_centroid_and_count(c_end)
+                assert n_early > 30 and n_fall > 30, f"Expected dynamic floor shadow for {mkey}/{prof}"
+                # flip_x=True falls right (+x), so the shadow centroid must slide rightward under the upper torso!
+                assert cx_fall > cx_early + 4.0, f"Expected shadow to slide right under falling body ({cx_early:.1f} -> {cx_fall:.1f})"
+                assert n_end < n_fall * 0.25, f"Expected shadow to fade away rapidly with corpse ({n_fall} -> {n_end})"
     finally:
         pygame.quit()
 

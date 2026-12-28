@@ -6,7 +6,7 @@ Covers:
   - Legacy save backward compatibility & full JSON round-trip persistence
   - Poison tactical identity: -2 To-Hit on primary melee, Lv-5 extra attack, & spell finishers
   - Necrosis tactical identity: Ring of Regeneration suppression & 50% healing reduction
-    across Vital Tincture, Brawn Ampoule, Quantum Medicine, Quantum Strength, and
+    across Potion of Healing, Potion of Strength, Quantum Medicine, Quantum Strength, and
     Enhanced Quantum Medicine (while keeping Quantum Purify at full 100% heal after cleanse)
   - Monster special-attack fix: physical venomous/undead foes (Mummy, Wyvern, Bone Behemoth)
     can afflict, and dual/quantum bosses (Wicked Queen) can stack both afflictions AND cast Quantum spells
@@ -188,7 +188,7 @@ def test_necrosis_suppresses_ring_of_regeneration_and_halves_healing_except_puri
     assert p.hit_points == 34  # 40 + 0 (suppressed regen!) - 6 (necrotic)
     assert any("suppresses your ring of regeneration" in msg.lower() for _, msg in tick_logs)
 
-    # 2. Vital Tincture (normally ceil(100 * 0.66) = 66) is halved to 33 while Necrotic
+    # 2. Potion of Healing (normally ceil(100 * 0.66) = 66) is halved to 33 while Necrotic
     # (note: outside combat, use_consumable also runs 1 end-of-turn tick -> -6 necrotic)
     p.hit_points = 20
     res_h = eng.use_consumable("h")
@@ -197,7 +197,7 @@ def test_necrosis_suppresses_ring_of_regeneration_and_halves_healing_except_puri
     assert p.hit_points == 20 + 33 - 6
     assert any("halved by necrotic rot" in getattr(e, "text", "").lower() for e in res_h.events)
 
-    # 3. Brawn Ampoule HP top-off (normally full 100) restores only half of missing HP while Necrotic
+    # 3. Potion of Strength HP top-off (normally full 100) restores only half of missing HP while Necrotic
     p.hit_points = 20  # missing 80 -> half = 40 -> 60, then -6 tick = 54
     p.apply_necrosis(6, 5)
     res_g = eng.use_consumable("g")
@@ -335,5 +335,82 @@ def test_hud_affliction_banners_clickable_cure_and_vignette_rendering() -> None:
         app._handle_left_click(sidebar_v_btn.rect.center)
         assert p.poisoned is False
         assert p.necrotic is True  # Necrosis stays active independently!
+
+        # Low-HP crimson heartbeat vignette activates cleanly at <= 30% HP
+        p.clear_afflictions()
+        p.hit_points = int(p.maximum_hit_points * 0.20)
+        app.render_frame()
+        assert (app.viewport.width, app.viewport.height) in app.renderer._low_hp_vignette_cache
     finally:
         pygame.quit()
+
+
+def test_potion_names_restored_and_continue_gated_poison_necrotic_paralyze_beats() -> None:
+    eng = _make_engine(seed=42)
+    p = eng.player
+    assert p is not None
+
+    # Classic Potion of Healing and Potion of Strength terminology restored
+    assert eng.data.items["HealingPotion"]["name"] == "Potion of Healing"
+    assert eng.data.items["StrengthPotion"]["name"] == "Potion of Strength"
+
+    m = MonsterInstance.spawn(eng.data, "WickedQueenJannbrielle", DiceRoller(seed=7))
+    eng.active_monster = m
+    eng.mode = GameMode.COMBAT
+
+    from sauengard.core.events import AudioEvent, CombatFxEvent, LogEvent
+
+    # 1. Newly Poisoned -> emerald POISONED! combat_beat requiring Continue
+    pois_turn = [
+        LogEvent("The queen attacks with her venomous fangs!", "status"),
+        AudioEvent("sfx", "status_poison", loop=False),
+        LogEvent("YOU ARE POISONED! Venom bites deep (-10 HP/turn for 5t, -2 To-Hit)!", "status"),
+        CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED", source="monster", effect_id="mon_poison"),
+        LogEvent("Poison courses through you for 10 damage!", "damage"),
+    ]
+    beats_p = eng._build_dramatic_turn_beats(m, pois_turn, is_opening=False, init_log=None, player_died=False)
+    assert len(beats_p) == 1
+    eng._present_combat_beats(beats_p)
+    assert eng.mode == GameMode.PROMPT
+    assert eng.current_prompt is not None
+    assert eng.current_prompt.kind == "combat_beat"
+    assert eng.current_prompt.title == "POISONED!"
+    assert eng.current_prompt.allow_cancel is False
+    assert eng.current_prompt.context.get("affliction_theme") == "poison"
+    assert "YOU ARE POISONED!" in eng.current_prompt.body
+    eng.respond("enter")
+    assert eng.mode == GameMode.COMBAT
+
+    # 2. Newly Necrotic -> violet NECROTIC! combat_beat requiring Continue
+    necr_turn = [
+        LogEvent("She exhales a cool, white mist...", "status"),
+        AudioEvent("sfx", "status_necrotic", loop=False),
+        LogEvent("YOU ARE NECROTIC! Necrotic rot seeps into your flesh (-10 HP/turn for 5t, healing halved & regen suppressed)!", "status"),
+        CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC", source="monster", effect_id="mon_necrotic"),
+    ]
+    beats_n = eng._build_dramatic_turn_beats(m, necr_turn, is_opening=False, init_log=None, player_died=False)
+    assert len(beats_n) == 1
+    eng._present_combat_beats(beats_n)
+    assert eng.current_prompt is not None
+    assert eng.current_prompt.title == "NECROTIC!"
+    assert eng.current_prompt.context.get("affliction_theme") == "necrotic"
+    assert "YOU ARE NECROTIC!" in eng.current_prompt.body
+    eng.respond("enter")
+    assert eng.mode == GameMode.COMBAT
+
+    # 3. Same-turn Poison + Paralyze chains Beat 1 (POISONED!) -> Continue -> Beat 2 (PARALYZED!) -> Continue -> recovery
+    combo_turn = pois_turn + [
+        AudioEvent("sfx", "status_paralyze", loop=False),
+        LogEvent("YOU ARE PARALYZED!", "warning"),
+        CombatFxEvent("status", "player", 0, (225, 198, 255), "PARALYZED!", source="monster", effect_id="mon_paralyze"),
+        LogEvent("...you regain your faculties and grip your weapon!", "status"),
+    ]
+    beats_combo = eng._build_dramatic_turn_beats(m, combo_turn, is_opening=False, init_log=None, player_died=False)
+    assert len(beats_combo) == 2
+    eng._present_combat_beats(beats_combo)
+    assert eng.current_prompt is not None and eng.current_prompt.title == "POISONED!"
+    eng.respond("enter")
+    assert eng.current_prompt is not None and eng.current_prompt.title == "PARALYZED!"
+    eng.respond("enter")
+    assert eng.mode == GameMode.COMBAT
+    assert any("regain your faculties" in t.lower() for _, t in eng.last_combat_summary)

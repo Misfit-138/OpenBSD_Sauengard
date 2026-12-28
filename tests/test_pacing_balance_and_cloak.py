@@ -99,7 +99,7 @@ def test_buff_duration_clamps_and_no_equip_choice_next_text() -> None:
 def test_hud_status_badges_replace_cryptic_pstr_label() -> None:
     hud_src = Path("sauengard/gfx/hud.py").read_text(encoding="utf-8")
     assert "P-STR 1.33x" not in hud_src
-    assert "BRAWN (" in hud_src
+    assert "STR POTION (" in hud_src
     assert "QUANTUM STR (" in hud_src
     assert "WARD +" in hud_src
 

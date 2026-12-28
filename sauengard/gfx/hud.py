@@ -813,7 +813,7 @@ class GameHUD:
             badges.append((f"QUANTUM STR ({q_rem}t)", BLOOD_BRIGHT))
         elif p.potion_of_strength_effect:
             s_rem = max(1, p.max_quantum_strength_uses - max(0, p.potion_of_strength_uses))
-            badges.append((f"BRAWN ({s_rem}t)", (238, 158, 76)))
+            badges.append((f"STR POTION ({s_rem}t)", (238, 158, 76)))
         if p.protection_effect:
             pr_rem = max(1, p.max_protection_effect_uses - max(0, p.protection_effect_uses))
             badges.append((f"WARD +{p.protection_effect_value} ({pr_rem}t)", TEXT_GOLD))

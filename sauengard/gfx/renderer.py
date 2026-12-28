@@ -1902,10 +1902,10 @@ class DungeonRenderer:
         # 6b. Subtle Dungeon Biome Micro-Atmosphere (dust motes, damp drips, forge ash, pit vapor, Wyrd specks)
         self._draw_biome_atmosphere(surface, viewport, active_biome_id, floor, visible)
 
-        # 7. Claustrophobic Dark Edge Vignette (+ subtle low-HP dark-crimson edge pulse at <= 25% HP)
+        # 7. Claustrophobic Dark Edge Vignette (+ pulsing low-HP crimson heartbeat vignette at <= 30% HP)
         vignette = self._get_vignette(viewport.width, viewport.height)
         surface.blit(vignette, viewport.topleft)
-        if 0 < p.hit_points <= max(1, int(p.maximum_hit_points * 0.25)):
+        if 0 < p.hit_points <= max(1, int(p.maximum_hit_points * 0.30)):
             self._draw_low_hp_vignette(
                 surface,
                 viewport,
@@ -3162,16 +3162,23 @@ class DungeonRenderer:
         if cached is not None:
             return cached
         surf = pygame.Surface((w, h), pygame.SRCALPHA)
-        band = max(26, min(58, min(w, h) // 10))
-        steps = 12
+        band = max(36, min(72, min(w, h) // 9))
+        steps = 14
         for i in range(steps):
             frac = 1.0 - (i / float(steps))
             inset = int(round((i / float(steps)) * band))
-            a = int(round(175 * (frac ** 2.1)))
+            a = int(round(195 * (frac ** 2.0)))
             if a <= 2:
                 continue
             rect = pygame.Rect(inset, inset, max(2, w - inset * 2), max(2, h - inset * 2))
-            pygame.draw.rect(surf, (132, 16, 22, a), rect, max(2, band // steps + 1))
+            pygame.draw.rect(surf, (152, 18, 26, a), rect, max(2, band // steps + 2))
+        # Subtle corner arterial deepening so peripheral dread frames the dungeon without clouding center
+        corner_r = max(54, int(min(w, h) * 0.14))
+        for cx, cy in ((0, 0), (w, 0), (0, h), (w, h)):
+            for ring in range(3):
+                rad = int(corner_r * (1.0 - ring * 0.25))
+                ca = int(42 * (ring + 1) / 3.0)
+                pygame.draw.circle(surf, (142, 14, 22, ca), (cx, cy), rad)
         self._low_hp_vignette_cache[key] = surf
         return surf
 
@@ -3181,14 +3188,25 @@ class DungeonRenderer:
         viewport: pygame.Rect,
         hp_ratio: float,
     ) -> None:
-        """Composite a subtle slow dark-crimson edge pulse strictly at the viewport borders when HP <= 25%."""
-        severity = max(0.0, min(1.0, (0.25 - hp_ratio) / 0.25))
-        pulse = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(self._time * 2.55))
-        # Strictly restrained alpha (18..46 out of 255) so it signals danger without flashing or clutter
-        alpha = int(round((18.0 + 28.0 * severity) * pulse))
+        """Composite a pulsing dark-crimson heartbeat edge vignette when HP <= 30%."""
+        severity = max(0.0, min(1.0, (0.30 - hp_ratio) / 0.30))
+        # Double-thump heartbeat rhythm (lub-dub) that accelerates slightly as HP nears zero
+        bpm_hz = 0.85 + 0.55 * severity
+        phase = (self._time * bpm_hz) % 1.0
+        thump1 = math.exp(-((phase - 0.14) / 0.08) ** 2)
+        thump2 = 0.65 * math.exp(-((phase - 0.34) / 0.09) ** 2)
+        pulse = 0.38 + 0.62 * min(1.0, thump1 + thump2)
+        # Clearly readable grimdark crimson (46..158 out of 255) without ever obscuring center tiles
+        alpha = int(round((46.0 + 112.0 * severity) * pulse))
         if alpha <= 4:
             return
         vig = self._get_low_hp_vignette(viewport.width, viewport.height)
         vig.set_alpha(alpha)
         surface.blit(vig, viewport.topleft)
+        # Subtle pulsing arterial hairline around viewport edge when critically low (<= 20% HP)
+        if hp_ratio <= 0.20:
+            edge_r = min(255, int(148 + 74 * pulse))
+            edge_g = int(20 + 16 * pulse)
+            edge_b = int(28 + 18 * pulse)
+            pygame.draw.rect(surface, (edge_r, edge_g, edge_b), viewport, 2)
 

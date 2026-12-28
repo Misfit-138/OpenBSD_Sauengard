@@ -12,7 +12,7 @@
      - `Oath & Writs` / `WRITS` *(not "Quests & Bounties" / "QUESTS")*
      - `Codex of Wyrdness` *(not "Grimoire")*
      - `Scroll of Wyrd Reprieve` *(not "Scroll of Town Portal")*
-     - `Vital Tincture`, `Brawn Ampoule`, `Venom-Purge Vial`, `Clarifying Elixir` *(Jahns' alchemical brews)*
+     - `Potion of Healing`, `Potion of Strength`, `Venom-Purge Vial`, `Clarifying Elixir` *(Jahns' alchemical brews)*
      - `Sell All Scrap` *(not "Liquidate Pack")* and `Roll Name` *(not "Random")*
   3. **Earned strangeness:** Keep everyday steel (`Short Sword`, `Scale Mail`, `Full Plate`) grounded so rare Wyrdness relics, bosses, and deep-sanctum discoveries feel genuinely uncanny.
   4. **Never break save compatibility:** Nomenclature updates apply strictly to display labels and copy—preserve all internal JSON item IDs and save keys.

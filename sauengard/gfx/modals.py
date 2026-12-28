@@ -1042,22 +1042,35 @@ class ModalRenderer:
         is_level_drop = is_teleporter_event and int(ctx.get("level_delta", 0)) > 0
         emerald_border = (86, 204, 124)
         emerald_title = (132, 234, 158)
-        border = (
-            emerald_border
-            if is_combat_initiative
-            else (
-                BLOOD_BRIGHT
-                if (is_crimson or is_level_drop)
-                else (QUANTUM_BRIGHT if (is_teleporter_event or is_cube_event) else BORDER_GOLD)
-            )
-        )
+        poison_border = (84, 214, 102)
+        poison_title = (128, 242, 138)
+        necro_border = (176, 86, 230)
+        necro_title = (212, 136, 250)
+        aff_theme = str(ctx.get("affliction_theme", "")) if is_combat_beat else ""
+        if aff_theme == "poison":
+            border = poison_border
+        elif aff_theme == "necrotic":
+            border = necro_border
+        elif is_combat_initiative:
+            border = emerald_border
+        elif is_crimson or is_level_drop:
+            border = BLOOD_BRIGHT
+        elif is_teleporter_event or is_cube_event:
+            border = QUANTUM_BRIGHT
+        else:
+            border = BORDER_GOLD
 
         if is_bottom_dock:
-            panel_bg = (
-                (11, 24, 16)
-                if is_combat_initiative
-                else ((26, 11, 16) if (is_theft or is_combat_danger) else (13, 10, 16))
-            )
+            if aff_theme == "poison":
+                panel_bg = (12, 27, 15)
+            elif aff_theme == "necrotic":
+                panel_bg = (24, 11, 32)
+            elif is_combat_initiative:
+                panel_bg = (11, 24, 16)
+            elif is_theft or is_combat_danger:
+                panel_bg = (26, 11, 16)
+            else:
+                panel_bg = (13, 10, 16)
             draw_ornate_medieval_frame(
                 surface,
                 box,
@@ -1097,15 +1110,18 @@ class ModalRenderer:
                 # Extra gold inner trim around Bosses, Quantum Teleporter shifts, and Multicolored Cube events!
                 pygame.draw.rect(surface, BORDER_GOLD, box.inflate(-8, -8), 1, border_radius=3)
 
-        title_col = (
-            emerald_title
-            if is_combat_initiative
-            else (
-                BLOOD_BRIGHT
-                if (is_crimson or is_level_drop)
-                else (QUANTUM_BRIGHT if (is_teleporter_event or is_cube_event) else TEXT_GOLD)
-            )
-        )
+        if aff_theme == "poison":
+            title_col = poison_title
+        elif aff_theme == "necrotic":
+            title_col = necro_title
+        elif is_combat_initiative:
+            title_col = emerald_title
+        elif is_crimson or is_level_drop:
+            title_col = BLOOD_BRIGHT
+        elif is_teleporter_event or is_cube_event:
+            title_col = QUANTUM_BRIGHT
+        else:
+            title_col = TEXT_GOLD
         draw_text_shadow(surface, self.fonts.heading, prompt.title, title_col, (box.x + 22, box.y + 15))
         draw_divider(surface, box.x + 22, box.y + 47, box.width - 44, BORDER_GOLD if (is_boss_enc or is_teleporter_event or is_cube_event) else border)
 

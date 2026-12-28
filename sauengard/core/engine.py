@@ -4302,13 +4302,13 @@ class GameEngine:
                 to_belt, to_pack, overflow = add_consumable_to_player(self.data, p, "potions_of_healing", 1)
                 if overflow:
                     self._show_curio_cart_menu(quip="Nowhere to tuck that phial—your belt and pack are packed solid!")
-                    return [LogEvent("No space left on belt or in pack for a Vital Tincture.", "warning")]
+                    return [LogEvent("No space left on belt or in pack for a Potion of Healing.", "warning")]
                 p.gold -= potion_price
                 where = "belt" if to_belt else "pack"
                 self._show_curio_cart_menu(quip="Tastes like crushed juniper and iron, works like a charm.")
                 return [
                     AudioEvent("sfx", "gold_coins", loop=False),
-                    LogEvent(f"Bought a Vital Tincture from Oswin for {potion_price} GP (placed in {where}).", "loot"),
+                    LogEvent(f"Bought a Potion of Healing from Oswin for {potion_price} GP (placed in {where}).", "loot"),
                 ]
             if choice == "gossip":
                 if p.town_expansion_stage >= 4:
@@ -4494,8 +4494,8 @@ class GameEngine:
         p = self.player
         aroma = self.rng.choice(CHEMIST_AROMAS)
         stock_map = [
-            ("buy:healingpotion", "HealingPotion", "potions_of_healing", "Buy Vital Tincture"),
-            ("buy:strengthpotion", "StrengthPotion", "potions_of_strength", "Buy Brawn Ampoule"),
+            ("buy:healingpotion", "HealingPotion", "potions_of_healing", "Buy Potion of Healing"),
+            ("buy:strengthpotion", "StrengthPotion", "potions_of_strength", "Buy Potion of Strength"),
             ("buy:antidote", "Antidote", "antidotes", "Buy Venom-Purge Vial"),
             ("buy:elixir", "Elixir", "elixirs", "Buy Clarifying Elixir"),
             ("buy:townportalimplements", "TownPortalImplements", "town_portals", "Buy Scroll of Wyrd Reprieve"),
@@ -5837,8 +5837,8 @@ class GameEngine:
         equip_items: list[Item] = []
 
         belt_labels = {
-            "Healing": "Vital Tincture",
-            "Potions of Strength": "Brawn Ampoule",
+            "Healing": "Potion of Healing",
+            "Potions of Strength": "Potion of Strength",
             "Antidotes": "Venom-Purge Vial",
             "Elixirs": "Clarifying Elixir",
             "Town Portal Implements": "Scroll of Wyrd Reprieve",
@@ -5895,10 +5895,10 @@ class GameEngine:
 
     @staticmethod
     def _coalesce_loot_logs(logs: list[LogEvent]) -> list[LogEvent]:
-        """Collapse identical Chronicle loot lines like 'Found a Vital Tincture!' × 2 -> 'Found 2 Vital Tinctures!'."""
+        """Collapse identical Chronicle loot lines like 'Found a Potion of Healing!' × 2 -> 'Found 2 Potions of Healing!'."""
         singular_to_plural = {
-            "Found a Vital Tincture!": "Vital Tinctures",
-            "Found a Brawn Ampoule!": "Brawn Ampoules",
+            "Found a Potion of Healing!": "Potions of Healing",
+            "Found a Potion of Strength!": "Potions of Strength",
             "Found a Venom-Purge Vial!": "Venom-Purge Vials",
             "Found a Clarifying Elixir!": "Clarifying Elixirs",
             "Found an Clarifying Elixir!": "Clarifying Elixirs",
@@ -5924,10 +5924,10 @@ class GameEngine:
 
     @staticmethod
     def _coalesce_loot_bullets(bullets: list[str]) -> list[str]:
-        """Group duplicate loot lines cleanly ('2 Vital Tinctures', '2 Scrolls of Wyrd Reprieve', '2 × Buckler...')."""
+        """Group duplicate loot lines cleanly ('2 Potions of Healing', '2 Scrolls of Wyrd Reprieve', '2 × Buckler...')."""
         plural_map = {
-            "Vital Tincture": "Vital Tinctures",
-            "Brawn Ampoule": "Brawn Ampoules",
+            "Potion of Healing": "Potions of Healing",
+            "Potion of Strength": "Potions of Strength",
             "Venom-Purge Vial": "Venom-Purge Vials",
             "Clarifying Elixir": "Clarifying Elixirs",
             "Scroll of Wyrd Reprieve": "Scrolls of Wyrd Reprieve",
@@ -6906,7 +6906,7 @@ class GameEngine:
             if extra_pick == "strength":
                 _, _, ov2 = add_consumable_to_player(self.data, p, "potions_of_strength", 1)
                 ov_cube.extend(ov2)
-                extra_name = "a Brawn Ampoule"
+                extra_name = "a Potion of Strength"
             elif extra_pick == "elixir":
                 _, _, ov2 = add_consumable_to_player(self.data, p, "elixirs", 1)
                 ov_cube.extend(ov2)
@@ -6914,7 +6914,7 @@ class GameEngine:
             else:
                 _, _, ov2 = add_consumable_to_player(self.data, p, "potions_of_healing", 1)
                 ov_cube.extend(ov2)
-                extra_name = "a Vital Tincture"
+                extra_name = "a Potion of Healing"
             events.append(AudioEvent("sfx", "cube_chime", loop=False))
             events.append(
                 LogEvent(
@@ -7414,7 +7414,7 @@ class GameEngine:
                     pick_c = self.rng.choice(("heal", "antidote", "elixir", "portal"))
                     if pick_c == "heal":
                         _, _, ov_fa = add_consumable_to_player(self.data, p, "potions_of_healing", 1)
-                        found_items.append("a Vital Tincture")
+                        found_items.append("a Potion of Healing")
                     elif pick_c == "antidote":
                         _, _, ov_fa = add_consumable_to_player(self.data, p, "antidotes", 1)
                         found_items.append("a Venom-Purge Vial")
@@ -7648,7 +7648,7 @@ class GameEngine:
                     heal = max(4, round(p.maximum_hit_points * 0.40))
                     p.hit_points = min(p.maximum_hit_points, p.hit_points + heal)
                     _, _, ov_ww = add_consumable_to_player(self.data, p, "potions_of_healing", 1)
-                    msg = f"A pale ripple rewards your modest tithe: +{heal} HP restored, and a corked Vital Tincture surfaces at the rim!"
+                    msg = f"A pale ripple rewards your modest tithe: +{heal} HP restored, and a corked Potion of Healing surfaces at the rim!"
                     self._queue_outcome_prompt("Modest Boon", [msg], kind="outcome")
                     evs_ww: list[LogEvent | AudioEvent | CombatFxEvent] = [
                         AudioEvent("sfx", "spell_heal", loop=False),
@@ -7687,7 +7687,7 @@ class GameEngine:
                     _, _, o2 = add_consumable_to_player(self.data, p, "town_portals", 1)
                     ov_w2.extend(o1)
                     ov_w2.extend(o2)
-                    msg = f"The well swallows your {sac.name} and yields a Brawn Ampoule and a Scroll of Wyrd Reprieve!"
+                    msg = f"The well swallows your {sac.name} and yields a Potion of Strength and a Scroll of Wyrd Reprieve!"
                     self._queue_outcome_prompt("Alchemical Exchange!", [msg], kind="outcome")
                     evs_w2: list[LogEvent | AudioEvent | CombatFxEvent] = [
                         AudioEvent("sfx", "cube_chime", loop=False),
@@ -8300,8 +8300,8 @@ class GameEngine:
             sync_legacy_views(p)
             return [LogEvent(f"Quantum instability UNRAVELS! Your {lost.name} vanishes from your pack!", "warning")]
         belt = [
-            ("potions_of_healing", "Vital Tincture"),
-            ("potions_of_strength", "Brawn Ampoule"),
+            ("potions_of_healing", "Potion of Healing"),
+            ("potions_of_strength", "Potion of Strength"),
             ("antidotes", "Venom-Purge Vial"),
             ("elixirs", "Clarifying Elixir"),
             ("town_portals", "Scroll of Wyrd Reprieve"),
@@ -8356,7 +8356,7 @@ class GameEngine:
         used = False
         if k in ("h", "heal", "healing"):
             if total_consumable_count(p, "potions_of_healing") <= 0:
-                return self._finish([LogEvent("You have no Vital Tinctures.", "warning")])
+                return self._finish([LogEvent("You have no Potions of Healing.", "warning")])
             if p.hit_points >= p.maximum_hit_points:
                 return self._finish([LogEvent("Your Hit Points are already full.", "info")])
             consume_belt_slot(p, "potions_of_healing")
@@ -8369,13 +8369,13 @@ class GameEngine:
             gained = p.hit_points - before
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
             suffix = " (halved by necrotic rot!)" if necrotic_cut else "!"
-            events.append(LogEvent(f"You drink a Vital Tincture and recover {gained} HP{suffix}", "heal"))
+            events.append(LogEvent(f"You drink a Potion of Healing and recover {gained} HP{suffix}", "heal"))
             events.append(CombatFxEvent("heal", "player", gained, (90, 230, 120), f"+{gained} HP"))
             self.pending_hero_aura_fx = {"kind": "potion_heal", "color": (232, 84, 96), "duration": 0.65}
             used = True
         elif k in ("g", "strength"):
             if total_consumable_count(p, "potions_of_strength") <= 0:
-                return self._finish([LogEvent("You have no Brawn Ampoules.", "warning")])
+                return self._finish([LogEvent("You have no Potions of Strength.", "warning")])
             consume_belt_slot(p, "potions_of_strength")
             p.potion_of_strength_effect = True
             p.potion_of_strength_uses = -1
@@ -8390,7 +8390,7 @@ class GameEngine:
                     p.hit_points = p.maximum_hit_points
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent(f"Giant strength surges through your arms (1.33x melee damage)!{necrotic_note}", "quantum"))
-            events.append(CombatFxEvent("spell", "player", 0, (240, 150, 70), "BRAWN"))
+            events.append(CombatFxEvent("spell", "player", 0, (240, 150, 70), "STR POTION"))
             self.pending_hero_aura_fx = {"kind": "potion_strength", "color": (246, 178, 64), "duration": 0.72}
             used = True
         elif k in ("v", "antidote"):
@@ -8669,7 +8669,7 @@ class GameEngine:
         init_log: LogEvent | None,
         player_died: bool,
     ) -> list[tuple[str, str, list[LogEvent | AudioEvent | CombatFxEvent], bool]]:
-        """Split high-stakes boss ambush / paralysis / companion sweep / mortal-blow turns into readable beats.
+        """Split high-stakes boss ambush / affliction / paralysis / companion sweep / mortal-blow turns into readable beats.
 
         Returns a list of `(title, body, beat_events, is_danger)` tuples, or an empty list for routine
         turns so regular skirmishes stay snappy.
@@ -8686,9 +8686,17 @@ class GameEngine:
             None,
         )
         has_paralyze = para_idx is not None
+        has_poison = any(
+            isinstance(e, CombatFxEvent) and e.effect_id == "mon_poison"
+            for e in turn_events
+        )
+        has_necrotic = any(
+            isinstance(e, CombatFxEvent) and e.effect_id == "mon_necrotic"
+            for e in turn_events
+        )
         boss_opening = is_opening and monster.is_boss
 
-        if not (has_morph or has_paralyze or boss_opening or player_died):
+        if not (has_morph or has_paralyze or has_poison or has_necrotic or boss_opening or player_died):
             return []
 
         beats: list[tuple[str, str, list[LogEvent | AudioEvent | CombatFxEvent], bool]] = []
@@ -8712,6 +8720,14 @@ class GameEngine:
                 None,
             )
             has_paralyze = para_idx is not None
+            has_poison = any(
+                isinstance(e, CombatFxEvent) and e.effect_id == "mon_poison"
+                for e in rem_events
+            )
+            has_necrotic = any(
+                isinstance(e, CombatFxEvent) and e.effect_id == "mon_necrotic"
+                for e in rem_events
+            )
 
         if has_paralyze and para_idx is not None:
             # Walk back over the paralysis SFX and paralysis-attempt flavor line so Beat 2 starts cleanly
@@ -8731,8 +8747,18 @@ class GameEngine:
             pre_events.extend(rem_events[:split_idx])
             pre_lines = [e.text for e in pre_events if isinstance(e, LogEvent)]
             if pre_lines:
-                pre_title = f"{monster.display_name} Strikes First!" if is_opening else f"{monster.display_name}'s Assault"
-                beats.extend(self._paginate_beat(pre_title, pre_lines, pre_events, False))
+                pre_has_poison = any(isinstance(e, CombatFxEvent) and e.effect_id == "mon_poison" for e in pre_events)
+                pre_has_necro = any(isinstance(e, CombatFxEvent) and e.effect_id == "mon_necrotic" for e in pre_events)
+                if pre_has_poison:
+                    pre_title = "POISONED!"
+                    pre_danger = True
+                elif pre_has_necro:
+                    pre_title = "NECROTIC!"
+                    pre_danger = True
+                else:
+                    pre_title = f"{monster.display_name} Strikes First!" if is_opening else f"{monster.display_name}'s Assault"
+                    pre_danger = False
+                beats.extend(self._paginate_beat(pre_title, pre_lines, pre_events, pre_danger))
 
             # Hold back the post-paralysis recovery message until the player clicks Continue on PARALYZED!
             raw_para_events = list(rem_events[split_idx:])
@@ -8757,16 +8783,25 @@ class GameEngine:
             lines = [e.text for e in all_events if isinstance(e, LogEvent)]
             if not lines and log_events and not has_morph:
                 lines = [e.text for e in log_events]
+            is_danger_beat = player_died
             if player_died:
                 lines.append("")
                 lines.append("Your strength gives out — brace for Death Saving Throws!")
                 title = "Mortal Blow!"
+            elif has_poison:
+                title = "POISONED!"
+                is_danger_beat = True
+                lines.append("Drink a Venom-Purge Vial [V] or cast Quantum Purify to cleanse the venom.")
+            elif has_necrotic:
+                title = "NECROTIC!"
+                is_danger_beat = True
+                lines.append("Drink a Clarifying Elixir [C] or cast Quantum Purify — healing is halved until cleansed!")
             elif is_opening:
                 title = f"{monster.display_name} Strikes First!"
             else:
                 title = f"{monster.display_name}'s Assault"
             if lines or all_events:
-                beats.extend(self._paginate_beat(title, lines, all_events, player_died))
+                beats.extend(self._paginate_beat(title, lines, all_events, is_danger_beat))
 
         # Keep companion multi-attack results on their own clean beat so paralysis dialog is never crowded or clipped!
         if ally_events:
@@ -8802,13 +8837,18 @@ class GameEngine:
 
         def _show_step(idx: int) -> None:
             title, body, _evs, is_danger = beats[idx]
+            ctx: dict[str, Any] = {"dock": "bottom", "danger": is_danger}
+            if title.startswith("POISONED!"):
+                ctx["affliction_theme"] = "poison"
+            elif title.startswith("NECROTIC!"):
+                ctx["affliction_theme"] = "necrotic"
             prompt = PendingPrompt(
                 kind="combat_beat",
                 title=title,
                 body=body,
                 options=[PromptOption("enter", "Continue")],
                 allow_cancel=False,
-                context={"dock": "bottom", "danger": is_danger},
+                context=ctx,
             )
 
             def _on_continue(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:

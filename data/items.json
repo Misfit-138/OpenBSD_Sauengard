@@ -444,7 +444,7 @@
     "HealingPotion": {
       "id": "HealingPotion",
       "base": "Healing",
-      "name": "Vital Tincture",
+      "name": "Potion of Healing",
       "item_type": "Healing",
       "heal_points": 0,
       "buy_price": 45,
@@ -455,7 +455,7 @@
     "StrengthPotion": {
       "id": "StrengthPotion",
       "base": "StrengthPotion",
-      "name": "Brawn Ampoule",
+      "name": "Potion of Strength",
       "item_type": "Potions of Strength",
       "duration": 5,
       "buy_price": 55,

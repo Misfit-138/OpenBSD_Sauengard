@@ -1339,7 +1339,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
         events.append(AudioEvent("sfx", "status_poison", loop=False))
         events.append(
             LogEvent(
-                f"Venom bites deep — you are POISONED (-{p_dmg} HP/turn for {p_rem}t, -2 To-Hit)!",
+                f"YOU ARE POISONED! Venom bites deep (-{p_dmg} HP/turn for {p_rem}t, -2 To-Hit)!",
                 "status",
             )
         )
@@ -1371,7 +1371,7 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
         events.append(AudioEvent("sfx", "status_necrotic", loop=False))
         events.append(
             LogEvent(
-                f"NECROTIC rot seeps into your flesh (-{n_dmg} HP/turn for {n_rem}t, healing halved & regen suppressed)!",
+                f"YOU ARE NECROTIC! Necrotic rot seeps into your flesh (-{n_dmg} HP/turn for {n_rem}t, healing halved & regen suppressed)!",
                 "status",
             )
         )
@@ -1735,8 +1735,8 @@ def apply_found_item_auto(
 
     # Bandolier consumables: fill Bandolier up to BELT_SLOT_CAP (2), overflow extras to 1x1 pack cells, then floor satchel!
     belt_map = {
-        "Healing": ("potions_of_healing", "Vital Tincture"),
-        "Potions of Strength": ("potions_of_strength", "Brawn Ampoule"),
+        "Healing": ("potions_of_healing", "Potion of Healing"),
+        "Potions of Strength": ("potions_of_strength", "Potion of Strength"),
         "Antidotes": ("antidotes", "Venom-Purge Vial"),
         "Elixirs": ("elixirs", "Clarifying Elixir"),
         "Town Portal Implements": ("town_portals", "Scroll of Wyrd Reprieve"),

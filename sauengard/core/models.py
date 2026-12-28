@@ -1026,7 +1026,7 @@ class PlayerState:
 
         Strict order:
         1. Ring of Regeneration (suppressed while Necrotic!)
-        2. Brawn Ampoule (Potion of Strength) duration
+        2. Potion of Strength duration
         3. Quantum Strength duration
         4. Protection from Evil duration
         5. Poison DoT (independent intensity & duration)
@@ -1052,7 +1052,7 @@ class PlayerState:
             if self.potion_of_strength_uses >= self.max_quantum_strength_uses:
                 self.potion_of_strength_effect = False
                 self.potion_of_strength_uses = 0
-                logs.append(("status", "The Brawn Ampoule effect wears off."))
+                logs.append(("status", "The Potion of Strength effect wears off."))
             else:
                 self.potion_of_strength_uses += 1
 

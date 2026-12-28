@@ -183,7 +183,8 @@ def test_killing_blow_defers_victory_modal_and_renders_ghost() -> None:
     app = SauengardApp(width=1280, height=760)
     app.engine = _new_playtest_engine(seed=15)
     app.engine.playtest_action("spawn_monster", "Goblin")
-    app.engine.respond("enter")
+    while app.engine.mode == GameMode.PROMPT:
+        app.engine.respond("enter")
     assert app.engine.active_monster is not None
     app.engine.active_monster.hit_points = 1
     app.engine.player.strength = 20

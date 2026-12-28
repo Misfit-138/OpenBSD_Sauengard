@@ -752,9 +752,10 @@ class ModalRenderer:
         is_theft = prompt.kind in ("theft_spotted", "theft_vanished")
         is_combat_beat = (prompt.kind == "combat_beat")
         is_combat_danger = is_combat_beat and bool(ctx.get("danger"))
+        is_combat_initiative = is_combat_beat and bool(ctx.get("initiative"))
         is_scrollable = bool(ctx.get("scrollable"))
         is_pointer_menu = bool(ctx.get("pointer_menu"))
-        is_crimson = is_death or is_encounter or is_theft or is_combat_beat
+        is_crimson = is_death or is_encounter or is_theft or (is_combat_beat and not is_combat_initiative)
         frame_rim = 14 if is_bottom_dock else 22
         box_w = (viewport.width - (frame_rim * 2 + 16)) if is_bottom_dock else min(706 if has_scene_bg else 656, viewport.width - (frame_rim * 2 + 16))
 
@@ -883,10 +884,24 @@ class ModalRenderer:
             "runic_forge",
         )
         is_level_drop = is_teleporter_event and int(ctx.get("level_delta", 0)) > 0
-        border = BLOOD_BRIGHT if (is_crimson or is_level_drop) else (QUANTUM_BRIGHT if (is_teleporter_event or is_cube_event) else BORDER_GOLD)
+        emerald_border = (86, 204, 124)
+        emerald_title = (132, 234, 158)
+        border = (
+            emerald_border
+            if is_combat_initiative
+            else (
+                BLOOD_BRIGHT
+                if (is_crimson or is_level_drop)
+                else (QUANTUM_BRIGHT if (is_teleporter_event or is_cube_event) else BORDER_GOLD)
+            )
+        )
 
         if is_bottom_dock:
-            panel_bg = (26, 11, 16) if (is_theft or is_combat_danger) else (13, 10, 16)
+            panel_bg = (
+                (11, 24, 16)
+                if is_combat_initiative
+                else ((26, 11, 16) if (is_theft or is_combat_danger) else (13, 10, 16))
+            )
             draw_ornate_medieval_frame(
                 surface,
                 box,
@@ -926,7 +941,15 @@ class ModalRenderer:
                 # Extra gold inner trim around Bosses, Quantum Teleporter shifts, and Multicolored Cube events!
                 pygame.draw.rect(surface, BORDER_GOLD, box.inflate(-8, -8), 1, border_radius=3)
 
-        title_col = BLOOD_BRIGHT if (is_crimson or is_level_drop) else (QUANTUM_BRIGHT if (is_teleporter_event or is_cube_event) else TEXT_GOLD)
+        title_col = (
+            emerald_title
+            if is_combat_initiative
+            else (
+                BLOOD_BRIGHT
+                if (is_crimson or is_level_drop)
+                else (QUANTUM_BRIGHT if (is_teleporter_event or is_cube_event) else TEXT_GOLD)
+            )
+        )
         draw_text_shadow(surface, self.fonts.heading, prompt.title, title_col, (box.x + 22, box.y + 15))
         draw_divider(surface, box.x + 22, box.y + 47, box.width - 44, BORDER_GOLD if (is_boss_enc or is_teleporter_event or is_cube_event) else border)
 
@@ -1116,13 +1139,14 @@ class ModalRenderer:
                     hk_label = ""
                 else:
                     hk_label = "Enter" if opt.key.lower() == "enter" else opt.key.upper()
+                btn_accent = emerald_border if is_combat_initiative else (BLOOD_BRIGHT if is_crimson else BORDER_GOLD)
                 btn = UIButton(
                     pygame.Rect(bx_btn, by_btn, bw_btn, btn_h),
                     f"prompt:{opt.key}",
                     opt.label,
                     enabled=opt.enabled,
                     hotkey=hk_label,
-                    accent=(BLOOD_BRIGHT if is_crimson else BORDER_GOLD) if opt.enabled else BORDER_IRON,
+                    accent=btn_accent if opt.enabled else BORDER_IRON,
                 )
                 self.buttons.append(btn)
                 draw_button(
@@ -1147,13 +1171,14 @@ class ModalRenderer:
                 hk_label = ""
             else:
                 hk_label = "Enter" if opt.key.lower() == "enter" else opt.key.upper()
+            btn_accent = emerald_border if is_combat_initiative else (BLOOD_BRIGHT if is_crimson else BORDER_GOLD)
             btn = UIButton(
                 pygame.Rect(box.x + 22, opt_y, box.width - 44, btn_h),
                 f"prompt:{opt.key}",
                 opt.label,
                 enabled=opt.enabled,
                 hotkey=hk_label,
-                accent=(BLOOD_BRIGHT if is_crimson else BORDER_GOLD) if opt.enabled else BORDER_IRON,
+                accent=btn_accent if opt.enabled else BORDER_IRON,
             )
             self.buttons.append(btn)
             draw_button(

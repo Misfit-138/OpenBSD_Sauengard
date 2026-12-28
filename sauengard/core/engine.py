@@ -490,17 +490,31 @@ class GameEngine:
 
     @staticmethod
     def _compass_direction(dx: int, dy: int) -> str:
-        """Convert grid delta (dx, dy) into a natural compass direction (north, northeast, etc.)."""
+        """Convert grid delta (dx, dy) into a true 16-point compass heading (22.5° sectors)."""
         if dx == 0 and dy == 0:
             return "shadows nearby"
-        ax, ay = abs(dx), abs(dy)
-        if ay >= ax * 2:
-            return "north" if dy < 0 else "south"
-        if ax >= ay * 2:
-            return "east" if dx > 0 else "west"
-        ns = "north" if dy < 0 else "south"
-        ew = "east" if dx > 0 else "west"
-        return f"{ns}{ew}"
+        # Screen/grid coordinates: +x = east (0°), +y = south (90°), -x = west (180°), -y = north (270°)
+        deg = math.degrees(math.atan2(dy, dx)) % 360.0
+        sectors = (
+            "east",
+            "east-southeast",
+            "southeast",
+            "south-southeast",
+            "south",
+            "south-southwest",
+            "southwest",
+            "west-southwest",
+            "west",
+            "west-northwest",
+            "northwest",
+            "north-northwest",
+            "north",
+            "north-northeast",
+            "northeast",
+            "east-northeast",
+        )
+        idx = int((deg + 11.25) // 22.5) % 16
+        return sectors[idx]
 
     def visible_misty_shadows(self) -> set[tuple[int, int]]:
         """Return all currently visible tile coordinates rendering as an unidentified misty shadow."""
@@ -6781,9 +6795,24 @@ class GameEngine:
             self._clear_prompt(GameMode.COMBAT)
             player_first, init_log = roll_initiative(p, monster, self.rng, stealth_bonus=stealth_bonus)
             if player_first:
-                evs: list[LogEvent | AudioEvent | CombatFxEvent] = [init_log]
-                self._record_combat_ticker(evs)
-                return evs
+                # Player won initiative: show a symmetric emerald-green Continue card matching the monster's crimson card
+                self.last_combat_summary.clear()
+                p_init_prompt = PendingPrompt(
+                    kind="combat_beat",
+                    title="You Seize Initiative!",
+                    body=init_log.text,
+                    options=[PromptOption("enter", "Continue")],
+                    allow_cancel=False,
+                    context={"dock": "bottom", "initiative": True},
+                )
+
+                def _enter_player_turn(_c2: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                    self._clear_prompt(GameMode.COMBAT)
+                    self._record_combat_ticker([init_log])
+                    return []
+
+                self._set_prompt(p_init_prompt, _enter_player_turn, return_mode=GameMode.COMBAT)
+                return [init_log]
 
             # Monster won initiative: show a crimson Continue prompt first, then resolve & display its attack cleanly
             self.last_combat_summary.clear()

@@ -91,6 +91,15 @@ def test_misty_shadow_chronicle_sighting_direction_and_no_spam() -> None:
     assert GameEngine._compass_direction(-4, 0) == "west"
     assert GameEngine._compass_direction(3, -3) == "northeast"
     assert GameEngine._compass_direction(-3, 3) == "southwest"
+    # True 16-point compass intercardinals prevent long-distance clues from drifting 15+ tiles off-axis
+    assert GameEngine._compass_direction(-16, 34) == "south-southwest"
+    assert GameEngine._compass_direction(16, 34) == "south-southeast"
+    assert GameEngine._compass_direction(34, 16) == "east-southeast"
+    assert GameEngine._compass_direction(34, -16) == "east-northeast"
+    assert GameEngine._compass_direction(16, -34) == "north-northeast"
+    assert GameEngine._compass_direction(-16, -34) == "north-northwest"
+    assert GameEngine._compass_direction(-34, -16) == "west-northwest"
+    assert GameEngine._compass_direction(-34, 16) == "west-southwest"
 
     engine = GameEngine(data=data, rng=DiceRoller(seed=55))
     engine.new_game("Seer", world_seed=55, skip_intro=True)
@@ -393,3 +402,38 @@ def test_material_defense_sfx_for_player_gear_and_all_87_monsters() -> None:
     assert "hoarding a chest in this chamber" not in eng_src
     assert "The slain guardian was hoarding a chest!" in eng_src
     assert "In the slain guardian's remains is another chest!" in eng_src
+
+
+def test_symmetric_emerald_player_initiative_card() -> None:
+    """Winning initiative presents a full emerald bottom-docked Continue card equal to the monster's crimson card."""
+    data = load_game_data()
+    eng = GameEngine(data=data, rng=DiceRoller(seed=9))
+    eng.new_game("Vanguard", world_seed=9, skip_intro=True)
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    assert eng.player is not None
+    eng.player.dexterity = 20  # Guarantee player wins initiative against Goblin
+    eng.rng.d20 = lambda: 18  # type: ignore[method-assign]
+
+    eng._start_encounter("regular", monster_id="Goblin")
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "encounter_intro"
+
+    # First Continue rolls initiative -> symmetric emerald player-initiative combat_beat card!
+    res = eng.respond("enter")
+    assert res.mode == GameMode.PROMPT
+    assert res.prompt is not None and res.prompt.kind == "combat_beat"
+    assert res.prompt.title == "You Seize Initiative!"
+    assert res.prompt.context.get("dock") == "bottom"
+    assert res.prompt.context.get("initiative") is True
+    assert "seize the initiative" in res.prompt.body.lower()
+
+    # Render through SauengardApp to verify emerald card renders cleanly without error
+    app = SauengardApp(width=1280, height=760, engine=eng)
+    app.splash_active = False
+    app.render_frame()
+
+    # Second Continue clears card cleanly into live COMBAT mode for the player's turn
+    res2 = eng.respond("enter")
+    assert res2.mode == GameMode.COMBAT
+    assert res2.prompt is None
+

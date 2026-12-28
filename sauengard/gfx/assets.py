@@ -97,6 +97,33 @@ class AssetManager:
         self._image_cache[cache_key] = fitted
         return fitted
 
+    def get_item_icon(self, item_or_id: Any, target_w: int, target_h: int) -> pygame.Surface | None:
+        """Load and aspect-fit a painted grimdark Diablo/Fate inventory icon (`assets/items/<id>.png`).
+
+        Accepts either an `Item` instance or a catalog item ID string (e.g. `'FullPlate'`, `'HealingPotion'`).
+        Returns a transparent RGBA surface scaled cleanly inside `(target_w, target_h)`, or `None` for
+        placeholder empty-slot sentinels (`BareFists`, `NoShield`, `NoCloak`, etc.).
+        """
+        item_id = item_or_id if isinstance(item_or_id, str) else getattr(item_or_id, "id", "")
+        if not item_id:
+            return None
+        w, h = max(1, int(target_w)), max(1, int(target_h))
+        cache_key = (f"item_icon:{item_id}", w, h)
+        if cache_key in self._image_cache:
+            return self._image_cache[cache_key]
+
+        raw = self._try_load_png(f"assets/items/{item_id}.png")
+        if raw is None:
+            self._image_cache[cache_key] = None
+            return None
+
+        rw, rh = raw.get_size()
+        scale = min(w / max(1, rw), h / max(1, rh))
+        nw, nh = max(1, int(round(rw * scale))), max(1, int(round(rh * scale)))
+        fitted = pygame.transform.smoothscale(raw, (nw, nh))
+        self._image_cache[cache_key] = fitted
+        return fitted
+
     def get_backdrop(self, biome_id: str, width: int, height: int) -> pygame.Surface | None:
         """Load and aspect-cover a grimdark biome wall backdrop with a dark atmospheric veil.
 

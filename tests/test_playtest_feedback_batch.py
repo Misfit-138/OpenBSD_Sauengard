@@ -111,24 +111,24 @@ def test_unlimited_scrollable_equipment_manager_no_slot_8_cycling() -> None:
     assert eng.current_prompt.kind == "equipment"
     assert eng.current_prompt.context.get("scrollable") is True
     assert eng.current_prompt.context.get("pointer_menu") is True
-    # Playtest pack has 26 items — all of them must appear (not capped at 8!) with zero numeric keys
+    # Playtest 10x4 pack holds 9 diverse showcase gear items (>8, zero numeric keys; remainder sits in Fieldenberg Iron Stash)
     item_opts = [o for o in eng.current_prompt.options if o.key.startswith("equip:")]
-    assert len(item_opts) >= 20
+    assert len(item_opts) >= 9
     assert not any(o.key.isdigit() for o in eng.current_prompt.options)
 
-    # Equip slot index 7 (Elvish Great Axe, unique) then swap with slot index 9 so slot 9 holds Elvish Great Axe in-place!
-    eng.respond("equip:7")
+    # Equip slot index 2 (Elvish Great Axe, 1x3) then swap with slot index 1 (Quantum Sword, 1x3) so Elvish Great Axe lands in-place!
+    eng.respond("equip:2")
     assert eng.player.wielded_weapon.name == "Elvish Great Axe"
     assert eng.current_prompt is not None
-    opts_after_8 = [o for o in eng.current_prompt.options if o.key.startswith("equip:")]
-    slot10_before = opts_after_8[9].label
-    slot11_before = opts_after_8[10].label
-    eng.respond("equip:9")
+    opts_after = [o for o in eng.current_prompt.options if o.key.startswith("equip:")]
+    slot1_before = opts_after[1].label
+    slot3_before = opts_after[3].label
+    eng.respond("equip:1")
     assert eng.current_prompt is not None
     new_opts = [o for o in eng.current_prompt.options if o.key.startswith("equip:")]
-    assert "Elvish Great Axe" in new_opts[9].label
-    assert new_opts[10].label == slot11_before
-    assert new_opts[9].label != slot10_before
+    assert "Elvish Great Axe" in new_opts[1].label
+    assert new_opts[3].label == slot3_before
+    assert new_opts[1].label != slot1_before
 
 
 def test_throne_pry_gems_fair_dex_assisted_odds() -> None:
@@ -1567,30 +1567,27 @@ def test_inventory_and_shops_mouse_clickable_zero_numbering_and_controller_focus
     p = eng.player
     p.gold = 5000
 
-    # 1. Equipment & Pack: zero hotkey badges, digit keys ignored, mouse-clicking a button equips it directly
+    # 1. Equipment & Pack: Diablo/Fate spatial InventoryOverlay (zero hotkey badges, digit keys ignored, R-click equips, Esc exits)
     app._consume_result(eng.open_equipment_manager())
     app.render_frame()
     assert eng.current_prompt is not None and eng.current_prompt.kind == "equipment"
-    assert len(app.modals.buttons) >= 2
-    assert all(b.hotkey == "" for b in app.modals.buttons)
+    assert app.inventory_ui.is_open and app.inventory_ui.mode == "gear"
+    assert len(app.inventory_ui.buttons) >= 2
+    assert all(b.hotkey == "" for b in app.inventory_ui.buttons)
     prev_weapon = p.wielded_weapon.name
     # Pressing '1' must do nothing (numbering system removed!)
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_1, mod=0, unicode="1"))
     assert p.wielded_weapon.name == prev_weapon
-    # Mouse-click the first pack button directly by screen rect
-    first_btn = app.modals.buttons[0]
-    app._handle_left_click(first_btn.rect.center)
-    assert eng.current_prompt is not None and eng.current_prompt.kind == "equipment"
-
-    # Controller-ready Down + Enter equips via focus cursor, and Escape exits cleanly
-    app.render_frame()
-    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0, unicode=""))
-    assert app.modals.prompt_focus_idx == 0
-    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0, unicode=""))
-    assert app.modals.prompt_focus_idx == 1
-    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode="\r"))
+    # Right-click the first weapon in the 10x4 pack grid to equip it directly
+    first_entry = p.pack_grid.entries[0]
+    inv = app.inventory_ui
+    fx = inv.pack_grid_rect.x + first_entry.gx * inv.pack_cell_px + inv.pack_cell_px // 2
+    fy = inv.pack_grid_rect.y + first_entry.gy * inv.pack_cell_px + inv.pack_cell_px // 2
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=(fx, fy)))
+    assert p.wielded_weapon.name != prev_weapon
+    # Escape exits cleanly
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
-    assert eng.current_prompt is None
+    assert eng.current_prompt is None and not app.inventory_ui.is_open
 
     # 2. Lucino's Blacksmith Sell: unlimited (>8) pack items exposed as scrollable clickable buttons (zero numbering!)
     app._consume_result(eng.open_blacksmith())
@@ -1615,10 +1612,12 @@ def test_inventory_and_shops_mouse_clickable_zero_numbering_and_controller_focus
     assert all(b.hotkey == "" for b in app.modals.buttons)
     jahns_art = app.assets.get_artwork("portrait.jahns", 200, 260)
     assert jahns_art is not None and jahns_art.get_width() > 100
-    pots_before = p.potions_of_healing
+    from sauengard.core.inventory import total_consumable_count
+
+    pots_before = total_consumable_count(p, "potions_of_healing")
     heal_btn = next(b for b in app.modals.buttons if b.action_id == "prompt:buy:healingpotion")
     app._handle_left_click(heal_btn.rect.center)
-    assert p.potions_of_healing == pots_before + 1
+    assert total_consumable_count(p, "potions_of_healing") == pots_before + 1
 
 
 def test_hidden_teleporter_vfx_level_shift_and_multicolored_cube_34_33_33() -> None:

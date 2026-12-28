@@ -1,0 +1,209 @@
+"""End-to-end headless GUI test suite for Wave 3 Diablo 1 / Fate InventoryOverlay.
+
+Exercises real pygame mouse & keyboard events through `SauengardApp` and `InventoryOverlay`:
+- Gear (I) paper-doll + 10x4 pack + bottom action strip grey-out + second-click Gear toggle
+- Left-click drag-and-drop, Diablo single-item swap, and Escape safe snap-back (zero item loss)
+- Right-click quick-equip, paper-doll unequip, and Quick Belt drink + pack-to-belt backfill
+- Dungeon floor Drop-to-Floor -> Abandoned Satchel prop -> click-to-open -> Take All & auto-prune
+- Fieldenberg 10x8 Iron Stash <-> 10x4 Pack side-by-side right-click transfer & Tidy buttons
+"""
+
+from __future__ import annotations
+
+import pygame
+
+from sauengard.core.data_loader import load_game_data
+from sauengard.core.dice import DiceRoller
+from sauengard.core.engine import GameEngine
+from sauengard.core.events import GameMode
+from sauengard.core.inventory import pack_consumable_count, total_consumable_count
+from sauengard.core.models import Item
+from sauengard.gfx.app import SauengardApp
+
+
+def _make_app(seed: int = 88) -> tuple[SauengardApp, GameEngine]:
+    data = load_game_data()
+    eng = GameEngine(data=data, rng=DiceRoller(seed=seed))
+    eng.new_game("Playtest", world_seed=seed, skip_intro=True)
+    app = SauengardApp(width=1280, height=760, engine=eng)
+    app.splash_active = False
+    return app, eng
+
+
+def test_gear_overlay_bottom_strip_toggle_and_right_click_equip_unequip() -> None:
+    """Gear (I) renders Diablo Paper-Doll + Pack, keeps bottom strip greyed out, and supports R-click equip/unequip."""
+    app, eng = _make_app(seed=10)
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    p = eng.player
+    assert p is not None
+
+    # Open Gear (I)
+    app._consume_result(eng.open_equipment_manager())
+    app.render_frame()
+    inv = app.inventory_ui
+    assert inv.is_open and inv.mode == "gear"
+
+    # Bottom action strip stays visible with Gear enabled and Wait/Heal/Quantum greyed out
+    gear_btn = next(b for b in app.hud.buttons if b.action_id == "open_equip")
+    wait_btn = next(b for b in app.hud.buttons if b.action_id == "wait_turn")
+    heal_btn = next(b for b in app.hud.buttons if b.action_id == "use_h")
+    assert gear_btn.enabled is True
+    assert wait_btn.enabled is False
+    assert heal_btn.enabled is False
+    assert "(2+1)" in heal_btn.label  # 2 on belt + 1 reserve in 10x4 pack!
+
+    # Right-click WeirdSword in 10x4 pack -> quick-equips it cleanly!
+    ws = next(e for e in p.pack_grid.entries if e.item.id == "WeirdSword")
+    ws_pos = (
+        inv.pack_grid_rect.x + ws.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+        inv.pack_grid_rect.y + ws.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+    )
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=ws_pos))
+    assert p.wielded_weapon.id == "WeirdSword"
+
+    # Right-click Shield slot on Paper-Doll -> unequips KiteShield into 10x4 pack!
+    app.render_frame()
+    sh_rect = inv.equip_slot_rects["shield"]
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=sh_rect.center))
+    assert p.shield.id == "NoShield"
+    assert any(e.item.id == "KiteShield" for e in p.pack_grid.entries)
+
+    # Clicking bottom Gear button a second time closes cleanly!
+    app.render_frame()
+    gear_btn2 = next(b for b in app.hud.buttons if b.action_id == "open_equip")
+    app._handle_left_click(gear_btn2.rect.center)
+    app.render_frame()
+    assert not inv.is_open
+    assert eng.mode == GameMode.EXPLORING
+
+
+def test_drag_drop_diablo_single_swap_and_escape_safe_restore() -> None:
+    """Left-click pickup, Diablo single-item swap, and Esc snap-back preserve every item with zero loss."""
+    app, eng = _make_app(seed=22)
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    p = eng.player
+    assert p is not None
+
+    app._consume_result(eng.open_equipment_manager())
+    app.render_frame()
+    inv = app.inventory_ui
+    before_count = len(p.pack_grid.entries)
+
+    # Pick up FullPlate (2x3)
+    fp = next(e for e in p.pack_grid.entries if e.item.id == "FullPlate")
+    fp_pos = (
+        inv.pack_grid_rect.x + fp.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+        inv.pack_grid_rect.y + fp.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+    )
+    app._handle_left_click(fp_pos)
+    assert inv.held is not None and inv.held.item.id == "FullPlate"
+
+    # Drop FullPlate onto ElvenCloak (single item!) -> Diablo single-item swap hands ElvenCloak onto cursor!
+    clk = next(e for e in p.pack_grid.entries if e.item.id == "ElvenCloak")
+    clk_pos = (
+        inv.pack_grid_rect.x + (clk.gx + 1) * inv.pack_cell_px,
+        inv.pack_grid_rect.y + (clk.gy + 1) * inv.pack_cell_px,
+    )
+    app._handle_left_click(clk_pos)
+    assert inv.held is not None and inv.held.item.id == "ElvenCloak"
+    assert any(e.item.id == "FullPlate" for e in p.pack_grid.entries)
+
+    # Press Escape while holding ElvenCloak -> snaps it safely back without closing or losing it!
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
+    assert inv.held is None
+    assert inv.is_open
+    assert len(p.pack_grid.entries) == before_count
+    assert any(e.item.id == "ElvenCloak" for e in p.pack_grid.entries)
+
+
+def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() -> None:
+    """Right-clicking Quick Belt drinks + auto-backfills; dropping to floor creates, reopens, & prunes Satchel."""
+    app, eng = _make_app(seed=33)
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    p = eng.player
+    assert p is not None
+    p.hit_points = p.maximum_hit_points // 2
+
+    app._consume_result(eng.open_equipment_manager())
+    app.render_frame()
+    inv = app.inventory_ui
+    assert p.potions_of_healing == 2 and pack_consumable_count(p, "potions_of_healing") == 1
+
+    # Right-click Heal pouch on Quick Belt -> heals hero and automatically slides 1x1 pack reserve onto belt!
+    heal_rect = inv.belt_slot_rects["potions_of_healing"]
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=heal_rect.center))
+    assert p.hit_points > p.maximum_hit_points // 2
+    assert p.potions_of_healing == 2
+    assert pack_consumable_count(p, "potions_of_healing") == 0
+
+    # Pick up BroadSword and drop it onto the dungeon "Drop to Floor" zone -> creates Abandoned Satchel!
+    app.render_frame()
+    bs = next(e for e in p.pack_grid.entries if e.item.id == "BroadSword")
+    bs_pos = (
+        inv.pack_grid_rect.x + bs.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+        inv.pack_grid_rect.y + bs.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+    )
+    app._handle_left_click(bs_pos)
+    assert inv.held is not None and inv.held.item.id == "BroadSword"
+    assert inv.drop_zone_rect is not None
+    app._handle_left_click(inv.drop_zone_rect.center)
+    assert inv.held is None
+    satchels = eng.floor_satchels_on_floor()
+    assert len(satchels) == 1
+    sat_tile = next(iter(satchels.keys()))
+
+    # Close Gear, open Abandoned Satchel tray, click "Take All That Fits" -> collects & removes satchel!
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
+    app.render_frame()
+    assert not inv.is_open
+    eng.open_floor_satchel(sat_tile)
+    app.render_frame()
+    assert inv.is_open and inv.mode == "satchel"
+    take_all_btn = next(b for b in inv.buttons if b.action_id == "inv_take_all")
+    app._handle_left_click(take_all_btn.rect.center)
+    app.render_frame()
+    assert not inv.is_open
+    assert eng.floor_satchels_on_floor() == {}
+    assert any(e.item.id == "BroadSword" for e in p.pack_grid.entries)
+
+
+def test_fieldenberg_iron_stash_side_by_side_transfer_and_tidy() -> None:
+    """Fieldenberg Iron Stash opens side-by-side 10x8 Stash <-> 10x4 Pack with R-click transfer and Tidy."""
+    app, eng = _make_app(seed=44)
+    p = eng.player
+    assert p is not None
+
+    eng.town_action("stash")
+    app.render_frame()
+    inv = app.inventory_ui
+    assert inv.is_open and inv.mode == "stash"
+    stash_before = len(p.stash_grid.entries)
+    pack_before = len(p.pack_grid.entries)
+
+    # Right-click an item in 10x4 Pack -> stores directly into 10x8 Iron Stash!
+    pe = p.pack_grid.entries[0]
+    p_pos = (
+        inv.pack_grid_rect.x + pe.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+        inv.pack_grid_rect.y + pe.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+    )
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=p_pos))
+    assert len(p.stash_grid.entries) == stash_before + 1
+    assert len(p.pack_grid.entries) == pack_before - 1
+
+    # Click Tidy Stash & Tidy Pack cleanly without losing any items
+    app.render_frame()
+    sort_stash = next(b for b in inv.buttons if b.action_id == "inv_sort_stash")
+    sort_pack = next(b for b in inv.buttons if b.action_id == "inv_sort_pack")
+    app._handle_left_click(sort_stash.rect.center)
+    app._handle_left_click(sort_pack.rect.center)
+    assert len(p.stash_grid.entries) == stash_before + 1
+    assert len(p.pack_grid.entries) == pack_before - 1
+
+    # Escape closes Iron Stash cleanly back to Fieldenberg
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
+    app.render_frame()
+    assert not inv.is_open
+    assert eng.mode == GameMode.TOWN

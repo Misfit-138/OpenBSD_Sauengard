@@ -654,10 +654,13 @@ class PlayerState:
     antidotes: int = 1
     potions_of_strength: int = 1
 
-    # Pack inventory grouped by equipment slot
+    # Pack inventory grouped by equipment slot (kept in lockstep with `pack_grid`!)
     pack: dict[str, list[Item]] = field(
         default_factory=lambda: {cat: [] for cat in PACK_CATEGORIES}
     )
+    # Diablo 1 / Fate spatial grids: 10x4 Pack and 10x8 Fieldenberg Iron Stash
+    pack_grid: Any = None
+    stash_grid: Any = None
 
     # Status effects & durations
     poisoned: bool = False
@@ -1064,8 +1067,34 @@ class PlayerState:
             appearance=app_cfg,
         )
 
+    def __post_init__(self) -> None:
+        """Ensure 10x4 pack_grid and 10x8 stash_grid are always initialized and synced with legacy pack/stash."""
+        from sauengard.core.inventory import (
+            PACK_GRID_COLS,
+            PACK_GRID_ROWS,
+            STASH_GRID_COLS,
+            STASH_GRID_ROWS,
+            SpatialGrid,
+            reconcile_grids_from_legacy,
+            sync_legacy_views,
+        )
+
+        had_pack_grid = self.pack_grid is not None
+        had_stash_grid = self.stash_grid is not None
+        if self.pack_grid is None:
+            self.pack_grid = SpatialGrid(cols=PACK_GRID_COLS, rows=PACK_GRID_ROWS)
+        if self.stash_grid is None:
+            self.stash_grid = SpatialGrid(cols=STASH_GRID_COLS, rows=STASH_GRID_ROWS)
+        if had_pack_grid and had_stash_grid:
+            sync_legacy_views(self)
+        else:
+            reconcile_grids_from_legacy(self)
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize entire player + campaign progress into pure JSON types."""
+        from sauengard.core.inventory import reconcile_grids_from_legacy
+
+        reconcile_grids_from_legacy(self)
         return {
             "save_version": 2,
             "name": self.name,
@@ -1100,6 +1129,8 @@ class PlayerState:
             "antidotes": self.antidotes,
             "potions_of_strength": self.potions_of_strength,
             "pack": {cat: [it.to_dict() for it in items] for cat, items in self.pack.items()},
+            "pack_grid": self.pack_grid.to_dict() if self.pack_grid is not None else None,
+            "stash_grid": self.stash_grid.to_dict() if self.stash_grid is not None else None,
             "poisoned": self.poisoned,
             "poisoned_turns": self.poisoned_turns,
             "necrotic": self.necrotic,
@@ -1255,4 +1286,24 @@ class PlayerState:
         if isinstance(saved_app, dict):
             default_app.update({k: str(v) for k, v in saved_app.items()})
         d["appearance"] = default_app
+        from sauengard.core.inventory import (
+            PACK_GRID_COLS,
+            PACK_GRID_ROWS,
+            STASH_GRID_COLS,
+            STASH_GRID_ROWS,
+            SpatialGrid,
+        )
+
+        raw_pg = d.get("pack_grid")
+        d["pack_grid"] = (
+            SpatialGrid.from_dict(raw_pg, default_cols=PACK_GRID_COLS, default_rows=PACK_GRID_ROWS)
+            if isinstance(raw_pg, dict)
+            else None
+        )
+        raw_sg = d.get("stash_grid")
+        d["stash_grid"] = (
+            SpatialGrid.from_dict(raw_sg, default_cols=STASH_GRID_COLS, default_rows=STASH_GRID_ROWS)
+            if isinstance(raw_sg, dict)
+            else None
+        )
         return cls(**d)

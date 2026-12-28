@@ -787,6 +787,8 @@ class DungeonRenderer:
         pos = (p.x, p.y)
         if pos in engine.dropped_chests_on_floor():
             return True
+        if pos in engine.floor_satchels_on_floor():
+            return True
         if getattr(self, "_active_chest_open_tile", None) == pos:
             return True
         hit = floor.landmark_at(pos[0], pos[1])
@@ -1523,6 +1525,10 @@ class DungeonRenderer:
             if (hx_c, hy_c) in (visible | explored) and (m_tile is None or (hx_c, hy_c) != m_tile):
                 draw_queue.append((float(hy_c), 12, ("hoard_chest", None, hx_c, hy_c)))
 
+        for (sx_s, sy_s), sat_items in engine.floor_satchels_on_floor().items():
+            if sat_items and (sx_s, sy_s) in (visible | explored) and (m_tile is None or (sx_s, sy_s) != m_tile):
+                draw_queue.append((float(sy_s), 11, ("abandoned_satchel", len(sat_items), sx_s, sy_s)))
+
         if anim_chest_tile is not None and chest_open_fx is not None:
             ax_c, ay_c = anim_chest_tile
             if (ax_c, ay_c) in (visible | explored):
@@ -1788,6 +1794,28 @@ class DungeonRenderer:
                         chest_spr = chest_spr.copy()
                         chest_spr.set_alpha(int(round(255 * reveal)))
                     surface.blit(chest_spr, (cx_t, cy_t))
+            elif kind == "abandoned_satchel":
+                cx_t, cy_t = self.tile_to_screen(viewport, ex, ey)
+                pulse = 0.70 + 0.30 * math.sin(self._time * 3.8 + ex * 1.7 + ey)
+                # Subtle warm brass-leather floor halo so the hero spots dropped spoils in torchlight
+                glow_s = ts + 12
+                glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                gc = glow_s // 2
+                for ring_i in range(4, 0, -1):
+                    rf = ring_i / 4.0
+                    a = int(round((11.0 * ((1.0 - rf) ** 1.4) + 3.0) * pulse))
+                    if a > 0:
+                        pygame.draw.circle(glow, (218, 172, 92, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
+                surface.blit(glow, (cx_t - 6, cy_t - 4))
+                sh_w = max(22, int(ts * 0.62))
+                sh_h = max(7, int(ts * 0.20))
+                sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+                pygame.draw.ellipse(sh, (5, 3, 9, 130), (0, 0, sh_w, sh_h))
+                surface.blit(sh, (cx_t + (ts - sh_w) // 2, cy_t + ts - sh_h - 4))
+                sat_spr = self.assets.get_prop("abandoned_satchel")
+                sat_sz = max(32, int(round(ts * 0.84)))
+                sat_draw = pygame.transform.smoothscale(sat_spr, (sat_sz, sat_sz))
+                surface.blit(sat_draw, (cx_t + (ts - sat_sz) // 2, cy_t + ts - sat_sz - 4))
             elif kind == "opening_chest":
                 self._draw_opening_chest(surface, viewport, obj)
             elif kind == "dying_monster":

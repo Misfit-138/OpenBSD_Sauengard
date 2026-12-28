@@ -69,6 +69,7 @@ class SauengardApp:
         self.audio = AudioManager(self.data)
         self.fonts = None  # Initialized after pygame.font.init()
 
+        from sauengard.gfx.inventory_ui import InventoryOverlay
         from sauengard.gfx.splash import SplashScreen
         from sauengard.gfx.ui_theme import FontSet
         self.fonts = FontSet()
@@ -76,6 +77,7 @@ class SauengardApp:
         self.town_renderer = TownRenderer(self.assets, self.fonts)
         self.hud = GameHUD(self.fonts, self.assets)
         self.modals = ModalRenderer(self.fonts, self.assets)
+        self.inventory_ui = InventoryOverlay(self.fonts, self.assets)
         self.splash = SplashScreen(self.data.root)
         self.splash_active: bool = (self.engine.mode == GameMode.TITLE)
         if self.engine.mode == GameMode.TITLE:
@@ -914,6 +916,8 @@ class SauengardApp:
             self.floating_fx = [fx for fx in self.floating_fx if fx["age"] < fx["ttl"]]
 
         # Seamless tile-arrival-driven movement in BOTH Dungeon and navigable Fieldenberg!
+        self.inventory_ui.update(dt)
+        self._sync_inventory_overlay()
         can_explore = (
             self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN)
             and self._stairs_transition is None
@@ -924,6 +928,7 @@ class SauengardApp:
             and not self.modals.bestiary_open
             and not self.modals.quest_log_open
             and not self.modals.sandbox_open
+            and not self.inventory_ui.is_open
         )
         if not can_explore:
             self._pad_last_dir = None
@@ -1041,8 +1046,74 @@ class SauengardApp:
                 elif leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
                     (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
 
+    def _sync_inventory_overlay(self) -> None:
+        """Keep `self.inventory_ui` cleanly synchronized with `equipment`, `town_stash`, and `pending_spoils_tray`."""
+        eng = self.engine
+        if eng.player is None or eng.mode in (GameMode.TITLE, GameMode.CUTSCENE, GameMode.GAME_OVER, GameMode.VICTORY, GameMode.COMBAT):
+            if self.inventory_ui.is_open:
+                self.inventory_ui.close(eng)
+            return
+
+        if eng.mode == GameMode.PROMPT and eng.current_prompt is not None:
+            pk = eng.current_prompt.kind
+            if pk == "equipment":
+                if self.inventory_ui.mode != "gear":
+                    self.inventory_ui.open_mode("gear")
+                return
+            if pk == "town_stash":
+                if self.inventory_ui.mode != "stash":
+                    self.inventory_ui.open_mode("stash")
+                return
+            if self.inventory_ui.is_open:
+                self.inventory_ui.close(eng)
+            return
+
+        if eng.mode == GameMode.EXPLORING and eng.pending_spoils_tray is not None:
+            tile = eng.pending_spoils_tray.get("tile")
+            reason = str(eng.pending_spoils_tray.get("reason", ""))
+            if tile is not None and eng.floor_satchels_on_floor().get(tile):
+                if self.inventory_ui.mode != "satchel" or self.inventory_ui.satchel_tile != tile:
+                    self.inventory_ui.open_mode("satchel", satchel_tile=tile, reason=reason)
+                return
+            eng.pending_spoils_tray = None
+
+        if self.inventory_ui.mode in ("gear", "stash"):
+            self.inventory_ui.close(eng)
+        elif self.inventory_ui.mode == "satchel":
+            if self.inventory_ui.satchel_tile is None or not eng.floor_satchels_on_floor().get(self.inventory_ui.satchel_tile):
+                self.inventory_ui.close(eng)
+
+    def _apply_inventory_actions(self, actions: list[str]) -> None:
+        """Execute UI actions emitted by `InventoryOverlay` (SFX, consumable drink, or clean close)."""
+        for act in actions:
+            if act.startswith("sfx:"):
+                self.audio.play_sfx(act.split(":", 1)[1])
+            elif act.startswith("use_consumable:"):
+                ck = act.split(":", 1)[1]
+                reopen_gear = (
+                    self.engine.mode == GameMode.PROMPT
+                    and self.engine.current_prompt is not None
+                    and self.engine.current_prompt.kind == "equipment"
+                )
+                if reopen_gear:
+                    self._consume_result(self.engine.respond("exit"))
+                res = self.engine.use_consumable(ck)
+                self._consume_result(res)
+                if reopen_gear and self.engine.mode == GameMode.EXPLORING:
+                    self._consume_result(self.engine.open_equipment_manager())
+                    self._sync_inventory_overlay()
+            elif act == "close_inventory":
+                if self.engine.mode == GameMode.PROMPT and self.engine.current_prompt is not None:
+                    pk = self.engine.current_prompt.kind
+                    if pk == "equipment":
+                        self._consume_result(self.engine.respond("exit"))
+                    elif pk == "town_stash":
+                        self._consume_result(self.engine.respond("leave"))
+                self.engine.pending_spoils_tray = None
+
     def render_frame(self) -> None:
         """Render one complete frame for the current engine mode."""
+        self._sync_inventory_overlay()
         w, h = self.screen.get_size()
         mouse_pos = pygame.mouse.get_pos()
 
@@ -1088,6 +1159,7 @@ class SauengardApp:
             fullscreen=self.fullscreen,
             menu_open=self.modals.system_menu_open,
             quest_log_open=self.modals.quest_log_open,
+            inventory_open=self.inventory_ui.is_open,
             mouse_pos=mouse_pos,
             location_override=loc_override,
         )
@@ -1104,6 +1176,7 @@ class SauengardApp:
                 or self.modals.sandbox_open
                 or self.modals.system_menu_open
                 or self.modals.grimoire_open
+                or self.inventory_ui.is_open
             )
             active_town_view = (self.engine.mode == GameMode.TOWN and not town_overlay_open)
             if active_town_view and not self._was_in_town_view:
@@ -1167,7 +1240,7 @@ class SauengardApp:
                 and not self.modals.system_menu_open
                 and not self.modals.grimoire_open
             )
-            if not prompt_overlay_visible and not self.modals.quest_log_open and self._queen_demise_fx is None:
+            if not prompt_overlay_visible and not self.modals.quest_log_open and not self.inventory_ui.is_open and self._queen_demise_fx is None:
                 self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
 
         # Gameplay overlays anchor cleanly inside self.viewport so the Hero Sheet & Chronicle Log stay visible!
@@ -1191,6 +1264,8 @@ class SauengardApp:
             self.modals.draw_quest_journal(self.screen, self.viewport, self.engine, mouse_pos)
         elif self.modals.grimoire_open:
             self.modals.draw_grimoire(self.screen, self.viewport, self.engine, mouse_pos)
+        elif self.inventory_ui.is_open:
+            self.inventory_ui.draw(self.screen, self.viewport, self.engine, mouse_pos)
         elif (
             self.engine.mode == GameMode.PROMPT
             and self.engine.current_prompt is not None
@@ -1735,6 +1810,8 @@ class SauengardApp:
                     self.modals.scroll_bestiary_list(-ev.y * 3)
             elif self.engine.mode == GameMode.CUTSCENE:
                 self._scroll_cutscene(-ev.y * 2)
+            elif self.inventory_ui.is_open and not self.hud.log_rect.collidepoint(mouse_pos):
+                self.inventory_ui.handle_scroll(-ev.y, self.engine)
             elif (
                 self.engine.mode == GameMode.PROMPT
                 and self.engine.current_prompt is not None
@@ -1751,9 +1828,24 @@ class SauengardApp:
             self._handle_left_click(ev.pos)
             return
 
+        if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 3:
+            if (
+                self.inventory_ui.is_open
+                and not self.modals.bestiary_open
+                and not self.modals.system_menu_open
+                and not self.modals.quest_log_open
+                and not self.modals.sandbox_open
+                and not self.modals.grimoire_open
+            ):
+                _consumed, acts = self.inventory_ui.handle_right_click(ev.pos, self.engine)
+                self._apply_inventory_actions(acts)
+            return
+
         if ev.type == pygame.MOUSEMOTION:
             if self.engine.mode == GameMode.TOWN:
                 self._town_hover_armed = True
+            if self.inventory_ui.is_open:
+                self.inventory_ui.handle_mouse_motion(ev.pos)
             dragging = getattr(self.modals, "dragging_slider", None)
             if dragging and self.modals.system_menu_open and not self.modals.bestiary_open:
                 val = self.modals.slider_value_for_x(dragging, ev.pos[0])
@@ -1764,6 +1856,19 @@ class SauengardApp:
             return
 
         if ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
+            if (
+                self.inventory_ui.is_open
+                and not self.modals.bestiary_open
+                and not self.modals.system_menu_open
+                and not self.modals.quest_log_open
+                and not self.modals.sandbox_open
+                and not self.modals.grimoire_open
+            ):
+                consumed, acts = self.inventory_ui.handle_left_up(ev.pos, self.engine)
+                if acts:
+                    self._apply_inventory_actions(acts)
+                if consumed:
+                    return
             dragging = getattr(self.modals, "dragging_slider", None)
             if dragging:
                 self.modals.dragging_slider = None
@@ -1936,7 +2041,19 @@ class SauengardApp:
                     self._dispatch_button("open_grimoire")
                     return
 
-        # Allow clicking the Gear HUD button a second time to close the Gear menu (same as Exit / Esc / I)
+        # Allow clicking the Gear HUD button a second time to close the Gear/Inventory overlay (same as Exit / Esc / I)
+        if self.inventory_ui.is_open:
+            for btn in self.hud.buttons:
+                if btn.action_id == "open_equip" and btn.rect.collidepoint(pos):
+                    self._dispatch_button("open_equip")
+                    return
+            consumed, acts = self.inventory_ui.handle_left_down(pos, self.engine)
+            if acts:
+                self._apply_inventory_actions(acts)
+            if consumed:
+                return
+            return
+
         if (
             self.engine.mode == GameMode.PROMPT
             and self.engine.current_prompt is not None
@@ -2044,6 +2161,20 @@ class SauengardApp:
             self._blocked_hold_dir = None
             tile, _is_monster = self.renderer.pick_world_target(self.viewport, pos, self.engine)
             if tile is not None:
+                p_cur = self.engine.player
+                if (
+                    p_cur is not None
+                    and tile in self.engine.floor_satchels_on_floor()
+                    and max(abs(tile[0] - p_cur.x), abs(tile[1] - p_cur.y)) <= 1
+                ):
+                    self._mouse_hold_active = False
+                    self.path_queue.clear()
+                    logs = self.engine.open_floor_satchel(tile)
+                    for lg in logs:
+                        self.engine.log_history.append(lg)
+                    self._sync_inventory_overlay()
+                    self.audio.play_sfx("scroll_read")
+                    return
                 path = self.engine.compute_path_to(tile)
                 if path:
                     self.path_queue = path
@@ -2239,7 +2370,10 @@ class SauengardApp:
         elif action_id == "wait_turn":
             self._consume_result(self.engine.wait_turn())
         elif action_id == "open_equip":
-            if (
+            if self.inventory_ui.is_open:
+                self.inventory_ui.close(self.engine)
+                self._apply_inventory_actions(["close_inventory"])
+            elif (
                 self.engine.mode == GameMode.PROMPT
                 and self.engine.current_prompt is not None
                 and self.engine.current_prompt.kind == "equipment"
@@ -2247,6 +2381,7 @@ class SauengardApp:
                 self._consume_result(self.engine.respond("exit"))
             else:
                 self._consume_result(self.engine.open_equipment_manager())
+                self._sync_inventory_overlay()
         elif action_id.startswith("use_"):
             if self.engine.mode == GameMode.COMBAT and self.combat_anim.is_blocking_input():
                 return
@@ -2385,6 +2520,17 @@ class SauengardApp:
             if ev.key in (pygame.K_ESCAPE, pygame.K_j):
                 self.modals.quest_log_open = False
             return
+
+        # Diablo / Fate spatial InventoryOverlay hotkeys (Esc restores held item or closes; I toggles Gear closed; M mutes)
+        if self.inventory_ui.is_open and not self.modals.grimoire_open:
+            if ev.key == pygame.K_m:
+                self.audio.toggle_mute()
+                return
+            consumed, acts = self.inventory_ui.handle_key(ev, self.engine)
+            if acts:
+                self._apply_inventory_actions(acts)
+            if consumed:
+                return
 
         # End-of-game screen hotkeys (R = Return to Title, Q = Quit Sauengard)
         if self.engine.mode in (GameMode.GAME_OVER, GameMode.VICTORY):

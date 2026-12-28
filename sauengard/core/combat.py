@@ -313,10 +313,14 @@ def check_pre_combat_reaction(
 
         # Helper to snatch a loose pack or belt item (used on normal theft or aborted equipped snatch)
         def _steal_loose() -> tuple[str | None, str | None]:
+            from sauengard.core.inventory import backfill_belt_from_pack, sync_legacy_views
+
             non_empty_pack = [cat for cat, items in player.pack.items() if items]
             if non_empty_pack:
                 cat = rng.choice(non_empty_pack)
                 stolen = player.pack[cat].pop(rng.randint(0, len(player.pack[cat]) - 1))
+                player.pack_grid.remove_item_ref(stolen)
+                sync_legacy_views(player)
                 return stolen.name, "pack"
             belt_fields = [
                 ("potions_of_healing", "Potion of Healing"),
@@ -329,6 +333,7 @@ def check_pre_combat_reaction(
             if available:
                 k, lbl = rng.choice(available)
                 setattr(player, k, getattr(player, k) - 1)
+                backfill_belt_from_pack(player, k)
                 return lbl, "belt"
             return None, None
 
@@ -1688,14 +1693,19 @@ def roll_loot_drops(
 def apply_found_item_auto(
     player: PlayerState,
     item: Item,
+    *,
+    overflow: list[Item] | None = None,
 ) -> tuple[bool, list[LogEvent]]:
     """Apply automatic item gains (consumables, ring fusion) or evaluate tiered equipment upgrades.
 
     Returns (needs_equip_prompt, log_events). When `needs_equip_prompt` is True,
     the caller presents a non-blocking Equip / Stow prompt. Equal or lower-tier
-    duplicates stow cleanly in the player's pack (never silently merged or lost).
+    duplicates stow cleanly in the player's `10x4` spatial pack (overflowing into
+    `overflow` for the Option 2-Lite Abandoned Satchel when the grid is full).
     """
-    # Belt consumables
+    from sauengard.core.inventory import BELT_SLOT_CAP, sync_legacy_views
+
+    # Belt consumables: fill Quick Belt up to BELT_SLOT_CAP (2), overflow extras to 1x1 pack cells, then overflow!
     belt_map = {
         "Healing": ("potions_of_healing", "Potion of Healing"),
         "Potions of Strength": ("potions_of_strength", "Potion of Strength"),
@@ -1705,8 +1715,17 @@ def apply_found_item_auto(
     }
     if item.item_type in belt_map:
         attr, label = belt_map[item.item_type]
-        setattr(player, attr, getattr(player, attr) + 1)
-        return False, [LogEvent(f"Found {item.a_an} {label}!", "loot")]
+        cur = int(getattr(player, attr, 0))
+        if cur < BELT_SLOT_CAP:
+            setattr(player, attr, cur + 1)
+            return False, [LogEvent(f"Found {item.a_an} {label}!", "loot")]
+        if player.pack_grid.add_auto(item) is not None:
+            sync_legacy_views(player)
+            return False, [LogEvent(f"Found {item.a_an} {label}!", "loot")]
+        if overflow is not None:
+            overflow.append(item)
+            return False, [LogEvent(f"Found {item.a_an} {label} — pack full, left in an abandoned satchel!", "warning")]
+        return False, [LogEvent(f"Found {item.a_an} {label}, but your belt and pack are full!", "warning")]
 
     # Permanently fused Ring of Regeneration
     if item.item_type == "Rings of Regeneration":
@@ -1732,7 +1751,7 @@ def apply_found_item_auto(
         return False, [LogEvent("You found a Ring of Protection, but your fused ring is already at peak resonance.", "info")]
 
     # Tiered Equipment Upgrades (+1/+2/+3): prompt when strictly better (or a different equal-tier weapon),
-    # otherwise stow cleanly in pack so you can swap or sell to Lucino!
+    # otherwise stow cleanly in the 10x4 spatial pack (or overflow to the floor satchel if full)!
     if item.item_type == "Weapons":
         cur = player.wielded_weapon
         if cur.id == "BareFists" or cur.name == "Bare Fists":
@@ -1741,41 +1760,59 @@ def apply_found_item_auto(
         cur_pwr = cur.damage_bonus + cur.to_hit_bonus
         if new_pwr > cur_pwr or (item.id != cur.id and new_pwr >= cur_pwr):
             return True, []
-        return False, _stow_in_pack(player, item)
+        return False, _stow_in_pack(player, item, overflow=overflow)
 
     if item.item_type == "Armor":
         if (item.ac + item.armor_bonus) > (player.armor.ac + player.armor.armor_bonus):
             return True, []
-        return False, _stow_in_pack(player, item)
+        return False, _stow_in_pack(player, item, overflow=overflow)
 
     if item.item_type == "Shields":
         if item.ac > player.shield.ac:
             return True, []
-        return False, _stow_in_pack(player, item)
+        return False, _stow_in_pack(player, item, overflow=overflow)
 
     if item.item_type == "Boots":
         if item.ac > player.boots.ac:
             return True, []
-        return False, _stow_in_pack(player, item)
+        return False, _stow_in_pack(player, item, overflow=overflow)
 
     if item.item_type == "Cloaks":
         if item.stealth > player.cloak.stealth:
             return True, []
-        return False, _stow_in_pack(player, item)
+        return False, _stow_in_pack(player, item, overflow=overflow)
 
     return False, []
 
 
-def _stow_in_pack(player: PlayerState, item: Item) -> list[LogEvent]:
-    """Always stow looted gear in the player's pack (duplicates are preserved for swapping or selling)."""
-    player.pack[item.item_type].append(item)
-    return [LogEvent(f"Found {item.a_an} {item.name} — stowed in your pack.", "loot")]
+def _stow_in_pack(
+    player: PlayerState,
+    item: Item,
+    *,
+    overflow: list[Item] | None = None,
+) -> list[LogEvent]:
+    """Stow looted gear in the `10x4` spatial pack (or collect into `overflow` for the floor satchel when full)."""
+    from sauengard.core.inventory import sync_legacy_views
+
+    if player.pack_grid.add_auto(item) is not None:
+        sync_legacy_views(player)
+        return [LogEvent(f"Found {item.a_an} {item.name} — stowed in your pack.", "loot")]
+    if overflow is not None:
+        overflow.append(item)
+        return [LogEvent(f"Found {item.a_an} {item.name} — pack full, left in an abandoned satchel nearby!", "warning")]
+    return [LogEvent(f"Found {item.a_an} {item.name}, but your 10x4 pack has no room!", "warning")]
 
 
-def equip_found_item(player: PlayerState, item: Item, accept: bool) -> list[LogEvent]:
+def equip_found_item(
+    player: PlayerState,
+    item: Item,
+    accept: bool,
+    *,
+    overflow: list[Item] | None = None,
+) -> list[LogEvent]:
     """Complete a player's Yes/No decision on a newly looted piece of equipment."""
     if not accept:
-        return _stow_in_pack(player, item)
+        return _stow_in_pack(player, item, overflow=overflow)
 
     slot_attr = {
         "Weapons": "wielded_weapon",
@@ -1789,6 +1826,14 @@ def equip_found_item(player: PlayerState, item: Item, accept: bool) -> list[LogE
     setattr(player, slot_attr, item)
     logs = [LogEvent(f"Equipped {item.summary()}!", "loot")]
     if old_item.name not in ("No Shield", "Bare Fists", "No Cloak"):
-        player.pack[old_item.item_type].append(old_item)
-        logs.append(LogEvent(f"Stowed your old {old_item.name} in your pack.", "info"))
+        from sauengard.core.inventory import sync_legacy_views
+
+        if player.pack_grid.add_auto(old_item) is not None:
+            sync_legacy_views(player)
+            logs.append(LogEvent(f"Stowed your old {old_item.name} in your pack.", "info"))
+        elif overflow is not None:
+            overflow.append(old_item)
+            logs.append(LogEvent(f"Pack full — left your old {old_item.name} in an abandoned satchel nearby!", "warning"))
+        else:
+            logs.append(LogEvent(f"Pack full — could not stow your old {old_item.name}.", "warning"))
     return logs

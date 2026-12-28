@@ -113,6 +113,7 @@ class GameHUD:
         fullscreen: bool = False,
         menu_open: bool = False,
         quest_log_open: bool = False,
+        inventory_open: bool = False,
         mouse_pos: tuple[int, int],
         location_override: str | None = None,
     ) -> pygame.Rect:
@@ -141,7 +142,7 @@ class GameHUD:
             location_override=location_override,
         )
         self._draw_sidebar(surface, side_rect, engine)
-        self._draw_action_bar(surface, bot_rect, engine, mouse_pos=mouse_pos)
+        self._draw_action_bar(surface, bot_rect, engine, mouse_pos=mouse_pos, inventory_open=inventory_open)
         return viewport
 
     def draw_location_banner(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> None:
@@ -778,8 +779,11 @@ class GameHUD:
         engine: GameEngine,
         *,
         mouse_pos: tuple[int, int],
+        inventory_open: bool = False,
     ) -> None:
         """Render the bottom action strip (Melee/Run in combat, Quantum, Gear, Wait, and belt consumables)."""
+        from sauengard.core.inventory import pack_consumable_count, total_consumable_count
+
         draw_stone_panel(surface, rect, bg=(16, 14, 20), border=BORDER_IRON)
         p = engine.player
         if p is None:
@@ -788,11 +792,16 @@ class GameHUD:
         y = rect.y + 14
         x = rect.x + 12
 
-        in_gear_menu = (
+        in_gear_menu = inventory_open or (
             engine.mode == GameMode.PROMPT
             and engine.current_prompt is not None
             and engine.current_prompt.kind == "equipment"
         )
+
+        def _belt_lbl(short: str, attr: str) -> str:
+            b = int(getattr(p, attr, 0))
+            pk = pack_consumable_count(p, attr)
+            return f"{short} ({b}+{pk})" if pk > 0 else f"{short} ({b})"
 
         if engine.mode == GameMode.COMBAT:
             can_evade = (not p.has_allies()) and (engine.active_monster is not None and not engine.active_monster.is_boss)
@@ -800,21 +809,21 @@ class GameHUD:
                 ("combat_attack", "Melee", "F", True, BLOOD_BRIGHT, 108),
                 ("open_grimoire", "Quantum", "Q", p.quantum_units > 0, QUANTUM_BRIGHT, 120),
                 ("combat_evade", "Evade", "E", can_evade, BORDER_IRON, 98),
-                ("use_h", f"Heal ({p.potions_of_healing})", "H", p.potions_of_healing > 0, EMERALD_OK, 114),
-                ("use_g", f"Str ({p.potions_of_strength})", "G", p.potions_of_strength > 0, (220, 138, 70), 100),
-                ("use_v", f"Anti ({p.antidotes})", "V", p.antidotes > 0 and p.poisoned, POISON_GREEN, 102),
-                ("use_c", f"Elix ({p.elixirs})", "C", p.elixirs > 0 and p.necrotic, NECRO_PURPLE, 100),
+                ("use_h", _belt_lbl("Heal", "potions_of_healing"), "H", total_consumable_count(p, "potions_of_healing") > 0, EMERALD_OK, 118),
+                ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 104),
+                ("use_v", _belt_lbl("Anti", "antidotes"), "V", total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 106),
+                ("use_c", _belt_lbl("Elix", "elixirs"), "C", total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 104),
             ]
         elif engine.mode == GameMode.EXPLORING or (in_gear_menu and not p.in_town):
             specs = [
-                ("open_grimoire", "Quantum", "Q", (not in_gear_menu) and p.quantum_units > 0, QUANTUM_BRIGHT, 116),
-                ("open_equip", "Gear", "I", True, BORDER_GOLD, 92),
-                ("wait_turn", "Wait", "Spc", not in_gear_menu, BORDER_IRON, 98),
-                ("use_h", f"Heal ({p.potions_of_healing})", "H", (not in_gear_menu) and p.potions_of_healing > 0, EMERALD_OK, 108),
-                ("use_g", f"Str ({p.potions_of_strength})", "G", (not in_gear_menu) and p.potions_of_strength > 0, (220, 138, 70), 96),
-                ("use_v", f"Anti ({p.antidotes})", "V", (not in_gear_menu) and p.antidotes > 0 and p.poisoned, POISON_GREEN, 98),
-                ("use_c", f"Elix ({p.elixirs})", "C", (not in_gear_menu) and p.elixirs > 0 and p.necrotic, NECRO_PURPLE, 96),
-                ("use_p", f"Portal ({p.town_portals})", "P", (not in_gear_menu) and p.town_portals > 0, (118, 206, 238), 116),
+                ("open_grimoire", "Quantum", "Q", (not in_gear_menu) and p.quantum_units > 0, QUANTUM_BRIGHT, 112),
+                ("open_equip", "Gear", "I", True, BORDER_GOLD, 88),
+                ("wait_turn", "Wait", "Spc", not in_gear_menu, BORDER_IRON, 92),
+                ("use_h", _belt_lbl("Heal", "potions_of_healing"), "H", (not in_gear_menu) and total_consumable_count(p, "potions_of_healing") > 0, EMERALD_OK, 112),
+                ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", (not in_gear_menu) and total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 96),
+                ("use_v", _belt_lbl("Anti", "antidotes"), "V", (not in_gear_menu) and total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 96),
+                ("use_c", _belt_lbl("Elix", "elixirs"), "C", (not in_gear_menu) and total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 94),
+                ("use_p", _belt_lbl("Portal", "town_portals"), "P", (not in_gear_menu) and total_consumable_count(p, "town_portals") > 0, (118, 206, 238), 114),
             ]
         elif engine.mode == GameMode.TOWN or (in_gear_menu and p.in_town):
             specs = [

@@ -907,9 +907,11 @@ def test_playtest_sandbox_mode_warping_invulnerability_and_ui(
         assert p.is_playtest is True
         assert p.invulnerable is True
         assert p.quantum_level == 6
-        assert len(p.pack["Weapons"]) >= 11
-        assert len(p.pack["Armor"]) == 6
-        assert len(p.pack["Shields"]) == 3
+        all_arsenal = [it for cat in p.pack.values() for it in cat] + list(p.town_stash)
+        assert sum(1 for it in all_arsenal if it.item_type == "Weapons") >= 11
+        assert sum(1 for it in all_arsenal if it.item_type == "Armor") == 6
+        assert sum(1 for it in all_arsenal if it.item_type == "Shields") == 3
+        assert len(p.pack_grid.entries) >= 9 and len(p.stash_grid.entries) >= 16
 
         # Invulnerability clamps fatal HP drops at 1 instead of triggering Death Saves
         p.hit_points = -50

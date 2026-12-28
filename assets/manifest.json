@@ -35,7 +35,8 @@
     "scrying_obelisk": "assets/props/scrying_obelisk.png",
     "wishing_well": "assets/props/wishing_well.png",
     "black_mirror": "assets/props/black_mirror.png",
-    "runic_forge": "assets/props/runic_forge.png"
+    "runic_forge": "assets/props/runic_forge.png",
+    "abandoned_satchel": "assets/props/abandoned_satchel.png"
   },
   "entities": {
     "player": "assets/sprites/hero/male/cloth_shirt.png",

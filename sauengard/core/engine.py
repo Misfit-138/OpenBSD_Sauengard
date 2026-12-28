@@ -55,6 +55,29 @@ from sauengard.core.events import (
     PromptOption,
     StepResult,
 )
+from sauengard.core.inventory import (
+    BELT_ATTR_BY_ITEM_ID,
+    BELT_ATTR_BY_ITEM_TYPE,
+    BELT_ITEM_ID_BY_ATTR,
+    BELT_SLOTS,
+    BELT_SLOT_CAP,
+    GridEntry,
+    _stash_add_lossless,
+    add_consumable_to_player,
+    add_item_to_player_pack_or_overflow,
+    backfill_belt_from_pack,
+    consume_belt_slot,
+    equip_item_into_slot,
+    is_consumable_item,
+    item_grid_size,
+    migrate_legacy_consumables_to_pack,
+    quick_equip_pack_entry,
+    reconcile_grids_from_legacy,
+    remove_consumable_from_player,
+    sync_legacy_views,
+    total_consumable_count,
+    unequip_slot_to_pack,
+)
 from sauengard.core.models import Item, MonsterInstance, PACK_CATEGORIES, PlayerState
 from sauengard.core.save_load import load_game, save_game
 from sauengard.core.spells import cast_player_spell
@@ -132,6 +155,10 @@ class GameEngine:
         self.last_combat_tile: tuple[int, int] | None = None
         # Floor-persisted hoarded/spoils chests dropped by slain foes (click or step onto to loot!)
         self._floor_dropped_chests: dict[str, dict[tuple[int, int], dict[str, Any]]] = {}
+        # Option 2-Lite floor-session Abandoned Satchels (unclaimed overflow / dropped items; RAM-only per run)
+        self._floor_satchels: dict[str, dict[tuple[int, int], list[Item]]] = {}
+        # Signal for graphical UI to open the side-by-side Spoils / Satchel tray for a dungeon tile
+        self.pending_spoils_tray: dict[str, Any] | None = None
         self._combat_start_hp: int = 0
 
         # Non-blocking prompt & cutscene queues
@@ -425,6 +452,285 @@ class GameEngine:
             )
         )
         return evs
+
+    # -----------------------------------------------------------------------
+    # Option 2-Lite Abandoned Satchels & Spatial Inventory API
+    # -----------------------------------------------------------------------
+
+    def floor_satchels_on_floor(self) -> dict[tuple[int, int], list[Item]]:
+        """Return non-empty Abandoned Satchels sitting on the active dungeon floor."""
+        if self.floor is None:
+            return {}
+        self.prune_empty_satchels()
+        return self._floor_satchels.get(self.floor.floor_key, {})
+
+    def prune_empty_satchels(self) -> None:
+        """Delete any Abandoned Satchels whose item list is empty (and clear stale tray signals)."""
+        empty_floors: list[str] = []
+        for fkey, bucket in self._floor_satchels.items():
+            dead_tiles = [pos for pos, items in bucket.items() if not items]
+            for pos in dead_tiles:
+                bucket.pop(pos, None)
+            if not bucket:
+                empty_floors.append(fkey)
+        for fkey in empty_floors:
+            self._floor_satchels.pop(fkey, None)
+        if self.pending_spoils_tray is not None:
+            tfkey = self.pending_spoils_tray.get("floor_key")
+            ttile = self.pending_spoils_tray.get("tile")
+            if not self._floor_satchels.get(tfkey, {}).get(ttile):
+                self.pending_spoils_tray = None
+
+    def pick_satchel_tile(self, preferred_xy: tuple[int, int] | None = None) -> tuple[int, int] | None:
+        """Pick an unobstructed walkable dungeon tile for an Abandoned Satchel (never colliding with landmarks).
+
+        Reuses an existing satchel on `preferred_xy` (or adjacent within 2 steps) so multiple drops
+        consolidate neatly into one satchel rather than littering tiles.
+        """
+        if self.floor is None or self.player is None or self.player.in_town:
+            return None
+        fl = self.floor
+        origin = preferred_xy if preferred_xy is not None else (self.player.x, self.player.y)
+        bucket = self._floor_satchels.get(fl.floor_key, {})
+
+        # Reuse an already-placed satchel on the hero's tile immediately
+        if origin in bucket and bucket[origin]:
+            return origin
+
+        # Build set of tiles occupied by interactive landmarks, guardians, or dropped hoard chests
+        blocked: set[tuple[int, int]] = set(fl.landmarks.values())
+        blocked.update(fl.guardians.keys())
+        blocked.update(self.dropped_chests_on_floor().keys())
+
+        def _is_clear(tx: int, ty: int) -> bool:
+            if not (0 <= tx < fl.width and 0 <= ty < fl.height):
+                return False
+            if not fl.is_walkable(tx, ty):
+                return False
+            return (tx, ty) not in blocked
+
+        if _is_clear(origin[0], origin[1]):
+            return origin
+
+        # Compact BFS up to radius 2 so satchels sit beside stairs/chests/altars without blocking them
+        visited: set[tuple[int, int]] = {origin}
+        queue: deque[tuple[int, int, int]] = deque([(origin[0], origin[1], 0)])
+        while queue:
+            cx, cy, dist = queue.popleft()
+            if dist >= 2:
+                continue
+            for dx, dy in ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)):
+                nx, ny = cx + dx, cy + dy
+                if (nx, ny) in visited:
+                    continue
+                visited.add((nx, ny))
+                if not (0 <= nx < fl.width and 0 <= ny < fl.height) or not fl.is_walkable(nx, ny):
+                    continue
+                if (nx, ny) in bucket and bucket[(nx, ny)]:
+                    return (nx, ny)
+                if _is_clear(nx, ny):
+                    return (nx, ny)
+                queue.append((nx, ny, dist + 1))
+
+        # Absolute last resort if hero stands in a 1-tile pocket surrounded by landmarks
+        return origin
+
+    def drop_items_to_floor_satchel(
+        self,
+        items: list[Item],
+        *,
+        preferred_xy: tuple[int, int] | None = None,
+        open_tray: bool = True,
+        reason: str = "",
+    ) -> list[LogEvent]:
+        """Place unclaimed overflow or dropped items into a single Abandoned Satchel on the dungeon floor.
+
+        In Fieldenberg (Town), overflow is routed safely to the Iron Stash Chest so nothing is ever lost.
+        In the dungeon, items stay in a floor-session Abandoned Satchel (RAM-only — lost if you quit).
+        """
+        if not items or self.player is None:
+            return []
+        p = self.player
+        if p.in_town or self.floor is None:
+            for it in items:
+                _stash_add_lossless(p.stash_grid, it)
+            sync_legacy_views(p)
+            names = ", ".join(it.name for it in items[:3])
+            more = f" (+{len(items) - 3} more)" if len(items) > 3 else ""
+            return [
+                LogEvent(
+                    f"Pack full — {names}{more} stored safely in Fieldenberg's Iron Stash Chest.",
+                    "loot",
+                )
+            ]
+
+        tile = self.pick_satchel_tile(preferred_xy)
+        if tile is None:
+            return []
+        fkey = self.floor.floor_key
+        bucket = self._floor_satchels.setdefault(fkey, {})
+        satchel = bucket.setdefault(tile, [])
+        satchel.extend(items)
+        if open_tray:
+            self.pending_spoils_tray = {
+                "floor_key": fkey,
+                "tile": tile,
+                "reason": reason or "Your pack is full — drag spoils into your 10×4 pack or leave them behind.",
+            }
+        names = ", ".join(it.name for it in items[:3])
+        more = f" (+{len(items) - 3} more)" if len(items) > 3 else ""
+        return [
+            LogEvent(
+                f"Pack full — left {names}{more} in an Abandoned Satchel on the stone floor. "
+                "(Step onto or click it to reopen; satchels left in the dark vanish if you leave the game.)",
+                "warning",
+            )
+        ]
+
+    def open_floor_satchel(self, tile: tuple[int, int]) -> list[LogEvent]:
+        """Signal the UI to open the side-by-side Spoils / Satchel tray for an Abandoned Satchel."""
+        if self.floor is None:
+            return []
+        fkey = self.floor.floor_key
+        satchel = self._floor_satchels.get(fkey, {}).get(tile)
+        if not satchel:
+            return []
+        self.pending_spoils_tray = {
+            "floor_key": fkey,
+            "tile": tile,
+            "reason": "Abandoned Satchel — drag or right-click spoils into your 10×4 pack.",
+        }
+        return [LogEvent(f"You unbuckle the Abandoned Satchel ({len(satchel)} item{'s' if len(satchel) != 1 else ''}).", "loot")]
+
+    def inventory_grid_place_or_swap(
+        self,
+        target: str,
+        item: Item,
+        gx: int,
+        gy: int,
+    ) -> tuple[bool, GridEntry | None, Item | None]:
+        """Place `item` into `'pack'` or `'stash'` at `(gx, gy)` using Diablo 1 single-item swap semantics."""
+        if self.player is None:
+            return (False, None, None)
+        p = self.player
+        grid = p.pack_grid if target == "pack" else p.stash_grid
+        ok, entry, displaced = grid.place_or_swap(item, gx, gy)
+        if ok:
+            if target == "pack" and is_consumable_item(item):
+                # Automatically slide newly packed consumables onto the belt if a Quick Belt slot has room
+                backfill_belt_from_pack(p)
+            sync_legacy_views(p)
+        return (ok, entry, displaced)
+
+    def inventory_equip_from_item(self, item: Item) -> tuple[bool, Item | None, str]:
+        """Equip `item` (already lifted onto the UI cursor) into its matching paper-doll slot."""
+        if self.player is None:
+            return (False, None, "No active hero.")
+        ok, displaced, msg = equip_item_into_slot(self.data, self.player, item)
+        return (ok, displaced, msg)
+
+    def inventory_quick_equip_entry(self, entry: GridEntry) -> tuple[bool, str]:
+        """Right-click quick-equip an equipment entry from `pack_grid` (atomic rollback if pack is too full)."""
+        if self.player is None:
+            return (False, "No active hero.")
+        return quick_equip_pack_entry(self.data, self.player, entry)
+
+    def inventory_unequip_slot(
+        self,
+        slot_key: str,
+        *,
+        target_xy: tuple[int, int] | None = None,
+    ) -> tuple[bool, str]:
+        """Unequip a removable gear slot (`weapon`, `shield`, `cloak`, `ring_*`) into `pack_grid`."""
+        if self.player is None:
+            return (False, "No active hero.")
+        return unequip_slot_to_pack(self.data, self.player, slot_key, target_xy=target_xy)
+
+    def inventory_transfer_entry(self, source: str, entry: GridEntry) -> tuple[bool, str]:
+        """Right-click transfer a placed entry between `pack_grid` and Fieldenberg's `10x8` `stash_grid`."""
+        if self.player is None:
+            return (False, "No active hero.")
+        p = self.player
+        if source == "pack":
+            if not p.pack_grid.remove_entry(entry):
+                return (False, "Item no longer in pack.")
+            _stash_add_lossless(p.stash_grid, entry.item)
+            sync_legacy_views(p)
+            return (True, f"Stored {entry.item.name} in your Iron Stash.")
+        if source == "stash":
+            if entry not in p.stash_grid.entries:
+                return (False, "Item no longer in Iron Stash.")
+            placed, _ov = add_item_to_player_pack_or_overflow(self.data, p, entry.item)
+            if not placed:
+                gw, gh = item_grid_size(entry.item)
+                return (False, f"No {gw}×{gh} space in your pack for {entry.item.name}.")
+            p.stash_grid.remove_entry(entry)
+            sync_legacy_views(p)
+            return (True, f"Withdrew {entry.item.name} into your pack.")
+        return (False, "Unknown container.")
+
+    def inventory_drop_item_to_floor(self, item: Item, *, open_tray: bool = False) -> tuple[bool, str, list[LogEvent]]:
+        """Drop an item (already removed from pack/cursor) onto the dungeon floor's Abandoned Satchel."""
+        if self.player is None:
+            return (False, "No active hero.", [])
+        if self.player.in_town or self.floor is None:
+            return (False, "Store unwanted gear in Fieldenberg's Iron Stash or sell it to Lucino.", [])
+        logs = self.drop_items_to_floor_satchel([item], open_tray=open_tray)
+        return (True, f"Dropped {item.name} into the Abandoned Satchel.", logs)
+
+    def inventory_take_from_satchel(
+        self,
+        tile: tuple[int, int],
+        index: int,
+        *,
+        target_xy: tuple[int, int] | None = None,
+    ) -> tuple[bool, str]:
+        """Move item `index` out of a floor Abandoned Satchel into the player's belt/pack."""
+        if self.player is None or self.floor is None:
+            return (False, "No active floor.")
+        p = self.player
+        fkey = self.floor.floor_key
+        satchel = self._floor_satchels.get(fkey, {}).get(tile)
+        if not satchel or not (0 <= index < len(satchel)):
+            return (False, "That item is no longer in the satchel.")
+        it = satchel[index]
+        if target_xy is not None:
+            if not p.pack_grid.can_place(it, target_xy[0], target_xy[1]):
+                return (False, "That pack space is blocked.")
+            p.pack_grid.place_at(it, target_xy[0], target_xy[1])
+            if is_consumable_item(it):
+                backfill_belt_from_pack(p)
+            sync_legacy_views(p)
+        else:
+            placed, _ov = add_item_to_player_pack_or_overflow(self.data, p, it)
+            if not placed:
+                gw, gh = item_grid_size(it)
+                return (False, f"No {gw}×{gh} space in your pack for {it.name}.")
+        satchel.pop(index)
+        self.prune_empty_satchels()
+        return (True, f"Collected {it.name}.")
+
+    def inventory_auto_sort(self, target: str = "pack") -> tuple[bool, str]:
+        """Repack `'pack'` or `'stash'` largest-footprint-first to remove fragmentation."""
+        if self.player is None:
+            return (False, "No active hero.")
+        p = self.player
+        grid = p.pack_grid if target == "pack" else p.stash_grid
+        grid.auto_sort()
+        sync_legacy_views(p)
+        label = "Pack" if target == "pack" else "Iron Stash"
+        return (True, f"{label} tidied cleanly.")
+
+    def inventory_remove_entry(self, source: str, entry: GridEntry) -> bool:
+        """Remove a specific `GridEntry` from `'pack'` or `'stash'` (e.g., when lifting onto UI cursor)."""
+        if self.player is None:
+            return False
+        p = self.player
+        grid = p.pack_grid if source == "pack" else p.stash_grid
+        removed = grid.remove_entry(entry)
+        if removed:
+            sync_legacy_views(p)
+        return removed
 
     def effective_wyrd_sight(self, floor: DungeonFloor | None = None) -> float:
         """Compute active Wyrd-Sight torchlight radius (tiles) after biome gloom modifiers."""
@@ -790,6 +1096,8 @@ class GameEngine:
         self.active_monster = None
         self.last_combat_tile = None
         self._floor_dropped_chests.clear()
+        self._floor_satchels.clear()
+        self.pending_spoils_tray = None
         self.current_prompt = None
         self.current_cutscene = None
         self._cutscene_queue.clear()
@@ -874,6 +1182,8 @@ class GameEngine:
         """Load a JSON save file and resume in Town or Dungeon."""
         self.player = load_game(path)
         self._reset_session_state()
+        overflowed_gear = reconcile_grids_from_legacy(self.player)
+        migrated_cons = migrate_legacy_consumables_to_pack(self.data, self.player)
         self._load_current_floor()
         self.town = self.data.town(self.player.town_id)
 
@@ -886,7 +1196,18 @@ class GameEngine:
             self.mode = GameMode.EXPLORING
             music = "pit" if self.player.in_a_pit else "dungeon"
             msg = f"Loaded {self.player.name} (Lv {self.player.level}) on Depth {self.player.dungeon_level}."
-        return self._finish([LogEvent(msg, "system"), AudioEvent("music", music, loop=True)])
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            LogEvent(msg, "system"),
+            AudioEvent("music", music, loop=True),
+        ]
+        if overflowed_gear or migrated_cons:
+            events.append(
+                LogEvent(
+                    "Your gear and belt reserves were neatly packed into your 10×4 pack and Fieldenberg's Iron Stash (nothing lost).",
+                    "info",
+                )
+            )
+        return self._finish(events)
 
     def save_current_game(self) -> StepResult:
         """Persist current player + world state cleanly to JSON."""
@@ -2588,7 +2909,9 @@ class GameEngine:
                     cat, idx, _it = entries[pos]
                     if 0 <= idx < len(p.pack.get(cat, [])):
                         moved = p.pack[cat].pop(idx)
-                        p.town_stash.append(moved)
+                        p.pack_grid.remove_item_ref(moved)
+                        _stash_add_lossless(p.stash_grid, moved)
+                        sync_legacy_views(p)
                         self._prompt_stash_deposit(status_note=f"Stored {moved.name} safely in your Iron Stash.")
                         return [
                             AudioEvent("sfx", "equip_gear", loop=False),
@@ -2640,9 +2963,16 @@ class GameEngine:
                 except ValueError:
                     pos = -1
                 if 0 <= pos < len(p.town_stash):
-                    moved = p.town_stash.pop(pos)
-                    cat = moved.item_type if moved.item_type in PACK_CATEGORIES else "Weapons"
-                    p.pack.setdefault(cat, []).append(moved)
+                    moved = p.town_stash[pos]
+                    placed, _ov = add_item_to_player_pack_or_overflow(self.data, p, moved)
+                    if not placed:
+                        gw, gh = item_grid_size(moved)
+                        self._prompt_stash_withdraw(
+                            status_note=f"Not enough {gw}×{gh} room in your 10×4 pack for {moved.name}!"
+                        )
+                        return [LogEvent(f"Your pack has no room for {moved.name} ({gw}×{gh}).", "warning")]
+                    p.stash_grid.remove_item_ref(moved)
+                    sync_legacy_views(p)
                     self._prompt_stash_withdraw(status_note=f"Withdrew {moved.name} into your pack.")
                     return [
                         AudioEvent("sfx", "equip_gear", loop=False),
@@ -3327,11 +3657,16 @@ class GameEngine:
             if choice == "liquidate":
                 earned = 0
                 count = 0
-                for cat in PACK_CATEGORIES:
-                    for it in p.pack[cat]:
-                        earned += it.sell_price
+                # Sell only equipment entries — spare 1x1 potions & portal scrolls in pack_grid are preserved!
+                kept_entries = []
+                for entry in p.pack_grid.entries:
+                    if is_consumable_item(entry.item):
+                        kept_entries.append(entry)
+                    else:
+                        earned += entry.item.sell_price
                         count += 1
-                    p.pack[cat].clear()
+                p.pack_grid.entries = kept_entries
+                sync_legacy_views(p)
                 p.gold += earned
                 say = self._merchant_quip("lucino", "liquidate", "Pleasure doing business with ya'.")
                 self._show_blacksmith_root(quip=say)
@@ -3741,12 +4076,12 @@ class GameEngine:
             ),
             PromptOption(
                 "buy:portal",
-                f"Buy Trader's Scroll of Town Portal ({portal_price} GP) [Have: {p.town_portals}]",
+                f"Buy Trader's Scroll of Town Portal ({portal_price} GP) [Have: {total_consumable_count(p, 'town_portals')}]",
                 enabled=(p.gold >= portal_price),
             ),
             PromptOption(
                 "buy:potion",
-                f"Buy Road-Brewed Healing Draught ({potion_price} GP) [Have: {p.potions_of_healing}]",
+                f"Buy Road-Brewed Healing Draught ({potion_price} GP) [Have: {total_consumable_count(p, 'potions_of_healing')}]",
                 enabled=(p.gold >= potion_price),
             ),
             PromptOption("gossip", "Ask Oswin about trade & the mountain road"),
@@ -3759,7 +4094,7 @@ class GameEngine:
             body=(
                 f"Oswin: \"{line}\"\n\n"
                 f"Gold: {p.gold} GP  |  Lockpicks: {p.lockpicks}/{max_lockpicks}  |  "
-                f"Portals: {p.town_portals}  |  Healing: {p.potions_of_healing}"
+                f"Portals: {total_consumable_count(p, 'town_portals')}  |  Healing: {total_consumable_count(p, 'potions_of_healing')}"
             ),
             portrait="portrait.oswin",
             context={"pointer_menu": True, "accent": [224, 178, 96]},
@@ -3807,23 +4142,31 @@ class GameEngine:
                 if p.gold < portal_price:
                     self._show_curio_cart_menu(quip="Short a few coins for that scroll.")
                     return [LogEvent("Not enough gold.", "warning")]
+                to_belt, to_pack, overflow = add_consumable_to_player(self.data, p, "town_portals", 1)
+                if overflow:
+                    self._show_curio_cart_menu(quip="Your belt and pack are full to the brim! Free a 1×1 slot first.")
+                    return [LogEvent("No space left on belt or in pack for a Scroll of Town Portal.", "warning")]
                 p.gold -= portal_price
-                p.town_portals += 1
+                where = "belt" if to_belt else "pack"
                 self._show_curio_cart_menu(quip="Cheaper than Jahns's shop—just don't tell him I undercut his ink!")
                 return [
                     AudioEvent("sfx", "gold_coins", loop=False),
-                    LogEvent(f"Bought a Scroll of Town Portal from Oswin for {portal_price} GP.", "loot"),
+                    LogEvent(f"Bought a Scroll of Town Portal from Oswin for {portal_price} GP (placed in {where}).", "loot"),
                 ]
             if choice == "buy:potion":
                 if p.gold < potion_price:
                     self._show_curio_cart_menu(quip="Not quite enough coin for that draught.")
                     return [LogEvent("Not enough gold.", "warning")]
+                to_belt, to_pack, overflow = add_consumable_to_player(self.data, p, "potions_of_healing", 1)
+                if overflow:
+                    self._show_curio_cart_menu(quip="Nowhere to tuck that phial—your belt and pack are packed solid!")
+                    return [LogEvent("No space left on belt or in pack for a Potion of Healing.", "warning")]
                 p.gold -= potion_price
-                p.potions_of_healing += 1
+                where = "belt" if to_belt else "pack"
                 self._show_curio_cart_menu(quip="Tastes like crushed juniper and iron, works like a charm.")
                 return [
                     AudioEvent("sfx", "gold_coins", loop=False),
-                    LogEvent(f"Bought a Potion of Healing from Oswin for {potion_price} GP.", "loot"),
+                    LogEvent(f"Bought a Potion of Healing from Oswin for {potion_price} GP (placed in {where}).", "loot"),
                 ]
             if choice == "gossip":
                 if p.town_expansion_stage >= 4:
@@ -3903,6 +4246,8 @@ class GameEngine:
                     if 0 <= pick < len(grouped):
                         cat, idx, _it, _cnt = grouped[pick]
                         sold = p.pack[cat].pop(idx)
+                        p.pack_grid.remove_item_ref(sold)
+                        sync_legacy_views(p)
                         p.gold += sold.sell_price
                         say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
                         self._show_blacksmith_sell(quip=say)
@@ -3973,8 +4318,15 @@ class GameEngine:
                     if p.gold < it.buy_price:
                         self._show_blacksmith_buy(category, quip="Short on coin. Bring back more loot from the crypts.")
                         return [LogEvent(f"Not enough gold for {it.name} ({it.buy_price} GP).", "warning")]
+                    if p.pack_grid.add_auto(it) is None:
+                        gw, gh = item_grid_size(it)
+                        self._show_blacksmith_buy(
+                            category,
+                            quip=f"No {gw}×{gh} room left in that pack! Store spare steel in your Iron Stash first.",
+                        )
+                        return [LogEvent(f"Not enough space ({gw}×{gh}) in your 10×4 pack for {it.name}.", "warning")]
+                    sync_legacy_views(p)
                     p.gold -= it.buy_price
-                    p.pack[it.item_type].append(it)
                     say = self._merchant_quip("lucino", "buy", "Pleasure doing business with ya'.")
                     self._show_blacksmith_buy(category, quip=say)
                     return [
@@ -4009,7 +4361,7 @@ class GameEngine:
         options: list[PromptOption] = []
         for key, iid, attr, label in stock_map:
             it = Item.from_catalog(self.data, iid)
-            owned = getattr(p, attr)
+            owned = total_consumable_count(p, attr)
             options.append(
                 PromptOption(
                     key,
@@ -4049,13 +4401,19 @@ class GameEngine:
                     if p.gold < it.buy_price:
                         self._show_chemist_menu(quip="Ooh, bit light in the purse there, friend!")
                         return [LogEvent("Not enough gold.", "warning")]
+                    to_belt, to_pack, overflow = add_consumable_to_player(self.data, p, attr, 1)
+                    if overflow:
+                        self._show_chemist_menu(
+                            quip="Belt and pack are both stuffed to the seams! Clear a 1×1 cell first!"
+                        )
+                        return [LogEvent(f"No room left on belt or in pack for {it.name}.", "warning")]
                     p.gold -= it.buy_price
-                    setattr(p, attr, getattr(p, attr) + 1)
+                    where = "belt" if to_belt else "pack reserve"
                     say = self._merchant_quip("jahns", "buy", "Pleasure doing business with ya'!")
                     self._show_chemist_menu(quip=say)
                     return [
                         AudioEvent("sfx", "gold_coins", loop=False),
-                        LogEvent(f"Bought {it.name} for {it.buy_price} GP.", "loot"),
+                        LogEvent(f"Bought {it.name} for {it.buy_price} GP (placed in {where}).", "loot"),
                         LogEvent(f"Jahns: \"{say}\"", "info"),
                     ]
             if choice == "sell":
@@ -4066,7 +4424,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
 
     def _show_chemist_sell(self, *, quip: str | None = None) -> None:
-        """Open Jahns's buyback menu for selling spare belt potions, antidotes, elixirs, and portal scrolls."""
+        """Open Jahns's buyback menu for selling spare belt/pack potions, antidotes, elixirs, and portal scrolls."""
         assert self.player is not None
         p = self.player
         sell_map = [
@@ -4079,7 +4437,7 @@ class GameEngine:
         options = []
         for key, iid, attr in sell_map:
             it = Item.from_catalog(self.data, iid)
-            cnt = getattr(p, attr)
+            cnt = total_consumable_count(p, attr)
             options.append(PromptOption(key, f"Sell 1 {it.name} (+{it.sell_price} GP) [Have: {cnt}]", enabled=(cnt > 0)))
         options.append(PromptOption("back", "Back to Chemist"))
 
@@ -4096,9 +4454,11 @@ class GameEngine:
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             for key, iid, attr in sell_map:
-                if choice == key.lower() and getattr(p, attr) > 0:
+                if choice == key.lower() and total_consumable_count(p, attr) > 0:
                     it = Item.from_catalog(self.data, iid)
-                    setattr(p, attr, getattr(p, attr) - 1)
+                    removed = remove_consumable_from_player(p, attr, 1)
+                    if removed <= 0:
+                        continue
                     p.gold += it.sell_price
                     say = self._merchant_quip("jahns", "sell", "Pleasure doing business with ya'!")
                     self._show_chemist_sell(quip=say)
@@ -4177,26 +4537,29 @@ class GameEngine:
                 if raw_i.isdigit():
                     pick = int(raw_i)
                     if 0 <= pick < len(grouped):
-                        cat, idx, new_item, _cnt = grouped[pick]
-                        slot_attr = {
-                            "Weapons": "wielded_weapon",
-                            "Armor": "armor",
-                            "Shields": "shield",
-                            "Boots": "boots",
-                            "Cloaks": "cloak",
-                        }[cat]
-                        old_item: Item = getattr(p, slot_attr)
-                        setattr(p, slot_attr, new_item)
-                        if old_item.name not in ("No Shield", "Bare Fists", "No Cloak"):
-                            # Replace in-place so remaining items never jump or cycle unpredictably
-                            p.pack[cat][idx] = old_item
-                        else:
-                            p.pack[cat].pop(idx)
-                        self._show_equipment_manager(on_close=on_close)
-                        return [
-                            AudioEvent("sfx", "equip_gear", loop=False),
-                            LogEvent(f"Equipped {new_item.summary()}. AC is now {p.armor_class}.", "info"),
-                        ]
+                        _cat, _idx, new_item, _cnt = grouped[pick]
+                        entry = next((e for e in p.pack_grid.entries if e.item is new_item), None)
+                        if entry is not None:
+                            ok, msg = quick_equip_pack_entry(self.data, p, entry)
+                            self._show_equipment_manager(on_close=on_close)
+                            if not ok:
+                                return [LogEvent(msg, "warning")]
+                            return [
+                                AudioEvent("sfx", "equip_gear", loop=False),
+                                LogEvent(f"Equipped {new_item.summary()}. AC is now {p.armor_class}.", "info"),
+                            ]
+                        # Fallback if legacy pack was mutated directly by a test
+                        reconcile_grids_from_legacy(p)
+                        entry = next((e for e in p.pack_grid.entries if e.item is new_item), None)
+                        if entry is not None:
+                            ok, msg = quick_equip_pack_entry(self.data, p, entry)
+                            self._show_equipment_manager(on_close=on_close)
+                            if not ok:
+                                return [LogEvent(msg, "warning")]
+                            return [
+                                AudioEvent("sfx", "equip_gear", loop=False),
+                                LogEvent(f"Equipped {new_item.summary()}. AC is now {p.armor_class}.", "info"),
+                            ]
             if on_close is not None:
                 on_close()
             else:
@@ -4669,6 +5032,9 @@ class GameEngine:
 
         hit = floor.landmark_at(x, y)
         if not hit:
+            satchel_map = self._floor_satchels.get(floor.floor_key)
+            if satchel_map and satchel_map.get((x, y)):
+                return self.open_floor_satchel((x, y)), True
             return events, False
 
         triggered = False
@@ -5336,6 +5702,7 @@ class GameEngine:
             "Town Portal Implements": "Scroll of Town Portal",
         }
 
+        overflow_items: list[Item] = []
         for it in items:
             # Capture pre-apply state so ring fusion / merge bullets read naturally
             had_reg = p.ring_of_reg.name != "No Ring of Regeneration"
@@ -5343,12 +5710,16 @@ class GameEngine:
             had_prot = p.ring_of_prot.name != "No Ring of Protection"
             prev_prot = p.ring_of_prot.protect
 
-            needs_prompt, auto_logs = apply_found_item_auto(p, it)
+            ov_before = len(overflow_items)
+            needs_prompt, auto_logs = apply_found_item_auto(p, it, overflow=overflow_items)
             logs.extend(auto_logs)
+            overflowed_this = len(overflow_items) > ov_before
 
             if needs_prompt:
                 equip_items.append(it)
                 summaries.append(it.summary())
+            elif overflowed_this:
+                summaries.append(f"{it.summary()} — pack full (left in Abandoned Satchel)")
             elif it.item_type in belt_labels:
                 summaries.append(belt_labels[it.item_type])
             elif it.item_type == "Rings of Regeneration":
@@ -5376,6 +5747,8 @@ class GameEngine:
                     summaries.append(f"{it.name} — woven into your cloak (+1 Stealth)")
                 else:
                     summaries.append(f"{it.summary()} — stowed in pack")
+        if overflow_items:
+            logs.extend(self.drop_items_to_floor_satchel(overflow_items, open_tray=True))
         return self._coalesce_loot_logs(logs), summaries, equip_items
 
     @staticmethod
@@ -6393,16 +6766,21 @@ class GameEngine:
                 return events
 
             # 7. Prismatic Whisper: Rare consumables + cryptic lore
-            p.town_portals += 1
+            ov_cube: list[Item] = []
+            _, _, ov1 = add_consumable_to_player(self.data, p, "town_portals", 1)
+            ov_cube.extend(ov1)
             extra_pick = self.rng.choice(("strength", "elixir", "heal"))
             if extra_pick == "strength":
-                p.potions_of_strength += 1
+                _, _, ov2 = add_consumable_to_player(self.data, p, "potions_of_strength", 1)
+                ov_cube.extend(ov2)
                 extra_name = "a Potion of Strength"
             elif extra_pick == "elixir":
-                p.elixirs += 1
+                _, _, ov2 = add_consumable_to_player(self.data, p, "elixirs", 1)
+                ov_cube.extend(ov2)
                 extra_name = "a Clarifying Elixir"
             else:
-                p.potions_of_healing += 1
+                _, _, ov2 = add_consumable_to_player(self.data, p, "potions_of_healing", 1)
+                ov_cube.extend(ov2)
                 extra_name = "a Potion of Healing"
             events.append(AudioEvent("sfx", "cube_chime", loop=False))
             events.append(
@@ -6411,6 +6789,8 @@ class GameEngine:
                     "loot",
                 )
             )
+            if ov_cube:
+                events.extend(self.drop_items_to_floor_satchel(ov_cube, open_tray=True))
             self._queue_outcome_prompt(
                 "Multicolored Cube — Prismatic Whisper",
                 [
@@ -6750,8 +7130,12 @@ class GameEngine:
 
             if forced and self.rng.chance(0.50):
                 evs.append(LogEvent("The thunderous clang echoes down the halls — a monster charges toward the noise!", "warning"))
+                ambush_overflow: list[Item] = []
                 for eq_it in equip_items:
-                    p_now.pack[eq_it.item_type].append(eq_it)
+                    _ok, ov = add_item_to_player_pack_or_overflow(self.data, p_now, eq_it)
+                    ambush_overflow.extend(ov)
+                if ambush_overflow:
+                    evs.extend(self.drop_items_to_floor_satchel(ambush_overflow, open_tray=False))
                 evs.extend(self._start_encounter("regular"))
                 return evs
 
@@ -6905,20 +7289,26 @@ class GameEngine:
                     found_items: list[str] = []
                     pick_c = self.rng.choice(("heal", "antidote", "elixir", "portal"))
                     if pick_c == "heal":
-                        p.potions_of_healing += 1
+                        _, _, ov_fa = add_consumable_to_player(self.data, p, "potions_of_healing", 1)
                         found_items.append("a Potion of Healing")
                     elif pick_c == "antidote":
-                        p.antidotes += 1
+                        _, _, ov_fa = add_consumable_to_player(self.data, p, "antidotes", 1)
                         found_items.append("a Vial of Antidote")
                     elif pick_c == "elixir":
-                        p.elixirs += 1
+                        _, _, ov_fa = add_consumable_to_player(self.data, p, "elixirs", 1)
                         found_items.append("a Clarifying Elixir")
                     else:
-                        p.town_portals += 1
+                        _, _, ov_fa = add_consumable_to_player(self.data, p, "town_portals", 1)
                         found_items.append("a Scroll of Town Portal")
                     msg = f"Rummaging through the weathered pack, you salvage {gold} Gold Pieces and {found_items[0]}."
                     self._queue_outcome_prompt("Salvaged Supplies", [msg], kind="outcome")
-                    return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
+                    evs_fa: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                        AudioEvent("sfx", "gold_coins", loop=False),
+                        LogEvent(msg, "loot"),
+                    ]
+                    if ov_fa:
+                        evs_fa.extend(self.drop_items_to_floor_satchel(ov_fa, open_tray=True))
+                    return evs_fa
                 if roll <= 80:
                     foe_id = "Wraith" if lvl >= 8 else ("Ghoul" if lvl >= 2 else "Skeleton")
                     lead = LogEvent("Bony fingers snap shut around your wrist — the restless dead rises to guard its gear!", "warning")
@@ -7136,10 +7526,16 @@ class GameEngine:
                 if r <= 50:
                     heal = max(4, round(p.maximum_hit_points * 0.40))
                     p.hit_points = min(p.maximum_hit_points, p.hit_points + heal)
-                    p.potions_of_healing += 1
+                    _, _, ov_ww = add_consumable_to_player(self.data, p, "potions_of_healing", 1)
                     msg = f"A pale ripple rewards your modest tithe: +{heal} HP restored, and a corked Potion of Healing surfaces at the rim!"
                     self._queue_outcome_prompt("Modest Boon", [msg], kind="outcome")
-                    return [AudioEvent("sfx", "spell_heal", loop=False), LogEvent(msg, "heal")]
+                    evs_ww: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                        AudioEvent("sfx", "spell_heal", loop=False),
+                        LogEvent(msg, "heal"),
+                    ]
+                    if ov_ww:
+                        evs_ww.extend(self.drop_items_to_floor_satchel(ov_ww, open_tray=True))
+                    return evs_ww
                 if r <= 80:
                     msg = "The coins plink softly and sink out of sight. Nothing answers."
                     self._queue_outcome_prompt("Quiet Water", [msg], kind="outcome")
@@ -7158,6 +7554,8 @@ class GameEngine:
             if choice == "item" and pack_items:
                 cat, idx, sac = pack_items[0]
                 p.pack[cat].pop(idx)
+                p.pack_grid.remove_item_ref(sac)
+                sync_legacy_views(p)
                 r = self.rng.randint(1, 100)
                 if r <= 60:
                     payout = max(25 * lvl, round(sac.sell_price * 1.8))
@@ -7166,11 +7564,20 @@ class GameEngine:
                     self._queue_outcome_prompt("Transmuted Offering!", [msg], kind="outcome")
                     return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
                 if r <= 82:
-                    p.potions_of_strength += 1
-                    p.town_portals += 1
+                    ov_w2: list[Item] = []
+                    _, _, o1 = add_consumable_to_player(self.data, p, "potions_of_strength", 1)
+                    _, _, o2 = add_consumable_to_player(self.data, p, "town_portals", 1)
+                    ov_w2.extend(o1)
+                    ov_w2.extend(o2)
                     msg = f"The well swallows your {sac.name} and yields a Potion of Strength and a Scroll of Town Portal!"
                     self._queue_outcome_prompt("Alchemical Exchange!", [msg], kind="outcome")
-                    return [AudioEvent("sfx", "cube_chime", loop=False), LogEvent(msg, "loot")]
+                    evs_w2: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                        AudioEvent("sfx", "cube_chime", loop=False),
+                        LogEvent(msg, "loot"),
+                    ]
+                    if ov_w2:
+                        evs_w2.extend(self.drop_items_to_floor_satchel(ov_w2, open_tray=True))
+                    return evs_w2
                 lead = LogEvent(f"The well rejects your {sac.name} with a guttural roar — a guardian claws out from the dark!", "warning")
                 return [lead] + self._start_encounter("regular", bonus_chest=True)
 
@@ -7774,6 +8181,8 @@ class GameEngine:
         if non_empty:
             cat = self.rng.choice(non_empty)
             lost = p.pack[cat].pop(self.rng.randint(0, len(p.pack[cat]) - 1))
+            p.pack_grid.remove_item_ref(lost)
+            sync_legacy_views(p)
             return [LogEvent(f"Quantum instability UNRAVELS! Your {lost.name} vanishes from your pack!", "warning")]
         belt = [
             ("potions_of_healing", "Potion of Healing"),
@@ -7786,6 +8195,7 @@ class GameEngine:
         if avail:
             a, lbl = self.rng.choice(avail)
             setattr(p, a, getattr(p, a) - 1)
+            backfill_belt_from_pack(p, a)
             return [LogEvent(f"A {lbl} CRUMBLES! It turns to dust upon your belt!", "warning")]
         return [LogEvent("Wyrd mist probes your empty pack and fades.", "info")]
 
@@ -7794,7 +8204,7 @@ class GameEngine:
     # -----------------------------------------------------------------------
 
     def use_consumable(self, kind: str) -> StepResult:
-        """Use a belt potion or Scroll of Town Portal."""
+        """Use a belt potion or Scroll of Town Portal (automatically backfilling from 1x1 pack reserves)."""
         if self.player is None or self.mode not in (GameMode.EXPLORING, GameMode.COMBAT):
             return self._finish([])
         p = self.player
@@ -7805,9 +8215,11 @@ class GameEngine:
         if k in ("p", "portal", "town_portal"):
             if in_combat:
                 return self._finish([LogEvent("You cannot open a Town Portal in the heat of battle!", "warning")])
-            if p.town_portals <= 0:
+            if total_consumable_count(p, "town_portals") <= 0:
                 return self._finish([LogEvent("You have no Scrolls of Town Portal.", "warning")])
-            p.town_portals -= 1
+            consumed, _backfilled = consume_belt_slot(p, "town_portals")
+            if not consumed:
+                return self._finish([LogEvent("You have no Scrolls of Town Portal.", "warning")])
             p.in_town = True
             p.town_portal_exists = True
             self.mode = GameMode.TOWN
@@ -7828,11 +8240,11 @@ class GameEngine:
 
         used = False
         if k in ("h", "heal", "healing"):
-            if p.potions_of_healing <= 0:
+            if total_consumable_count(p, "potions_of_healing") <= 0:
                 return self._finish([LogEvent("You have no Potions of Healing.", "warning")])
             if p.hit_points >= p.maximum_hit_points:
                 return self._finish([LogEvent("Your Hit Points are already full.", "info")])
-            p.potions_of_healing -= 1
+            consume_belt_slot(p, "potions_of_healing")
             before = p.hit_points
             p.hit_points = min(p.maximum_hit_points, p.hit_points + math.ceil(p.maximum_hit_points * 0.66))
             gained = p.hit_points - before
@@ -7842,9 +8254,9 @@ class GameEngine:
             self.pending_hero_aura_fx = {"kind": "potion_heal", "color": (232, 84, 96), "duration": 0.65}
             used = True
         elif k in ("g", "strength"):
-            if p.potions_of_strength <= 0:
+            if total_consumable_count(p, "potions_of_strength") <= 0:
                 return self._finish([LogEvent("You have no Potions of Strength.", "warning")])
-            p.potions_of_strength -= 1
+            consume_belt_slot(p, "potions_of_strength")
             p.potion_of_strength_effect = True
             p.potion_of_strength_uses = -1
             if p.hit_points < p.maximum_hit_points:
@@ -7855,11 +8267,11 @@ class GameEngine:
             self.pending_hero_aura_fx = {"kind": "potion_strength", "color": (246, 178, 64), "duration": 0.72}
             used = True
         elif k in ("v", "antidote"):
-            if p.antidotes <= 0:
+            if total_consumable_count(p, "antidotes") <= 0:
                 return self._finish([LogEvent("You have no Vials of Antidote.", "warning")])
             if not p.poisoned:
                 return self._finish([LogEvent("You are not poisoned.", "info")])
-            p.antidotes -= 1
+            consume_belt_slot(p, "antidotes")
             p.poisoned = False
             p.poisoned_turns = 0
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
@@ -7867,11 +8279,11 @@ class GameEngine:
             self.pending_hero_aura_fx = {"kind": "potion_antidote", "color": (86, 224, 134), "duration": 0.65}
             used = True
         elif k in ("c", "elixir"):
-            if p.elixirs <= 0:
+            if total_consumable_count(p, "elixirs") <= 0:
                 return self._finish([LogEvent("You have no Clarifying Elixirs.", "warning")])
             if not p.necrotic:
                 return self._finish([LogEvent("You are not afflicted by necrosis.", "info")])
-            p.elixirs -= 1
+            consume_belt_slot(p, "elixirs")
             p.necrotic = False
             p.necrotic_turns = 0
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
@@ -9018,7 +9430,10 @@ class GameEngine:
             mantle.ac += 3
             mantle.cost = 4500
             mantle.is_magical = True
-            p.pack.setdefault("Cloaks", []).append(mantle)
+            placed_m, _ov_m = add_item_to_player_pack_or_overflow(self.data, p, mantle)
+            if not placed_m:
+                _stash_add_lossless(p.stash_grid, mantle)
+                sync_legacy_views(p)
             save_game(p, save_dir=self.save_dir)
             events.append(
                 LogEvent(
@@ -9043,7 +9458,11 @@ class GameEngine:
             # Keep companions together, stow old weapon safely, award Wyrd Sword,
             # and launch the live Fieldenberg Victory Celebration after the end_game plate!
             if p.wielded_weapon.id not in ("BareFists", "WeirdSword"):
-                p.pack.setdefault("Weapons", []).append(p.wielded_weapon)
+                old_wep = p.wielded_weapon
+                placed_w, _ov_w = add_item_to_player_pack_or_overflow(self.data, p, old_wep)
+                if not placed_w:
+                    _stash_add_lossless(p.stash_grid, old_wep)
+                    sync_legacy_views(p)
             p.wielded_weapon = Item.from_catalog(self.data, "WeirdSword")
             p.poisoned = p.necrotic = False
             p.hit_points = p.maximum_hit_points
@@ -9291,20 +9710,12 @@ class GameEngine:
         """Show a side-by-side comparison drawer allowing the player to equip, pack, or leave a found item."""
         assert self.player is not None
         p = self.player
-        current_map = {
-            "Weapons": p.wielded_weapon,
-            "Armor": p.armor,
-            "Shields": p.shield,
-            "Boots": p.boots,
-            "Cloaks": p.cloak,
-        }
-        cur = current_map[item.item_type]
-
-        # Re-evaluate against currently equipped gear in case an earlier queued prompt from the same
-        # battle/chest just upgraded this slot (e.g., two Elven Cloaks dropped at once: #1 equipped,
-        # #2 is now an equal-tier spare and stows neatly in your pack without a redundant prompt!).
-        still_upgrade, auto_logs = apply_found_item_auto(p, item)
+        # Re-evaluate against currently equipped gear (and auto-apply rings/consumables) before opening prompt!
+        ov_recheck: list[Item] = []
+        still_upgrade, auto_logs = apply_found_item_auto(p, item, overflow=ov_recheck)
         if not still_upgrade:
+            if ov_recheck:
+                auto_logs.extend(self.drop_items_to_floor_satchel(ov_recheck, open_tray=True))
             body_lines = [lg.text for lg in auto_logs] or [f"{item.summary()} stowed in your pack."]
             prompt = PendingPrompt(
                 kind="chest_outcome",
@@ -9315,6 +9726,17 @@ class GameEngine:
             )
             self._set_prompt(prompt, lambda _c: (self._clear_prompt() or []))
             return auto_logs
+
+        current_map = {
+            "Weapons": p.wielded_weapon,
+            "Armor": p.armor,
+            "Shields": p.shield,
+            "Boots": p.boots,
+            "Cloaks": p.cloak,
+            "Rings of Regeneration": p.ring_of_reg,
+            "Rings of Protection": p.ring_of_prot,
+        }
+        cur = current_map.get(item.item_type, p.wielded_weapon)
 
         prompt = PendingPrompt(
             kind="equip_sub",
@@ -9330,7 +9752,10 @@ class GameEngine:
         def _handle(choice: str) -> list[LogEvent | AudioEvent]:
             self._clear_prompt()
             accept = choice in ("e", "y")
-            evs: list[LogEvent | AudioEvent] = list(equip_found_item(p, item, accept=accept))
+            ov_eq: list[Item] = []
+            evs: list[LogEvent | AudioEvent] = list(equip_found_item(p, item, accept=accept, overflow=ov_eq))
+            if ov_eq:
+                evs.extend(self.drop_items_to_floor_satchel(ov_eq, open_tray=True))
             if accept:
                 evs.insert(0, AudioEvent("sfx", "equip_gear", loop=False))
             return evs
@@ -9500,55 +9925,68 @@ class GameEngine:
         p.maximum_quantum_units = 260
         p.quantum_units = 260
         p.gold = 5000
-        p.town_portals = 10
-        p.potions_of_healing = 10
-        p.elixirs = 10
-        p.antidotes = 10
-        p.potions_of_strength = 10
+        p.town_portals = BELT_SLOT_CAP
+        p.potions_of_healing = BELT_SLOT_CAP
+        p.elixirs = BELT_SLOT_CAP
+        p.antidotes = BELT_SLOT_CAP
+        p.potions_of_strength = BELT_SLOT_CAP
         p.wielded_weapon = Item.from_catalog(self.data, "ShortSword")
         p.armor = Item.from_catalog(self.data, "ScaleMail")
         p.shield = Item.from_catalog(self.data, "KiteShield")
         p.boots = Item.from_catalog(self.data, "ElvenBoots")
         p.cloak = Item.from_catalog(self.data, "ElvenCloak")
         self._stock_playtest_arsenal(p)
+        # Keep 2 tidy 1x1 reserves in the 10x4 pack (leaving 7 open cells for immediate drag/drop & buying!)
+        add_consumable_to_player(self.data, p, "potions_of_healing", 1)
+        add_consumable_to_player(self.data, p, "town_portals", 1)
 
     def _stock_playtest_arsenal(self, p: PlayerState) -> None:
-        """Place one of every weapon, armor tier, shield, boot, and cloak in the Playtest hero's pack."""
-        showcase_items = [
-            ("Weapons", "ShortSword"),
-            ("Weapons", "BroadSword"),
-            ("Weapons", "GreatSword"),
-            ("Weapons", "ShortAxe"),
-            ("Weapons", "BattleAxe"),
-            ("Weapons", "GreatAxe"),
-            ("Weapons", "ElvishGreatSword"),
-            ("Weapons", "ElvishGreatAxe"),
-            ("Weapons", "WeirdSword"),
-            ("Weapons", "QuantumSword"),
-            ("Weapons", "QuantumAxe"),
-            ("Weapons", "BareFists"),
-            ("Armor", "PaddedArmor"),
-            ("Armor", "LeatherArmor"),
-            ("Armor", "StuddedLeatherArmor"),
-            ("Armor", "ScaleMail"),
-            ("Armor", "HalfPlate"),
-            ("Armor", "FullPlate"),
-            ("Shields", "Buckler"),
-            ("Shields", "KiteShield"),
-            ("Shields", "QuantumTowerShield"),
-            ("Boots", "LeatherBoots"),
-            ("Boots", "ElvenBoots"),
-            ("Boots", "AncestralFootsteps"),
-            ("Cloaks", "CanvasCloak"),
-            ("Cloaks", "ElvenCloak"),
+        """Place a diverse showcase in the Playtest hero's 10×4 pack and the rest in Fieldenberg's 10×8 Iron Stash."""
+        # First 9 items occupy 31/40 cells across all 5 gear types (leaving 9 free cells for reserve potions & dragging!)
+        pack_showcase = [
+            "WeirdSword",
+            "QuantumSword",
+            "ElvishGreatAxe",
+            "BroadSword",
+            "BattleAxe",
+            "FullPlate",
+            "QuantumTowerShield",
+            "AncestralFootsteps",
+            "ElvenCloak",
         ]
-        for cat, item_id in showcase_items:
-            if item_id not in self.data.items:
+        stash_showcase = [
+            "ShortSword",
+            "GreatSword",
+            "ShortAxe",
+            "GreatAxe",
+            "ElvishGreatSword",
+            "QuantumAxe",
+            "PaddedArmor",
+            "LeatherArmor",
+            "StuddedLeatherArmor",
+            "ScaleMail",
+            "HalfPlate",
+            "Buckler",
+            "KiteShield",
+            "LeatherBoots",
+            "ElvenBoots",
+            "CanvasCloak",
+        ]
+        existing_ids = {e.item.id for e in p.pack_grid.entries} | {e.item.id for e in p.stash_grid.entries}
+        for item_id in pack_showcase:
+            if item_id not in self.data.items or item_id in existing_ids:
                 continue
-            bucket = p.pack.setdefault(cat, [])
-            existing_ids = {it.id for it in bucket}
-            if item_id not in existing_ids:
-                bucket.append(Item.from_catalog(self.data, item_id))
+            it = Item.from_catalog(self.data, item_id)
+            if p.pack_grid.add_auto(it) is None:
+                _stash_add_lossless(p.stash_grid, it)
+            existing_ids.add(item_id)
+        for item_id in stash_showcase:
+            if item_id not in self.data.items or item_id in existing_ids:
+                continue
+            it = Item.from_catalog(self.data, item_id)
+            _stash_add_lossless(p.stash_grid, it)
+            existing_ids.add(item_id)
+        sync_legacy_views(p)
 
     def playtest_action(self, action: str, arg: str = "") -> StepResult:
         """Execute a Playtest Sandbox command (warp depth, spawn monster, heal, toggle invulnerable, recruit allies)."""
@@ -9591,12 +10029,13 @@ class GameEngine:
 
         if action == "stock_all_gear":
             self._stock_playtest_arsenal(p)
-            p.town_portals = max(p.town_portals, 10)
-            p.potions_of_healing = max(p.potions_of_healing, 10)
-            p.elixirs = max(p.elixirs, 10)
+            for attr in ("town_portals", "potions_of_healing", "elixirs"):
+                need = max(0, 4 - total_consumable_count(p, attr))
+                if need > 0:
+                    add_consumable_to_player(self.data, p, attr, need)
             p.gold = max(p.gold, 5000)
             events.append(AudioEvent("sfx", "equip_gear", loop=False))
-            events.append(LogEvent("Playtest Arsenal restocked in your pack! Press [I] to equip any weapon, armor, or shield.", "system"))
+            events.append(LogEvent("Playtest Arsenal restocked across your 10×4 pack & Fieldenberg Iron Stash! Press [I] to open Gear.", "system"))
             return self._finish(events)
 
         if action == "warp_town":
@@ -9780,7 +10219,11 @@ class GameEngine:
                 "flip_x": (p.x < q_tile[0]),
             }
             if p.wielded_weapon.id not in ("BareFists", "WeirdSword"):
-                p.pack.setdefault("Weapons", []).append(p.wielded_weapon)
+                old_wep = p.wielded_weapon
+                placed_w, _ov_w = add_item_to_player_pack_or_overflow(self.data, p, old_wep)
+                if not placed_w:
+                    _stash_add_lossless(p.stash_grid, old_wep)
+                    sync_legacy_views(p)
             p.wielded_weapon = Item.from_catalog(self.data, "WeirdSword")
             p.queen_slain = True
             p.celebration_pending = True

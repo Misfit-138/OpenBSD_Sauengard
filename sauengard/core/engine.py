@@ -2049,10 +2049,12 @@ class GameEngine:
                     p.active_bounty = None
                     if bid and bid not in p.completed_bounties:
                         p.completed_bounties.append(bid)
+                    prev_lvl = p.level
                     aug_points, lvl_logs = apply_xp_and_level_up(self.data, p, rxp, rgp, self.rng)
+                    bounty_sfx = "victory_stinger" if p.level > prev_lvl else "victory_minor"
                     ev: list[LogEvent | AudioEvent | CombatFxEvent] = [
                         AudioEvent("sfx", "gold_coins", loop=False),
-                        AudioEvent("sfx", "victory_minor", loop=False),
+                        AudioEvent("sfx", bounty_sfx, loop=False),
                         LogEvent(
                             f"Bounty claimed: handed over {proof_lbl} for {title}! Fieldenberg awards you +{rgp} GP and +{rxp} XP.",
                             "loot",
@@ -4591,7 +4593,7 @@ class GameEngine:
                         LogEvent(smash_msg, "quantum"),
                     ] + logs
                     if p.level > prev_lvl:
-                        evs.append(AudioEvent("sfx", "level_up", loop=False))
+                        evs.append(AudioEvent("sfx", "victory_stinger", loop=False))
                     stat_evs = self._adjust_random_ability(1)
                     evs.extend(stat_evs)
                     modal_lines = [smash_msg, ""] + [lg.text for lg in logs] + [e.text for e in stat_evs if isinstance(e, LogEvent)]
@@ -4676,7 +4678,7 @@ class GameEngine:
                 proverb_msg = "You decipher the ancient royal proverb—insight and hidden treasure reward you!"
                 evs: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent(proverb_msg, "lore")] + logs
                 if p.level > prev_lvl:
-                    evs.insert(0, AudioEvent("sfx", "level_up", loop=False))
+                    evs.insert(0, AudioEvent("sfx", "victory_stinger", loop=False))
                 stat_evs = self._adjust_random_ability(1)
                 evs.extend(stat_evs)
                 drops = roll_loot_drops(self.data, p, self.rng, loot_dc=int(self.data.rules["loot"]["regular_loot_dc"]))
@@ -7403,6 +7405,8 @@ class GameEngine:
         # Clear encounter state & capture victory metadata for the segmented Victory pause
         was_boss = m.is_boss
         boss_kind = (m.boss_kind or "").lower()
+        slain_bounty_id = m.bounty_id
+        slain_bounty_rank = (m.bounty_rank or "").lower()
         slain_id = m.id
         slain_level = m.level
         slain_name = m.display_name
@@ -7435,33 +7439,37 @@ class GameEngine:
             if not lg.text.startswith("Looted ") and not lg.text.startswith("Gained ")
         ]
 
-        # 3-Tier Victory Audio:
-        # 1. Deep bronze gong for true bosses (Kings, Prophets, Crimson Ghost, Queen)
-        # 2. Dramatic choir ("Ahhhhh!" — victory_stinger) saved for Exit Guardians, Elites, Legendaries,
-        #    come-from-behind survivals (<=25% HP or >=50% HP lost), and over-leveled tough foes
-        # 3. Muted medieval drum-thump & chord (victory_minor) for everyday dungeon slayings
-        is_choir_tier = boss_kind in ("exit", "elite", "legendary")
-        is_true_boss = (was_boss and not is_choir_tier) or (slain_id == "CrimsonGhost")
+        # 3-Tier Combat Victory Audio (zero overlap; bronze gong is reserved strictly for Boss Appearance intros):
+        # 1. Choir ("Ahhhhhhh!" — victory_stinger): Boss victories (Kings, Prophets, Crimson Ghost, Stairway
+        #    Guardians, Legendaries) AND Level-Ups
+        # 2. Heroic mid-tier (victory_heroic — Dark Cello/Strings + Forged Iron Chime): come-from-behind wins
+        #    (<=25% HP left or >=50% HP lost), over-leveled tough foes, dungeon Elites, & Elite/Captain bounties
+        # 3. Everyday kills (victory_minor — muted medieval drum-thump & D minor chord)
+        is_boss_victory = (
+            (was_boss and boss_kind != "elite")
+            or (slain_id == "CrimsonGhost")
+            or (slain_bounty_rank == "legendary")
+        )
         max_hp = max(1, p.maximum_hit_points)
         hp_lost = max(0, self._combat_start_hp - p.hit_points)
         is_come_from_behind = (p.hit_points / float(max_hp) <= 0.25) or (hp_lost >= max(1, int(max_hp * 0.50)))
         is_tough_foe = (slain_level >= p.level + 2)
+        is_heroic_victory = (
+            (boss_kind == "elite")
+            or (bool(slain_bounty_id) and slain_bounty_rank != "legendary")
+            or is_come_from_behind
+            or is_tough_foe
+        )
 
-        if is_true_boss:
-            events.append(AudioEvent("sfx", "gong", loop=False))
-            if level_up_lines:
-                events.append(AudioEvent("sfx", "level_up", loop=False))
-            events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
-        elif is_choir_tier or is_come_from_behind or is_tough_foe:
+        if is_boss_victory or level_up_lines:
             events.append(AudioEvent("sfx", "victory_stinger", loop=False))
-            if level_up_lines:
-                events.append(AudioEvent("sfx", "level_up", loop=False))
-            if was_boss:
-                events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
-        elif level_up_lines:
-            events.append(AudioEvent("sfx", "level_up", loop=False))
+        elif is_heroic_victory:
+            events.append(AudioEvent("sfx", "victory_heroic", loop=False))
         else:
             events.append(AudioEvent("sfx", "victory_minor", loop=False))
+
+        if was_boss:
+            events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
 
         if bounty_completed_now:
             events.append(AudioEvent("sfx", "gold_coins", loop=False))

@@ -157,6 +157,7 @@
     "block_ethereal": "assets/sfx/block_ethereal.ogg",
     "monster_hit": "assets/sfx/monster_hit.ogg",
     "victory_stinger": "assets/sfx/victory_stinger.ogg",
+    "victory_heroic": "assets/sfx/victory_heroic.ogg",
     "victory_minor": "assets/sfx/victory_minor.ogg",
     "level_up": "assets/sfx/level_up.ogg",
     "stairs_descend": "assets/sfx/stairs_descend.ogg",

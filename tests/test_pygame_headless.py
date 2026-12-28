@@ -359,8 +359,8 @@ def test_town_interiors_npc_portraits_and_merchant_banter(tmp_path: Path) -> Non
         app.render_frame()
         assert all(app.viewport.contains(b.rect) for b in app.modals.buttons)
         assert all(b.hotkey == "" for b in app.modals.buttons)
-        first_weapon_key = engine.current_prompt.options[0].key
-        app._dispatch_button(f"prompt:{first_weapon_key}")  # buy cheapest weapon
+        first_weapon_key = next(o.key for o in engine.current_prompt.options if o.enabled and o.key != "back")
+        app._dispatch_button(f"prompt:{first_weapon_key}")  # buy cheapest purchasable weapon (Short Axe)
         assert "Lucino:" in engine.current_prompt.body
         assert len(engine.player.pack["Weapons"]) == 1
 

@@ -209,3 +209,68 @@ def test_muted_flowing_elven_cloak_two_layer_assets_and_rendering() -> None:
             if s_plain.get_at((x, y)) != s_elven.get_at((x, y))
         )
         assert diff_px > 900, f"Elven Cloak should visibly drape around {gender} (diff={diff_px}px)"
+
+
+def test_diablo1_economy_pricing_gating_and_equipment_drop_rate() -> None:
+    data = load_game_data()
+    items = data.items
+    loot = data.rules["loot"]
+
+    # 1. Early-game progression is cleanly staggered so Broad Sword + Buckler + Studded Leather cannot trivialize Lv 1-2
+    assert int(items["LeatherArmor"]["minimum_level"]) == 1
+    assert int(items["Buckler"]["minimum_level"]) >= 2
+    assert int(items["BroadSword"]["minimum_level"]) >= 2
+    assert int(items["StuddedLeatherArmor"]["minimum_level"]) >= 3
+    assert int(items["ElvenBoots"]["minimum_level"]) >= 3
+    assert int(items["BroadSword"]["damage_bonus"]) == 1
+    assert int(items["BroadSword"]["to_hit_bonus"]) == 1
+
+    # 2. Monotonic, sensible Blacksmith pricing (and every shop item buys higher than it sells)
+    assert int(items["BroadSword"]["buy_price"]) > int(items["HealingPotion"]["buy_price"]) * 3
+    assert int(items["Buckler"]["buy_price"]) > int(items["LeatherArmor"]["buy_price"])
+    assert int(items["StuddedLeatherArmor"]["buy_price"]) > int(items["LeatherArmor"]["buy_price"]) * 2
+    assert (
+        int(items["PaddedArmor"]["buy_price"])
+        < int(items["LeatherArmor"]["buy_price"])
+        < int(items["StuddedLeatherArmor"]["buy_price"])
+        < int(items["ScaleMail"]["buy_price"])
+        < int(items["HalfPlate"]["buy_price"])
+        < int(items["FullPlate"]["buy_price"])
+    )
+    assert (
+        int(items["ShortSword"]["buy_price"])
+        < int(items["BroadSword"]["buy_price"])
+        < int(items["GreatSword"]["buy_price"])
+        < int(items["ElvishGreatSword"]["buy_price"])
+        < int(items["QuantumSword"]["buy_price"])
+    )
+    for cat_ids in data.items_data["blacksmith_stock"].values():
+        for iid in cat_ids:
+            it = items[iid]
+            assert 0 < int(it["sell_price"]) < int(it["buy_price"]), f"Bad buy/sell ratio on {iid}"
+
+    # 3. Equipment drop throttling keeps gear earned while belt consumables keep flowing
+    assert 0.45 <= float(loot["equipment_keep_chance"]) <= 0.75
+    assert int(loot["tiered_gear"]["tier1_min_depth"]) >= 3
+
+    p = PlayerState.create_new(
+        data,
+        "BalancedHero",
+        {"strength": 15, "dexterity": 14, "constitution": 13, "intelligence": 10, "wisdom": 12, "charisma": 9},
+        world_seed=11,
+    )
+    p.level = 10
+    p.dungeon_level = 10
+    rng = DiceRoller(seed=4242)
+    equip_types = {"Weapons", "Armor", "Shields", "Boots", "Cloaks"}
+    equip_cnt = 0
+    total_cnt = 0
+    for _ in range(1500):
+        for it in roll_loot_drops(data, p, rng, loot_dc=int(loot["regular_loot_dc"])):
+            total_cnt += 1
+            if it.item_type in equip_types:
+                equip_cnt += 1
+    assert total_cnt > 500
+    equip_share = equip_cnt / total_cnt
+    assert 0.18 <= equip_share <= 0.35, f"Expected moderated equipment share (~25%), got {equip_share:.3f}"
+

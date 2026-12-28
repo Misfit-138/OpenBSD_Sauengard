@@ -1533,6 +1533,15 @@ def apply_enchantment_tier(
     return tier
 
 
+_CONSUMABLE_LOOT_CATEGORIES: tuple[str, ...] = (
+    "Healing",
+    "Elixirs",
+    "Antidotes",
+    "Potions of Strength",
+    "Town Portal Implements",
+)
+
+
 def roll_loot_drops(
     data: GameData,
     player: PlayerState,
@@ -1546,6 +1555,7 @@ def roll_loot_drops(
     cat_keys = list(cats.keys())
     ring_cats = {"Rings of Regeneration", "Rings of Protection"}
     non_ring_keys = [k for k in cat_keys if k not in ring_cats] or cat_keys
+    consumable_keys = [k for k in _CONSUMABLE_LOOT_CATEGORIES if k in cats] or non_ring_keys
     loot_rules = data.rules.get("loot", {})
     ring_keep_pct = int(round(float(loot_rules.get("ring_keep_chance", 0.35)) * 100))
     regen_keep_base = float(loot_rules.get("regen_ring_keep_chance", 0.10))
@@ -1553,6 +1563,7 @@ def roll_loot_drops(
     if player.ring_of_reg.regenerate > 0:
         regen_keep_base *= 0.5
     regen_keep_pct = max(1, int(round(regen_keep_base * 100)))
+    equip_keep_pct = int(round(float(loot_rules.get("equipment_keep_chance", 1.0)) * 100))
     found: list[Item] = []
 
     while rng.d20() >= loot_dc:
@@ -1562,6 +1573,12 @@ def roll_loot_drops(
                 cat = rng.choice(non_ring_keys)
         elif cat in ring_cats and rng.randint(1, 100) > ring_keep_pct:
             cat = rng.choice(non_ring_keys)
+
+        # Keep gear upgrades genuinely earned by steering a share of raw equipment drops into belt consumables
+        if cat in _TIERABLE_EQUIPMENT_TYPES and equip_keep_pct < 100:
+            if rng.randint(1, 100) > equip_keep_pct:
+                cat = rng.choice(consumable_keys)
+
         item_id = rng.choice(cats[cat])
         item = Item.from_catalog(data, item_id)
         if item.minimum_level <= player.level + level_bonus:

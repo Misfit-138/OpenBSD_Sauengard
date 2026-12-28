@@ -112,8 +112,8 @@
       "item_type": "Weapons",
       "damage_bonus": 0,
       "to_hit_bonus": 0,
-      "sell_price": 5,
-      "buy_price": 10,
+      "sell_price": 10,
+      "buy_price": 30,
       "minimum_level": 1,
       "a_an": "a"
     },
@@ -122,10 +122,10 @@
       "base": "Weapon",
       "name": "Broad Sword",
       "item_type": "Weapons",
-      "damage_bonus": 2,
+      "damage_bonus": 1,
       "to_hit_bonus": 1,
-      "sell_price": 5,
-      "buy_price": 25,
+      "sell_price": 65,
+      "buy_price": 185,
       "minimum_level": 2,
       "a_an": "a"
     },
@@ -136,9 +136,9 @@
       "item_type": "Weapons",
       "damage_bonus": 3,
       "to_hit_bonus": 2,
-      "sell_price": 150,
-      "buy_price": 500,
-      "minimum_level": 4,
+      "sell_price": 240,
+      "buy_price": 680,
+      "minimum_level": 5,
       "a_an": "a"
     },
     "ElvishGreatSword": {
@@ -148,8 +148,8 @@
       "item_type": "Weapons",
       "damage_bonus": 10,
       "to_hit_bonus": 4,
-      "sell_price": 2500,
-      "buy_price": 5000,
+      "sell_price": 1680,
+      "buy_price": 4200,
       "minimum_level": 10,
       "a_an": "an"
     },
@@ -172,8 +172,8 @@
       "item_type": "Weapons",
       "damage_bonus": 12,
       "to_hit_bonus": 5,
-      "sell_price": 5000,
-      "buy_price": 8000,
+      "sell_price": 3000,
+      "buy_price": 7500,
       "minimum_level": 12,
       "a_an": "a"
     },
@@ -184,8 +184,8 @@
       "item_type": "Weapons",
       "damage_bonus": 15,
       "to_hit_bonus": 5,
-      "sell_price": 5000,
-      "buy_price": 8000,
+      "sell_price": 3280,
+      "buy_price": 8200,
       "minimum_level": 12,
       "a_an": "a"
     },
@@ -196,8 +196,8 @@
       "item_type": "Weapons",
       "damage_bonus": 2,
       "to_hit_bonus": -1,
-      "sell_price": 1,
-      "buy_price": 5,
+      "sell_price": 20,
+      "buy_price": 55,
       "minimum_level": 1,
       "a_an": "a"
     },
@@ -208,8 +208,8 @@
       "item_type": "Weapons",
       "damage_bonus": 3,
       "to_hit_bonus": 0,
-      "sell_price": 5,
-      "buy_price": 50,
+      "sell_price": 80,
+      "buy_price": 225,
       "minimum_level": 3,
       "a_an": "a"
     },
@@ -220,9 +220,9 @@
       "item_type": "Weapons",
       "damage_bonus": 4,
       "to_hit_bonus": 0,
-      "sell_price": 15,
-      "buy_price": 500,
-      "minimum_level": 4,
+      "sell_price": 250,
+      "buy_price": 720,
+      "minimum_level": 5,
       "a_an": "a"
     },
     "ElvishGreatAxe": {
@@ -232,8 +232,8 @@
       "item_type": "Weapons",
       "damage_bonus": 12,
       "to_hit_bonus": 4,
-      "sell_price": 2750,
-      "buy_price": 6000,
+      "sell_price": 1920,
+      "buy_price": 4800,
       "minimum_level": 12,
       "a_an": "an"
     },
@@ -244,8 +244,8 @@
       "item_type": "Armor",
       "ac": 10,
       "armor_bonus": 0,
-      "sell_price": 1,
-      "buy_price": 5,
+      "sell_price": 5,
+      "buy_price": 20,
       "minimum_level": 1,
       "a_an": "a set of"
     },
@@ -256,8 +256,8 @@
       "item_type": "Armor",
       "ac": 11,
       "armor_bonus": 0,
-      "sell_price": 5,
-      "buy_price": 15,
+      "sell_price": 30,
+      "buy_price": 80,
       "minimum_level": 1,
       "a_an": "a set of"
     },
@@ -268,9 +268,9 @@
       "item_type": "Armor",
       "ac": 12,
       "armor_bonus": 0,
-      "sell_price": 30,
-      "buy_price": 45,
-      "minimum_level": 2,
+      "sell_price": 80,
+      "buy_price": 230,
+      "minimum_level": 3,
       "a_an": "a set of"
     },
     "ScaleMail": {
@@ -281,8 +281,8 @@
       "ac": 14,
       "armor_bonus": 0,
       "sell_price": 300,
-      "buy_price": 500,
-      "minimum_level": 7,
+      "buy_price": 850,
+      "minimum_level": 6,
       "a_an": "a set of"
     },
     "HalfPlate": {
@@ -292,9 +292,9 @@
       "item_type": "Armor",
       "ac": 16,
       "armor_bonus": 0,
-      "sell_price": 550,
-      "buy_price": 750,
-      "minimum_level": 12,
+      "sell_price": 700,
+      "buy_price": 1850,
+      "minimum_level": 11,
       "a_an": "a set of"
     },
     "FullPlate": {
@@ -304,9 +304,9 @@
       "item_type": "Armor",
       "ac": 18,
       "armor_bonus": 0,
-      "sell_price": 1000,
-      "buy_price": 1500,
-      "minimum_level": 15,
+      "sell_price": 1440,
+      "buy_price": 3600,
+      "minimum_level": 14,
       "a_an": "a set of"
     },
     "NoShield": {
@@ -326,9 +326,9 @@
       "name": "Buckler",
       "item_type": "Shields",
       "ac": 1,
-      "sell_price": 5,
-      "buy_price": 50,
-      "minimum_level": 1,
+      "sell_price": 55,
+      "buy_price": 150,
+      "minimum_level": 2,
       "a_an": "a"
     },
     "KiteShield": {
@@ -337,9 +337,9 @@
       "name": "Kite Shield",
       "item_type": "Shields",
       "ac": 2,
-      "sell_price": 50,
-      "buy_price": 100,
-      "minimum_level": 7,
+      "sell_price": 170,
+      "buy_price": 480,
+      "minimum_level": 6,
       "a_an": "a"
     },
     "QuantumTowerShield": {
@@ -348,9 +348,9 @@
       "name": "Quantum Tower Shield",
       "item_type": "Shields",
       "ac": 3,
-      "sell_price": 375,
-      "buy_price": 700,
-      "minimum_level": 12,
+      "sell_price": 550,
+      "buy_price": 1450,
+      "minimum_level": 11,
       "a_an": "a"
     },
     "LeatherBoots": {
@@ -359,8 +359,8 @@
       "name": "Leather Boots",
       "item_type": "Boots",
       "ac": 0,
-      "sell_price": 1,
-      "buy_price": 1,
+      "sell_price": 5,
+      "buy_price": 15,
       "minimum_level": 1,
       "a_an": "a pair of"
     },
@@ -370,9 +370,9 @@
       "name": "Elven Boots",
       "item_type": "Boots",
       "ac": 1,
-      "sell_price": 30,
-      "buy_price": 50,
-      "minimum_level": 1,
+      "sell_price": 75,
+      "buy_price": 215,
+      "minimum_level": 3,
       "a_an": "a pair of"
     },
     "AncestralFootsteps": {
@@ -381,9 +381,9 @@
       "name": "Ancestral Footsteps",
       "item_type": "Boots",
       "ac": 2,
-      "sell_price": 300,
-      "buy_price": 500,
-      "minimum_level": 10,
+      "sell_price": 400,
+      "buy_price": 1050,
+      "minimum_level": 9,
       "a_an": "a pair of"
     },
     "NoCloak": {
@@ -414,9 +414,9 @@
       "name": "Elven Cloak",
       "item_type": "Cloaks",
       "stealth": 1,
-      "sell_price": 25,
-      "buy_price": 50,
-      "minimum_level": 1,
+      "sell_price": 55,
+      "buy_price": 150,
+      "minimum_level": 2,
       "a_an": "an"
     },
     "Elixir": {
@@ -436,8 +436,8 @@
       "name": "Vial of Antidote",
       "item_type": "Antidotes",
       "uses": 0,
-      "buy_price": 50,
-      "sell_price": 20,
+      "buy_price": 45,
+      "sell_price": 18,
       "minimum_level": 1,
       "a_an": "a"
     },
@@ -447,8 +447,8 @@
       "name": "Potion of Healing",
       "item_type": "Healing",
       "heal_points": 0,
-      "buy_price": 50,
-      "sell_price": 20,
+      "buy_price": 45,
+      "sell_price": 18,
       "minimum_level": 1,
       "a_an": "a"
     },
@@ -458,8 +458,8 @@
       "name": "Potion of Strength",
       "item_type": "Potions of Strength",
       "duration": 5,
-      "buy_price": 50,
-      "sell_price": 20,
+      "buy_price": 55,
+      "sell_price": 22,
       "minimum_level": 1,
       "a_an": "a"
     },
@@ -469,8 +469,8 @@
       "name": "Scroll of Town Portal",
       "item_type": "Town Portal Implements",
       "protect": 1,
-      "sell_price": 25,
-      "buy_price": 50,
+      "sell_price": 22,
+      "buy_price": 55,
       "minimum_level": 1,
       "uses": 1,
       "a_an": "a"

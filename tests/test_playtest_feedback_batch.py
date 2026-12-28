@@ -633,15 +633,17 @@ def test_tiered_victory_audio_and_left_panel_gold_slain() -> None:
     _, lvl_sfx = _sfx_for_kill("regular", monster_id="Gnoll", hp_frac=1.0, trigger_level_up=True)
     assert "victory_stinger" in lvl_sfx and "level_up" not in lvl_sfx and "victory_minor" not in lvl_sfx
 
-    # 4. Bosses (Kings, Prophets, Exit Guardians, Legendaries, Crimson Ghost):
+    # 4. Bosses (Kings, Prophets, Exit Guardians, Legendaries):
     #    gong rings on appearance, victory plays pure "Ahhhhhhh" choir (NO gong on victory!)
-    for boss_kind, mid in (("king", None), ("prophet", None), ("exit", "Orc"), ("legendary", "Orc"), ("regular", "CrimsonGhost")):
+    for boss_kind, mid in (("king", None), ("prophet", None), ("exit", "Orc"), ("legendary", "Orc")):
         intro_sfx, win_sfx = _sfx_for_kill(boss_kind, monster_id=mid, hp_frac=1.0)
-        if boss_kind in ("king", "prophet", "exit", "legendary"):
-            assert "gong" in intro_sfx, f"{boss_kind} appearance should still ring gong, got {intro_sfx}"
+        assert "gong" in intro_sfx, f"{boss_kind} appearance should still ring gong, got {intro_sfx}"
         assert "victory_stinger" in win_sfx, f"{boss_kind}/{mid} victory expected victory_stinger, got {win_sfx}"
         assert "gong" not in win_sfx, f"{boss_kind}/{mid} victory must NOT play gong, got {win_sfx}"
         assert "level_up" not in win_sfx
+    #    The Crimson Ghost is beyond death: dropping him to <=10% triggers crimson_dematerialize, never a kill!
+    _, cg_sfx = _sfx_for_kill("crimson_ghost_duel1", monster_id="CrimsonGhost", hp_frac=1.0)
+    assert "crimson_dematerialize" in cg_sfx and "gong" not in cg_sfx
 
 
 def test_wave1_monster_combat_animations_and_all_physical_families() -> None:

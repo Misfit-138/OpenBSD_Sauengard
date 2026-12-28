@@ -582,6 +582,8 @@ class GameHUD:
             badges.append((f"REGEN +{p.ring_of_reg.regenerate}", EMERALD_OK))
         if p.ring_of_prot.protect > 0:
             badges.append((f"PROT +{p.ring_of_prot.protect}", QUANTUM_BRIGHT))
+        if p.has_cyclotrode_shard:
+            badges.append(("RELIC: CYCLOTRODE SHARD", (244, 72, 92)))
 
         if badges:
             bx = x

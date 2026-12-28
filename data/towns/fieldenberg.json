@@ -330,6 +330,10 @@
         "deaf_one_slain": [
           "The Deaf One is dust! Even the iron on my anvil rings true again—Hail the Savior of Sauengard!",
           "Nothing in the Shattered Depths can match a blade forged in triumph like yours."
+        ],
+        "crimson_cairn": [
+          "Swear on my anvil, no mason in Fieldenberg chiseled that grinning skull into the cairn overnight...",
+          "Touched that skull-etching on the cairn at dawn—cold stone, yet it smelled faintly of red lightning."
         ]
       }
     },
@@ -450,6 +454,10 @@
         "deaf_one_slain": [
           "Both the Queen and the Deaf One laid low! You've conquered the Black Mountain itself.",
           "The Shattered Depths past Depth 25 still echo—only a legend dares walk them now."
+        ],
+        "crimson_cairn": [
+          "Was smooth granite at dusk, I swear it! Come dawn, that grinning skull was carved deep into the cairn.",
+          "None of our stonecutters touched that cairn... and the ravens won't perch near that skull."
         ]
       }
     },

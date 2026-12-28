@@ -182,6 +182,7 @@ class GameEngine:
         self.pending_hero_aura_fx: dict[str, Any] | None = None
         self.pending_town_bell_ring: bool = False
         self.pending_town_celebration: bool = False
+        self.pending_crimson_vanish_fx: dict[str, Any] | None = None
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
         self._bounty_board_nonce: int = 0
@@ -352,6 +353,7 @@ class GameEngine:
             cleared_room_ids=cleared,
         )
         self._ensure_bounty_targets_on_floor(self.floor)
+        self._ensure_crimson_ghost_on_floor(self.floor)
         self.pursuer = None
         self._stalk_rolled.clear()
         self._announced_shadows.clear()
@@ -810,6 +812,7 @@ class GameEngine:
         self.pending_hero_aura_fx = None
         self.pending_town_bell_ring = False
         self.pending_town_celebration = False
+        self.pending_crimson_vanish_fx = None
         self._cube_resonance.clear()
         self._cube_studied.clear()
         self._bounty_board_nonce = 0
@@ -1571,7 +1574,6 @@ class GameEngine:
             "MorbidKing": "Broken Banner of the Black Crypt",
             "SkeletalProphet": "Silenced Oracle of Ash & Bone",
             "ZombieProphet": "Hushed Herald of the Grave",
-            "CrimsonGhost": "Banished Phantom of the Red Shroud",
             "Gojira": "Felled Leviathan of the Deep Fault",
             "Leviathan": "Stilled Terror of the Sunken Vaults",
             "MorbidBehemoth": "Toppled Colossus of the Morbid Guard",
@@ -1584,6 +1586,10 @@ class GameEngine:
         }
         trophies: list[dict[str, Any]] = []
         for mid, count in sorted(self.player.slain_counts.items()):
+            # The Crimson Ghost is beyond death and never counted among slain trophies;
+            # once respected (stage >= 3), his skull appears etched overnight on the monolith itself.
+            if mid == "CrimsonGhost":
+                continue
             cnt = int(count)
             if cnt <= 0:
                 continue
@@ -1758,6 +1764,68 @@ class GameEngine:
             "bounty_rank": str(ab.get("rank", "elite")),
             "bounty_rank_label": str(ab.get("rank_label", "Elite")),
             "bounty_species": str(ab.get("species_name") or self.data.monsters[mid].get("name", mid)),
+        }
+
+    def _ensure_crimson_ghost_on_floor(self, floor: DungeonFloor) -> None:
+        """Place the secret Crimson Ghost Easter egg across his 3-stage arc (D15-19 apparition -> D26+ duels -> D32+ salutes)."""
+        if self.player is None or floor.is_pit or floor.level == 20 or "CrimsonGhost" not in self.data.monsters:
+            return
+        p = self.player
+        stage = int(p.crimson_ghost_stage)
+        lvl = int(floor.level)
+
+        # Strip any stale Crimson Ghost guardian before placing the appropriate stage encounter
+        for pos in [pos for pos, g in floor.guardians.items() if str(g.get("kind", "")).startswith("crimson_ghost_")]:
+            floor.guardians.pop(pos, None)
+
+        cg_kind: str | None = None
+        det_rng = DiceRoller(seed=p.world_seed * 1946 + lvl * 31 + stage * 13)
+        if stage == 0 and 15 <= lvl <= 19:
+            # Foreshadowing apparition on one of Depths 15-19 (guaranteed on Depth 17+ if not yet sighted!)
+            if lvl >= 17 or det_rng.chance(0.55):
+                cg_kind = "crimson_ghost_apparition"
+        elif stage <= 1 and lvl >= 26:
+            cg_kind = "crimson_ghost_duel1"
+        elif stage == 2 and lvl >= max(28, int(p.crimson_ghost_duel1_depth) + 2):
+            cg_kind = "crimson_ghost_duel2"
+        elif stage >= 3 and lvl >= 32 and det_rng.chance(0.35):
+            cg_kind = "crimson_ghost_salute"
+
+        if cg_kind is None:
+            return
+
+        # Choose a dramatic chamber well away from the staircase entrance (never overwriting a bounty!)
+        origin = floor.landmarks.get("staircase") or (p.x, p.y)
+        reg_positions = [
+            pos for pos, ginfo in sorted(floor.guardians.items())
+            if ginfo.get("kind", "regular") == "regular"
+        ]
+        chosen_pos: tuple[int, int] | None = None
+        chosen_rid: int = -1
+        if reg_positions:
+            reg_positions.sort(key=lambda pos: abs(pos[0] - origin[0]) + abs(pos[1] - origin[1]), reverse=True)
+            mid_slice = reg_positions[: max(1, min(6, len(reg_positions)))]
+            chosen_pos = det_rng.choice(mid_slice)
+            chosen_rid = int(floor.guardians[chosen_pos].get("room_id", -1))
+        else:
+            blocked = set(floor.landmarks.values()) | set(floor.guardians.keys()) | {(p.x, p.y)}
+            cands: list[tuple[tuple[int, int], int]] = []
+            for room in floor.rooms:
+                cx, cy = room.center
+                if (cx, cy) not in blocked and floor.is_walkable(cx, cy):
+                    cands.append(((cx, cy), int(room.room_id)))
+            if cands:
+                cands.sort(key=lambda item: abs(item[0][0] - origin[0]) + abs(item[0][1] - origin[1]), reverse=True)
+                chosen_pos, chosen_rid = det_rng.choice(cands[: max(1, min(5, len(cands)))])
+
+        if chosen_pos is None:
+            return
+
+        floor.guardians[chosen_pos] = {
+            "monster_id": "CrimsonGhost",
+            "room_id": chosen_rid,
+            "kind": cg_kind,
+            "bonus_chest": False,
         }
 
     def _available_bounties(self) -> list[dict[str, Any]]:
@@ -2132,7 +2200,9 @@ class GameEngine:
     def _prompt_cairn_trophies(self) -> StepResult:
         """Inspect the evolving Boss Trophy stones carved into Fieldenberg's Memorial Cairn."""
         assert self.player is not None
+        p = self.player
         trophies = self.carved_boss_trophies()
+        has_crimson_etching = int(p.crimson_ghost_stage) >= 3
         if trophies:
             lines = [
                 "Pale runic embers glow softly along the base of Fieldenberg's cairn, lighting each stone "
@@ -2142,11 +2212,22 @@ class GameEngine:
                 slain_str = f"×{t['count']}" if t["count"] > 1 else "Slain"
                 lines.append(f"• {t['name']} ({slain_str}) — {t['epitaph']}")
             body = "\n".join(lines)
+        elif has_crimson_etching:
+            body = "The lower plinth's grey river-stones remain blank — yet something impossible mars the upright monolith above."
         else:
             body = (
                 "Smooth grey river-stones ring the cairn's mossy plinth, bearing blank recessed plaques.\n\n"
-                "Vanquish a Skeleton King, Specter King, Morbid King, Undead Prophet, Dragon, Crimson Ghost, "
+                "Vanquish a Skeleton King, Specter King, Morbid King, Undead Prophet, Dragon, "
                 "or Queen Jannbrielle below—and Fieldenberg's masons will carve a glowing trophy stone here in your honor."
+            )
+
+        if has_crimson_etching:
+            body += (
+                "\n\n--- UNEXPLAINED MARK ON THE MONOLITH ---\n"
+                "• The Crimson Ghost (UNCONQUERED • RESPECTED) — High on the upright granite face, "
+                "a grinning, hollow-eyed skull stands chiseled in deep relief. Not a single mason in Fieldenberg "
+                "claims to have carved it; Watchman Bramwell swears the stone was smooth at dusk and bore that "
+                "grinning face by dawn, still faintly warm with the tang of red ozone."
             )
 
         prompt = PendingPrompt(
@@ -2157,8 +2238,8 @@ class GameEngine:
             allow_cancel=True,
             context={
                 "pointer_menu": True,
-                "scrollable": True,
-                "accent": [224, 194, 118],
+                "accent": [224, 52, 64] if has_crimson_etching else [224, 194, 118],
+                "crimson_skull_relief": has_crimson_etching,
             },
         )
 
@@ -4242,9 +4323,14 @@ class GameEngine:
         # 0c. Walking directly onto an undefeated Exit Guardian or stationary floor boss:
         # keep player on (old_x, old_y) facing the boss anchored squarely on (nx, ny) (prevents dead-end icon swaps!).
         max_lvl = int(self.data.rules["progression"]["max_dungeon_level"])
-        if floor.landmarks.get("exit") == (nx, ny) and p.dungeon_level < max_lvl and not self.is_exit_cleared(floor.level):
-            events.append(LogEvent("A dreadful guardian bars the descending passage!", "warning"))
-            events.extend(self._start_encounter("exit", guardian_pos=(nx, ny)))
+        can_descend_step = (p.dungeon_level < max_lvl) or bool(p.queen_slain)
+        if floor.landmarks.get("exit") == (nx, ny) and can_descend_step and not self.is_exit_cleared(floor.level):
+            if floor.level == 25 and not p.deaf_one_slain and "TheDeafOne" in self.data.monsters:
+                events.append(LogEvent("All sound vanishes beneath the obsidian vault — The Deaf One, Architect of Silence, bars the abyssal descent!", "warning"))
+                events.extend(self._start_encounter("deaf_one", guardian_pos=(nx, ny), monster_id="TheDeafOne"))
+            else:
+                events.append(LogEvent("A dreadful guardian bars the descending passage!", "warning"))
+                events.extend(self._start_encounter("exit", guardian_pos=(nx, ny)))
             return self._finish(events)
         for bkey, bkind in (("elite_monster", "elite"), ("legendary_monster", "legendary")):
             if floor.landmarks.get(bkey) == (nx, ny):
@@ -7827,11 +7913,17 @@ class GameEngine:
         # In combat:
         assert monster is not None
         if res.banished_or_erased:
+            if monster.id == "CrimsonGhost":
+                monster.hit_points = max(1, int(monster.max_hit_points * 0.10))
+                if self._check_crimson_ghost_threshold(events):
+                    return self._finish(events)
             events.extend(self._resolve_combat_victory(grant_loot=False))
             return self._finish(events)
 
         if res.damage > 0:
             monster.reduce_health(res.damage)
+        if self._check_crimson_ghost_threshold(events):
+            return self._finish(events)
         if monster.is_dead:
             events.extend(self._resolve_combat_victory(grant_loot=True))
             return self._finish(events)
@@ -8263,6 +8355,78 @@ class GameEngine:
         """Spawn an encounter monster (normal, boss, guardian, or unique bounty), run initiative, and enter combat."""
         assert self.player is not None
         p = self.player
+
+        # Secret Crimson Ghost Stage 0 -> 1 (Depths 15-19 Foreshadowing Apparition):
+        # Stands like a real monster until you draw near, then smirks & dematerializes in crimson static!
+        if kind == "crimson_ghost_apparition":
+            vanish_tile = guardian_pos or self._pick_combat_tile(guardian_pos)
+            if guardian_pos is not None:
+                self._mark_guardian_cleared(guardian_pos)
+            if "CrimsonGhost" not in p.encountered_monsters:
+                p.encountered_monsters.append("CrimsonGhost")
+            p.crimson_ghost_stage = max(int(p.crimson_ghost_stage), 1)
+            self.pending_crimson_vanish_fx = {
+                "tile": vanish_tile,
+                "kind": "dematerialize",
+                "duration": 1.15,
+            }
+            taunt = (
+                "The towering eleven-foot figure slowly lifts its brass lantern, revealing wide human eyes gleaming "
+                "behind a stark, grinning skull-mask.\n\n"
+                "\"Not yet, hero... Enjoy the Queen's little theater while it lasts. "
+                "When you've outgrown her shadows — and the quiet fool beneath her — come find me where the abyss truly begins.\"\n\n"
+                "With a dry, theatrical chuckle, his crimson cloak dissolves into blinding red static and vanishes into thin air — "
+                "leaving only the tang of ozone in the dark."
+            )
+            prompt = PendingPrompt(
+                kind="crimson_ghost_event",
+                title="THE CRIMSON GHOST",
+                body=taunt,
+                options=[PromptOption("enter", "Continue")],
+                allow_cancel=False,
+                context={"accent": [224, 52, 64]},
+            )
+            self._set_prompt(prompt, lambda _c: self._clear_prompt(GameMode.EXPLORING) or [], return_mode=GameMode.EXPLORING)
+            return [
+                AudioEvent("sfx", "crimson_dematerialize", loop=False),
+                LogEvent("A towering skull-masked figure in a crimson cloak raises a brass lantern — and dematerializes in a crackle of red static!", "lore"),
+            ]
+
+        # Secret Crimson Ghost Stage 3+ (Depth 32+ Respectful Abyssal Salute):
+        if kind == "crimson_ghost_salute":
+            vanish_tile = guardian_pos or self._pick_combat_tile(guardian_pos)
+            if guardian_pos is not None:
+                self._mark_guardian_cleared(guardian_pos)
+            p.poisoned = p.necrotic = False
+            p.hit_points = p.maximum_hit_points
+            p.quantum_units = p.maximum_quantum_units
+            for ally in p.active_allies():
+                ally.heal_full_and_rally()
+            self.pending_crimson_vanish_fx = {
+                "tile": vanish_tile,
+                "kind": "dematerialize",
+                "duration": 1.15,
+            }
+            salute = (
+                "A familiar brass lantern flares out of the abyssal gloom. The Crimson Ghost tips his hooded skull-mask in a slow, mocking salute.\n\n"
+                "\"Still carving your name into the bottom of the world, old friend? That Cyclotrode Shard suits you. "
+                "Take a breath on my account — the dark ahead doesn't fight fair.\"\n\n"
+                "Warm crimson static washes over you and your companions, restoring full Hit Points and Quantum Units before he dissolves into mist."
+            )
+            prompt = PendingPrompt(
+                kind="crimson_ghost_event",
+                title="A SALUTE IN THE DARK",
+                body=salute,
+                options=[PromptOption("enter", "Continue")],
+                allow_cancel=False,
+                context={"accent": [224, 52, 64]},
+            )
+            self._set_prompt(prompt, lambda _c: self._clear_prompt(GameMode.EXPLORING) or [], return_mode=GameMode.EXPLORING)
+            return [
+                AudioEvent("sfx", "crimson_dematerialize", loop=False),
+                LogEvent("The Crimson Ghost salutes you from the gloom — restoring your party to full HP & QP before vanishing!", "quantum"),
+            ]
+
         active_b_contract = bounty_contract
         if kind == "bounty" and active_b_contract is None and isinstance(p.active_bounty, dict):
             active_b_contract = p.active_bounty
@@ -8289,8 +8453,8 @@ class GameEngine:
             else:
                 events.append(AudioEvent("music", "boss", loop=True))
 
-        # Unique bounty targets always lead with their bespoke warrant story intro!
-        if monster.bounty_id:
+        # Unique bounty targets & Crimson Ghost duels always lead with their bespoke pulp-noir story intro!
+        if monster.bounty_id or kind in ("crimson_ghost_duel1", "crimson_ghost_duel2"):
             if monster.id not in p.encountered_monsters:
                 p.encountered_monsters.append(monster.id)
             intro_desc = (monster.introduction or "").strip()
@@ -8380,6 +8544,213 @@ class GameEngine:
                     return (px + dx, py + dy)
         return (px, max(0, py - 1)) if py > 0 else (px, py + 1)
 
+    def _check_crimson_ghost_threshold(self, events: list[LogEvent | AudioEvent | CombatFxEvent]) -> bool:
+        """Intercept the Crimson Ghost at <= 10% HP so he can NEVER be slain and runs his pulp-noir arc.
+
+        Duel #1 (Shattered Depths, Stage 1 -> 2):
+            Clamps at 10% HP, mocks the hero in 1946 pulp-noir style, awards +12,000 XP,
+            records `crimson_ghost_stage = 2` and `crimson_ghost_duel1_depth`, and dematerializes.
+        Duel #2 (Shattered Depths, Stage 2 -> 3):
+            Beat 1: Clamps at 10% HP, then visibly surges right back to 100% HP (`crimson_surge.ogg`)
+            so the player realizes he was holding back the entire time.
+            Beat 2: Lowers his brass lantern in genuine respect, gifts the passive `Cyclotrode Shard`,
+            awards +25,000 XP, sets `crimson_ghost_stage = 3`, saves to disk, and dematerializes.
+        """
+        if self.player is None or self.active_monster is None:
+            return False
+        p = self.player
+        m = self.active_monster
+        if m.id != "CrimsonGhost":
+            return False
+
+        threshold = max(1, int(m.max_hit_points * 0.10))
+        if m.hit_points > threshold:
+            return False
+
+        # Clamp strictly above 0 so even massive crits or spells can never kill him or touch slain_counts.
+        m.hit_points = threshold
+        is_duel2 = (m.boss_kind == "crimson_ghost_duel2") or (
+            int(p.crimson_ghost_stage) >= 2 and m.boss_kind != "crimson_ghost_duel1"
+        )
+        vanish_tile = self.active_guardian_pos or self.last_combat_tile or self._pick_combat_tile(self.active_guardian_pos)
+
+        if not is_duel2:
+            # --- DUEL #1 CONCLUSION: Amusement & Dematerialization ---
+            if self.active_guardian_pos is not None:
+                self._mark_guardian_cleared(self.active_guardian_pos)
+            if "CrimsonGhost" not in p.encountered_monsters:
+                p.encountered_monsters.append("CrimsonGhost")
+            p.crimson_ghost_stage = max(int(p.crimson_ghost_stage), 2)
+            p.crimson_ghost_duel1_depth = max(int(p.crimson_ghost_duel1_depth), int(p.dungeon_level))
+
+            xp_award = 12000
+            aug_points, lvl_logs = apply_xp_and_level_up(self.data, p, xp_award, 0, self.rng)
+            events.extend(lvl_logs)
+            for ally in p.active_allies():
+                ally.heal_full_and_rally()
+
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.active_guardian_bonus_chest = False
+            self.last_combat_summary.clear()
+            self.pending_crimson_vanish_fx = {
+                "tile": vanish_tile,
+                "kind": "dematerialize",
+                "duration": 1.15,
+            }
+            events.append(CombatFxEvent("status", "monster", 0, (244, 68, 86), "DEMATERIALIZED!", source="monster", effect_id="crimson_dematerialize"))
+            events.append(AudioEvent("sfx", "crimson_dematerialize", loop=False))
+            events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
+            events.append(
+                LogEvent(
+                    "At the brink of defeat, The Crimson Ghost laughs softly and dematerializes in blinding red static! (+12,000 XP)",
+                    "lore",
+                )
+            )
+
+            level_up_lines = [
+                lg.text for lg in lvl_logs
+                if not lg.text.startswith("Looted ") and not lg.text.startswith("Gained ")
+            ]
+            body_lines = [
+                "Your steel bites deep — yet The Crimson Ghost does not stagger. He merely lowers his brass lantern and chuckles behind that grinning skull-mask.",
+                "",
+                "\"Splendid form! Truly splendid — a sharper edge than I've tasted in half a century. "
+                "Let's call this intermission before you spoil my cloak, eh? Dig a couple floors deeper and we'll see what you're really made of...\"",
+                "",
+                "Red static tears across his eleven-foot frame and he snaps out of existence, leaving only warm ozone in the dark.",
+                "",
+                f"Experience Gained: +{xp_award:,} XP",
+            ]
+            if level_up_lines:
+                body_lines.append("")
+                body_lines.extend(level_up_lines[:3])
+
+            prompt = PendingPrompt(
+                kind="crimson_ghost_event",
+                title="THE CRIMSON GHOST — VANISHED!",
+                body="\n".join(body_lines),
+                options=[PromptOption("enter", "Continue")],
+                allow_cancel=False,
+                context={"accent": [224, 52, 64]},
+            )
+
+            def _after_duel1(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                self._clear_prompt(GameMode.EXPLORING)
+                if aug_points > 0:
+                    self._queue_augmentation(aug_points)
+                return []
+
+            self._set_prompt(prompt, _after_duel1, return_mode=GameMode.EXPLORING)
+            return True
+
+        # --- DUEL #2 CLIMAX: 2-Beat Reveal (100% Full-Might Surge -> Cyclotrode Shard Gift) ---
+        # Beat 1: Keep active_monster on screen in COMBAT mode and surge his HP visibly to 100%!
+        m.hit_points = m.max_hit_points
+        events.append(CombatFxEvent("status", "monster", 0, (244, 68, 86), "100% FULL MIGHT!", source="monster", effect_id="crimson_surge"))
+        events.append(AudioEvent("sfx", "crimson_surge", loop=False))
+        events.append(
+            LogEvent(
+                "The Crimson Ghost snaps his gloved fingers — blinding crimson light erupts and his vitality surges instantaneously back to 100%!",
+                "quantum",
+            )
+        )
+
+        beat1_body = (
+            "You drive The Crimson Ghost down to a sliver of his vitality — and then he stops parrying altogether.\n\n"
+            "Slowly, deliberately, he raises one gloved hand and snaps his fingers.\n\n"
+            "A blinding column of crimson Cyclotrode fire engulfs his towering silhouette. Every slash across his cloak knits shut in a single heartbeat — "
+            "his vitality surges effortlessly back to 100% FULL MIGHT.\n\n"
+            "\"You thought you were winning? Charming. If I wanted your bones on these flagstones, hero, you wouldn't have lasted three seconds...\""
+        )
+        beat1_prompt = PendingPrompt(
+            kind="crimson_ghost_surge",
+            title="THE CRIMSON GHOST — UNTOUCHED",
+            body=beat1_body,
+            options=[PromptOption("enter", "Continue")],
+            allow_cancel=False,
+            context={"accent": [224, 52, 64]},
+        )
+
+        def _after_beat1(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            b2_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+            if self.active_guardian_pos is not None:
+                self._mark_guardian_cleared(self.active_guardian_pos)
+            if "CrimsonGhost" not in p.encountered_monsters:
+                p.encountered_monsters.append("CrimsonGhost")
+            p.crimson_ghost_stage = 3
+            p.has_cyclotrode_shard = True
+
+            xp_award = 25000
+            aug_points, lvl_logs = apply_xp_and_level_up(self.data, p, xp_award, 0, self.rng)
+            b2_events.extend(lvl_logs)
+            for ally in p.active_allies():
+                ally.heal_full_and_rally()
+
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.active_guardian_bonus_chest = False
+            self.last_combat_summary.clear()
+            self.pending_crimson_vanish_fx = {
+                "tile": vanish_tile,
+                "kind": "dematerialize",
+                "duration": 1.15,
+            }
+            save_game(p, save_dir=self.save_dir)
+
+            b2_events.append(CombatFxEvent("status", "monster", 0, (244, 68, 86), "DEMATERIALIZED!", source="monster", effect_id="crimson_dematerialize"))
+            b2_events.append(AudioEvent("sfx", "crimson_dematerialize", loop=False))
+            b2_events.append(AudioEvent("music", "pit" if p.in_a_pit else "dungeon", loop=True))
+            b2_events.append(
+                LogEvent(
+                    f"The Crimson Ghost tips his lantern in respect, gifts you the passive Cyclotrode Shard (+25,000 XP), and vanishes! {p.name} saved to disk.",
+                    "quantum",
+                )
+            )
+
+            level_up_lines = [
+                lg.text for lg in lvl_logs
+                if not lg.text.startswith("Looted ") and not lg.text.startswith("Gained ")
+            ]
+            b2_lines = [
+                "Yet instead of striking you down, The Crimson Ghost dips his brass lantern in an unmistakably theatrical bow.",
+                "",
+                "\"...And yet you never blinked. Not once. Nerve like that is rarer than gold down here. "
+                "Take this little souvenir of mine — the deeper dark ahead plays dirty, and I'd hate to lose my favorite audience.\"",
+                "",
+                "He flicks a humming ruby-glass prism into your palm before dissolving into red static and vanishing into the abyss.",
+                "",
+                "RELIC ACQUIRED: CYCLOTRODE SHARD (Passive — occupies no gear slot)",
+                "• Every melee hit crackles with crimson lightning (+1d10 + Depth/2 bonus damage, bypassing Magic Immunity).",
+                "• Permanent passive Immunity to Paralysis.",
+                "",
+                f"Experience Gained: +{xp_award:,} XP   •   {p.name} saved to disk.",
+            ]
+            if level_up_lines:
+                b2_lines.append("")
+                b2_lines.extend(level_up_lines[:3])
+
+            beat2_prompt = PendingPrompt(
+                kind="crimson_ghost_reward",
+                title="A GIFT FROM THE PHANTOM",
+                body="\n".join(b2_lines),
+                options=[PromptOption("enter", "Claim the Cyclotrode Shard")],
+                allow_cancel=False,
+                context={"accent": [224, 52, 64]},
+            )
+
+            def _after_beat2(_c2: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                self._clear_prompt(GameMode.EXPLORING)
+                if aug_points > 0:
+                    self._queue_augmentation(aug_points)
+                return []
+
+            self._set_prompt(beat2_prompt, _after_beat2, return_mode=GameMode.EXPLORING)
+            return b2_events
+
+        self._set_prompt(beat1_prompt, _after_beat1, return_mode=GameMode.COMBAT)
+        return True
+
     def combat_attack(self) -> StepResult:
         """Execute a player melee attack during turn-based combat."""
         if self.mode != GameMode.COMBAT or self.player is None or self.active_monster is None:
@@ -8390,6 +8761,8 @@ class GameEngine:
         dmg, events = player_melee(p, m, self.rng)
         if dmg > 0:
             m.reduce_health(dmg)
+        if self._check_crimson_ghost_threshold(events):
+            return self._finish(events)
         if m.is_dead:
             events.extend(self._resolve_combat_victory(grant_loot=True))
             return self._finish(events)
@@ -8451,6 +8824,8 @@ class GameEngine:
 
         # 1. Active allies attack
         events.extend(allies_attack_turn(p, m, self.rng))
+        if self._check_crimson_ghost_threshold(events):
+            return events
         if m.is_dead:
             events.extend(self._resolve_combat_victory(grant_loot=True))
             return events
@@ -8509,6 +8884,12 @@ class GameEngine:
         is_queen = (m.boss_kind == "queen")
         events: list[LogEvent | AudioEvent | CombatFxEvent] = []
 
+        # Hard invariant: The Crimson Ghost is beyond death and can NEVER be slain or counted in slain_counts.
+        if m.id == "CrimsonGhost":
+            m.hit_points = max(1, int(m.max_hit_points * 0.10))
+            self._check_crimson_ghost_threshold(events)
+            return events
+
         # End-of-turn ticks still apply unless final boss defeated
         if not is_queen:
             for cat, msg in p.apply_end_of_turn_ticks():
@@ -8544,7 +8925,6 @@ class GameEngine:
             "SkeletonKing",
             "MorbidKing",
             "SpecterKing",
-            "CrimsonGhost",
             "AncientDragon",
             "Leviathan",
             "WickedQueenJannbrielle",
@@ -9269,7 +9649,43 @@ class GameEngine:
             self.active_guardian_pos = None
             self.last_combat_tile = None
             self.mode = GameMode.EXPLORING
-            events.extend(self._start_encounter("regular", monster_id=mid))
+            if mid == "CrimsonGhost":
+                cg_kind = "crimson_ghost_duel2" if int(p.crimson_ghost_stage) >= 2 else "crimson_ghost_duel1"
+                events.extend(self._start_encounter(cg_kind, monster_id="CrimsonGhost"))
+            else:
+                events.extend(self._start_encounter("regular", monster_id=mid))
+            return self._finish(events)
+
+        if action == "crimson_ghost_apparition":
+            if p.in_town or self.floor is None:
+                p.in_town = False
+                p.in_a_pit = False
+                p.first_descent_done = True
+                fl = self._load_current_floor(update_fov=False)
+                sx, sy = fl.landmarks.get("staircase", (fl.width // 2, fl.height // 2))
+                p.x, p.y = sx, sy
+                self._update_fov()
+            self.current_prompt = None
+            self._prompt_handler = None
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.mode = GameMode.EXPLORING
+            events.extend(self._start_encounter("crimson_ghost_apparition", monster_id="CrimsonGhost"))
+            return self._finish(events)
+
+        if action == "crimson_ghost_respect":
+            if "CrimsonGhost" not in p.encountered_monsters:
+                p.encountered_monsters.append("CrimsonGhost")
+            p.crimson_ghost_stage = 3
+            p.has_cyclotrode_shard = True
+            events.append(AudioEvent("sfx", "crimson_surge", loop=False))
+            events.append(
+                LogEvent(
+                    "Playtest Sandbox: Crimson Ghost arc set to BEYOND DEATH (Stage 3) — Cyclotrode Shard acquired and Memorial Cairn skull etched!",
+                    "quantum",
+                )
+            )
             return self._finish(events)
 
         if action == "set_town_stage":

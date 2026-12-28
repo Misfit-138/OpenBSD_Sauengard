@@ -889,6 +889,8 @@ class TownRenderer:
         )
         if hurt and npc.barks.get("low_hp"):
             return self._pick_bark_line(npc.id, npc.barks["low_hp"])
+        if int(p.crimson_ghost_stage) >= 3 and npc.barks.get("crimson_cairn") and self._rng.random() < 0.65:
+            return self._pick_bark_line(npc.id, npc.barks["crimson_cairn"])
         if p.deaf_one_slain and npc.barks.get("deaf_one_slain") and self._rng.random() < 0.65:
             return self._pick_bark_line(npc.id, npc.barks["deaf_one_slain"])
         if p.queen_slain and npc.barks.get("queen_slain") and self._rng.random() < 0.60:
@@ -1858,8 +1860,27 @@ class TownRenderer:
                                     ws, (*rgb, la), ((ws.get_width() - lw) // 2, (ws.get_height() - lh) // 2, lw, lh)
                                 )
                             surface.blit(ws, (wx_p - ws.get_width() // 2, wy_p - ws.get_height() // 2))
-                    # Evolving Memorial Cairn boss trophy rune glints & bounty-ready beacon
+                    # Evolving Memorial Cairn boss trophy rune glints, overnight Crimson Ghost skull etching, & bounty-ready beacon
                     if b.action == "cairn":
+                        if int(p.crimson_ghost_stage) >= 3:
+                            # Exact 3D Crimson Ghost skull relief chiseled overnight onto the upright granite monolith
+                            sk_w = max(14, int(round(spr.get_width() * 0.165)))
+                            sk_spr = self.assets.get_town_sprite("cairn_crimson_skull_relief", sk_w, sk_w)
+                            if sk_spr is not None:
+                                sk_cx = dx + int(round(spr.get_width() * 0.725))
+                                sk_cy = dy + int(round(spr.get_height() * 0.605))
+                                sk_copy = sk_spr.copy()
+                                sk_copy.set_alpha(214)
+                                surface.blit(sk_copy, (sk_cx - sk_copy.get_width() // 2, sk_cy - sk_copy.get_height() // 2))
+                                # Subtle, slow-breathing crimson ember glints tucked deep inside the carved eye sockets
+                                eye_pulse = 0.50 + 0.50 * math.sin(self._time * 1.9)
+                                eye_dx = max(2, int(round(sk_copy.get_width() * 0.17)))
+                                eye_y = sk_cy - max(1, int(round(sk_copy.get_height() * 0.06)))
+                                eye_surf = pygame.Surface((10, 10), pygame.SRCALPHA)
+                                pygame.draw.circle(eye_surf, (224, 38, 52, int(68 * eye_pulse)), (5, 5), 4)
+                                pygame.draw.circle(eye_surf, (255, 112, 124, int(145 * eye_pulse)), (5, 5), 1)
+                                surface.blit(eye_surf, (sk_cx - eye_dx - 5, eye_y - 5))
+                                surface.blit(eye_surf, (sk_cx + eye_dx - 5, eye_y - 5))
                         trophy_n = len(engine.carved_boss_trophies())
                         if trophy_n > 0:
                             show_n = min(6, trophy_n)

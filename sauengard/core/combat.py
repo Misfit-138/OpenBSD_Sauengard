@@ -104,7 +104,9 @@ def spawn_monster_for_encounter(
     max_table_tier = max((int(k) for k in table.keys()), default=20)
 
     # Use pre-assigned stocked-room monster_id when provided (100% WYSIWYG map-to-combat match!)
-    if monster_id and monster_id in data.monsters:
+    if kind in ("crimson_ghost_duel1", "crimson_ghost_duel2") and "CrimsonGhost" in data.monsters:
+        mid = "CrimsonGhost"
+    elif monster_id and monster_id in data.monsters:
         mid = monster_id
     elif kind == "exit" and depth == 1:
         # Fair Depth 1 Stairway Guardian pool (prevents unfair Lv 1 Ghoul paralysis / Shadow drain wipes)
@@ -115,7 +117,7 @@ def spawn_monster_for_encounter(
         pool = [cid for cid in _DEPTH20_HALLWAY_CHAMPIONS if cid in data.monsters]
         mid = rng.choice(pool or list(table["19"]))
     else:
-        # Challenge tier anchored cleanly to dungeon depth so over-leveling never drags AC-27 Crimson Ghosts onto Depth 12
+        # Challenge tier anchored cleanly to dungeon depth (CrimsonGhost is reserved exclusively for his secret arc!)
         if depth >= 21:
             tier = min(max_table_tier, depth)
             if str(tier) not in table:
@@ -127,18 +129,14 @@ def spawn_monster_for_encounter(
                 low = max(1, depth - 1) if depth > 1 else 1
                 tier = rng.randint(low, min(19, depth))
         else:
-            # Elites, legendaries, and exit guardians on Depths 2..19 cap at Tier 19 (CrimsonGhost stays a rare dread encounter)
             tier = min(19, max(1, depth + 1))
-        tier_pool = list(table.get(str(tier), table["19"]))
-        if kind == "regular" and 17 <= depth <= 20 and "CrimsonGhost" in data.monsters and rng.chance(0.08):
-            mid = "CrimsonGhost"
-        else:
-            mid = rng.choice(tier_pool)
+        tier_pool = [cid for cid in table.get(str(tier), table["19"]) if cid != "CrimsonGhost"]
+        mid = rng.choice(tier_pool or list(table["19"]))
 
     m = MonsterInstance.spawn(data, mid, rng)
 
     # Endless Shattered Depths scaling beyond authored monster tiers (Depths 26+)
-    if depth > 25:
+    if depth > 25 and kind not in ("crimson_ghost_duel1", "crimson_ghost_duel2"):
         extra = depth - 25
         scale = 1.0 + extra * 0.14
         m.hit_points = m.max_hit_points = max(m.hit_points + extra * 18, int(round(m.hit_points * scale)))
@@ -155,7 +153,32 @@ def spawn_monster_for_encounter(
         if m.gold < floor_gp:
             m.gold = floor_gp
 
-    if kind == "elite":
+    if kind == "crimson_ghost_duel1":
+        # Shattered Depths Secret Duel #1: balanced around ~5 tense rounds against a post-Deaf-One Wyrd-Sword party
+        m.hit_points = m.max_hit_points = 1950
+        m.armor_class = 23
+        m.to_hit_bonus = max(m.to_hit_bonus, 6)
+        m.level = max(26, depth)
+        m.is_boss = True
+        m.boss_kind = "crimson_ghost_duel1"
+        m.introduction = (
+            "A brass lantern swings up out of the obsidian gloom, casting stark crimson shadows across a grinning skull-mask. "
+            "\"Well, well... you survived the Queen AND the quiet fool on twenty-five. Step into the light, hero — let's see what you're really made of!\""
+        )
+    elif kind == "crimson_ghost_duel2":
+        # Shattered Depths Secret Duel #2: fiercer, testing whether Duel #1 was true grit or luck
+        m.hit_points = m.max_hit_points = 2450
+        m.armor_class = 24
+        m.to_hit_bonus = max(m.to_hit_bonus, 7)
+        m.weapon_bonus = max(m.weapon_bonus, 8)
+        m.level = max(28, depth)
+        m.is_boss = True
+        m.boss_kind = "crimson_ghost_duel2"
+        m.introduction = (
+            "Static crackles across the flagstones as the towering eleven-foot phantom steps out of the dark, Cyclotrode humming softly beneath his crimson robe. "
+            "\"Still walking, still breathing — and deeper than any mortal has a right to be! Let's settle whether that first bout was grit... or sheer dumb luck.\""
+        )
+    elif kind == "elite":
         m.hit_points = m.max_hit_points = int(round(m.hit_points * 1.55))
         for attr in ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"):
             setattr(m, attr, getattr(m, attr) + 2)
@@ -508,6 +531,11 @@ def player_melee(
                 effect_id=eff_wpn,
             )
         )
+        if getattr(player, "has_cyclotrode_shard", False):
+            shock = rng.roll(1, 10) + max(1, int(player.dungeon_level) // 2)
+            dmg += shock
+            events.append(LogEvent(f"Cyclotrode Shard crackles with crimson lightning for +{shock} bonus damage (pierces immunity)!", "quantum"))
+            events.append(CombatFxEvent("damage", "monster", shock, (244, 88, 118), f"+{shock} CYCLOTRODE", source="player", effect_id="cyclotrode_shard"))
         return dmg, events
 
     # Level 5+ Extra Attack triggers on non-nat-1 miss
@@ -533,6 +561,11 @@ def player_melee(
                 )
             )
             events.append(CombatFxEvent("damage", "monster", dmg, (235, 110, 80), f"-{dmg}", source="player", effect_id=eff_wpn))
+            if getattr(player, "has_cyclotrode_shard", False):
+                shock = rng.roll(1, 10) + max(1, int(player.dungeon_level) // 2)
+                dmg += shock
+                events.append(LogEvent(f"Cyclotrode Shard crackles with crimson lightning for +{shock} bonus damage (pierces immunity)!", "quantum"))
+                events.append(CombatFxEvent("damage", "monster", shock, (244, 88, 118), f"+{shock} CYCLOTRODE", source="player", effect_id="cyclotrode_shard"))
             return dmg, events
 
     if total >= 10:
@@ -1320,6 +1353,12 @@ def _monster_paralyze(monster: MonsterInstance, player: PlayerState, rng: DiceRo
     """Roll for enemy paralysis; if failed, the monster lands free double-HD attacks while the hero is frozen."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if rng.d20() <= 10:
+        return events
+    if getattr(player, "has_cyclotrode_shard", False):
+        if monster.paralyze_phrase:
+            events.append(LogEvent(monster.paralyze_phrase, "status"))
+        events.append(LogEvent("The Cyclotrode Shard hums sharply at your belt — you shrug off the paralyzing shock!", "quantum"))
+        events.append(CombatFxEvent("miss", "player", 0, (240, 108, 128), "SHARD IMMUNE", source="monster", effect_id="resist:mon_paralyze"))
         return events
     if monster.paralyze_phrase:
         events.append(LogEvent(monster.paralyze_phrase, "status"))

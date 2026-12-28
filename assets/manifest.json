@@ -248,6 +248,7 @@
     "critter_hound_s": "assets/town/critter_hound_s.png",
     "critter_hound_n": "assets/town/critter_hound_n.png",
     "critter_hound_w": "assets/town/critter_hound_w.png",
-    "critter_hound_e": "assets/town/critter_hound_e.png"
+    "critter_hound_e": "assets/town/critter_hound_e.png",
+    "cairn_crimson_skull_relief": "assets/town/cairn_crimson_skull_relief.png"
   }
 }

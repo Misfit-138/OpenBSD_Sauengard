@@ -723,6 +723,10 @@ class PlayerState:
     queen_slain: bool = False
     deaf_one_slain: bool = False
     celebration_pending: bool = False
+    # Secret Crimson Ghost 3-stage arc (0=unseen, 1=sighted D15-19, 2=duel1 teleport, 3=respected + Cyclotrode Shard)
+    crimson_ghost_stage: int = 0
+    crimson_ghost_duel1_depth: int = 0
+    has_cyclotrode_shard: bool = False
 
     # Allies (Bug 5 fixed: all 4 flags are independent, queried via active_allies())
     sikira_ally: bool = False
@@ -1152,6 +1156,9 @@ class PlayerState:
             "queen_slain": bool(self.queen_slain),
             "deaf_one_slain": bool(self.deaf_one_slain),
             "celebration_pending": bool(self.celebration_pending),
+            "crimson_ghost_stage": int(self.crimson_ghost_stage),
+            "crimson_ghost_duel1_depth": int(self.crimson_ghost_duel1_depth),
+            "has_cyclotrode_shard": bool(self.has_cyclotrode_shard),
             "sikira_ally": self.sikira_ally,
             "torbron_ally": self.torbron_ally,
             "magnus_ally": self.magnus_ally,
@@ -1214,6 +1221,9 @@ class PlayerState:
         d["queen_slain"] = bool(d.get("queen_slain", False))
         d["deaf_one_slain"] = bool(d.get("deaf_one_slain", False))
         d["celebration_pending"] = bool(d.get("celebration_pending", False))
+        d["crimson_ghost_stage"] = int(d.get("crimson_ghost_stage", 0))
+        d["crimson_ghost_duel1_depth"] = int(d.get("crimson_ghost_duel1_depth", 0))
+        d["has_cyclotrode_shard"] = bool(d.get("has_cyclotrode_shard", False))
         raw_slain = d.get("slain_counts")
         d["slain_counts"] = (
             {str(k): int(v) for k, v in raw_slain.items()}

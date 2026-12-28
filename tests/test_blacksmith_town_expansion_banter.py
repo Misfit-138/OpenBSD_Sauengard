@@ -213,8 +213,8 @@ def test_oswin_curio_cart_lockpicks_and_mystery_curio(tmp_path: Path) -> None:
     assert isinstance(p.curio_offer, dict) and not p.curio_offer["purchased"]
     eng.respond("buy:curio")
     assert p.curio_offer["purchased"] is True
-    # Equip prompt opens with the freshly revealed real relic (never a dummy No* placeholder!)
-    assert eng.current_prompt is not None and eng.current_prompt.kind in ("equip", "equip_sub")
+    # Equip or stow prompt opens with the freshly revealed real relic (never a dummy No* placeholder!)
+    assert eng.current_prompt is not None and eng.current_prompt.kind in ("equip", "equip_sub", "chest_outcome")
     assert "No Cloak" not in eng.current_prompt.body and "No Ring" not in eng.current_prompt.body
 
     # Returning to town rotates Oswin's Mystery Curio stock for the next delve

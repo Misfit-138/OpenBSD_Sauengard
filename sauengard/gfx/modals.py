@@ -177,6 +177,8 @@ class ModalRenderer:
         for mid, cnt in p.slain_counts.items():
             if int(cnt) > 0:
                 seen.add(mid)
+        if int(p.crimson_ghost_stage) >= 1:
+            seen.add("CrimsonGhost")
         return seen
 
     def is_bestiary_discovered(self, engine: GameEngine, monster_id: str) -> bool:
@@ -759,7 +761,13 @@ class ModalRenderer:
         is_combat_initiative = is_combat_beat and bool(ctx.get("initiative"))
         is_scrollable = bool(ctx.get("scrollable"))
         is_pointer_menu = bool(ctx.get("pointer_menu"))
-        is_crimson = is_death or is_encounter or is_theft or (is_combat_beat and not is_combat_initiative)
+        is_crimson = (
+            is_death
+            or is_encounter
+            or is_theft
+            or (is_combat_beat and not is_combat_initiative)
+            or prompt.kind.startswith("crimson_ghost_")
+        )
         frame_rim = 14 if is_bottom_dock else 22
         box_w = (viewport.width - (frame_rim * 2 + 16)) if is_bottom_dock else min(706 if has_scene_bg else 656, viewport.width - (frame_rim * 2 + 16))
 
@@ -817,6 +825,17 @@ class ModalRenderer:
                 art = emblem
             else:
                 art = None
+        elif ctx.get("crimson_skull_relief"):
+            # Carved weathered-granite stone medallion showcasing the unexplained overnight Crimson Ghost skull etching
+            med_sz = min(136, max_header_h)
+            med = pygame.Surface((med_sz, med_sz), pygame.SRCALPHA)
+            pygame.draw.rect(med, (44, 42, 46, 244), med.get_rect(), border_radius=8)
+            pygame.draw.rect(med, (132, 34, 46, 235), med.get_rect(), 2, border_radius=8)
+            pygame.draw.rect(med, (78, 74, 80, 200), med.get_rect().inflate(-8, -8), 1, border_radius=6)
+            sk_relief = self.assets.get_town_sprite("cairn_crimson_skull_relief", med_sz - 16, med_sz - 16)
+            if sk_relief is not None:
+                med.blit(sk_relief, ((med_sz - sk_relief.get_width()) // 2, (med_sz - sk_relief.get_height()) // 2))
+            art = med
         elif has_scene_bg:
             target_port_h = min(265 if n_opts <= 5 else 218, max_header_h)
             target_port_w = max(108, int(target_port_h * 0.75))
@@ -857,8 +876,16 @@ class ModalRenderer:
             max_body = 9
             body_lines = wrap_text(prompt.body, body_font, text_w)[:max_body]
         else:
-            max_body = 12 if n_opts <= 3 else (9 if n_opts <= 6 else 6)
-            body_lines = wrap_text(prompt.body, body_font, text_w)[:max_body]
+            avail_text_h = max(body_line_h * 4, max_box_h - 106 - options_block - enc_extra_h)
+            wrapped_regular = wrap_text(prompt.body, body_font, text_w)
+            if len(wrapped_regular) * body_line_h <= avail_text_h:
+                body_lines = wrapped_regular
+            else:
+                body_font = self.fonts.small
+                body_line_h = 18
+                wrapped_small = wrap_text(prompt.body, body_font, text_w)
+                max_body = max(6, avail_text_h // body_line_h)
+                body_lines = wrapped_small[:max_body]
 
         header_block = max(
             (art.get_height() + 6) if art is not None else 0,
@@ -1748,7 +1775,7 @@ class ModalRenderer:
             ("FireGiant", "Fire Giant"),
             ("AncientDragon", "Ancient Dragon"),
             ("AshAutokrator", "Ash Autokrator"),
-            ("DeepWyrm", "Deep Wyrm"),
+            ("CrimsonGhost", "Crimson Ghost"),
             ("WickedQueenJannbrielle", "Wicked Queen"),
             ("TheDeafOne", "The Deaf One"),
         ]
@@ -1760,7 +1787,7 @@ class ModalRenderer:
                 pygame.Rect(pad_x + c * (sw + 6), y + r * 34, sw, 28),
                 f"playtest:spawn_monster:{mid}",
                 lbl,
-                accent=BLOOD_BRIGHT if mid in ("AshAutokrator", "DeepWyrm", "WickedQueenJannbrielle", "TheDeafOne") else BORDER_IRON,
+                accent=BLOOD_BRIGHT if mid in ("AshAutokrator", "CrimsonGhost", "WickedQueenJannbrielle", "TheDeafOne") else BORDER_IRON,
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
@@ -1831,12 +1858,23 @@ class ModalRenderer:
 
         all_entries = self.get_bestiary_entries(engine)
         slain_counts = engine.player.slain_counts if engine.player is not None else {}
+        cg_stage = int(engine.player.crimson_ghost_stage) if engine.player is not None else 0
         discovered_ids = self.bestiary_discovered_ids(engine)
         discovered_cnt = sum(1 for e in all_entries if e.id in discovered_ids)
-        total_slain = sum(int(v) for v in slain_counts.values())
-        species_slain = sum(1 for v in slain_counts.values() if int(v) > 0)
+        # The Crimson Ghost is beyond death — exclude him from Slain totals & Slain species denominator.
+        total_slain = sum(int(v) for k, v in slain_counts.items() if k != "CrimsonGhost")
+        species_slain = sum(1 for k, v in slain_counts.items() if k != "CrimsonGhost" and int(v) > 0)
+        slain_species_cap = sum(1 for e in all_entries if e.id != "CrimsonGhost")
         filtered = self.get_filtered_bestiary(engine)
         selected = self.selected_bestiary_entry(engine)
+
+        def _cg_standing(stage: int) -> tuple[str, str, tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
+            """Return (row_badge, detail_badge, bg, border, fg) for the Crimson Ghost's unique standing."""
+            if stage >= 3:
+                return ("BEYOND DEATH", "UNCONQUERED • RESPECTED", (78, 16, 28), BORDER_GOLD, (255, 214, 154))
+            if stage == 1:
+                return ("SIGHTED", "PHANTOM • SIGHTED", (42, 30, 38), (196, 134, 96), (242, 206, 152))
+            return ("UNCONQUERED", "UNCONQUERED", (64, 18, 28), BLOOD_BRIGHT, (255, 206, 206))
 
         # ---- Header Band (inset cleanly inside the carved gothic frame pillars & ruby crest) ----
         inner_l = folio.x + 56
@@ -1856,7 +1894,7 @@ class ModalRenderer:
 
         sub_parts = [f"Discovered: {discovered_cnt}/{len(all_entries)} Creatures"]
         if engine.player is not None:
-            sub_parts.append(f"Slain: {total_slain} ({species_slain}/{len(all_entries)} Species)")
+            sub_parts.append(f"Slain: {total_slain} ({species_slain}/{slain_species_cap} Species)")
         else:
             sub_parts.append("Encounter beasts in the dungeon to unlock their pages")
         sub_txt = "   |   ".join(sub_parts)
@@ -2003,10 +2041,19 @@ class ModalRenderer:
                     meta_trunc = self._trunc_ascii(self.fonts.micro, "Undiscovered — Encounter to reveal", max(60, row_rect.right - 8 - tx))
                     surface.blit(self.fonts.micro.render(meta_trunc, True, (96, 90, 104)), (tx, row_rect.y + 24))
                 else:
-                    # Right-side Slain badge or Boss tag
+                    # Right-side Slain badge, Boss tag, or Crimson Ghost unique standing
                     kills = int(slain_counts.get(entry.id, 0))
                     right_reserve = 8
-                    if kills > 0:
+                    if entry.id == "CrimsonGhost":
+                        rb_txt, _, rb_bg, rb_bd, rb_fg = _cg_standing(cg_stage)
+                        pw = self.fonts.micro.size(rb_txt)[0] + 12
+                        pill_rect = pygame.Rect(row_rect.right - pw - 6, row_rect.y + 5, pw, 17)
+                        pygame.draw.rect(surface, rb_bg, pill_rect, border_radius=3)
+                        pygame.draw.rect(surface, rb_bd, pill_rect, 1, border_radius=3)
+                        ps = self.fonts.micro.render(rb_txt, True, rb_fg)
+                        surface.blit(ps, (pill_rect.x + 6, pill_rect.y + 2))
+                        right_reserve = pw + 12
+                    elif kills > 0:
                         pill_txt = f"Slain: {kills}"
                         pw = self.fonts.micro.size(pill_txt)[0] + 12
                         pill_rect = pygame.Rect(row_rect.right - pw - 6, row_rect.y + 5, pw, 17)
@@ -2025,13 +2072,16 @@ class ModalRenderer:
                         surface.blit(bs, (brect.x + 5, brect.y + 2))
                         right_reserve = bw_p + 12
 
-                    # Name + mini combat vitals
+                    # Name + mini combat vitals (hidden as Sighting Recorded until first duel!)
                     max_name_w = max(60, row_rect.right - right_reserve - tx)
                     name_col = BLOOD_BRIGHT if (entry.is_boss and is_sel) else (TEXT_GOLD if is_sel else TEXT_BONE)
                     nm = self._trunc_ascii(self.fonts.small_bold, entry.display_name, max_name_w)
                     surface.blit(self.fonts.small_bold.render(nm, True, name_col), (tx, row_rect.y + 4))
 
-                    meta_txt = f"Lv {entry.level}   HP {entry.hp_range.format()}   AC {entry.ac_range.format()}"
+                    if entry.id == "CrimsonGhost" and cg_stage == 1:
+                        meta_txt = "Phantom  •  Sighting Recorded  (Stats ???)"
+                    else:
+                        meta_txt = f"Lv {entry.level}   HP {entry.hp_range.format()}   AC {entry.ac_range.format()}"
                     meta_col = TEXT_SOFT if is_sel else TEXT_MUTED
                     meta_trunc = self._trunc_ascii(self.fonts.micro, meta_txt, max(60, row_rect.right - 8 - tx))
                     surface.blit(self.fonts.micro.render(meta_trunc, True, meta_col), (tx, row_rect.y + 24))
@@ -2121,18 +2171,32 @@ class ModalRenderer:
             surface.blit(self.fonts.small_bold.render(rank_sub, True, TEXT_BONE), (ix, iy + 2))
             iy += 21
 
-            # Pursuit Tier & Slain counter
-            kills = int(slain_counts.get(selected.id, 0))
-            pursuit_txt = self._trunc_ascii(self.fonts.small, f"Pursuit: {selected.pursuit_tier}", max(100, iw - 102))
-            surface.blit(self.fonts.small.render(pursuit_txt, True, TEXT_SOFT), (ix, iy + 2))
+            # Pursuit Tier & Slain counter (or Crimson Ghost unique standing)
+            is_cg = (selected.id == "CrimsonGhost")
+            cg_stats_hidden = is_cg and (cg_stage == 1)
+            if is_cg:
+                _, det_lbl, det_bg, det_bd, det_fg = _cg_standing(cg_stage)
+                slain_w = max(116, self.fonts.small_bold.size(det_lbl)[0] + 18)
+                pursuit_txt = self._trunc_ascii(self.fonts.small, f"Pursuit: {selected.pursuit_tier}", max(70, iw - slain_w - 8))
+                surface.blit(self.fonts.small.render(pursuit_txt, True, TEXT_SOFT), (ix, iy + 2))
 
-            slain_lbl = f"Slain: {kills}"
-            slain_w = max(78, self.fonts.small_bold.size(slain_lbl)[0] + 18)
-            slain_rect = pygame.Rect(right_page.right - 16 - slain_w, iy, slain_w, 22)
-            pygame.draw.rect(surface, (52, 16, 22) if kills > 0 else (24, 21, 30), slain_rect, border_radius=4)
-            pygame.draw.rect(surface, BLOOD_BRIGHT if kills > 0 else BORDER_IRON, slain_rect, 1, border_radius=4)
-            sl_surf = self.fonts.small_bold.render(slain_lbl, True, (255, 206, 206) if kills > 0 else TEXT_MUTED)
-            surface.blit(sl_surf, (slain_rect.centerx - sl_surf.get_width() // 2, slain_rect.y + 3))
+                slain_rect = pygame.Rect(right_page.right - 16 - slain_w, iy, slain_w, 22)
+                pygame.draw.rect(surface, det_bg, slain_rect, border_radius=4)
+                pygame.draw.rect(surface, det_bd, slain_rect, 1, border_radius=4)
+                sl_surf = self.fonts.small_bold.render(det_lbl, True, det_fg)
+                surface.blit(sl_surf, (slain_rect.centerx - sl_surf.get_width() // 2, slain_rect.y + 3))
+            else:
+                kills = int(slain_counts.get(selected.id, 0))
+                pursuit_txt = self._trunc_ascii(self.fonts.small, f"Pursuit: {selected.pursuit_tier}", max(100, iw - 102))
+                surface.blit(self.fonts.small.render(pursuit_txt, True, TEXT_SOFT), (ix, iy + 2))
+
+                slain_lbl = f"Slain: {kills}"
+                slain_w = max(78, self.fonts.small_bold.size(slain_lbl)[0] + 18)
+                slain_rect = pygame.Rect(right_page.right - 16 - slain_w, iy, slain_w, 22)
+                pygame.draw.rect(surface, (52, 16, 22) if kills > 0 else (24, 21, 30), slain_rect, border_radius=4)
+                pygame.draw.rect(surface, BLOOD_BRIGHT if kills > 0 else BORDER_IRON, slain_rect, 1, border_radius=4)
+                sl_surf = self.fonts.small_bold.render(slain_lbl, True, (255, 206, 206) if kills > 0 else TEXT_MUTED)
+                surface.blit(sl_surf, (slain_rect.centerx - sl_surf.get_width() // 2, slain_rect.y + 3))
             iy += 26
 
             # Trait badges (Boss Role, Undead, Wyrd Caster, Paralyze, Poison, Necrotic, Multi-Attack)
@@ -2141,7 +2205,7 @@ class ModalRenderer:
                 by = iy
                 for tr in selected.traits:
                     tl = tr.lower()
-                    if "boss" in tl or "sovereign" in tl or "terror" in tl:
+                    if "boss" in tl or "sovereign" in tl or "terror" in tl or "phantom" in tl:
                         bg_t, bd_t, fg_t = (58, 18, 24), BLOOD_BRIGHT, TEXT_GOLD
                     elif "wyrd" in tl:
                         bg_t, bd_t, fg_t = (34, 20, 56), QUANTUM_BRIGHT, QUANTUM_BRIGHT
@@ -2183,12 +2247,13 @@ class ModalRenderer:
         draw_divider(surface, rx, cur_y, rw, BORDER_IRON)
         cur_y += 9
 
-        # ---- Stat Range Table (2 Crisp Rows of 6 Gothic Cells; all '?' while undiscovered) ----
+        # ---- Stat Range Table (2 Crisp Rows of 6 Gothic Cells; all '?' while undiscovered or CG Stage 1) ----
         cell_gap = 6
         cell_w = (rw - cell_gap * 5) // 6
         cell_h = 39
+        show_stats = sel_discovered and not (selected.id == "CrimsonGhost" and cg_stage == 1)
 
-        if sel_discovered:
+        if show_stats:
             row1_stats = [
                 ("HP", selected.hp_range.format(), BLOOD_BRIGHT),
                 ("AC", selected.ac_range.format(), TEXT_GOLD),
@@ -2238,8 +2303,8 @@ class ModalRenderer:
                 cx += cw + cell_gap
             cur_y += cell_h + 6
 
-        # Defenses Strip (Immunities / Resistances / Vulnerabilities — revealed only once encountered!)
-        if sel_discovered:
+        # Defenses Strip (Immunities / Resistances / Vulnerabilities — revealed only once dueled!)
+        if show_stats:
             def_parts: list[tuple[str, tuple[int, int, int]]] = []
             if selected.immunities:
                 def_parts.append((f"Immune: {', '.join(selected.immunities)}", TEXT_GOLD))
@@ -2295,6 +2360,40 @@ class ModalRenderer:
                 lore_lines.append((f"DEFENSE:  {selected.armor_name.title()}", TEXT_SOFT, False))
             _add_section("ECOLOGY & LORE", selected.ecology, QUANTUM_BRIGHT, TEXT_BONE)
             _add_section("COMBAT & TACTICS", selected.tactics, BLOOD_BRIGHT, TEXT_SOFT)
+            if selected.id == "CrimsonGhost":
+                if cg_stage >= 3:
+                    _add_section(
+                        "CHRONICLER'S POSTSCRIPT — BEYOND DEATH",
+                        (
+                            "Never slain, nor ever truly endangered. Driven to a tenth of his strength in the Shattered Depths, "
+                            "The Crimson Ghost snapped his gloved fingers and surged effortlessly back to 100% full might — "
+                            "proving he could have ended the duel at any heartbeat. Instead, he bowed in genuine respect, "
+                            "gifted the passive Cyclotrode Shard, and vanished. By dawn, his grinning skull stood chiseled deep "
+                            "into Fieldenberg's Memorial Cairn, unclaimed by any living mason."
+                        ),
+                        (255, 214, 154),
+                        TEXT_BONE,
+                    )
+                elif cg_stage == 2:
+                    _add_section(
+                        "CHRONICLER'S POSTSCRIPT — UNCONQUERED",
+                        (
+                            "Fought once in the Shattered Depths and driven to a tenth of his vitality, yet he neither bled nor fell — "
+                            "chuckling softly before dissolving into red static and inviting a rematch deeper in the abyss."
+                        ),
+                        BLOOD_BRIGHT,
+                        TEXT_BONE,
+                    )
+                elif cg_stage == 1:
+                    _add_section(
+                        "CHRONICLER'S POSTSCRIPT — PHANTOM SIGHTING",
+                        (
+                            "Sighted raising a brass lantern in the lower vaults before dematerializing in blinding crimson static "
+                            "without trading a single blow. His true combat metrics remain unmeasured."
+                        ),
+                        TEXT_GOLD,
+                        TEXT_BONE,
+                    )
 
         line_h = self.fonts.small.get_height() + 4
         vis_lore = max(1, (lore_box.height - 16) // line_h)

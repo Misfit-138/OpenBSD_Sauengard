@@ -128,6 +128,7 @@ class SauengardApp:
         self._pending_town_music: list[Any] | None = None  # [remaining_sec, AudioEvent] after arriving in Fieldenberg
         self._chest_open_fx: dict[str, Any] | None = None
         self._exit_unseal_fx: dict[str, Any] | None = None
+        self._crimson_vanish_fx: dict[str, Any] | None = None
         self._hero_aura_fx: dict[str, Any] | None = None
         self._last_seen_hero_level: tuple[str, int] | None = None
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
@@ -347,12 +348,14 @@ class SauengardApp:
         self._pending_town_music = None
         self._chest_open_fx = None
         self._exit_unseal_fx = None
+        self._crimson_vanish_fx = None
         self._hero_aura_fx = None
         self._last_seen_hero_level = None
         self.engine.pending_teleporter_fx = None
         self.engine.pending_town_portal_fx = None
         self.engine.pending_chest_open_fx = None
         self.engine.pending_exit_unseal_fx = None
+        self.engine.pending_crimson_vanish_fx = None
         self.engine.pending_hero_aura_fx = None
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
@@ -504,6 +507,18 @@ class SauengardApp:
             unseal_fx["age"] = 0.0
             unseal_fx["duration"] = float(unseal_fx.get("duration") or 1.10)
             self._exit_unseal_fx = unseal_fx
+
+        if self.engine.pending_crimson_vanish_fx is not None:
+            cv_fx = dict(self.engine.pending_crimson_vanish_fx)
+            self.engine.pending_crimson_vanish_fx = None
+            cv_fx["age"] = 0.0
+            cv_fx["duration"] = float(cv_fx.get("duration") or 1.15)
+            cv_fx["floor_key"] = self.engine.floor.floor_key if self.engine.floor is not None else ""
+            self._crimson_vanish_fx = cv_fx
+            # Let the player watch the Crimson Ghost dissolve in crimson static before the taunt/reward card appears!
+            self._defer_prompt_timer = max(self._defer_prompt_timer, 0.72)
+            self._clear_held_movement()
+            self.path_queue.clear()
 
         if self.engine.pending_hero_aura_fx is not None:
             aura_fx = dict(self.engine.pending_hero_aura_fx)
@@ -783,6 +798,17 @@ class SauengardApp:
                     self._exit_unseal_fx["age"] += dt
                     if self._exit_unseal_fx["age"] >= self._exit_unseal_fx["duration"]:
                         self._exit_unseal_fx = None
+        if self._crimson_vanish_fx is not None:
+            same_floor = (
+                self.engine.floor is not None
+                and self.engine.floor.floor_key == self._crimson_vanish_fx.get("floor_key")
+            )
+            if not same_floor:
+                self._crimson_vanish_fx = None
+            else:
+                self._crimson_vanish_fx["age"] += dt
+                if self._crimson_vanish_fx["age"] >= self._crimson_vanish_fx["duration"]:
+                    self._crimson_vanish_fx = None
         if self._hero_aura_fx is not None:
             self._hero_aura_fx["age"] += dt
             if self._hero_aura_fx["age"] >= self._hero_aura_fx["duration"]:
@@ -1065,6 +1091,7 @@ class SauengardApp:
                 chest_open_fx=self._chest_open_fx,
                 exit_unseal_fx=self._exit_unseal_fx,
                 hero_aura_fx=self._hero_aura_fx,
+                crimson_vanish_fx=self._crimson_vanish_fx,
             )
             prompt_overlay_visible = (
                 self.engine.mode == GameMode.PROMPT
@@ -1105,7 +1132,14 @@ class SauengardApp:
             and self.engine.current_prompt is not None
             and (
                 self._defer_prompt_timer <= 0.0
-                or self.engine.current_prompt.kind not in ("combat_victory", "combat_beat", "chest_outcome", "safe_outcome")
+                or self.engine.current_prompt.kind not in (
+                    "combat_victory",
+                    "combat_beat",
+                    "chest_outcome",
+                    "safe_outcome",
+                    "crimson_ghost_event",
+                    "crimson_ghost_reward",
+                )
             )
         ):
             self.modals.draw_prompt(self.screen, self.viewport, self.engine.current_prompt, mouse_pos)

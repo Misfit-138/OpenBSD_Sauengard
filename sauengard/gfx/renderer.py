@@ -925,6 +925,7 @@ class DungeonRenderer:
         chest_open_fx: dict[str, Any] | None = None,
         exit_unseal_fx: dict[str, Any] | None = None,
         hero_aura_fx: dict[str, Any] | None = None,
+        crimson_vanish_fx: dict[str, Any] | None = None,
     ) -> None:
         """Render the complete 2.5D claustrophobic dungeon into `viewport`."""
         if engine.player is None or engine.floor is None:
@@ -1393,6 +1394,12 @@ class DungeonRenderer:
                     pygame.draw.ellipse(baura, (236, 188, 76, int(155 + 80 * bpulse)), (3, 3, ts + 6, 16), 2)
                     pygame.draw.ellipse(baura, (214, 58, 66, int(130 + 65 * bpulse)), (6, 5, ts, 12), 1)
                     surface.blit(baura, (sx - 6, sy + ts - 20))
+                elif str(ginfo.get("kind", "")).startswith("crimson_ghost_"):
+                    cpulse = 0.55 + 0.45 * math.sin(self._time * 3.8 + gx)
+                    caura = pygame.Surface((ts + 16, 24), pygame.SRCALPHA)
+                    pygame.draw.ellipse(caura, (68, 10, 18, int(110 + 50 * cpulse)), (2, 2, ts + 12, 20))
+                    pygame.draw.ellipse(caura, (226, 46, 62, int(140 + 75 * cpulse)), (4, 4, ts + 8, 16), 2)
+                    surface.blit(caura, (sx - 8, sy + ts - 21))
                 self._draw_monster_token(
                     surface, sx, sy, g_mid, flip_x=g_flip, phase_seed=(gx * 1.3 + gy * 0.7), in_combat=False
                 )
@@ -1413,6 +1420,12 @@ class DungeonRenderer:
                 else:
                     shimmer = int(round(math.sin(self._time * 2.4 + px_m) * 1))
                     surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
+
+        # 4b-ii. Crimson Ghost 1946 Cyclotrode Static Dematerialization Animation
+        if crimson_vanish_fx is not None and crimson_vanish_fx.get("tile") is not None:
+            vx, vy = tuple(crimson_vanish_fx["tile"])
+            vsx, vsy = self.tile_to_screen(viewport, vx, vy)
+            self._draw_crimson_vanish_fx(surface, vsx, vsy, crimson_vanish_fx, flip_x=(p.x < vx))
 
         # 4c. Foreground Crimson Engagement Reticle when hovering an identified monster (never hidden beneath sprite!)
         if engine.mode == GameMode.EXPLORING and hover_is_monster and hover_tile is not None:
@@ -2741,6 +2754,98 @@ class DungeonRenderer:
             pygame.draw.circle(layer, scol, (sx_p, sy_p), 1)
 
         surface.blit(layer, (sx, sy))
+
+    def _draw_crimson_vanish_fx(
+        self,
+        surface: pygame.Surface,
+        sx: int,
+        sy: int,
+        fx: dict[str, Any],
+        *,
+        flip_x: bool = False,
+    ) -> None:
+        """Render the Crimson Ghost's 1946 Cyclotrode static-scanline dematerialization on a dungeon tile."""
+        age = max(0.0, float(fx.get("age", 0.0)))
+        dur = max(0.35, float(fx.get("duration", 1.15)))
+        if age >= dur:
+            return
+        u = max(0.0, min(1.0, age / dur))
+        ts = self.ts
+
+        spr = self.assets.get_monster_sprite("CrimsonGhost")
+        if flip_x:
+            spr = pygame.transform.flip(spr, True, False)
+        sw, sh = spr.get_size()
+        foot_cx = sx + ts // 2
+        foot_y = sy + ts - 4
+
+        # 1. Expanding crimson Cyclotrode ozone ring & floor flash on the flagstones
+        ring_env = math.sin(min(1.0, u * 1.05) * math.pi)
+        if ring_env > 0.02:
+            rx = max(12, int(round(ts * (0.34 + 0.56 * u))))
+            ry = max(6, int(round(rx * 0.44)))
+            ring_surf = pygame.Surface((rx * 2 + 12, ry * 2 + 12), pygame.SRCALPHA)
+            rcx, rcy = rx + 6, ry + 6
+            pygame.draw.ellipse(
+                ring_surf,
+                (198, 28, 44, int(115 * ring_env)),
+                (rcx - rx, rcy - ry, rx * 2, ry * 2),
+            )
+            pygame.draw.ellipse(
+                ring_surf,
+                (255, 118, 128, int(225 * ring_env)),
+                (rcx - rx, rcy - ry, rx * 2, ry * 2),
+                2,
+            )
+            surface.blit(ring_surf, (foot_cx - rcx, foot_y - rcy))
+
+        # 2. Horizontal crimson-static scanline tear dissolving the towering figure upward
+        fade = max(0.0, (1.0 - u) ** 1.25)
+        if fade > 0.03:
+            rise = int(round(u * 26.0))
+            bands = 14
+            band_h = max(1, sh // bands)
+            base_x = foot_cx - sw // 2
+            base_y = foot_y - sh - rise
+            for bi in range(bands):
+                by = bi * band_h
+                bh = (sh - by) if bi == bands - 1 else band_h
+                if bh <= 0:
+                    continue
+                # Dissolve bottom bands slightly earlier, jitter alternating slices horizontally like vacuum-tube static
+                band_u = max(0.0, min(1.0, u * 1.18 - (bands - 1 - bi) * 0.02))
+                band_alpha = int(round(255 * max(0.0, (1.0 - band_u) ** 1.35)))
+                if band_alpha <= 8:
+                    continue
+                jitter = int(round(math.sin(age * 46.0 + bi * 2.15) * (4.0 + 18.0 * u)))
+                slice_surf = spr.subsurface(pygame.Rect(0, by, sw, bh)).copy()
+                # Wash slice toward glowing crimson-rose static as u rises
+                red_tint = int(min(180, 55 + 150 * u))
+                slice_surf.fill((red_tint, 14, 24, 0), special_flags=pygame.BLEND_RGBA_ADD)
+                slice_surf.set_alpha(band_alpha)
+                surface.blit(slice_surf, (base_x + jitter, base_y + by))
+
+            # Crisp horizontal ruby/white static scan-bars flashing across the silhouette
+            for si in range(6):
+                sy_off = int(((si * 0.17 + age * 1.9) % 1.0) * sh)
+                bar_w = int(sw * (0.45 + 0.55 * ((si * 37) % 10) / 10.0) * (1.0 - 0.35 * u))
+                bx_off = int(math.sin(age * 52.0 + si * 3.1) * (10 + 14 * u))
+                bar_a = int(round(220 * fade))
+                bar = pygame.Surface((max(8, bar_w), 2), pygame.SRCALPHA)
+                bar.fill((255, 192, 198, bar_a) if si % 2 == 0 else (238, 42, 62, bar_a))
+                surface.blit(bar, (foot_cx - bar.get_width() // 2 + bx_off, base_y + sy_off))
+
+        # 3. Rising crimson ozone sparks
+        for pi in range(10):
+            ang = pi * 0.628 + u * 2.2
+            rad = (6.0 + 24.0 * u) * (0.6 + 0.4 * (pi % 3) / 2.0)
+            px_s = int(round(foot_cx + math.cos(ang) * rad))
+            py_s = int(round(foot_y - 10 - u * (38.0 + (pi % 4) * 14.0)))
+            sa = int(round(230 * max(0.0, 1.0 - u)))
+            if sa > 12:
+                sp = pygame.Surface((6, 6), pygame.SRCALPHA)
+                pygame.draw.circle(sp, (255, 92, 108, sa), (3, 3), 2 if pi % 2 == 0 else 1)
+                surface.blit(sp, (px_s - 3, py_s - 3))
 
     def _draw_exit_unseal_fx(
         self,

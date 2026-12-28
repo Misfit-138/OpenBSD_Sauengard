@@ -455,19 +455,22 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
     eng.respond("leave")
     assert eng.mode == GameMode.TOWN
 
-    # 3. Evolving Memorial Cairn Boss Trophies
+    # 3. Evolving Memorial Cairn Boss Trophies (Crimson Ghost is beyond death — excluded from Slain, etched overnight at Stage 3!)
     assert eng.carved_boss_trophies() == []
     p.slain_counts["SkeletonKing"] = 2
     p.slain_counts["CrimsonGhost"] = 1
     p.slain_counts["AdultGreenDragon"] = 1
     trophies = eng.carved_boss_trophies()
     trophy_ids = {t["id"] for t in trophies}
-    assert {"SkeletonKing", "CrimsonGhost", "AdultGreenDragon"}.issubset(trophy_ids)
+    assert {"SkeletonKing", "AdultGreenDragon"}.issubset(trophy_ids)
+    assert "CrimsonGhost" not in trophy_ids
+    p.crimson_ghost_stage = 3
     eng.town_action("cairn")
     assert eng.current_prompt is not None and eng.current_prompt.kind == "town_cairn"
     eng.respond("trophies")
     assert eng.current_prompt is not None and eng.current_prompt.kind == "town_cairn_trophies"
     assert "Skeleton King" in eng.current_prompt.body and "Crimson Ghost" in eng.current_prompt.body
+    assert "UNCONQUERED" in eng.current_prompt.body and eng.current_prompt.context.get("crimson_skull_relief") is True
     eng.respond("back")
 
     # 4. Village Notice Board Unique Bounties: preview -> decline -> accept -> slay unique quarry -> turn in proof

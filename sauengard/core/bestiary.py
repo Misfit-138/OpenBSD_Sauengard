@@ -132,7 +132,7 @@ def _determine_boss_role(mid: str, monsters_data: dict[str, Any]) -> tuple[bool,
     if mid == final_boss:
         return True, "Final Sovereign"
     if mid == "CrimsonGhost":
-        return True, "Apex Terror"
+        return True, "Undying Phantom"
     if mid in king_bosses:
         return True, "Throne Boss"
     if mid in prophets:
@@ -328,5 +328,6 @@ def filter_bestiary(
         return [e for e in entries if e.id in seen]
     if filter_id == "slain":
         counts = slain_counts or {}
-        return [e for e in entries if int(counts.get(e.id, 0)) > 0]
+        # The Crimson Ghost is beyond death and is never counted under Slain.
+        return [e for e in entries if e.id != "CrimsonGhost" and int(counts.get(e.id, 0)) > 0]
     return list(entries)

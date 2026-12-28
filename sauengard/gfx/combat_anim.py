@@ -323,13 +323,13 @@ class CombatAnimManager:
                         src_tile=monster_tile,
                         dst_tile=monster_tile,
                         delay=morph_delay,
-                        duration=0.58,
+                        duration=0.78,
                         color=ev.color,
                     )
                 )
-                morph_extra_delay = 0.22
+                morph_extra_delay = 0.28
                 if not saw_player_action:
-                    self._lock_timer = max(self._lock_timer, min(0.50, morph_delay + 0.44))
+                    self._lock_timer = max(self._lock_timer, min(0.62, morph_delay + 0.56))
 
             elif src == "monster" and ev.target == "player":
                 def_kind, mon_anim = _parse_monster_effect(eff)
@@ -984,11 +984,26 @@ class CombatAnimManager:
             col = (18, 10, 28, int(220 * fade)) if (drop_i % 2 == 0) else (210, 150, 255, int(225 * fade))
             pygame.draw.circle(fx, col, (dx, dy), r)
 
-        # 4. Brief central metamorphosis flash as the new silhouette locks in
-        if 0.22 <= p <= 0.68:
-            flash_u = math.sin(((p - 0.22) / 0.46) * math.pi)
-            fr = max(6, int(ts * 0.36 * flash_u))
-            pygame.draw.circle(fx, (224, 186, 255, int(125 * flash_u)), (cx, body_y), fr)
+        # 4. Upward silvery-violet shimmer veil sweeping across the newly formed silhouette
+        sweep_y = int(cy - p * (ts * 0.96))
+        for band_i, (dy_off, bw_scale, col_rgb, alpha_mul) in enumerate((
+            (0, 0.56, (238, 224, 255), 185),
+            (-5, 0.44, (186, 122, 255), 140),
+            (5, 0.48, (148, 86, 232), 120),
+        )):
+            bw = max(12, int(ts * bw_scale * (0.65 + 0.35 * fade)))
+            bh = max(4, int(ts * 0.14))
+            by = sweep_y + dy_off + int(math.sin(p * 14.0 + band_i) * 2.0)
+            a_band = int(alpha_mul * fade)
+            if a_band > 4:
+                pygame.draw.ellipse(fx, (*col_rgb, a_band), (cx - bw, by - bh // 2, bw * 2, bh))
+
+        # 5. Brief central metamorphosis flash as the new silhouette locks in
+        if 0.16 <= p <= 0.70:
+            flash_u = math.sin(((p - 0.16) / 0.54) * math.pi)
+            fr = max(6, int(ts * 0.40 * flash_u))
+            pygame.draw.circle(fx, (224, 186, 255, int(135 * flash_u)), (cx, body_y), fr)
+            pygame.draw.circle(fx, (248, 240, 255, int(105 * flash_u)), (cx, body_y), max(3, fr // 2))
 
         surface.blit(fx, (p0[0] - half, p0[1] - half))
 

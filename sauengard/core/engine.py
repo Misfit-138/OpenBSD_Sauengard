@@ -4213,14 +4213,15 @@ class GameEngine:
         p = self.player
         in_pit = bool(self.floor is not None and self.floor.is_pit)
         fx_tile = chest_tile if chest_tile is not None else (p.x, p.y)
+        gold = self.rng.d20() * p.dungeon_level + 1
+        if in_pit:
+            gold = max(gold + 15, int(round(gold * 1.75)))
         self.pending_chest_open_fx = {
             "tile": fx_tile,
             "quantum": bool(quantum),
             "floor_key": (self.floor.floor_key if self.floor is not None else ""),
+            "has_gold": bool(gold > 0),
         }
-        gold = self.rng.d20() * p.dungeon_level + 1
-        if in_pit:
-            gold = max(gold + 15, int(round(gold * 1.75)))
         p.gold += gold
         label = ("Pit Quantum Hoard" if in_pit else "Quantum Treasure Chest") if quantum else ("Pit Treasure Chest" if in_pit else "Treasure Chest")
         claim_line = f"You open the {label} and claim {gold} GP!"
@@ -6743,6 +6744,11 @@ class GameEngine:
         """
         log_events = [e for e in turn_events if isinstance(e, LogEvent)]
         self._pending_beat_recovery_events = []
+        morph_idx = next(
+            (i for i, e in enumerate(turn_events) if isinstance(e, CombatFxEvent) and e.effect_id == "mon_shapeshift"),
+            None,
+        )
+        has_morph = morph_idx is not None
         para_idx = next(
             (i for i, e in enumerate(turn_events) if isinstance(e, LogEvent) and "YOU ARE PARALYZED!" in e.text),
             None,
@@ -6750,34 +6756,54 @@ class GameEngine:
         has_paralyze = para_idx is not None
         boss_opening = is_opening and monster.is_boss
 
-        if not (has_paralyze or boss_opening or player_died):
+        if not (has_morph or has_paralyze or boss_opening or player_died):
             return []
 
         beats: list[tuple[str, str, list[LogEvent | AudioEvent | CombatFxEvent], bool]] = []
+        rem_events = list(turn_events)
+
+        if has_morph and morph_idx is not None:
+            morph_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+            if init_log is not None:
+                morph_events.append(init_log)
+                init_log = None
+            morph_events.extend(turn_events[: morph_idx + 1])
+            morph_lines = [
+                (e.text[len("METAMORPHOSIS! "):] if e.text.startswith("METAMORPHOSIS! ") else e.text)
+                for e in morph_events
+                if isinstance(e, LogEvent)
+            ]
+            beats.extend(self._paginate_beat("METAMORPHOSIS!", morph_lines, morph_events, True))
+            rem_events = list(turn_events[morph_idx + 1 :])
+            para_idx = next(
+                (i for i, e in enumerate(rem_events) if isinstance(e, LogEvent) and "YOU ARE PARALYZED!" in e.text),
+                None,
+            )
+            has_paralyze = para_idx is not None
 
         if has_paralyze and para_idx is not None:
             # Walk back over the paralysis SFX and paralysis-attempt flavor line so Beat 2 starts cleanly
             split_idx = para_idx
             if split_idx > 0:
-                prev = turn_events[split_idx - 1]
+                prev = rem_events[split_idx - 1]
                 if isinstance(prev, AudioEvent) and prev.track_id == "status_paralyze":
                     split_idx -= 1
             if split_idx > 0:
-                prev = turn_events[split_idx - 1]
+                prev = rem_events[split_idx - 1]
                 if isinstance(prev, LogEvent) and prev.category == "status" and monster.paralyze_phrase and prev.text == monster.paralyze_phrase:
                     split_idx -= 1
 
             pre_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
             if init_log is not None:
                 pre_events.append(init_log)
-            pre_events.extend(turn_events[:split_idx])
+            pre_events.extend(rem_events[:split_idx])
             pre_lines = [e.text for e in pre_events if isinstance(e, LogEvent)]
             if pre_lines:
                 pre_title = f"{monster.display_name} Strikes First!" if is_opening else f"{monster.display_name}'s Assault"
                 beats.extend(self._paginate_beat(pre_title, pre_lines, pre_events, False))
 
             # Hold back the post-paralysis recovery message until the player clicks Continue on PARALYZED!
-            raw_para_events = list(turn_events[split_idx:])
+            raw_para_events = list(rem_events[split_idx:])
             recovery_events = [
                 e for e in raw_para_events
                 if isinstance(e, LogEvent) and "regain your faculties" in e.text.lower()
@@ -6791,13 +6817,13 @@ class GameEngine:
                 para_lines.append("")
                 para_lines.append("You collapse beneath the onslaught — brace for Death Saving Throws!")
             beats.extend(self._paginate_beat("PARALYZED!", para_lines, para_events, True))
-        else:
+        elif rem_events or init_log is not None or player_died:
             all_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
             if init_log is not None:
                 all_events.append(init_log)
-            all_events.extend(turn_events)
+            all_events.extend(rem_events)
             lines = [e.text for e in all_events if isinstance(e, LogEvent)]
-            if not lines and log_events:
+            if not lines and log_events and not has_morph:
                 lines = [e.text for e in log_events]
             if player_died:
                 lines.append("")
@@ -6807,7 +6833,8 @@ class GameEngine:
                 title = f"{monster.display_name} Strikes First!"
             else:
                 title = f"{monster.display_name}'s Assault"
-            beats.extend(self._paginate_beat(title, lines, all_events, player_died))
+            if lines or all_events:
+                beats.extend(self._paginate_beat(title, lines, all_events, player_died))
 
         # Keep companion multi-attack results on their own clean beat so paralysis dialog is never crowded or clipped!
         if ally_events:

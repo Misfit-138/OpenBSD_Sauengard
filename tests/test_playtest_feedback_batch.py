@@ -1390,6 +1390,17 @@ def test_doppelganger_midbattle_shapeshift_rendering_vfx_and_reversion() -> None
     assert doppel.mimic_form is None
     assert berserk.mimic_form is None
 
+    # 1b. Pure grimdark prose check: zero legacy absurd joke lines on Doppelganger or BerserkDoppelganger
+    banned_jokes = ("rubber snake", "badminton", "saab 9000", "geodesic dome", "del toro", "stupid planes", "gray wig", "lizard hanging")
+    for mid in ("Doppelganger", "BerserkDoppelganger"):
+        raw_m = eng.data.monsters[mid]
+        blob = " ".join(
+            [str(a.get("phrase", "")) for a in (raw_m.get("attacks") or [])]
+            + [str(f) for f in (raw_m.get("forms") or [])]
+        ).lower()
+        for joke in banned_jokes:
+            assert joke not in blob, f"Legacy joke phrase {joke!r} found on {mid}"
+
     # 2. Bloodied (<50% HP) guarantees an immediate shift on the very next check
     doppel.hit_points = max(1, doppel.max_hit_points // 2)
     b_evs = maybe_doppelganger_shapeshift(eng.data, doppel, p, DiceRoller(seed=7))
@@ -1415,14 +1426,53 @@ def test_doppelganger_midbattle_shapeshift_rendering_vfx_and_reversion() -> None
                 assert str(doppel.mimic_form["id"]) not in _DOPPEL_EXCLUDED_MONSTERS
     assert seen_kinds == {"player", "ally", "monster"}
 
-    # 4. Option B combat flavor: monster_turn_vs_player executes cleanly with GameData across disguised turns
+    # 4. 100% form-matched attacks + distinct METAMORPHOSIS! combat beat before the newly shifted attack
     eng.active_monster = doppel
     eng.mode = GameMode.COMBAT
     eng.last_combat_tile = eng._pick_combat_tile(None)
     p.hit_points = p.maximum_hit_points
     p.invulnerable = True
-    turn_evs = monster_turn_vs_player(doppel, p, rng, data=eng.data)
+    # Force a deterministic metamorphosis turn via bloodied trigger on a fresh Doppelganger
+    d2 = spawn_monster_for_encounter(eng.data, p, "regular", DiceRoller(seed=11), monster_id="Doppelganger")
+    d2.hit_points = max(1, d2.max_hit_points // 2)
+    eng.active_monster = d2
+    turn_evs = monster_turn_vs_player(d2, p, DiceRoller(seed=13), data=eng.data)
     assert len(turn_evs) > 0
+    beats = eng._build_dramatic_turn_beats(
+        d2, turn_evs, ally_events=[], is_opening=False, init_log=None, player_died=False
+    )
+    assert len(beats) >= 2, f"Expected separate METAMORPHOSIS! beat before strike, got {len(beats)}"
+    assert beats[0][0] == "METAMORPHOSIS!"
+    assert any(isinstance(e, CombatFxEvent) and e.effect_id == "mon_shapeshift" for e in beats[0][2])
+    assert not any(isinstance(e, CombatFxEvent) and e.target == "player" for e in beats[0][2])
+    assert beats[1][0] != "METAMORPHOSIS!"
+
+    # Verify disguised melee attacks ALWAYS match the active disguise (never fallback to base monster.attacks)
+    from sauengard.core.combat import _monster_melee_attack
+
+    base_phrases = {str(a.get("phrase", "")) for a in d2.attacks}
+    d2.to_hit_bonus = 40  # guarantee non-nat1 rolls hit so attack flavor logs emit
+    for test_form in (
+        {"kind": "player", "id": "hero", "label": p.name},
+        {"kind": "ally", "id": "torbron", "label": "Tor'Bron"},
+        {"kind": "monster", "id": "Minotaur", "label": "Minotaur"},
+    ):
+        d2.mimic_form = test_form
+        checked_hits = 0
+        for seed_i in range(1, 15):
+            hit_evs = _monster_melee_attack(d2, p, DiceRoller(seed=seed_i), data=eng.data)
+            if not any(isinstance(e, CombatFxEvent) and e.kind in ("damage", "crit") for e in hit_evs):
+                continue
+            checked_hits += 1
+            combat_logs = [e.text for e in hit_evs if isinstance(e, LogEvent) and e.category == "combat"]
+            assert combat_logs
+            for line in combat_logs:
+                assert line not in base_phrases, f"Disguised Doppelganger fell back to base attack: {line!r}"
+                if test_form["kind"] == "monster":
+                    assert "In the stolen guise of Minotaur" in line
+        assert checked_hits >= 5
+
+    eng.active_monster = doppel
 
     # 5. Visual rendering + HUD combat card + monster_morph VFX work cleanly for EVERY disguise kind (incl. webbed!)
     doppel.webbed_turns = 2

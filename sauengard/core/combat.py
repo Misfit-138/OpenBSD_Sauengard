@@ -753,7 +753,7 @@ def maybe_doppelganger_shapeshift(
             break
 
     bloodied_prefix = (
-        rng.choice(("Wounded and bleeding black ichor—", "Snarling in desperate fury—"))
+        rng.choice(("Wounded and bleeding black ichor, ", "Snarling in desperate fury, "))
         if is_bloodied_trigger
         else ""
     )
@@ -763,13 +763,13 @@ def maybe_doppelganger_shapeshift(
         monster.mimic_form = {"kind": "player", "id": "hero", "label": player.name}
         monster.last_mimic_key = "player:hero"
         tmpl = rng.choice(_DOPPEL_MORPH_PLAYER_LINES)
-        msg = bloodied_prefix + tmpl.format(player_name=player.name, weapon=wname)
+        body_msg = tmpl.format(player_name=player.name, weapon=wname)
     elif chosen_kind == "ally":
         ally = rng.choice(ally_pool)
         monster.mimic_form = {"kind": "ally", "id": ally.id, "label": ally.name}
         monster.last_mimic_key = f"ally:{ally.id}"
         tmpl = rng.choice(_DOPPEL_MORPH_ALLY_LINES)
-        msg = bloodied_prefix + tmpl.format(ally_name=ally.name)
+        body_msg = tmpl.format(ally_name=ally.name)
     else:
         mid, raw = rng.choice(mon_pool)
         m_name = str(raw.get("name", mid))
@@ -778,7 +778,15 @@ def maybe_doppelganger_shapeshift(
         monster.mimic_form = {"kind": "monster", "id": mid, "label": m_name}
         monster.last_mimic_key = f"monster:{mid}"
         tmpl = rng.choice(_DOPPEL_MORPH_MONSTER_LINES)
-        msg = bloodied_prefix + tmpl.format(a_an=a_an, mon_name=m_name)
+        body_msg = tmpl.format(a_an=a_an, mon_name=m_name)
+
+    if bloodied_prefix and body_msg.startswith("METAMORPHOSIS! "):
+        rest = body_msg[len("METAMORPHOSIS! "):]
+        if rest:
+            rest = rest[0].lower() + rest[1:]
+        msg = f"METAMORPHOSIS! {bloodied_prefix}{rest}"
+    else:
+        msg = body_msg
 
     return [
         AudioEvent("sfx", "spell_mind", loop=False),
@@ -1097,7 +1105,7 @@ def _monster_melee_attack(
     mimic_to_hit_bonus = 0
     override_sfx: str | None = None
 
-    # Option B + Option 1 blend: while disguised, mix eerie form-authentic strikes with classic Doppelganger lines
+    # While disguised, always match the attack prose 100% to the stolen form currently shown on screen
     if mimic is not None:
         mkind = str(mimic.get("kind", ""))
         mlabel = str(mimic.get("label", ""))
@@ -1105,20 +1113,25 @@ def _monster_melee_attack(
         if mkind == "player":
             mimic_to_hit_bonus = 1
             wname = player.wielded_weapon.name if player.wielded_weapon is not None else "Bare Fists"
-            if rng.chance(0.60):
-                phrase = rng.choice(_DOPPEL_PLAYER_ATTACK_LINES).format(weapon=wname)
-                override_sfx = "fist_hit" if wname.lower() in ("bare fists", "fists") else "sword_hit"
+            phrase = rng.choice(_DOPPEL_PLAYER_ATTACK_LINES).format(weapon=wname)
+            override_sfx = "fist_hit" if wname.lower() in ("bare fists", "fists") else "sword_hit"
         elif mkind == "ally":
             mimic_to_hit_bonus = 1
-            if rng.chance(0.60):
-                phrase = rng.choice(_DOPPEL_ALLY_ATTACK_LINES).format(ally_name=mlabel)
-        elif mkind == "monster" and data is not None and mid in data.monsters:
-            m_atks = data.monsters[mid].get("attacks") or []
-            if m_atks and rng.chance(0.50):
-                m_slot = rng.choice(m_atks)
-                m_phrase = str(m_slot.get("phrase", "")).strip()
-                if m_phrase:
-                    phrase = f"In the stolen guise of {mlabel}: {m_phrase}"
+            phrase = rng.choice(_DOPPEL_ALLY_ATTACK_LINES).format(ally_name=mlabel)
+        elif mkind == "monster":
+            m_phrase = ""
+            if data is not None and mid in data.monsters:
+                m_atks = [
+                    str(slot.get("phrase", "")).strip()
+                    for slot in (data.monsters[mid].get("attacks") or [])
+                    if str(slot.get("phrase", "")).strip()
+                ]
+                if m_atks:
+                    m_phrase = rng.choice(m_atks)
+            if m_phrase:
+                phrase = f"In the stolen guise of {mlabel}: {m_phrase}"
+            else:
+                phrase = f"In the stolen guise of {mlabel}, the Doppelganger lunges savagely at you!"
 
     anim_id = classify_monster_attack_anim(phrase, is_quantum=False)
     roll = rng.d20()

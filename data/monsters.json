@@ -2286,23 +2286,23 @@
       "attacks": [
         {
           "bonus": 4,
-          "phrase": "It polymorphs into the form of {form}, cries out, 'Play ball!!', and throws a rubber snake at you!!"
+          "phrase": "Its blackened forearm stretches into a jagged scythe of bone and whips across your guard!"
         },
         {
           "bonus": 4,
-          "phrase": "It shape-shifts into the form of {form}, yells, 'I'll blow you away!!', and strikes with a badminton racket!!"
+          "phrase": "Churning like boiling pitch, the fiend surges forward and rakes at you with disease-blackened claws!"
         },
         {
           "bonus": 4,
-          "phrase": "It becomes {form} and inexplicably cries out 'SHACK, SHACK!!' and throws a Saab 9000 at you!"
+          "phrase": "Its jaw unhinges in a silent snarl as it lunges to sink rows of needle-sharp teeth into your flesh!"
         },
         {
           "bonus": 4,
-          "phrase": "It changes into {form}, yells, 'Del Toro forever!!' and throws a geodesic dome at you!"
+          "phrase": "Flesh flows like dark mercury down its fist, hardening into a heavy iron-like club as it hammers downward!"
         },
         {
           "bonus": 4,
-          "phrase": "It morphs into {form} and throws a projectile, as you think to yourself, 'Another one of those stupid planes!!'"
+          "phrase": "Twin tendrils of living shadow erupt from its shoulders, lashing violently toward your throat!"
         }
       ],
       "quantum_attacks": [],
@@ -2313,13 +2313,11 @@
       "necrotic_phrase": "",
       "id": "Doppelganger",
       "forms": [
-        "a silvery-haired, white-bearded fiend with spectacles wearing a slick, green coat and heavy boots",
-        "a black-bearded, silvery-haired, spectacled and slovenly fiend in a filthy undergarment",
-        "an exact replica of you",
-        "a tall, spectacled, smelly and lanky man with a lizard hanging from his nose by its teeth",
-        "a mirror-image of you",
-        "a silvery-haired, white-bearded fiend with spectacles wearing a dress coat",
-        "an extremely short man with a gray wig, hat, and wearing a comically long coat with sleeves hanging far beyond his hands"
+        "a hollow-eyed corpse clad in rusted mail",
+        "a gaunt, gray-skinned wretch with too many fingers",
+        "a bloodless twin wearing your own tattered cloak",
+        "a weeping pilgrim whose mouth stretches from ear to ear",
+        "a blackened silhouette dripping foul pitch"
       ]
     },
     "Specter": {
@@ -7003,23 +7001,23 @@
       "attacks": [
         {
           "bonus": 4,
-          "phrase": "It polymorphs into the form of {form}, cries out, 'Play ball!!', and throws a rubber snake at you!!"
+          "phrase": "Howling in fractured voices, its arms elongate into twin serrated bone-blades and carve savagely toward you!"
         },
         {
           "bonus": 4,
-          "phrase": "It shape-shifts into the form of {form}, yells, 'I'll blow you away!!', and strikes with a badminton racket!!"
+          "phrase": "Boiling with black ichor, the berserk fiend hurls itself forward, tearing wildly with crooked talons!"
         },
         {
           "bonus": 4,
-          "phrase": "It becomes {form} and inexplicably cries out 'SHACK, SHACK!!' and throws a Saab 9000 at you!"
+          "phrase": "Its shifting visage splits open into a maw of razor teeth as it snaps viciously at your neck!"
         },
         {
           "bonus": 4,
-          "phrase": "It changes into {form}, yells, 'Del Toro forever!!' and throws a geodesic dome at you!"
+          "phrase": "Its limbs twist and swell with unnatural sinew, driving a crushing, malformed fist straight into your guard!"
         },
         {
           "bonus": 4,
-          "phrase": "It morphs into {form} and throws a projectile, as you think to yourself, 'Another one of those stupid planes!!'"
+          "phrase": "Lashed by dark frenzy, tendrils of solidified shadow whip out from its torso to flay your armor!"
         }
       ],
       "quantum_attacks": [],
@@ -7030,13 +7028,11 @@
       "necrotic_phrase": "",
       "id": "BerserkDoppelganger",
       "forms": [
-        "a silvery-haired, white-bearded fiend with spectacles wearing a slick, green coat and heavy boots",
-        "a black-bearded, silvery-haired, spectacled and slovenly fiend in a filthy undergarment",
-        "an exact replica of you",
-        "a tall, spectacled, smelly and lanky man with a lizard hanging from his nose by its teeth",
-        "a mirror-image of you",
-        "a silvery-haired, white-bearded fiend with spectacles wearing a dress coat",
-        "an extremely short man with a gray wig, hat, and wearing a comically long coat with sleeves hanging far beyond his hands"
+        "a hollow-eyed corpse clad in rusted mail",
+        "a gaunt, gray-skinned wretch with too many fingers",
+        "a bloodless twin wearing your own tattered cloak",
+        "a weeping pilgrim whose mouth stretches from ear to ear",
+        "a blackened silhouette dripping foul pitch"
       ]
     },
     "Mentor": {

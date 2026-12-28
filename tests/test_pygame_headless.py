@@ -579,6 +579,7 @@ def test_slain_monster_hoarding_chest_displays_until_looted(monkeypatch, tmp_pat
             res_c = engine._finish(engine._open_treasure_chest(quantum=is_q))
             app._consume_result(res_c)
             assert app._chest_open_fx is not None and app._chest_open_fx["quantum"] is is_q
+            assert app._chest_open_fx.get("has_gold") is True
             assert app._defer_prompt_timer >= 0.75
             app.render_frame()
             app.update(1.0)
@@ -587,6 +588,45 @@ def test_slain_monster_hoarding_chest_displays_until_looted(monkeypatch, tmp_pat
                 app._dispatch_button(f"prompt:{engine.current_prompt.options[0].key}")
             app.update(0.1)
             assert app._chest_open_fx is None
+
+        # 6. Verify chest interior renders warm gold glow when has_gold=True, dark empty interior when has_gold=False,
+        #    and zero floating gold dots above the chest lid!
+        tile = (engine.player.x, engine.player.y)
+        ts = app.renderer.ts
+        app.renderer.cam_x = tile[0] * ts + ts * 0.5
+        app.renderer.cam_y = tile[1] * ts + ts * 0.5
+        vp = pygame.Rect(0, 0, 180, 180)
+        s_gold = pygame.Surface((180, 180))
+        s_dark = pygame.Surface((180, 180))
+        s_gold.fill((0, 0, 0))
+        s_dark.fill((0, 0, 0))
+        app.renderer._draw_opening_chest(
+            s_gold, vp, {"tile": tile, "quantum": False, "has_gold": True, "age": 0.90, "duration": 0.94}
+        )
+        app.renderer._draw_opening_chest(
+            s_dark, vp, {"tile": tile, "quantum": False, "has_gold": False, "age": 0.90, "duration": 0.94}
+        )
+        cx_t, cy_t = app.renderer.tile_to_screen(vp, tile[0], tile[1])
+        # Sample open cavity band right above the lid split line
+        cav_y0 = cy_t + int(ts * 0.42)
+        cav_y1 = cy_t + int(ts * 0.58)
+        gold_warm = 0
+        dark_warm = 0
+        for yy in range(cav_y0, cav_y1):
+            for xx in range(cx_t + int(ts * 0.22), cx_t + int(ts * 0.78)):
+                rg, gg, bg, _ = s_gold.get_at((xx, yy))
+                rd, gd, bd, _ = s_dark.get_at((xx, yy))
+                gold_warm += rg + gg
+                dark_warm += rd + gd
+        assert gold_warm > dark_warm * 2, f"Expected gold chest interior ({gold_warm}) much warmer than dark interior ({dark_warm})"
+        # Verify zero floating gold particles above the raised lid
+        above_lid_bright = 0
+        for yy in range(max(0, cy_t - 40), max(0, cy_t - 12)):
+            for xx in range(cx_t - 10, cx_t + ts + 10):
+                r, g, b, _ = s_gold.get_at((xx, yy))
+                if r + g + b > 20:
+                    above_lid_bright += 1
+        assert above_lid_bright == 0, f"Found {above_lid_bright} stray bright pixels floating above open chest lid!"
     finally:
         pygame.quit()
 

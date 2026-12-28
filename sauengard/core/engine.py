@@ -2977,6 +2977,9 @@ class GameEngine:
             context={
                 "pointer_menu": True,
                 "scrollable": True,
+                "list_label": "Bounty Contracts",
+                "empty_text": "No bounty warrants currently posted.",
+                "action_hint": "Click to inspect",
                 "accent": [216, 182, 108],
             },
         )

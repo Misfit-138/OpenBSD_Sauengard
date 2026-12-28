@@ -134,39 +134,52 @@ class SafeDisplayFont:
     def _normalize(text: str) -> str:
         return text.replace("—", "-").replace("•", "-")
 
-    def _split_runs(self, text: str) -> list[tuple[str, bool]]:
-        """Partition `text` into contiguous `(substring, use_primary_font)` glyph runs."""
+    def _word_space_px(self) -> int:
+        """Return a legible proportional word-space width so wide gothic letters (T, Y, V) never crash into the next word."""
+        return max(8, int(round(self._primary.get_height() * 0.36)))
+
+    def _split_runs(self, text: str) -> list[tuple[str, str]]:
+        """Partition `text` into contiguous `(substring, kind)` runs where kind is `'primary'`, `'fallback'`, or `'space'`."""
         norm = self._normalize(text)
         if not norm:
             return []
-        runs: list[tuple[str, bool]] = []
+        runs: list[tuple[str, str]] = []
+        def _kind(ch: str) -> str:
+            if ch == " ":
+                return "space"
+            return "primary" if self._is_supported(ch) else "fallback"
+
         cur = norm[0]
-        cur_ok = self._is_supported(norm[0])
+        cur_k = _kind(norm[0])
         for ch in norm[1:]:
-            ok = self._is_supported(ch)
-            if ok == cur_ok:
+            k = _kind(ch)
+            if k == cur_k:
                 cur += ch
             else:
-                runs.append((cur, cur_ok))
+                runs.append((cur, cur_k))
                 cur = ch
-                cur_ok = ok
-        runs.append((cur, cur_ok))
+                cur_k = k
+        runs.append((cur, cur_k))
         return runs
 
     def size(self, text: str) -> tuple[int, int]:
-        """Measure combined pixel `(width, height)` across primary and fallback glyph runs."""
+        """Measure combined pixel `(width, height)` across primary, fallback, and proportional space runs."""
         runs = self._split_runs(text)
         if not runs:
             return (0, self._primary.get_height())
-        if len(runs) == 1 and runs[0][1]:
+        if len(runs) == 1 and runs[0][1] == "primary":
             return self._primary.size(runs[0][0])
+        sp_w = self._word_space_px()
         total_w = 0
         max_h = self._primary.get_height()
-        for seg, use_primary in runs:
-            f = self._primary if use_primary else self._fallback
-            sw, sh = f.size(seg)
-            total_w += sw
-            max_h = max(max_h, sh)
+        for seg, kind in runs:
+            if kind == "space":
+                total_w += sp_w * len(seg)
+            else:
+                f = self._primary if kind == "primary" else self._fallback
+                sw, sh = f.size(seg)
+                total_w += sw
+                max_h = max(max_h, sh)
         return (total_w, max_h)
 
     def get_height(self) -> int:
@@ -181,28 +194,35 @@ class SafeDisplayFont:
         antialias: bool,
         color: tuple[int, int, int],
     ) -> pygame.Surface:
-        """Render `text` seamlessly across primary medieval font and Unicode fallback font."""
+        """Render `text` seamlessly across primary medieval font, proportional spaces, and Unicode fallback font."""
         runs = self._split_runs(text)
         if not runs:
             return pygame.Surface((1, self._primary.get_height()), pygame.SRCALPHA)
-        if len(runs) == 1 and runs[0][1]:
+        if len(runs) == 1 and runs[0][1] == "primary":
             return self._primary.render(runs[0][0], antialias, color)
 
-        pieces: list[pygame.Surface] = []
+        sp_w = self._word_space_px()
+        pieces: list[tuple[pygame.Surface | None, int]] = []
         total_w = 0
         max_h = self._primary.get_height()
-        for seg, use_primary in runs:
-            f = self._primary if use_primary else self._fallback
-            s = f.render(seg, antialias, color)
-            pieces.append(s)
-            total_w += s.get_width()
-            max_h = max(max_h, s.get_height())
+        for seg, kind in runs:
+            if kind == "space":
+                w = sp_w * len(seg)
+                pieces.append((None, w))
+                total_w += w
+            else:
+                f = self._primary if kind == "primary" else self._fallback
+                s = f.render(seg, antialias, color)
+                pieces.append((s, s.get_width()))
+                total_w += s.get_width()
+                max_h = max(max_h, s.get_height())
 
         out = pygame.Surface((max(1, total_w), max_h), pygame.SRCALPHA)
         cx = 0
-        for s in pieces:
-            out.blit(s, (cx, (max_h - s.get_height()) // 2))
-            cx += s.get_width()
+        for s, w in pieces:
+            if s is not None:
+                out.blit(s, (cx, (max_h - s.get_height()) // 2))
+            cx += w
         return out
 
 

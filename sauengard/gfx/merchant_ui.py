@@ -1366,7 +1366,10 @@ class MerchantOverlay:
                 ps = self.fonts.small_bold.render(st_txt, True, st_col)
                 surface.blit(ps, (tx, rect.y + 23))
 
-                hand_bit = "2H" if it.two_handed else f"{gw}×{gh}"
+                if it.item_type == "Weapons":
+                    hand_bit = "2H" if it.two_handed else "1H"
+                else:
+                    hand_bit = f"Pack {gw}×{gh}"
                 sub = self.fonts.micro.render(f"{hand_bit}  •  Lv {it.minimum_level}", True, (222, 184, 124) if it.two_handed else TEXT_MUTED)
                 surface.blit(sub, (tx, rect.bottom - sub.get_height() - 4))
 

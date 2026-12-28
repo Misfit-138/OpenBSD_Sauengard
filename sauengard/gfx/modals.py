@@ -1214,8 +1214,8 @@ class ModalRenderer:
             if self.prompt_focus_idx >= len(prompt.options):
                 self.prompt_focus_idx = max(-1, len(prompt.options) - 1)
 
-            list_label = str(ctx.get("list_label", "Pack Items"))
-            empty_text = str(ctx.get("empty_text", "Your pack is currently empty."))
+            list_label = str(ctx.get("list_label", "Items"))
+            empty_text = str(ctx.get("empty_text", "No entries available."))
             action_hint = str(ctx.get("action_hint", "Click to select"))
 
             if total_items == 0:
@@ -1226,7 +1226,7 @@ class ModalRenderer:
                 end_i = min(total_items, start_i + vis_rows)
                 hdr_left = f"{list_label} ({start_i + 1}-{end_i} of {total_items})"
                 if is_pointer_menu:
-                    hdr_right = f"{action_hint}  •  Wheel / ↑↓ to scroll" if max_scroll > 0 else f"{action_hint}  •  ↑↓ + Enter"
+                    hdr_right = f"{action_hint}  •  Wheel / Up/Down to scroll" if max_scroll > 0 else f"{action_hint}  •  Up/Down + Enter"
                 else:
                     hdr_right = "Mouse Wheel / Up / Down to scroll" if max_scroll > 0 else "Click to select"
                 surface.blit(self.fonts.micro.render(hdr_left, True, TEXT_GOLD), (list_rect.x + 10, list_rect.y + 4))

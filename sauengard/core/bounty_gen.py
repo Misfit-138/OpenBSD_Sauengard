@@ -21,6 +21,7 @@ from sauengard.core.models import MonsterInstance
 _EXCLUDED_BOUNTY_MONSTERS: frozenset[str] = frozenset({
     "CrimsonGhost",
     "WickedQueenJannbrielle",
+    "TheDeafOne",
 })
 
 
@@ -40,16 +41,18 @@ def race_for_monster(data: GameData, monster_id: str) -> tuple[str, dict[str, An
 
 def eligible_monsters_for_level(data: GameData, target_level: int) -> list[str]:
     """Return canonical non-boss monster IDs appropriate for a unique bounty on `target_level`."""
-    d = max(1, min(19, int(target_level)))
+    raw_d = max(1, int(target_level))
+    d = 19 if raw_d == 20 else min(25, raw_d)
     all_valid = [
         mid
         for mid in sorted(data.monsters.keys())
         if mid not in _EXCLUDED_BOUNTY_MONSTERS
     ]
-    # Primary window: natural floor band [d - 1 .. d] (e.g. Level 1 -> Goblin/Gnoll/Kobold/WingedKobold/Cultist)
+    # Primary window: natural floor band [d - 1 .. d] (and Depths 21+ pull exclusively from Act II horrors!)
+    min_band = 21 if d >= 21 else max(1, d - 1)
     natural = [
         mid for mid in all_valid
-        if max(1, d - 1) <= int(data.monsters[mid].get("level", 1)) <= d
+        if min_band <= int(data.monsters[mid].get("level", 1)) <= d
     ]
     if len(natural) >= 3:
         return natural
@@ -140,7 +143,8 @@ def generate_unique_bounty(
     forced_monster_id: str | None = None,
 ) -> dict[str, Any]:
     """Generate one unique named Elite / Captain / Legendary bounty contract for `target_level`."""
-    d = max(1, min(19, int(target_level)))
+    raw_d = max(1, int(target_level))
+    d = 19 if raw_d == 20 else raw_d
     cands = eligible_monsters_for_level(data, d)
     if forced_monster_id and forced_monster_id in data.monsters:
         monster_id = forced_monster_id
@@ -240,17 +244,23 @@ def generate_bounty_board(
     count: int = 3,
 ) -> list[dict[str, Any]]:
     """Generate a deterministic slate of `count` unique named contracts for Fieldenberg's Notice Board."""
-    d_ref = max(1, min(19, int(max_depth_reached)))
+    raw_ref = max(1, int(max_depth_reached))
+    d_ref = 19 if raw_ref == 20 else raw_ref
     seed = int(world_seed) * 1009 + d_ref * 97 + int(completed_count) * 313 + int(board_nonce) * 71 + 17
     rng = DiceRoller(seed=seed)
 
-    # Choose approachable target levels anchored around the hero's deepest explored depth
+    # Choose approachable target levels anchored around the hero's deepest explored depth (skipping Depth 20 Long Hallway)
     if d_ref == 1:
         levels = [1, 1, 1]
     elif d_ref == 2:
         levels = [1, 2, 2]
+    elif d_ref == 21:
+        levels = [21, 21, 21]
     else:
-        levels = [d_ref, max(1, d_ref - 1), d_ref]
+        prev_d = max(1, d_ref - 1)
+        if prev_d == 20:
+            prev_d = 21
+        levels = [d_ref, prev_d, d_ref]
 
     # Ensure variety across the 3 board slots: slot 0 is always approachable Elite, slot 1 Captain/Elite, slot 2 wild (can roll Legendary)
     forced_ranks: list[str | None] = ["elite", None, None]

@@ -687,9 +687,16 @@ class AssetManager:
         "morbid_behemoth": 1.50,
         "fire_giant": 1.48,
         "frost_giant": 1.46,
+        "deep_wyrm": 2.15,
+        "bone_behemoth": 1.66,
+        "wyrd_colossus": 1.62,
+        "the_deaf_one": 1.56,
+        "ash_autokrator": 1.48,
         "gojira": 1.46,
         "leviathan": 1.44,
         "queen_jannbrielle": 1.42,
+        "obsidian_lich": 1.38,
+        "void_stalker": 1.30,
         "hill_giant": 1.40,
         "chaos_monster": 1.38,
         "cyclops": 1.38,
@@ -884,9 +891,25 @@ def pick_monster_sprite_key(
     """Map every monster in data/monsters.json to its matching pre-rendered 3D grimdark sprite key."""
     s = f"{monster_id} {display_name}".lower()
 
-    # Wicked Queen Jannbrielle (Level 20 final boss)
+    # Wicked Queen Jannbrielle (Level 20 Act I final boss) & The Deaf One (Level 25 Act II final boss)
+    if boss_kind == "deaf_one" or "thedeafone" in s or "deaf one" in s:
+        return "the_deaf_one"
     if boss_kind == "queen" or "jannbrielle" in s or "wickedqueen" in s or "wicked queen" in s:
         return "queen_jannbrielle"
+
+    # Act II Sanctum & Shattered Depths Endgame Horrors (Depths 21+)
+    if "ashautokrator" in s or "ash autokrator" in s:
+        return "ash_autokrator"
+    if "obsidianlich" in s or "obsidian lich" in s:
+        return "obsidian_lich"
+    if "voidstalker" in s or "void stalker" in s:
+        return "void_stalker"
+    if "wyrdcolossus" in s or "wyrd colossus" in s:
+        return "wyrd_colossus"
+    if "bonebehemoth" in s or "bone behemoth" in s:
+        return "bone_behemoth"
+    if "deepwyrm" in s or "deep wyrm" in s:
+        return "deep_wyrm"
 
     # Bespoke Abyssal & Quantum Titans (distinct from winged dragons/wyverns!)
     if "reptoranicus" in s:

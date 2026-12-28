@@ -533,6 +533,11 @@ class SauengardApp:
             self.engine.pending_town_bell_ring = False
             self.town_renderer.trigger_bell_ring(self.engine.town)
 
+        if getattr(self.engine, "pending_town_celebration", False):
+            self.engine.pending_town_celebration = False
+            self.town_renderer.snap_to_player(self.engine)
+            self.town_renderer.trigger_victory_celebration(self.engine)
+
         has_portal_warp = any(
             isinstance(e, AudioEvent) and e.channel == "sfx" and e.track_id == "portal_warp"
             for e in res.events
@@ -1098,7 +1103,10 @@ class SauengardApp:
         elif (
             self.engine.mode == GameMode.PROMPT
             and self.engine.current_prompt is not None
-            and self._defer_prompt_timer <= 0.0
+            and (
+                self._defer_prompt_timer <= 0.0
+                or self.engine.current_prompt.kind not in ("combat_victory", "combat_beat", "chest_outcome", "safe_outcome")
+            )
         ):
             self.modals.draw_prompt(self.screen, self.viewport, self.engine.current_prompt, mouse_pos)
         elif self._town_portal_fx is not None:

@@ -123,9 +123,12 @@ def _clean_prose(raw: str) -> str:
 def _determine_boss_role(mid: str, monsters_data: dict[str, Any]) -> tuple[bool, str]:
     """Identify whether a monster is a boss and what crown/shrine role it holds."""
     final_boss = monsters_data.get("final_boss", "WickedQueenJannbrielle")
+    act2_boss = monsters_data.get("act2_final_boss", "TheDeafOne")
     king_bosses = set(monsters_data.get("king_bosses", []))
     prophets = set(monsters_data.get("undead_prophets", []))
 
+    if mid == act2_boss:
+        return True, "Architect of Silence"
     if mid == final_boss:
         return True, "Final Sovereign"
     if mid == "CrimsonGhost":

@@ -217,7 +217,13 @@ def procedural_grid_size(level: int, *, in_pit: bool = False) -> tuple[int, int]
     deeper up to 82x82 on Level 19 (Level 2 = 48x48, Level 10 = 64x64, Level 19 = 82x82).
     Putrid Pits (Levels 1..19): 32x32 below Level 1, growing by +1x+1 per depth up to 50x50.
     """
-    lvl = max(1, min(19, int(level)))
+    raw_lvl = max(1, int(level))
+    if raw_lvl >= 21:
+        if in_pit:
+            return (46, 46)
+        side = 64 if raw_lvl <= 25 else 68
+        return (side, side)
+    lvl = max(1, min(19, raw_lvl))
     if in_pit:
         side = 32 + (lvl - 1)
         return (side, side)
@@ -326,7 +332,18 @@ def _load_handcrafted_floor(
 def _pick_boss_landmark_monster_id(data: GameData, level: int, rng: DiceRoller) -> str:
     """Choose a real monster_id from the floor's elite/legendary tier so map & combat match 100%."""
     table = data.monsters_data["challenge_table"]
-    tier = min(20, max(1, int(level) + 1))
+    lvl = max(1, int(level))
+    if lvl == 20:
+        pool = [m for m in ("QuantumMaster", "AncientDragon", "AdultRedDragon", "AdultBlueDragon") if m in data.monsters]
+        return str(rng.choice(pool or table["19"]))
+    if lvl >= 21:
+        max_tier = max((int(k) for k in table.keys()), default=20)
+        hi = min(max_tier, lvl)
+        lo = max(21, min(hi, lvl - 1)) if max_tier >= 21 else 19
+        tier = rng.randint(lo, hi) if lo <= hi else max_tier
+        pool = table.get(str(tier)) or table.get(str(max_tier)) or table["19"]
+        return str(rng.choice(pool))
+    tier = min(19, max(1, lvl + 1))
     pool = table.get(str(tier)) or table["1"]
     return str(rng.choice(pool))
 
@@ -334,7 +351,15 @@ def _pick_boss_landmark_monster_id(data: GameData, level: int, rng: DiceRoller) 
 def _pick_guardian_monster_id(data: GameData, level: int, rng: DiceRoller) -> str:
     """Choose a real monster_id from the floor's challenge band so map sprites match combat 100%."""
     table = data.monsters_data["challenge_table"]
-    center = max(1, min(20, level))
+    lvl = max(1, int(level))
+    if lvl >= 21:
+        max_tier = max((int(k) for k in table.keys()), default=20)
+        hi = min(max_tier, lvl)
+        lo = max(21, min(hi, lvl - 2)) if max_tier >= 21 else 19
+        tier = rng.randint(lo, hi) if lo <= hi else max_tier
+        pool = table.get(str(tier)) or table.get(str(max_tier)) or table["19"]
+        return str(rng.choice(pool))
+    center = max(1, min(19, lvl))
     low = max(1, center - 2) if center > 2 else 1
     tier = rng.randint(low, center)
     pool = table.get(str(tier)) or table["1"]
@@ -353,12 +378,14 @@ def _pick_pit_monster_id(
     table = data.monsters_data["challenge_table"]
     acfg = PIT_ARCHETYPES.get(archetype, {})
     affinity: set[str] = set(acfg.get("affinity", set()))
+    max_tier = max((int(k) for k in table.keys()), default=20)
+    cap = max_tier if level >= 21 else 19
 
     if apex:
-        tiers = [min(20, max(1, level + 1)), max(1, min(20, level))]
+        tiers = [min(cap, max(1, level + 1)), max(1, min(cap, level))]
     else:
-        hi = min(20, max(1, level + 1))
-        lo = max(1, min(20, level))
+        hi = min(cap, max(1, level + 1))
+        lo = max(1, min(cap, level))
         tiers = [hi, lo] if rng.chance(0.55) else [lo, hi]
 
     candidates: list[str] = []
@@ -640,6 +667,8 @@ def _generate_procedural_floor(
     for bkey in ("elite_monster", "legendary_monster"):
         if bkey in landmarks:
             landmark_monsters[bkey] = _pick_boss_landmark_monster_id(data, level, rng)
+    if level == 25 and "TheDeafOne" in data.monsters:
+        landmark_monsters["exit_guardian"] = "TheDeafOne"
 
     # Teleporter landing & elevator return landing (keep teleporter landing clear of guardians & bosses!)
     teleporter_landing_room: Room | None = None

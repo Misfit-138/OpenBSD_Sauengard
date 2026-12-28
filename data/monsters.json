@@ -1,5 +1,5 @@
 {
-  "_notes": "All 86 Sauengard monsters extracted directly from monster_module.py. Add new entries to 'monsters' and register their ID in 'challenge_table' to expand the bestiary.",
+  "_notes": "All 94 Sauengard monsters (87 Act I canon monsters + 7 Act II Sanctum endgame horrors). Add new entries to 'monsters' and register their ID in 'challenge_table' to expand the bestiary.",
   "challenge_table": {
     "1": [
       "Gnoll",
@@ -121,6 +121,33 @@
     ],
     "20": [
       "CrimsonGhost"
+    ],
+    "21": [
+      "VoidStalker",
+      "ObsidianLich",
+      "QuantumMaster",
+      "AncientDragon"
+    ],
+    "22": [
+      "VoidStalker",
+      "ObsidianLich",
+      "WyrdColossus"
+    ],
+    "23": [
+      "ObsidianLich",
+      "WyrdColossus",
+      "BoneBehemoth"
+    ],
+    "24": [
+      "WyrdColossus",
+      "BoneBehemoth",
+      "AshAutokrator",
+      "DeepWyrm"
+    ],
+    "25": [
+      "BoneBehemoth",
+      "AshAutokrator",
+      "DeepWyrm"
     ]
   },
   "undead_table": {
@@ -7801,7 +7828,7 @@
       },
       "weapon_bonus": 0,
       "to_hit_bonus": 5,
-      "armor_class": 23,
+      "armor_class": 22,
       "armor_name": "unnaturally hard, alabaster flesh",
       "strength": 30,
       "dexterity": 17,
@@ -7809,12 +7836,12 @@
       "intelligence": 20,
       "wisdom": 20,
       "charisma": 30,
-      "hit_points": 1750,
+      "hit_points": 1950,
       "can_paralyze": true,
       "paralyze_turns": 2,
       "can_poison": true,
       "necrotic": true,
-      "dot_multiplier": 8,
+      "dot_multiplier": 6,
       "dot_turns": 5,
       "undead": true,
       "immunities": [
@@ -7878,6 +7905,544 @@
       "necrotic_phrase": "She places her forefingers to her head briefly, and then, with closed eyes, exhales a cool, white mist that begins to encircle you. ..you feel a shivering cold overcoming you..",
       "id": "WickedQueenJannbrielle",
       "evil_bonus_override": 6
+    },
+    "VoidStalker": {
+      "id": "VoidStalker",
+      "name": "Void Stalker",
+      "proper_name": "None",
+      "he_she_it": "it",
+      "his_her_its": "its",
+      "him_her_it": "it",
+      "a_an": "a",
+      "level": 21,
+      "experience_award": 2850,
+      "gold": {
+        "randint": [
+          240,
+          520
+        ]
+      },
+      "weapon_bonus": 4,
+      "to_hit_bonus": 4,
+      "armor_class": {
+        "randint": [
+          20,
+          21
+        ]
+      },
+      "armor_name": "shadow-forged chitin",
+      "strength": 24,
+      "dexterity": 24,
+      "constitution": 22,
+      "intelligence": 16,
+      "wisdom": 18,
+      "charisma": 14,
+      "hit_points": {
+        "randint": [
+          580,
+          680
+        ]
+      },
+      "can_paralyze": true,
+      "paralyze_turns": 1,
+      "can_poison": false,
+      "necrotic": false,
+      "dot_multiplier": 3,
+      "dot_turns": 2,
+      "undead": false,
+      "immunities": [],
+      "vulnerabilities": [],
+      "resistances": [],
+      "quantum_energy": false,
+      "hit_dice": 10,
+      "number_of_hd": 3,
+      "multi_attack": true,
+      "lesser_multi_attack": false,
+      "attacks": [
+        {
+          "bonus": 10,
+          "phrase": "It lunges out of dead silence with curved obsidian scythe-claws!"
+        },
+        {
+          "bonus": 12,
+          "phrase": "Its gaunt shadow blurs and rakes viciously across your guard!"
+        },
+        {
+          "bonus": 14,
+          "phrase": "Three pale eyes flare as both curved talons scissor toward your ribs!"
+        }
+      ],
+      "quantum_attacks": [],
+      "introduction": "A gaunt Void Stalker unfolds from the silent obsidian gloom, three pale violet eyes locked onto your pulse as curved bone-black claws scrape the floor.",
+      "paralyze_phrase": "Its silent three-eyed gaze locks your nerves in breathless dread!",
+      "paralyze_free_attack_phrase": "The Void Stalker darts inside your frozen guard and rends deeply!",
+      "poison_phrase": "",
+      "necrotic_phrase": ""
+    },
+    "ObsidianLich": {
+      "id": "ObsidianLich",
+      "name": "Obsidian Lich",
+      "proper_name": "None",
+      "he_she_it": "it",
+      "his_her_its": "its",
+      "him_her_it": "it",
+      "a_an": "an",
+      "level": 21,
+      "experience_award": 3100,
+      "gold": {
+        "randint": [
+          280,
+          620
+        ]
+      },
+      "weapon_bonus": 4,
+      "to_hit_bonus": 4,
+      "armor_class": {
+        "randint": [
+          19,
+          21
+        ]
+      },
+      "armor_name": "volcanic glass vestments",
+      "strength": 18,
+      "dexterity": 18,
+      "constitution": 22,
+      "intelligence": 26,
+      "wisdom": 24,
+      "charisma": 22,
+      "hit_points": {
+        "randint": [
+          620,
+          740
+        ]
+      },
+      "can_paralyze": false,
+      "paralyze_turns": 1,
+      "can_poison": false,
+      "necrotic": true,
+      "dot_multiplier": 4,
+      "dot_turns": 4,
+      "undead": true,
+      "immunities": [],
+      "vulnerabilities": [],
+      "resistances": [],
+      "quantum_energy": true,
+      "hit_dice": 10,
+      "number_of_hd": 3,
+      "multi_attack": false,
+      "lesser_multi_attack": true,
+      "attacks": [
+        {
+          "bonus": 10,
+          "phrase": "The Obsidian Lich sweeps its volcanic-glass phylactery staff across your chest!"
+        },
+        {
+          "bonus": 13,
+          "phrase": "Skeletal fingers crackle with cold Wyrd frost and lash out!"
+        }
+      ],
+      "quantum_attacks": [
+        {
+          "bonus": 18,
+          "phrase": "Its violet phylactery flares, loosing a razor-arc of Wyrd annihilation!"
+        },
+        {
+          "bonus": 22,
+          "phrase": "The Obsidian Lich murmurs a hushed rune and collapses the air around you in violet fire!"
+        }
+      ],
+      "introduction": "Hovering inches above the deadened stone, an Obsidian Lich raises a jagged crystal phylactery staff, violet embers burning inside its crowned skull.",
+      "paralyze_phrase": "",
+      "paralyze_free_attack_phrase": "",
+      "poison_phrase": "",
+      "necrotic_phrase": "Ash-cold necrotic mist pours from its phylactery, withering flesh and iron alike!"
+    },
+    "WyrdColossus": {
+      "id": "WyrdColossus",
+      "name": "Wyrd Colossus",
+      "proper_name": "None",
+      "he_she_it": "it",
+      "his_her_its": "its",
+      "him_her_it": "it",
+      "a_an": "a",
+      "level": 22,
+      "experience_award": 3550,
+      "gold": {
+        "randint": [
+          320,
+          700
+        ]
+      },
+      "weapon_bonus": 5,
+      "to_hit_bonus": 4,
+      "armor_class": {
+        "randint": [
+          21,
+          22
+        ]
+      },
+      "armor_name": "iron-bound rune basalt",
+      "strength": 28,
+      "dexterity": 12,
+      "constitution": 28,
+      "intelligence": 14,
+      "wisdom": 16,
+      "charisma": 12,
+      "hit_points": {
+        "randint": [
+          820,
+          960
+        ]
+      },
+      "can_paralyze": false,
+      "paralyze_turns": 1,
+      "can_poison": false,
+      "necrotic": false,
+      "dot_multiplier": 3,
+      "dot_turns": 2,
+      "undead": false,
+      "immunities": [],
+      "vulnerabilities": [],
+      "resistances": [],
+      "quantum_energy": true,
+      "hit_dice": 12,
+      "number_of_hd": 3,
+      "multi_attack": false,
+      "lesser_multi_attack": true,
+      "attacks": [
+        {
+          "bonus": 13,
+          "phrase": "A chained basalt fist hammers downward like a falling portcullis!"
+        },
+        {
+          "bonus": 16,
+          "phrase": "The Wyrd Colossus drives both stone gauntlets together in a crushing shockwave!"
+        }
+      ],
+      "quantum_attacks": [
+        {
+          "bonus": 20,
+          "phrase": "Its cracked amethyst chest core detonates in a directional pulse of raw Wyrd force!"
+        }
+      ],
+      "introduction": "Ancient iron chains groan as a Wyrd Colossus heaves upright from the dark, amethyst runes blazing inside its fractured black basalt core.",
+      "paralyze_phrase": "",
+      "paralyze_free_attack_phrase": "",
+      "poison_phrase": "",
+      "necrotic_phrase": ""
+    },
+    "BoneBehemoth": {
+      "id": "BoneBehemoth",
+      "name": "Bone Behemoth",
+      "proper_name": "None",
+      "he_she_it": "it",
+      "his_her_its": "its",
+      "him_her_it": "it",
+      "a_an": "a",
+      "level": 23,
+      "experience_award": 4100,
+      "gold": {
+        "randint": [
+          360,
+          780
+        ]
+      },
+      "weapon_bonus": 5,
+      "to_hit_bonus": 5,
+      "armor_class": {
+        "randint": [
+          21,
+          22
+        ]
+      },
+      "armor_name": "chained ossuary bone-plate",
+      "strength": 29,
+      "dexterity": 14,
+      "constitution": 27,
+      "intelligence": 12,
+      "wisdom": 15,
+      "charisma": 14,
+      "hit_points": {
+        "randint": [
+          920,
+          1080
+        ]
+      },
+      "can_paralyze": false,
+      "paralyze_turns": 1,
+      "can_poison": false,
+      "necrotic": true,
+      "dot_multiplier": 4,
+      "dot_turns": 3,
+      "undead": true,
+      "immunities": [],
+      "vulnerabilities": [],
+      "resistances": [],
+      "quantum_energy": false,
+      "hit_dice": 12,
+      "number_of_hd": 3,
+      "multi_attack": true,
+      "lesser_multi_attack": false,
+      "attacks": [
+        {
+          "bonus": 14,
+          "phrase": "It swings a colossal iron-bound femur maul in a bone-shattering arc!"
+        },
+        {
+          "bonus": 16,
+          "phrase": "Chained skulls clatter as the Bone Behemoth tramples forward!"
+        },
+        {
+          "bonus": 18,
+          "phrase": "It brings its spiked ossuary hammer crashing down upon your helm!"
+        }
+      ],
+      "quantum_attacks": [],
+      "introduction": "The floor shudders beneath a towering Bone Behemoth\u2014fused from giant ribs, horned skulls, and blackened chains, hefting a massive iron-bound bone maul.",
+      "paralyze_phrase": "",
+      "paralyze_free_attack_phrase": "",
+      "poison_phrase": "",
+      "necrotic_phrase": "Dim grave-embers flare inside its hollow ribcage, seeping chilling rot across your wounds!"
+    },
+    "AshAutokrator": {
+      "id": "AshAutokrator",
+      "name": "Ash Autokrator",
+      "proper_name": "None",
+      "he_she_it": "he",
+      "his_her_its": "his",
+      "him_her_it": "him",
+      "a_an": "an",
+      "level": 24,
+      "experience_award": 4800,
+      "gold": {
+        "randint": [
+          450,
+          950
+        ]
+      },
+      "weapon_bonus": 6,
+      "to_hit_bonus": 5,
+      "armor_class": {
+        "randint": [
+          22,
+          23
+        ]
+      },
+      "armor_name": "scorched imperial cinder-plate",
+      "strength": 29,
+      "dexterity": 19,
+      "constitution": 28,
+      "intelligence": 20,
+      "wisdom": 20,
+      "charisma": 24,
+      "hit_points": {
+        "randint": [
+          1080,
+          1240
+        ]
+      },
+      "can_paralyze": false,
+      "paralyze_turns": 1,
+      "can_poison": false,
+      "necrotic": true,
+      "dot_multiplier": 5,
+      "dot_turns": 4,
+      "undead": true,
+      "immunities": [],
+      "vulnerabilities": [],
+      "resistances": [],
+      "quantum_energy": true,
+      "hit_dice": 12,
+      "number_of_hd": 3,
+      "multi_attack": true,
+      "lesser_multi_attack": false,
+      "attacks": [
+        {
+          "bonus": 15,
+          "phrase": "The Ash Autokrator sweeps his jagged cinder-glaive in a blistering imperial arc!"
+        },
+        {
+          "bonus": 17,
+          "phrase": "Sparks erupt from his blackened pauldrons as he thrusts straight for your heart!"
+        },
+        {
+          "bonus": 19,
+          "phrase": "With cold sovereign fury, he cleaves downward in a roaring storm of ash and iron!"
+        }
+      ],
+      "quantum_attacks": [
+        {
+          "bonus": 24,
+          "phrase": "He slams his glaive butt onto the stone, unleashing a suffocating wave of Wyrd cinders!"
+        }
+      ],
+      "introduction": "A towering Ash Autokrator steps out of drifting cinders, crowned in jagged blackened iron and bearing a massive smoldering glaive of imperial ruin.",
+      "paralyze_phrase": "",
+      "paralyze_free_attack_phrase": "",
+      "poison_phrase": "",
+      "necrotic_phrase": "Smoldering black ash clings to your armor, drinking the warmth from your limbs!"
+    },
+    "DeepWyrm": {
+      "id": "DeepWyrm",
+      "name": "Deep Wyrm",
+      "proper_name": "None",
+      "he_she_it": "it",
+      "his_her_its": "its",
+      "him_her_it": "it",
+      "a_an": "a",
+      "level": 24,
+      "experience_award": 5200,
+      "gold": {
+        "randint": [
+          520,
+          1200
+        ]
+      },
+      "weapon_bonus": 6,
+      "to_hit_bonus": 5,
+      "armor_class": {
+        "randint": [
+          22,
+          23
+        ]
+      },
+      "armor_name": "scarred obsidian dragon-scales",
+      "strength": 30,
+      "dexterity": 17,
+      "constitution": 29,
+      "intelligence": 19,
+      "wisdom": 20,
+      "charisma": 22,
+      "hit_points": {
+        "randint": [
+          1180,
+          1360
+        ]
+      },
+      "can_paralyze": false,
+      "paralyze_turns": 1,
+      "can_poison": true,
+      "necrotic": false,
+      "dot_multiplier": 5,
+      "dot_turns": 4,
+      "undead": false,
+      "immunities": [],
+      "vulnerabilities": [],
+      "resistances": [],
+      "quantum_energy": true,
+      "hit_dice": 12,
+      "number_of_hd": 4,
+      "multi_attack": true,
+      "lesser_multi_attack": false,
+      "attacks": [
+        {
+          "bonus": 15,
+          "phrase": "The Deep Wyrm coils and strikes with jaws lined in volcanic fangs!"
+        },
+        {
+          "bonus": 17,
+          "phrase": "Its armored serpentine tail whips across the sanctum flagstones!"
+        },
+        {
+          "bonus": 19,
+          "phrase": "Obsidian claws rake down with terrifying subterranean weight!"
+        }
+      ],
+      "quantum_attacks": [
+        {
+          "bonus": 26,
+          "phrase": "Violet-red furnace light swells in its throat before erupting in a searing torrent of abyssal fire!"
+        }
+      ],
+      "introduction": "Massive obsidian coils grind across the basalt as an ancient Deep Wyrm rears upright, glowing violet magma flickering deep within its fanged maw.",
+      "paralyze_phrase": "",
+      "paralyze_free_attack_phrase": "",
+      "poison_phrase": "Acids and caustic brimstone venom hiss across its fangs!",
+      "necrotic_phrase": ""
+    },
+    "TheDeafOne": {
+      "id": "TheDeafOne",
+      "name": "The Deaf One",
+      "proper_name": "The Deaf One, Architect of Silence",
+      "he_she_it": "he",
+      "his_her_its": "his",
+      "him_her_it": "him",
+      "a_an": "the",
+      "level": 25,
+      "experience_award": 28000,
+      "gold": {
+        "randint": [
+          900,
+          3800
+        ]
+      },
+      "weapon_bonus": 6,
+      "to_hit_bonus": 6,
+      "armor_class": 23,
+      "armor_name": "resonant obsidian vestments of silence",
+      "strength": 30,
+      "dexterity": 19,
+      "constitution": 30,
+      "intelligence": 28,
+      "wisdom": 28,
+      "charisma": 28,
+      "hit_points": 2550,
+      "can_paralyze": true,
+      "paralyze_turns": 1,
+      "can_poison": false,
+      "necrotic": true,
+      "dot_multiplier": 6,
+      "dot_turns": 5,
+      "undead": true,
+      "immunities": [
+        "All"
+      ],
+      "vulnerabilities": [],
+      "resistances": [],
+      "quantum_energy": true,
+      "hit_dice": 12,
+      "number_of_hd": 4,
+      "multi_attack": true,
+      "lesser_multi_attack": false,
+      "attacks": [
+        {
+          "bonus": 15,
+          "phrase": "He sweeps his Wyrd resonance scepter in a soundless arc that cracks the air!"
+        },
+        {
+          "bonus": 18,
+          "phrase": "Fractured obsidian tuning-rings snap forward like spinning guillotine blades!"
+        },
+        {
+          "bonus": 20,
+          "phrase": "Without a single whispered syllable, he drives a lance of cold silver force through your shield!"
+        },
+        {
+          "bonus": 22,
+          "phrase": "The Architect of Silence clenches his pale hand and crushes the chamber in dead gravity!"
+        }
+      ],
+      "quantum_attacks": [
+        {
+          "bonus": 28,
+          "phrase": "Every torch flickers flat as the Deaf One rings his silent scepter, loosing a blinding shockwave of violet Wyrdness!"
+        },
+        {
+          "bonus": 32,
+          "phrase": "The floating obsidian rings align into a blazing eclipse, pouring absolute void-silence over your party!"
+        },
+        {
+          "bonus": 42,
+          "phrase": "Reality itself fractures into ringing silver shards as the Architect of Silence invokes the Unheard Chord!"
+        }
+      ],
+      "introduction": "All sound dies in an instant. Floating inches above the obsidian dais, The Deaf One turns his iron-crowned gaze upon you\u2014fractured tuning-rings orbiting his shoulders as his Wyrd scepter blazes with cold violet fire.",
+      "paralyze_phrase": "Absolute, crushing silence floods your ears and freezes your limbs in place!",
+      "paralyze_free_attack_phrase": "The Deaf One drifts effortlessly beside your motionless form and strikes with his humming scepter!",
+      "poison_phrase": "",
+      "necrotic_phrase": "Pale silver hush-mist curls from his robes, draining the very pulse from your veins!",
+      "evil_bonus_override": 7
     }
-  }
+  },
+  "act2_final_boss": "TheDeafOne"
 }

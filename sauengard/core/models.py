@@ -720,6 +720,9 @@ class PlayerState:
     last_slain_boss: str = ""
     last_bounty_victim: str = ""
     notable_slain_bosses: list[str] = field(default_factory=list)
+    queen_slain: bool = False
+    deaf_one_slain: bool = False
+    celebration_pending: bool = False
 
     # Allies (Bug 5 fixed: all 4 flags are independent, queried via active_allies())
     sikira_ally: bool = False
@@ -1146,6 +1149,9 @@ class PlayerState:
             "last_slain_boss": str(self.last_slain_boss),
             "last_bounty_victim": str(self.last_bounty_victim),
             "notable_slain_bosses": list(self.notable_slain_bosses),
+            "queen_slain": bool(self.queen_slain),
+            "deaf_one_slain": bool(self.deaf_one_slain),
+            "celebration_pending": bool(self.celebration_pending),
             "sikira_ally": self.sikira_ally,
             "torbron_ally": self.torbron_ally,
             "magnus_ally": self.magnus_ally,
@@ -1205,6 +1211,9 @@ class PlayerState:
         d["notable_slain_bosses"] = (
             [str(b) for b in raw_notable] if isinstance(raw_notable, list) else []
         )
+        d["queen_slain"] = bool(d.get("queen_slain", False))
+        d["deaf_one_slain"] = bool(d.get("deaf_one_slain", False))
+        d["celebration_pending"] = bool(d.get("celebration_pending", False))
         raw_slain = d.get("slain_counts")
         d["slain_counts"] = (
             {str(k): int(v) for k, v in raw_slain.items()}

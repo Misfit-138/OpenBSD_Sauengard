@@ -1703,25 +1703,24 @@ class ModalRenderer:
             draw_button(surface, btn, self.fonts, mouse_pos)
         y += 84
 
-        # Row 2: Instant Depth Warper (Town + Depths 1..20!)
-        lbl_w = self.fonts.small.render("WARP TO DEPTH (1-20) OR TOWN:", True, TEXT_GOLD)
+        # Row 2: Instant Depth Warper (Town, Depths 1..30, Expansion Stage, & Victory Celebration!)
+        lbl_w = self.fonts.small.render("WARP TO DEPTH (1-30), TOWN STAGE, OR CELEBRATE:", True, TEXT_GOLD)
         surface.blit(lbl_w, (pad_x, y))
         y += 22
         warps = [
             ("playtest:warp_town", "Town"),
             ("playtest:warp_depth:1", "D1"),
-            ("playtest:warp_depth:2", "D2"),
-            ("playtest:warp_depth:4", "D4"),
-            ("playtest:warp_depth:6", "D6"),
-            ("playtest:warp_depth:8", "D8"),
+            ("playtest:warp_depth:5", "D5"),
             ("playtest:warp_depth:10", "D10"),
-            ("playtest:warp_depth:12", "D12"),
             ("playtest:warp_depth:15", "D15"),
-            ("playtest:warp_depth:18", "D18"),
             ("playtest:warp_depth:20", "D20"),
+            ("playtest:warp_depth:21", "D21"),
+            ("playtest:warp_depth:25", "D25"),
+            ("playtest:warp_depth:26", "D26"),
             (f"playtest:warp_depth:{max(1, p.dungeon_level - 1)}", "-1"),
-            (f"playtest:warp_depth:{min(20, p.dungeon_level + 1)}", "+1"),
+            (f"playtest:warp_depth:{min(30, p.dungeon_level + 1)}", "+1"),
             ("playtest:set_town_stage:next", f"Stg {p.town_expansion_stage}"),
+            ("playtest:trigger_celebration", "Celebrate!"),
         ]
         cols = 7
         gap = 6
@@ -1732,7 +1731,7 @@ class ModalRenderer:
                 pygame.Rect(pad_x + c * (cell_w + gap), y + r * 34, cell_w, 28),
                 aid,
                 lbl,
-                accent=BORDER_GOLD if lbl in ("Town", "D20") else BORDER_IRON,
+                accent=BORDER_GOLD if lbl in ("Town", "D20", "D25", "Celebrate!") else BORDER_IRON,
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)
@@ -1744,14 +1743,14 @@ class ModalRenderer:
         y += 22
         spawns = [
             ("Gnoll", "Gnoll"),
-            ("Orc", "Orc"),
             ("Wraith", "Wraith (Float)"),
             ("Harpy", "Harpy (Hover)"),
-            ("Wyvern", "Wyvern (Hover)"),
             ("FireGiant", "Fire Giant"),
             ("AncientDragon", "Ancient Dragon"),
-            ("CrimsonGhost", "Crimson Ghost"),
+            ("AshAutokrator", "Ash Autokrator"),
+            ("DeepWyrm", "Deep Wyrm"),
             ("WickedQueenJannbrielle", "Wicked Queen"),
+            ("TheDeafOne", "The Deaf One"),
         ]
         scols = 3
         sw = (inner_w - 12) // scols
@@ -1761,7 +1760,7 @@ class ModalRenderer:
                 pygame.Rect(pad_x + c * (sw + 6), y + r * 34, sw, 28),
                 f"playtest:spawn_monster:{mid}",
                 lbl,
-                accent=BLOOD_BRIGHT if mid in ("AncientDragon", "CrimsonGhost", "WickedQueenJannbrielle") else BORDER_IRON,
+                accent=BLOOD_BRIGHT if mid in ("AshAutokrator", "DeepWyrm", "WickedQueenJannbrielle", "TheDeafOne") else BORDER_IRON,
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)

@@ -152,10 +152,12 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         for btn in app.modals.buttons:
             assert app.viewport.contains(btn.rect), "Encounter Intro button overflowed viewport!"
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, unicode=" "))
+        saw_beat = False
         while engine.mode == GameMode.PROMPT and engine.current_prompt is not None and engine.current_prompt.kind == "combat_beat":
+            saw_beat = True
             app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, unicode=" "))
         assert engine.mode == GameMode.COMBAT
-        assert engine.last_combat_summary, "Combat ticker should display opening initiative/turn"
+        assert saw_beat or engine.last_combat_summary, "Combat entry should present initiative beat or opening ticker"
         m_tile = app.renderer._resolve_combat_monster_tile(engine)
         assert engine.floor.is_walkable(*m_tile), "Combat monster must never render inside a wall"
         assert m_tile != (engine.player.x, engine.player.y)

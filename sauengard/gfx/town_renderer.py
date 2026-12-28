@@ -21,7 +21,7 @@ from typing import Any
 import pygame
 
 from sauengard.core.engine import GameEngine
-from sauengard.core.town import TownBuilding, TownCritter, TownMap, TownNPC
+from sauengard.core.town import TownBuilding, TownCritter, TownMap, TownNPC, find_town_path_8way
 from sauengard.gfx.assets import AssetManager
 from sauengard.gfx.ui_theme import BORDER_GOLD, TEXT_BONE, TEXT_GOLD, TEXT_MUTED, FontSet, wrap_text
 
@@ -94,9 +94,11 @@ class TownRenderer:
         self._ambient_timer: float = 3.2
         self._pending_ambient_sfx: list[tuple[str, float]] = []
         self._bell_ring_timer: float = 0.0
-        # Living town micro-details: fading grass bootprints & audio-synced Lucino forge sparks
+        # Living town micro-details: fading grass bootprints, forge sparks, & post-Queen celebration state
         self._bootprints: list[dict[str, float]] = []
         self._forge_sparks: list[dict[str, float]] = []
+        self._celebration: dict[str, Any] | None = None
+        self._celebration_embers: list[dict[str, float]] = []
         self._snow_flakes: list[tuple[float, float, float, float, int, int]] = [
             (
                 self._rng.random(),             # u_x in [0, 1)
@@ -210,6 +212,13 @@ class TownRenderer:
                     if pt not in candidates and town.is_walkable(pt[0], pt[1]):
                         candidates.append(pt)
         for ally in allies:
+            # During a town victory celebration, companions rally right beside the hero in an honor semicircle
+            if self._celebration is not None:
+                c_slots = self._celebration.get("ally_slots", {})
+                if ally.id in c_slots:
+                    targets[ally.id] = c_slots[ally.id]
+                    used.add(c_slots[ally.id])
+                    continue
             spot = town.ally_spot(ally.id)
             if spot is not None:
                 targets[ally.id] = (spot.x, spot.y)
@@ -357,8 +366,469 @@ class TownRenderer:
                         self._ally_facing_dir[ally.id] = spot.facing_dir
                         self._ally_facing_left[ally.id] = spot.facing_left
 
+        self._update_celebration(engine, dt)
         self._update_sensory_life(engine, dt)
         return leftover_dt
+
+    @property
+    def is_celebrating(self) -> bool:
+        """True while Fieldenberg's post-victory townsfolk rush celebration is underway."""
+        return self._celebration is not None
+
+    @staticmethod
+    def _dir8_to_cardinal(dir8: str) -> str:
+        """Map an 8-way compass facing onto one of our 4 turnaround views ('n', 's', 'w', 'e')."""
+        if dir8 == "n":
+            return "n"
+        if dir8 == "s":
+            return "s"
+        if dir8 in ("w", "nw", "sw"):
+            return "w"
+        if dir8 in ("e", "ne", "se"):
+            return "e"
+        return "s"
+
+    def _get_town_4dir_sprite(
+        self,
+        base_sprite: str,
+        facing_dir: str,
+        max_w: int,
+        max_h: int,
+        *,
+        fallback_flip_x: bool = False,
+    ) -> pygame.Surface | None:
+        """Load the directional 3D turnaround sprite (`_s`, `_n`, `_w`, `_e`) for a town actor, falling back cleanly."""
+        card = self._dir8_to_cardinal(facing_dir)
+        spr = self.assets.get_town_sprite(f"{base_sprite}_{card}", max_w, max_h, flip_x=False)
+        if spr is not None:
+            return spr
+        return self.assets.get_town_sprite(base_sprite, max_w, max_h, flip_x=fallback_flip_x)
+
+    def trigger_victory_celebration(self, engine: GameEngine) -> None:
+        """Launch the exuberant Fieldenberg victory rush: all NPCs, Jenna, bar patrons, Barnaby, companions, & ravens!"""
+        if engine.player is None:
+            return
+        p = engine.player
+        town = engine.town
+        st = p.town_expansion_stage
+        ust = p.unlocked_town_stairways
+        hx, hy = int(p.town_x), int(p.town_y)
+        hero_name = p.name or "Champion"
+        slain_deaf = bool(p.deaf_one_slain)
+
+        # Compute clean concentric walkable celebration ring tiles around the hero
+        inner_offsets = [(-1, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (1, 1), (0, -1), (0, 1)]
+        outer_offsets = [
+            (-2, -1), (2, -1), (-2, 0), (2, 0), (-2, 1), (2, 1),
+            (-1, -2), (1, -2), (0, -2), (-1, 2), (1, 2), (0, 2),
+            (-2, -2), (2, -2), (-2, 2), (2, 2),
+            (-3, 0), (3, 0), (-3, 1), (3, 1), (-3, -1), (3, -1),
+        ]
+        walkable_inner = [
+            (hx + ox, hy + oy)
+            for ox, oy in inner_offsets
+            if town.is_walkable(hx + ox, hy + oy, town_stage=st, unlocked_stairways=ust)
+        ]
+        walkable_outer = [
+            (hx + ox, hy + oy)
+            for ox, oy in outer_offsets
+            if town.is_walkable(hx + ox, hy + oy, town_stage=st, unlocked_stairways=ust)
+        ]
+        used_slots: set[tuple[int, int]] = {(hx, hy)}
+
+        def _claim_slot(prefer_inner: bool = False) -> tuple[int, int]:
+            pools = (walkable_inner, walkable_outer) if prefer_inner else (walkable_outer, walkable_inner)
+            for pool in pools:
+                for pt in pool:
+                    if pt not in used_slots:
+                        used_slots.add(pt)
+                        return pt
+            return (hx, min(town.height - 2, hy + 1))
+
+        # 1. Assign honor-guard inner ring tiles for recruited allies
+        ally_slots: dict[str, tuple[int, int]] = {}
+        ally_cheers: dict[str, str] = {
+            "sikira": (
+                "The Deaf One is silenced forever. Worth every shadow we crossed."
+                if slain_deaf else
+                "Queen Jannbrielle is dust. Raise a glass, partner—we earned tonight!"
+            ),
+            "torbron": (
+                "HA! Even the Black Mountain bows before us! POUR THE ALE!"
+                if slain_deaf else
+                "THE WICKED QUEEN FALLS! HAIL THE CONQUEROR OF SAUENGARD!"
+            ),
+            "magnus": (
+                "Stone and iron, friend—never fought beside finer folk!"
+                if slain_deaf else
+                "By my beard, that was a battle worthy of the deep halls!"
+            ),
+            "vozzbozz": (
+                "The Wyrd harmonics ring clear at last! Magnificent triumph!"
+                if slain_deaf else
+                "Jannbrielle's dark weave is broken! Fieldenberg is free!"
+            ),
+        }
+        for ally in p.active_allies():
+            ally_slots[ally.id] = _claim_slot(prefer_inner=True)
+
+        # Helper to compute an obstacle-aware 8-way path between any start tile and a walkable target tile
+        def _path_to(start_pt: tuple[int, int], goal_pt: tuple[int, int]) -> list[tuple[int, int]]:
+            if start_pt == goal_pt:
+                return []
+            steps = find_town_path_8way(town, start_pt, goal_pt, town_stage=st, unlocked_stairways=ust)
+            if steps:
+                return [(sx, sy) for _, sx, sy in steps]
+            return [goal_pt]
+
+        # 2. Mobilize ALL unlocked outdoor NPCs from their posts toward the hero
+        npc_cheers: dict[str, str] = {
+            "lucino": (
+                f"BY THE ANVIL! {hero_name} slew the Deaf One! Drinks on the forge!"
+                if slain_deaf else
+                f"BY MY HAMMER! {hero_name} felled the Wicked Queen! HAIL!"
+            ),
+            "jahns": (
+                "The Wyrd silence is shattered! Unbelievable! Pour the finest vintage!"
+                if slain_deaf else
+                "Jannbrielle is vanquished! My barometers are dancing—HUZZAH!"
+            ),
+            "crypt_watchman": (
+                "Twenty years at that gate and I lived to see it! HAIL THE HERO!"
+                if slain_deaf else
+                "SHE'S DEAD?! Wipe my slate clean—Fieldenberg is FREE!"
+            ),
+            "tinbar_refugee": (
+                "Tinbar's ghosts can rest at last... thank you, thank you!"
+                if slain_deaf else
+                "The Wicked Queen is gone! We're safe—oh, bless you!"
+            ),
+            "oswin_peddler": (
+                "HUZZAH! Greatest legend in a hundred leagues—free curios for all!"
+                if slain_deaf else
+                "THE QUEEN IS SLAIN! Ring the bells—Fieldenberg is saved!"
+            ),
+        }
+        actors: list[dict[str, Any]] = []
+        for idx, npc in enumerate(town.npcs):
+            if not npc.is_unlocked(st):
+                continue
+            target = _claim_slot(prefer_inner=False)
+            home_return_anchor = npc.talk_tiles[0] if npc.talk_tiles else (npc.x, npc.y)
+            actors.append({
+                "id": npc.id,
+                "kind": "npc",
+                "npc_id": npc.id,
+                "name": npc.name,
+                "sprite": npc.sprite,
+                "height_scale": {
+                    "lucino": 1.25,
+                    "crypt_watchman": 1.29,
+                    "jahns": 1.20,
+                    "tinbar_refugee": 1.14,
+                    "oswin_peddler": 1.21,
+                }.get(npc.id, 1.22),
+                "accent": npc.accent_rgb,
+                "x": float(npc.x),
+                "y": float(npc.y),
+                "home": (npc.x, npc.y),
+                "return_anchor": home_return_anchor,
+                "target": target,
+                "path": _path_to((npc.x, npc.y), target),
+                "facing": "s",
+                "walk_phase": 0.0,
+                "speed": self._rng.uniform(3.1, 3.7),
+                "delay": 0.08 * idx,
+                "state": "rush",
+                "cheer": npc_cheers.get(npc.id, f"Hail {hero_name}! Victory!"),
+                "cheer_delay": 0.35 + idx * 0.65,
+                "cheered": False,
+                "despawn_on_return": False,
+                "hop_seed": float(idx) * 1.37,
+            })
+
+        # 3. Pour Jenna AND 4 random human tavern patrons right out of The Slumbering Bear Inn door!
+        inn_door = (5, 10)
+        for b in town.buildings:
+            if b.id == "slumbering_bear_inn" and b.door_tiles:
+                inn_door = b.door_tiles[0]
+                break
+        patron_roster = [
+            (
+                "celebrate_jenna",
+                "Jenna",
+                "npc_jenna",
+                1.18,
+                (236, 186, 108),
+                (
+                    f"FREE ALE FOR A WEEK! {hero_name} broke the Deaf One's curse!"
+                    if slain_deaf else
+                    f"ON THE HOUSE FOR EVERYONE! {hero_name} SLEW THE QUEEN!"
+                ),
+            ),
+            (
+                "patron_1",
+                "Aldric",
+                "npc_patron_male",
+                1.21,
+                (224, 174, 96),
+                "HUZZAH! Raise your mugs to the Savior of Fieldenberg!",
+            ),
+            (
+                "patron_2",
+                "Hilda",
+                "npc_patron_female",
+                1.15,
+                (172, 206, 198),
+                "Three cheers for our hero! The shadow over the mountain is lifted!",
+            ),
+            (
+                "patron_3",
+                "Garrick",
+                "npc_patron_male",
+                1.22,
+                (218, 168, 92),
+                "TO THE HERO AND COMPANIONS! Best night this village has ever known!",
+            ),
+            (
+                "patron_4",
+                "Bess",
+                "npc_patron_female",
+                1.14,
+                (186, 204, 174),
+                "We heard the mountain shudder—you truly did it! Bless you!",
+            ),
+        ]
+        for pidx, (aid, aname, aspr, ascale, aacc, acheer) in enumerate(patron_roster):
+            target = _claim_slot(prefer_inner=(pidx == 0))
+            actors.append({
+                "id": aid,
+                "kind": "patron",
+                "npc_id": None,
+                "name": aname,
+                "sprite": aspr,
+                "height_scale": ascale,
+                "accent": aacc,
+                "x": float(inn_door[0]),
+                "y": float(inn_door[1]),
+                "home": inn_door,
+                "return_anchor": inn_door,
+                "target": target,
+                "path": _path_to(inn_door, target),
+                "facing": "s",
+                "walk_phase": 0.0,
+                "speed": self._rng.uniform(3.2, 3.85),
+                "delay": 0.15 + pidx * 0.30,  # Staggered rush pouring through the inn doorway!
+                "state": "waiting",
+                "cheer": acheer,
+                "cheer_delay": 0.55 + pidx * 0.72,
+                "cheered": False,
+                "despawn_on_return": True,
+                "hop_seed": 4.2 + pidx * 1.13,
+            })
+
+        # 4. Mobilize Barnaby the Hound bounding eagerly toward the hero's boots!
+        for cr in town.critters:
+            if cr.kind == "hound":
+                target = _claim_slot(prefer_inner=True)
+                actors.append({
+                    "id": f"critter:{cr.id}",
+                    "kind": "hound",
+                    "critter_id": cr.id,
+                    "name": cr.name,
+                    "sprite": cr.sprite,
+                    "height_scale": 0.76,
+                    "accent": (224, 188, 118),
+                    "x": float(cr.x),
+                    "y": float(cr.y),
+                    "home": (cr.x, cr.y),
+                    "return_anchor": (cr.x, cr.y),
+                    "target": target,
+                    "path": _path_to((cr.x, cr.y), target),
+                    "facing": "e",
+                    "walk_phase": 0.0,
+                    "speed": 4.25,
+                    "delay": 0.12,
+                    "state": "rush",
+                    "cheer": "*WOOF! WOOF! Joyful tail-thumping!*",
+                    "cheer_delay": 0.25,
+                    "cheered": False,
+                    "despawn_on_return": False,
+                    "hop_seed": 7.7,
+                })
+
+        # 5. Launch ALL ravens into soaring celebratory circles overhead!
+        for cr in town.active_critters(max(p.dungeon_level, 10)):
+            if cr.kind == "raven":
+                self._critter_react_timers[cr.id] = 12.0
+                self._critter_react_durations[cr.id] = 12.0
+
+        self._active_barks.clear()
+        self._celebration_embers.clear()
+        self._celebration = {
+            "elapsed": 0.0,
+            "cheer_duration": 10.8,
+            "max_duration": 18.5,
+            "dispersing": False,
+            "hero_anchor": (hx, hy),
+            "actors": actors,
+            "ally_slots": ally_slots,
+            "ally_cheers": ally_cheers,
+            "ally_cheered": set(),
+            "ember_timer": 0.0,
+            "sfx_stage": 0,
+        }
+        # Immediate celebratory wildlife fanfare cues
+        self._pending_ambient_sfx.append(("hound_happy", 0.58))
+        self._pending_ambient_sfx.append(("raven_caw", 0.45))
+
+    def _update_celebration(self, engine: GameEngine, dt: float) -> None:
+        """Advance the live Fieldenberg victory rush, staggered cheers, embers, and graceful return to posts."""
+        cel = self._celebration
+        if cel is None or engine.player is None:
+            return
+        p = engine.player
+        town = engine.town
+        st = p.town_expansion_stage
+        ust = p.unlocked_town_stairways
+        cel["elapsed"] += dt
+        elapsed = float(cel["elapsed"])
+
+        # Follow hero's live position for facing directions
+        hx, hy = self.visual_x, self.visual_y
+
+        # Spawn warm golden celebratory lantern-embers drifting softly upward across the square
+        cel["ember_timer"] -= dt
+        if not cel["dispersing"] and cel["ember_timer"] <= 0.0:
+            cel["ember_timer"] = 0.16
+            for _ in range(3):
+                self._celebration_embers.append({
+                    "x": hx + self._rng.uniform(-4.5, 4.5),
+                    "y": hy + self._rng.uniform(-3.0, 3.0),
+                    "vx": self._rng.uniform(-0.22, 0.22),
+                    "vy": self._rng.uniform(-0.75, -0.35),
+                    "age": 0.0,
+                    "ttl": self._rng.uniform(1.8, 3.2),
+                    "gold": 1.0 if self._rng.random() < 0.72 else 0.0,
+                })
+            if len(self._celebration_embers) > 64:
+                self._celebration_embers = self._celebration_embers[-64:]
+
+        if self._celebration_embers:
+            for em in self._celebration_embers:
+                em["age"] += dt
+                em["x"] += em["vx"] * dt
+                em["y"] += em["vy"] * dt
+            self._celebration_embers = [em for em in self._celebration_embers if em["age"] < em["ttl"]]
+
+        # Mid-celebration joyful hound bark & raven caw accents
+        if cel["sfx_stage"] == 0 and elapsed >= 2.2:
+            cel["sfx_stage"] = 1
+            self._pending_ambient_sfx.append(("hound_happy", 0.50))
+        elif cel["sfx_stage"] == 1 and elapsed >= 4.8:
+            cel["sfx_stage"] = 2
+            self._pending_ambient_sfx.append(("raven_caw", 0.36))
+
+        # Trigger staggered cheers from rallied companions (at most 2 speech bubbles visible at once so the crowd shines!)
+        for idx, ally in enumerate(p.active_allies()):
+            if ally.id in cel["ally_cheered"]:
+                continue
+            if len(self._active_barks) < 2 and elapsed >= 0.8 + idx * 1.4:
+                apos = self._ally_visual_pos.get(ally.id, [hx, hy])
+                line = cel["ally_cheers"].get(ally.id)
+                if line:
+                    spot = town.ally_spot(ally.id)
+                    self._active_barks[f"ally:{ally.id}"] = {
+                        "text": line,
+                        "age": 0.05,
+                        "ttl": 2.55,
+                        "accent": spot.accent_rgb if spot is not None else BORDER_GOLD,
+                        "world_x": float(apos[0]),
+                        "world_y": float(apos[1]),
+                        "y_offset_px": -84,
+                    }
+                cel["ally_cheered"].add(ally.id)
+                break
+
+        # Transition to graceful dispersal after cheering completes
+        if not cel["dispersing"] and elapsed >= float(cel["cheer_duration"]):
+            cel["dispersing"] = True
+            for actor in cel["actors"]:
+                if actor["state"] == "done":
+                    continue
+                cur_tile = (int(round(actor["x"])), int(round(actor["y"])))
+                ret_anchor = actor["return_anchor"]
+                steps = find_town_path_8way(town, cur_tile, ret_anchor, town_stage=st, unlocked_stairways=ust)
+                path = [(sx, sy) for _, sx, sy in steps]
+                if not path or path[-1] != actor["home"]:
+                    path.append(actor["home"])
+                actor["path"] = path
+                actor["state"] = "return"
+
+        # Advance every rushing / cheering / returning actor
+        all_returned = True
+        for actor in cel["actors"]:
+            state = actor["state"]
+            if state == "done":
+                continue
+            all_returned = False
+            if state == "waiting":
+                actor["delay"] -= dt
+                if actor["delay"] <= 0.0:
+                    actor["state"] = "rush"
+                continue
+
+            if state in ("rush", "return"):
+                path: list[tuple[int, int]] = actor["path"]
+                if path:
+                    tx, ty = float(path[0][0]), float(path[0][1])
+                    adx = tx - actor["x"]
+                    ady = ty - actor["y"]
+                    dist = math.hypot(adx, ady)
+                    spd = float(actor["speed"]) * (0.82 if state == "return" else 1.0)
+                    step = spd * dt
+                    if dist <= 1e-4 or step >= dist:
+                        actor["x"] = tx
+                        actor["y"] = ty
+                        path.pop(0)
+                    else:
+                        actor["x"] += (adx / dist) * step
+                        actor["y"] += (ady / dist) * step
+                    if dist > 1e-4:
+                        d8 = self._delta_to_dir8(adx, ady)
+                        if d8:
+                            actor["facing"] = d8
+                    actor["walk_phase"] = (float(actor["walk_phase"]) + dt * 11.5) % 4.0
+                else:
+                    actor["walk_phase"] = 0.0
+                    if state == "rush":
+                        actor["state"] = "cheer"
+                    else:
+                        actor["state"] = "done"
+
+            elif state == "cheer":
+                # Face hero eagerly and bounce slightly while cheering
+                d8 = self._delta_to_dir8(hx - actor["x"], hy - actor["y"])
+                if d8:
+                    actor["facing"] = d8
+                actor["cheer_delay"] -= dt
+                if not actor["cheered"] and actor["cheer_delay"] <= 0.0 and len(self._active_barks) < 2:
+                    actor["cheered"] = True
+                    bkey = actor["id"]
+                    self._active_barks[bkey] = {
+                        "text": actor["cheer"],
+                        "age": 0.05,
+                        "ttl": 2.45,
+                        "accent": actor["accent"],
+                        "world_x": float(actor["x"]),
+                        "world_y": float(actor["y"]),
+                        "y_offset_px": -68,
+                    }
+
+        # End celebration cleanly once everyone has returned (or safety timeout elapses)
+        if (cel["dispersing"] and all_returned) or elapsed >= float(cel["max_duration"]):
+            self._celebration = None
+            self._celebration_embers.clear()
 
     def pop_ambient_sfx(self) -> list[tuple[str, float]]:
         """Drain any queued positional town ambient SFX `(track_id, volume_scale)` for AudioManager."""
@@ -407,7 +877,7 @@ class TownRenderer:
         return chosen
 
     def _select_npc_bark(self, npc: TownNPC, engine: GameEngine) -> str:
-        """Choose a context-reactive overhead bark based on HP, slain bosses/bounties, construction, and town mood."""
+        """Choose a context-reactive overhead bark based on HP, slain bosses/bounties, endgame state, and town mood."""
         if not npc.barks or engine.player is None:
             return ""
         p = engine.player
@@ -419,6 +889,10 @@ class TownRenderer:
         )
         if hurt and npc.barks.get("low_hp"):
             return self._pick_bark_line(npc.id, npc.barks["low_hp"])
+        if p.deaf_one_slain and npc.barks.get("deaf_one_slain") and self._rng.random() < 0.65:
+            return self._pick_bark_line(npc.id, npc.barks["deaf_one_slain"])
+        if p.queen_slain and npc.barks.get("queen_slain") and self._rng.random() < 0.60:
+            return self._pick_bark_line(npc.id, npc.barks["queen_slain"])
         if p.last_slain_boss and npc.barks.get("boss_slain") and self._rng.random() < 0.55:
             raw = self._pick_bark_line(npc.id, npc.barks["boss_slain"])
             return raw.replace("{boss}", p.last_slain_boss)
@@ -471,7 +945,7 @@ class TownRenderer:
                 self._critter_react_timers[cid] = rem
 
         # 2. Quiet Tristram-style proximity barks when walking near Lucino, Jahns, Bramwell, Maren, Oswin, or allies
-        if len(self._active_barks) < 2:
+        if self._celebration is None and len(self._active_barks) < 2:
             for npc in town.npcs:
                 if not npc.is_unlocked(st):
                     continue
@@ -493,7 +967,7 @@ class TownRenderer:
                         self._bark_cooldowns[npc.id] = self._rng.uniform(16.0, 24.0)
                         break
 
-        if len(self._active_barks) < 2:
+        if self._celebration is None and len(self._active_barks) < 2:
             for ally in p.active_allies():
                 spot = town.ally_spot(ally.id)
                 bkey = f"ally:{ally.id}"
@@ -1279,14 +1753,28 @@ class TownRenderer:
                 draw_queue.append((float(pr.y) + 0.04, 2, "prop", pr))
             else:
                 draw_queue.append((float(pr.y) + 0.08, 3, "prop", pr))
+        cel = self._celebration
+        cel_npc_ids: set[str] = set()
+        cel_critter_ids: set[str] = set()
+        if cel is not None:
+            for actor in cel["actors"]:
+                if actor["state"] in ("rush", "cheer", "return"):
+                    if actor.get("npc_id"):
+                        cel_npc_ids.add(actor["npc_id"])
+                    if actor.get("critter_id"):
+                        cel_critter_ids.add(actor["critter_id"])
+                    draw_queue.append((float(actor["y"]) + 0.19, 8, "celebrant", actor))
         for npc in town.npcs:
-            if not npc.is_unlocked(st):
+            if not npc.is_unlocked(st) or npc.id in cel_npc_ids:
                 continue
             draw_queue.append((float(npc.y) + 0.18, 8, "npc", npc))
-        for cr in town.active_critters(p.dungeon_level):
-            # Perched ravens sort slightly above the landmark they perch upon
-            tie = 18 if cr.kind == "raven" else 7
-            sort_y = float(cr.y) + (0.28 if cr.kind == "raven" else 0.14)
+        critter_depth = max(p.dungeon_level, 10) if cel is not None else p.dungeon_level
+        for cr in town.active_critters(critter_depth):
+            if cr.id in cel_critter_ids:
+                continue
+            # Perched ravens sort slightly above the landmark they perch upon (or high overhead when celebrating!)
+            tie = 24 if (cr.kind == "raven" and cel is not None) else (18 if cr.kind == "raven" else 7)
+            sort_y = (self.visual_y + 1.5) if (cr.kind == "raven" and cel is not None) else (float(cr.y) + (0.28 if cr.kind == "raven" else 0.14))
             draw_queue.append((sort_y, tie, "critter", cr))
         if p.town_portal_exists:
             draw_queue.append((float(pty) + 0.12, 6, "portal", None))
@@ -1587,22 +2075,34 @@ class TownRenderer:
                     "tinbar_refugee": 1.14,  # ~64px cloaked refugee woman
                     "oswin_peddler": 1.21,   # ~68px hooded traveling curio peddler
                 }.get(npc.id, 1.22)
+                # Turn politely toward the hero when nearby using our 4-direction turnaround sprites!
+                hdx_n = self.visual_x - float(npc.x)
+                hdy_n = self.visual_y - float(npc.y)
+                if math.hypot(hdx_n, hdy_n) <= 3.3:
+                    npc_facing = self._delta_to_dir8(hdx_n, hdy_n) or ("w" if npc.facing_left else "e")
+                else:
+                    npc_facing = "w" if npc.facing_left else "s"
+                npc_face_left = npc_facing in ("w", "nw", "sw")
                 if npc.id == "crypt_watchman":
                     # Warm flickering halo from Bramwell's raised iron lantern-staff
                     flick = 0.88 + 0.12 * math.sin(self._time * 8.6 + 1.4)
                     lrad = int(ts * 1.35 * flick)
                     light = self._get_radial_light((255, 174, 78), lrad)
-                    lx_off = int(ts * (0.74 if npc.facing_left else 0.26))
+                    lx_off = int(ts * (0.74 if npc_face_left else 0.26))
                     surface.blit(light, (nsx + lx_off - lrad, nsy - 4 - lrad), special_flags=pygame.BLEND_RGB_ADD)
                 elif npc.id == "oswin_peddler":
                     # Soft amber lantern glow from Oswin's brass hand-lantern
                     flick = 0.90 + 0.10 * math.sin(self._time * 7.8 + 2.3)
                     lrad = int(ts * 1.10 * flick)
                     light = self._get_radial_light((255, 186, 86), lrad)
-                    lx_off = int(ts * (0.28 if npc.facing_left else 0.72))
+                    lx_off = int(ts * (0.28 if npc_face_left else 0.72))
                     surface.blit(light, (nsx + lx_off - lrad, nsy + 8 - lrad), special_flags=pygame.BLEND_RGB_ADD)
-                spr = self.assets.get_town_sprite(
-                    npc.sprite, int(ts * 1.10), int(round(ts * npc_height_scale)), flip_x=npc.facing_left
+                spr = self._get_town_4dir_sprite(
+                    npc.sprite,
+                    npc_facing,
+                    int(ts * 1.18),
+                    int(round(ts * npc_height_scale)),
+                    fallback_flip_x=npc.facing_left,
                 )
                 sh = pygame.Surface((int(ts * 0.56), int(ts * 0.19)), pygame.SRCALPHA)
                 pygame.draw.ellipse(sh, (6, 4, 10, 134), (0, 0, sh.get_width(), sh.get_height()))
@@ -1612,14 +2112,14 @@ class TownRenderer:
                     dy = nsy + ts - spr.get_height() + 2
                     surface.blit(spr, (dx, dy))
                     nrect = pygame.Rect(dx - 4, dy - 4, spr.get_width() + 8, spr.get_height() + 8)
-                    dir_sign = -1 if npc.facing_left else 1
+                    dir_sign = -1 if npc_face_left else 1
                     mouth_x = dx + spr.get_width() // 2 + dir_sign * 4
                     mouth_y = dy + int(spr.get_height() * 0.22)
                     speaker_anchors[npc.id] = (mouth_x, mouth_y, dy, dir_sign)
                 else:
                     nrect = pygame.Rect(nsx + 8, nsy + 4, ts - 16, ts - 8)
                     pygame.draw.ellipse(surface, npc.accent_rgb, nrect)
-                    dir_sign = -1 if npc.facing_left else 1
+                    dir_sign = -1 if npc_face_left else 1
                     speaker_anchors[npc.id] = (nrect.centerx, nrect.y + 10, nrect.y, dir_sign)
                 vis_npc = nrect.clip(viewport)
                 if vis_npc.width > 0 and vis_npc.height > 0:
@@ -1635,6 +2135,57 @@ class TownRenderer:
                         npc.id,
                     ))
 
+            elif kind == "celebrant":
+                actor: dict[str, Any] = obj
+                asx, asy = self.tile_to_screen(viewport, town, float(actor["x"]), float(actor["y"]))
+                a_facing = str(actor.get("facing", "s"))
+                a_left = a_facing in ("w", "nw", "sw")
+                a_state = str(actor.get("state", "cheer"))
+                a_kind = str(actor.get("kind", "npc"))
+                is_moving = a_state in ("rush", "return")
+                # Lively stride bob while rushing/returning; joyful celebratory hop while cheering!
+                if is_moving:
+                    wphase = float(actor.get("walk_phase", 0.0))
+                    bob_y = -int(round(abs(math.sin(wphase * math.pi * 0.5)) * (4.5 if a_kind == "hound" else 3.8)))
+                    sway_x = int(round(math.sin(wphase * math.pi * 0.5) * 1.4))
+                else:
+                    hop_t = self._time * (7.8 if a_kind == "hound" else 5.6) + float(actor.get("hop_seed", 0.0))
+                    hop_wave = max(0.0, math.sin(hop_t))
+                    bob_y = -int(round((hop_wave ** 1.6) * (6.5 if a_kind == "hound" else 4.8)))
+                    sway_x = 0
+
+                if actor.get("npc_id") == "crypt_watchman":
+                    flick = 0.88 + 0.12 * math.sin(self._time * 8.6 + 1.4)
+                    lrad = int(ts * 1.35 * flick)
+                    light = self._get_radial_light((255, 174, 78), lrad)
+                    surface.blit(light, (asx + ts // 2 - lrad, asy - 4 - lrad), special_flags=pygame.BLEND_RGB_ADD)
+                elif actor.get("npc_id") == "oswin_peddler":
+                    flick = 0.90 + 0.10 * math.sin(self._time * 7.8 + 2.3)
+                    lrad = int(ts * 1.10 * flick)
+                    light = self._get_radial_light((255, 186, 86), lrad)
+                    surface.blit(light, (asx + ts // 2 - lrad, asy + 8 - lrad), special_flags=pygame.BLEND_RGB_ADD)
+
+                if a_kind == "hound":
+                    mw = int(round(ts * 1.18))
+                    mh = int(round(ts * 0.80))
+                else:
+                    mw = int(round(ts * 1.18))
+                    mh = int(round(ts * float(actor.get("height_scale", 1.20))))
+                spr = self._get_town_4dir_sprite(str(actor["sprite"]), a_facing, mw, mh, fallback_flip_x=a_left)
+                sh_w = int(ts * (0.64 if a_kind == "hound" else 0.56))
+                sh_h = int(ts * 0.19)
+                sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+                pygame.draw.ellipse(sh, (6, 4, 10, 134), (0, 0, sh_w, sh_h))
+                surface.blit(sh, (asx + (ts - sh_w) // 2, asy + ts - sh_h - 3))
+                if spr is not None:
+                    dx = asx + (ts - spr.get_width()) // 2 + sway_x
+                    dy = asy + ts - spr.get_height() + 2 + bob_y
+                    surface.blit(spr, (dx, dy))
+                    dir_sign = -1 if a_left else 1
+                    mouth_x = dx + spr.get_width() // 2 + dir_sign * 4
+                    mouth_y = dy + int(spr.get_height() * (0.34 if a_kind == "hound" else 0.22))
+                    speaker_anchors[str(actor["id"])] = (mouth_x, mouth_y, dy, dir_sign)
+
             elif kind == "critter":
                 cr: TownCritter = obj
                 csx, csy = self.tile_to_screen(viewport, town, cr.x, cr.y)
@@ -1649,7 +2200,25 @@ class TownRenderer:
                 raven_flying = False
                 ox, oy = cr.offset_px
                 if cr.kind == "raven":
-                    if self._bell_ring_timer > 0.0 and reacting:
+                    if cel is not None:
+                        # Joyous high-altitude celebratory orbits sweeping above the hero and cheering square!
+                        raven_flying = True
+                        hero_sx, hero_sy = self.tile_to_screen(viewport, town, self.visual_x, self.visual_y)
+                        orbit_phase = self._time * 2.15 + (0.0 if cr.id == "cairn_raven" else math.pi)
+                        rad_x = ts * (2.6 if cr.id == "cairn_raven" else 3.3)
+                        rad_y = ts * (1.45 if cr.id == "cairn_raven" else 1.85)
+                        orbit_x = hero_sx + ts // 2 + int(round(math.cos(orbit_phase) * rad_x))
+                        orbit_y = hero_sy - int(ts * 1.45) + int(round(math.sin(orbit_phase) * rad_y))
+                        # Re-anchor csx/csy relative to the hero's celebration orbit
+                        csx = orbit_x - ts // 2 - ox
+                        csy = orbit_y - ts - oy + int(round(ts * 0.42 * cr.scale))
+                        wing_cycle = ("critter_raven_fly_up", "critter_raven_fly_mid", "critter_raven_fly_down", "critter_raven_fly_mid")
+                        flap_step = int(self._time * 10.5 + (0 if cr.id == "cairn_raven" else 2)) % 4
+                        sprite_key = wing_cycle[flap_step]
+                        anim_dy = -int(round(math.sin(self._time * 4.2 + orbit_phase) * 6.0))
+                        # Velocity in x is -sin(orbit_phase); native sprite faces LEFT -> flip_x=True when moving RIGHT
+                        flip_cr = (-math.sin(orbit_phase) > 0.0)
+                    elif self._bell_ring_timer > 0.0 and reacting:
                         # Startled wheeling flight off the perch with real 4-step wingbeats (up -> mid -> down -> mid)!
                         raven_flying = True
                         u = max(0.0, min(1.0, 1.0 - (self._bell_ring_timer / 2.6)))
@@ -1848,6 +2417,21 @@ class TownRenderer:
                 dot = pygame.Surface((6, 6), pygame.SRCALPHA)
                 pygame.draw.circle(dot, scol, (3, 3), 2 if life > 0.45 else 1)
                 surface.blit(dot, (ssx - 3, ssy - 3))
+
+        # 5d. Warm golden celebratory lantern-embers drifting upward during post-victory town cheer
+        for em in self._celebration_embers:
+            esx, esy = self.tile_to_screen(viewport, town, em["x"], em["y"])
+            if not viewport.collidepoint((esx, esy)):
+                continue
+            u = em["age"] / max(0.1, em["ttl"])
+            env = math.sin(min(1.0, u) * math.pi)
+            ea = int(round(215 * env))
+            if ea > 8:
+                ecol = (255, 224, 124, ea) if em["gold"] > 0.5 else (255, 174, 88, ea)
+                edot = pygame.Surface((8, 8), pygame.SRCALPHA)
+                pygame.draw.circle(edot, (255, 200, 96, int(ea * 0.42)), (4, 4), 4)
+                pygame.draw.circle(edot, ecol, (4, 4), 2)
+                surface.blit(edot, (esx - 4, esy - 4))
 
         # 6. Depth-reactive Fieldenberg twilight mood veil + drifting alpine mist & cold flurries
         depth = p.dungeon_level

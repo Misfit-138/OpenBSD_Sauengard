@@ -181,6 +181,7 @@ class GameEngine:
         self.pending_exit_unseal_fx: dict[str, Any] | None = None
         self.pending_hero_aura_fx: dict[str, Any] | None = None
         self.pending_town_bell_ring: bool = False
+        self.pending_town_celebration: bool = False
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
         self._bounty_board_nonce: int = 0
@@ -808,6 +809,7 @@ class GameEngine:
         self.pending_exit_unseal_fx = None
         self.pending_hero_aura_fx = None
         self.pending_town_bell_ring = False
+        self.pending_town_celebration = False
         self._cube_resonance.clear()
         self._cube_studied.clear()
         self._bounty_board_nonce = 0
@@ -942,6 +944,9 @@ class GameEngine:
         self.current_location_note = self.town.describe_tile(
             p.town_x, p.town_y, portal_active=p.town_portal_exists, unlocked_stairways=ust, town_stage=st
         )
+        if p.celebration_pending and self.mode == GameMode.TOWN:
+            p.celebration_pending = False
+            self.pending_town_celebration = True
 
     def _leave_town_building(self, action: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Close a town interior/landmark prompt and step the hero cleanly onto the building's exit tile."""
@@ -1368,6 +1373,21 @@ class GameEngine:
                 "if you wish to step straight back to where you left off."
             )
             descend_label = f"Descend the Crypt Stairs (Depth {p.dungeon_level})"
+        elif p.queen_slain and p.dungeon_level >= 26:
+            body = (
+                "Both Queen Jannbrielle and the Architect of Silence have fallen by your hand, yet a fractured "
+                "obsidian stairwell still plunges endlessly beneath the Black Mountain.\n\n"
+                f"The Shattered Depths await at Depth {p.dungeon_level}—yielding Veteran Levels (21-30), "
+                "Abyssal Bounties, and +5 Mythic Relics for legends who dare push further."
+            )
+            descend_label = f"Plunge into The Shattered Depths (Depth {p.dungeon_level})"
+        elif p.queen_slain and p.dungeon_level >= 21:
+            body = (
+                "Queen Jannbrielle's crown lies shattered, yet an unnatural hush rises from beneath her broken throne. "
+                "The Deaf One's cold trail descends into black obsidian vaults beyond Depth 20.\n\n"
+                f"Follow the Architect of Silence into The Deaf One's Sanctum (Depth {p.dungeon_level} of 25)."
+            )
+            descend_label = f"Enter The Deaf One's Sanctum (Depth {p.dungeon_level})"
         else:
             body = (
                 "The towering stone archway of the Black Mountain Crypt yawns open before you, "
@@ -1380,18 +1400,20 @@ class GameEngine:
                 else f"Descend into the Crypt (Depth {p.dungeon_level})"
             )
 
+        options = [PromptOption("descend", descend_label)]
+        if p.queen_slain and p.dungeon_level >= 21:
+            options.append(PromptOption("revisit_1", "Revisit Depth 1 (Catacombs)"))
+        options.append(PromptOption("leave", "Step Back into Fieldenberg"))
+
         prompt = PendingPrompt(
             kind="town_crypt",
             title="BLACK MOUNTAIN CRYPT",
             body=body,
-            options=[
-                PromptOption("descend", descend_label),
-                PromptOption("leave", "Step Back into Fieldenberg"),
-            ],
+            options=options,
             allow_cancel=True,
             context={
                 "pointer_menu": True,
-                "accent": [224, 96, 84],
+                "accent": [186, 152, 255] if (p.queen_slain and p.dungeon_level >= 21) else [224, 96, 84],
                 "icon_prop": "staircase",
             },
         )
@@ -1399,12 +1421,15 @@ class GameEngine:
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             if choice in ("descend", "d", "y"):
                 self._clear_prompt(GameMode.TOWN)
-                # Entering directly via the Crypt stairs rather than the Town Portal
-                was_portal = p.town_portal_exists
                 p.town_portal_exists = False
                 res = self.enter_dungeon()
-                # Preserve portal flag only if user didn't use it? No, clean re-entry onto floor staircase.
-                _ = was_portal
+                return list(res.events)
+            if choice == "revisit_1":
+                self._clear_prompt(GameMode.TOWN)
+                p.town_portal_exists = False
+                p.dungeon_level = 1
+                p.in_a_pit = False
+                res = self.enter_dungeon()
                 return list(res.events)
             return self._leave_town_building("dungeon")
 
@@ -1553,6 +1578,9 @@ class GameEngine:
             "QuantumMaster": "Unraveled Savant of the Wyrd",
             "AncientDragon": "Crown-Skull of the Ancient Wyrm",
             "WickedQueenJannbrielle": "Shattered Scepter of Queen Jannbrielle",
+            "AshAutokrator": "Cinder-Crown of the Ash Autokrator",
+            "DeepWyrm": "Obsidian Fang of the Deep Wyrm",
+            "TheDeafOne": "Shattered Tuning-Crown of the Architect of Silence",
         }
         trophies: list[dict[str, Any]] = []
         for mid, count in sorted(self.player.slain_counts.items()):
@@ -1592,23 +1620,26 @@ class GameEngine:
         return trophies
 
     def _bounty_depth_reference(self) -> int:
-        """Return the deepest dungeon level reached by the active hero (clamped 1..19)."""
+        """Return the deepest dungeon level reached by the active hero (unlocks Depths 21+ after Queen is slain)."""
         if self.player is None:
             return 1
         p = self.player
-        best = max(1, int(p.dungeon_level))
+        best = max(1, int(p.dungeon_level), int(p.max_depth_reached))
         for k in list(p.explored_tiles.keys()) + list(p.cleared_rooms.keys()):
             if isinstance(k, str) and k.startswith("level_"):
                 try:
                     best = max(best, int(k.split("_", 1)[1]))
                 except ValueError:
                     pass
-        return min(19, best)
+        if not p.queen_slain:
+            return min(19, best)
+        return 21 if best == 20 else best
 
     def _bounty_depth_bounds(self, bounty: dict[str, Any]) -> tuple[int, int]:
         """Return canonical (min_depth, max_depth) bounds for a bounty contract."""
         if "target_level" in bounty:
-            lvl = max(1, min(19, int(bounty["target_level"])))
+            raw_lvl = max(1, int(bounty["target_level"]))
+            lvl = 19 if raw_lvl == 20 else raw_lvl
             return lvl, lvl
         if "min_depth" in bounty and "max_depth" in bounty:
             return int(bounty["min_depth"]), int(bounty["max_depth"])
@@ -1845,6 +1876,47 @@ class GameEngine:
                 f"Defeat the Exit Guardian on Depth {f3} to pierce the Queen's veil.",
             ),
         ]
+
+        if p.deaf_one_slain:
+            deepest = max(int(p.dungeon_level), int(p.max_depth_reached), 26)
+            return {
+                "title": "The Shattered Depths (Endless)",
+                "objective": (
+                    f"Both Queen Jannbrielle and The Deaf One lie vanquished! Plunge endlessly into Depth {p.dungeon_level} "
+                    f"(deepest reached: Depth {deepest}) for Veteran Mastery (Lv 21-30), Abyssal Bounties, and +5 Mythic Relics."
+                ),
+                "depth": p.dungeon_level,
+                "final_depth": deepest,
+                "clues": [
+                    (True, "Act I Cleared — Queen Jannbrielle the Wicked Slain (Wyrd Sword claimed)", ""),
+                    (True, "Act II Cleared — The Deaf One, Architect of Silence Vanquished (Depth 25)", ""),
+                    (p.level >= 25, f"Veteran Mastery — Hero Level {p.level} / 30", "Reach Veteran Level 25+ in the Shattered Depths."),
+                ],
+            }
+
+        if p.queen_slain:
+            act2_goal = 25
+            if p.dungeon_level >= act2_goal:
+                obj2 = (
+                    "You stand inside the Throne of Silence (Depth 25). "
+                    "Confront and vanquish The Deaf One, Architect of Silence, at the Sanctum Exit!"
+                )
+            else:
+                obj2 = (
+                    f"Queen Jannbrielle is slain, yet The Deaf One's cold trail descends past Depth 20. "
+                    f"Push through The Deaf One's Sanctum (currently Depth {p.dungeon_level} of {act2_goal}) and silence him forever."
+                )
+            return {
+                "title": "Act II: The Deaf One's Sanctum",
+                "objective": obj2,
+                "depth": p.dungeon_level,
+                "final_depth": act2_goal,
+                "clues": [
+                    (True, "Act I Cleared — Queen Jannbrielle Vanquished & Fieldenberg Freed", ""),
+                    (p.max_depth_reached >= 21 or p.dungeon_level >= 21, "Trail into Obsidian — Descend to Depth 21+", "Enter the Black Mountain Crypt to descend into Depth 21."),
+                    (p.deaf_one_slain, "Throne of Silence — Slay The Deaf One on Depth 25", "Defeat the Architect of Silence guarding the Depth 25 Sanctum Exit."),
+                ],
+            }
 
         if p.dungeon_level >= f_final:
             objective = f"You stand in the Final Sanctum (Depth {f_final}). Confront and vanquish Queen Jannbrielle!"
@@ -4116,7 +4188,7 @@ class GameEngine:
             base = "footstep_slime"
         elif biome_id == "deep_realms":
             base = "footstep_cavern"
-        elif biome_id in ("granite_sanctums", "long_hallway"):
+        elif biome_id in ("granite_sanctums", "long_hallway", "deaf_one_sanctum", "shattered_depths"):
             base = "footstep_granite"
         else:
             base = "footstep_stone"
@@ -4811,7 +4883,8 @@ class GameEngine:
 
             elif key == "exit":
                 max_lvl = int(self.data.rules["progression"]["max_dungeon_level"])
-                if p.dungeon_level < max_lvl:
+                can_descend_here = (p.dungeon_level < max_lvl) or bool(p.queen_slain)
+                if can_descend_here:
                     # Guarantee players ALWAYS encounter Deaf One on procedural Level 1 before descending!
                     if floor.level == 1 and "deaf_one_1" not in p.discovered_interactives:
                         def _after_deaf_one_at_exit() -> list[LogEvent | AudioEvent | CombatFxEvent]:
@@ -4823,6 +4896,15 @@ class GameEngine:
                             return [AudioEvent("music", "dungeon", loop=True)] + self._prompt_descend_exit(1)
 
                         events.extend(self._trigger_deaf_one_1(after=_after_deaf_one_at_exit, at_exit=True))
+                        triggered = True
+                    elif floor.level == 25 and not p.deaf_one_slain and "TheDeafOne" in self.data.monsters:
+                        events.append(
+                            LogEvent(
+                                "All sound vanishes beneath the obsidian vault — The Deaf One, Architect of Silence, bars the abyssal descent!",
+                                "warning",
+                            )
+                        )
+                        events.extend(self._start_encounter("deaf_one", monster_id="TheDeafOne"))
                         triggered = True
                     elif not self.is_exit_cleared(floor.level):
                         events.append(LogEvent("A dreadful guardian bars the descending passage!", "warning"))
@@ -4887,12 +4969,23 @@ class GameEngine:
         next_lvl = level + 1
         _, bcfg = self.data.biome_for_floor(level, in_pit=False)
         down_phrase = bcfg.get("stairs_down_phrase", "a steep stone stairway descends deeper")
-        final_warn = (
-            "\n\nWARNING: Beyond this descent lies the Long Hallway of Wicked Queen Jannbrielle — "
-            "once you descend to Depth 20, the iron doors will seal behind you with no retreat!"
-            if next_lvl >= 20
-            else ""
-        )
+        if next_lvl == 20:
+            final_warn = (
+                "\n\nWARNING: Beyond this descent lies the Long Hallway of Wicked Queen Jannbrielle — "
+                "once you descend to Depth 20, the iron doors will seal behind you with no retreat!"
+            )
+        elif next_lvl == 25:
+            final_warn = (
+                "\n\nOMEN: An absolute hush rises from below — Depth 25 holds the Throne of Silence "
+                "and The Deaf One himself."
+            )
+        elif next_lvl == 26:
+            final_warn = (
+                "\n\nBEYOND THE SANCTUM: The Shattered Depths plunge endlessly below, yielding Veteran XP "
+                "and +5 Mythic Relics as foes grow ever deadlier."
+            )
+        else:
+            final_warn = ""
         prompt = PendingPrompt(
             kind="exit_descend",
             title=f"Unsealed Exit — Depth {level}",
@@ -4913,6 +5006,7 @@ class GameEngine:
             if choice != "d":
                 return [LogEvent(f"You linger on Depth {level}. The unsealed exit stays marked on your map.", "info")]
             p.dungeon_level = next_lvl
+            p.max_depth_reached = max(int(p.max_depth_reached), next_lvl)
             p.in_a_pit = False
             # Load floor with update_fov=False so old Depth-1 coordinates NEVER paint a disconnected blob on Depth 2!
             new_floor = self._load_current_floor(update_fov=False)
@@ -4923,11 +5017,25 @@ class GameEngine:
                 LogEvent(f"You descend to Depth {p.dungeon_level}: {new_floor.name}!", "lore"),
                 AudioEvent("music", "dungeon", loop=True),
             ]
-            if next_lvl >= 20:
+            if next_lvl == 20:
                 out_evs.append(
                     LogEvent(
                         "Behind you, massive iron doors thunder shut and seal with cold Quantum Wyrdness! There is no turning back from the Wicked Queen.",
                         "warning",
+                    )
+                )
+            elif next_lvl == 25:
+                out_evs.append(
+                    LogEvent(
+                        "Every echo dies across the obsidian vault. The Architect of Silence awaits at the heart of Depth 25.",
+                        "lore",
+                    )
+                )
+            elif next_lvl == 26:
+                out_evs.append(
+                    LogEvent(
+                        "You step beyond the broken Sanctum into The Shattered Depths — an endless abyss of ancient horrors and +5 Mythic Relics!",
+                        "quantum",
                     )
                 )
             return out_evs
@@ -4936,22 +5044,32 @@ class GameEngine:
         return []
 
     def _prompt_ascend_staircase(self, level: int) -> None:
-        """Offer to climb the floor's straight stone stairway back up to Depth `level - 1` on Levels 2-19."""
+        """Offer to climb the floor's straight stone stairway back up to Depth `level - 1` (or Fieldenberg from Depth 21)."""
         assert self.player is not None
         p = self.player
+        to_town_from_act2 = (level == 21)
         prev_lvl = max(1, level - 1)
         _, bcfg = self.data.biome_for_floor(level, in_pit=False)
         stairs_title = bcfg.get("stairs_title", "Stone Stairway")
         up_phrase = bcfg.get("stairs_up_phrase", "a torchlit stone stairway climbs upward")
+        if to_town_from_act2:
+            body = (
+                f"Through the silent obsidian archway, {up_phrase} all the way back to the Town of Fieldenberg.\n\n"
+                "Return to Fieldenberg (preserving your Sanctum entry at Depth 21), or remain on Depth 21?"
+            )
+            asc_lbl = "Return to Fieldenberg"
+        else:
+            body = (
+                f"Through the torchlit archway, {up_phrase} back to Depth {prev_lvl}.\n\n"
+                f"Ascend back to Depth {prev_lvl}, or remain on Depth {level}?"
+            )
+            asc_lbl = f"Ascend to Depth {prev_lvl}"
         prompt = PendingPrompt(
             kind="staircase_ascend",
             title=f"{stairs_title} — Depth {level}",
-            body=(
-                f"Through the torchlit archway, {up_phrase} back to Depth {prev_lvl}.\n\n"
-                f"Ascend back to Depth {prev_lvl}, or remain on Depth {level}?"
-            ),
+            body=body,
             options=[
-                PromptOption("a", f"Ascend to Depth {prev_lvl}"),
+                PromptOption("a", asc_lbl),
                 PromptOption("r", f"Remain on Depth {level}"),
             ],
             allow_cancel=True,
@@ -4961,6 +5079,17 @@ class GameEngine:
             self._clear_prompt(GameMode.EXPLORING)
             if choice not in ("a", "y"):
                 return [LogEvent(f"You step away from the stairway and remain on Depth {level}.", "info")]
+            if to_town_from_act2:
+                p.in_town = True
+                p.in_a_pit = False
+                self.pursuer = None
+                self.mode = GameMode.TOWN
+                self._place_in_town(self.town.building_by_action("dungeon").exit_tile if self.town.building_by_action("dungeon") else self.town.spawn_tile)
+                return [
+                    AudioEvent("sfx", "stairs_descend", loop=False),
+                    AudioEvent("music", "town", loop=True),
+                    LogEvent("You climb the obsidian passage back out into the cold pine air of Fieldenberg.", "lore"),
+                ] + self._expire_shrine_blessing_on_town_return()
             p.dungeon_level = prev_lvl
             p.in_a_pit = False
             self.pursuer = None
@@ -8418,7 +8547,8 @@ class GameEngine:
             "CrimsonGhost",
             "AncientDragon",
             "Leviathan",
-            "QueenJannbrielle",
+            "WickedQueenJannbrielle",
+            "TheDeafOne",
         ):
             p.last_slain_boss = m.display_name
             if m.display_name not in p.notable_slain_bosses:
@@ -8447,8 +8577,9 @@ class GameEngine:
         aug_points, lvl_logs = apply_xp_and_level_up(self.data, p, m.experience_award, gold_award, self.rng)
         events.extend(lvl_logs)
 
-        # Exit guardian defeated: unseal & mark the floor exit so the player can keep exploring!
-        was_exit_guardian = (m.boss_kind == "exit")
+        # Exit guardian (or Depth 25 Act II boss The Deaf One) defeated: unseal & mark the floor exit!
+        was_deaf_one = (m.id == "TheDeafOne" or m.boss_kind == "deaf_one")
+        was_exit_guardian = (m.boss_kind == "exit") or (was_deaf_one and p.dungeon_level == 25)
         clue_events: list[LogEvent] = []
         if was_exit_guardian:
             exit_tag = f"level {p.dungeon_level} exit guardian"
@@ -8459,14 +8590,22 @@ class GameEngine:
                     "tile": self.floor.landmarks["exit"],
                     "floor_key": self.floor.floor_key,
                 }
-            events.append(
-                LogEvent(
-                    f"The exit to Depth {p.dungeon_level + 1} is unsealed and marked on your map! You may continue exploring Depth {p.dungeon_level} or descend whenever ready.",
-                    "lore",
+            if was_deaf_one:
+                events.append(
+                    LogEvent(
+                        "The obsidian tuning-rings shatter into stardust! The abyssal stairway to Depth 26 — The Shattered Depths (Endless) — stands unsealed!",
+                        "quantum",
+                    )
                 )
-            )
-            clue_events = self._award_boss_clue()
-            events.extend(clue_events)
+            else:
+                events.append(
+                    LogEvent(
+                        f"The exit to Depth {p.dungeon_level + 1} is unsealed and marked on your map! You may continue exploring Depth {p.dungeon_level} or descend whenever ready.",
+                        "lore",
+                    )
+                )
+                clue_events = self._award_boss_clue()
+                events.extend(clue_events)
 
         # Clear encounter state & capture victory metadata for the segmented Victory pause
         was_boss = m.is_boss
@@ -8482,21 +8621,59 @@ class GameEngine:
         self.active_guardian_pos = None
         self.active_guardian_bonus_chest = False
 
-        if is_queen:
-            # Final Victory! (Bug 1 fixed: saves cleanly in JSON format!)
-            p.wielded_weapon = Item.from_catalog(self.data, "WeirdSword")
-            p.sikira_ally = p.torbron_ally = p.magnus_ally = p.vozzbozz_ally = False
+        if was_deaf_one and not p.deaf_one_slain:
+            p.deaf_one_slain = True
+            p.celebration_pending = True
+            p.last_slain_boss = "The Deaf One, Architect of Silence"
+            p.max_depth_reached = max(int(p.max_depth_reached), 25)
             p.poisoned = p.necrotic = False
             p.hit_points = p.maximum_hit_points
             p.quantum_units = p.maximum_quantum_units
-            p.dungeon_level = 1
+            # Award mythic Act II heirloom cloak (+5 Mantle of Silence)
+            mantle = Item.from_catalog(self.data, "ElvenCloak")
+            mantle.name = "Mantle of Silence +5"
+            mantle.stealth += 5
+            mantle.ac += 3
+            mantle.cost = 4500
+            mantle.is_magical = True
+            p.pack.setdefault("Cloaks", []).append(mantle)
+            save_game(p, save_dir=self.save_dir)
+            events.append(
+                LogEvent(
+                    f"ACT II TRIUMPH — The Deaf One is silenced forever! Claimed the mythic Mantle of Silence +5. "
+                    f"The Endless Shattered Depths (Depth 26+) are now open, and Fieldenberg awaits your triumphant return — {p.name} saved to disk.",
+                    "quantum",
+                )
+            )
+
+        if is_queen:
+            # Final Act I Victory! Keep companions together, stow old weapon safely, award Wyrd Sword,
+            # and launch the live Fieldenberg Victory Celebration after the end_game plate!
+            if p.wielded_weapon.id not in ("BareFists", "WeirdSword"):
+                p.pack.setdefault("Weapons", []).append(p.wielded_weapon)
+            p.wielded_weapon = Item.from_catalog(self.data, "WeirdSword")
+            p.poisoned = p.necrotic = False
+            p.hit_points = p.maximum_hit_points
+            p.quantum_units = p.maximum_quantum_units
+            for ally in p.active_allies():
+                ally.heal_full_and_rally()
+            p.queen_slain = True
+            p.celebration_pending = True
+            p.last_slain_boss = "Queen Jannbrielle the Wicked"
+            p.max_depth_reached = max(int(p.max_depth_reached), 20)
+            p.dungeon_level = 21
             p.in_town = True
             p.in_a_pit = False
-            p.town_portal_exists = True
+            p.town_portal_exists = False
+            p.town_x, p.town_y = self.town.spawn_tile
             save_game(p, save_dir=self.save_dir)
-            events.append(LogEvent(f"Queen Jannbrielle falls! You claim the legendary Wyrd Sword! {p.name} saved to disk.", "quantum"))
-            self.mode = GameMode.VICTORY
-            events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_victory_mode()))
+            events.append(
+                LogEvent(
+                    f"Queen Jannbrielle falls! You claim the legendary Wyrd Sword! All of Fieldenberg prepares to welcome you home — {p.name} saved to disk.",
+                    "quantum",
+                )
+            )
+            events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_post_queen_town_celebration()))
             return events
 
         # Include any Level-Up / HP / Quantum gain lines cleanly in the Victory summary
@@ -8647,8 +8824,35 @@ class GameEngine:
         return events
 
     def _enter_victory_mode(self) -> list[LogEvent]:
+        """Enter the classic static victory state (kept for legacy tests & direct hooks)."""
         self.mode = GameMode.VICTORY
         return []
+
+    def _enter_post_queen_town_celebration(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Return the victorious hero and companions to Fieldenberg square and trigger the full-town celebration."""
+        assert self.player is not None
+        p = self.player
+        p.in_town = True
+        p.in_a_pit = False
+        p.celebration_pending = False
+        self.mode = GameMode.TOWN
+        self._place_in_town(self.town.spawn_tile)
+        self.pending_town_celebration = True
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            AudioEvent("music", "final_victory", loop=True),
+            AudioEvent("sfx", "victory_stinger", loop=False),
+            LogEvent(
+                f"TRIUMPH IN FIELDENBERG! As {p.name} and companions step into the square bearing the Wyrd Sword, "
+                "townsfolk, Jenna, tavern patrons, Barnaby, and the mountain ravens rush out in wild celebration!",
+                "quantum",
+            ),
+            LogEvent(
+                "ACT II UNLOCKED — Beneath the fallen Queen's Long Hallway, the Deaf One's Sanctum (Depths 21-25) beckons from the Black Mountain Crypt.",
+                "lore",
+            ),
+        ]
+        events.extend(self._expire_shrine_blessing_on_town_return())
+        return events
 
     def _award_boss_clue(self) -> list[LogEvent]:
         """Unlock the next main-story Queen Jannbrielle clue upon clearing biome milestone exit guardians."""
@@ -9020,7 +9224,7 @@ class GameEngine:
             return self._finish(events)
 
         if action == "warp_depth":
-            target_lvl = max(1, min(20, int(arg or "1")))
+            target_lvl = max(1, min(30, int(arg or "1")))
             self.active_monster = None
             self.active_guardian_pos = None
             self.last_combat_tile = None
@@ -9030,6 +9234,10 @@ class GameEngine:
             p.in_town = False
             p.in_a_pit = False
             p.first_descent_done = True
+            if target_lvl >= 21:
+                p.queen_slain = True
+            if target_lvl >= 26:
+                p.deaf_one_slain = True
             p.dungeon_level = target_lvl
             fl = self._load_current_floor(update_fov=False)
             sx, sy = fl.landmarks.get("staircase", (fl.width // 2, fl.height // 2))
@@ -9084,6 +9292,24 @@ class GameEngine:
                 4: "Stage 4 (Prospering Fieldenberg & Masterwork Tempering)",
             }
             events.append(LogEvent(f"Playtest Town Expansion: {stage_names[nxt]}.", "system"))
+            return self._finish(events)
+
+        if action == "trigger_celebration":
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.pursuer = None
+            self.current_prompt = None
+            self._prompt_handler = None
+            p.in_town = True
+            p.in_a_pit = False
+            p.queen_slain = True
+            self.mode = GameMode.TOWN
+            self._place_in_town(self.town.spawn_tile)
+            self.pending_town_celebration = True
+            events.append(AudioEvent("sfx", "victory_boss", loop=False))
+            events.append(AudioEvent("music", "town", loop=True))
+            events.append(LogEvent("Fieldenberg erupts in jubilant celebration! Townsfolk, Jenna, bar patrons, Barnaby, and the ravens rush to greet you!", "victory"))
             return self._finish(events)
 
         return self._finish(events)

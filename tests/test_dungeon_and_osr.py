@@ -403,13 +403,15 @@ def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> Non
     assert res_step.prompt.options[0].key == "enter" and res_step.prompt.options[0].label == "Continue"
     assert engine.active_monster is not None and engine.active_monster.boss_kind == "exit"
 
-    # Continue from Encounter Intro Card via Enter (step through any paced boss opening beat) -> COMBAT
+    # Continue from Encounter Intro Card via Enter (step through any paced initiative/opening beat) -> COMBAT
     res_eng = engine.respond("enter")
+    saw_beat = False
     while res_eng.prompt is not None and res_eng.prompt.kind == "combat_beat":
         assert res_eng.prompt.context.get("dock") == "bottom"
+        saw_beat = True
         res_eng = engine.respond("enter")
     assert res_eng.mode == GameMode.COMBAT
-    assert engine.last_combat_summary, "Live Combat Ticker should show initiative/opening action"
+    assert saw_beat or engine.last_combat_summary, "Combat entry should present initiative beat or opening ticker"
 
     # Slay the exit guardian
     engine.active_monster.hit_points = 1

@@ -152,12 +152,13 @@ def test_bestiary_catalog_ordering_notes_and_filters() -> None:
     data = load_game_data(force_reload=True)
     entries = build_bestiary(data)
 
-    assert len(entries) == len(data.monsters) == 87
+    assert len(entries) == len(data.monsters) == 94
     assert entries[0].id == "Gnoll"
     assert entries[0].rank == 1
-    assert entries[-2].id == "CrimsonGhost"
-    assert entries[-1].id == "WickedQueenJannbrielle"
-    assert entries[-1].rank == 87
+    assert any(e.id == "CrimsonGhost" for e in entries)
+    assert any(e.id == "WickedQueenJannbrielle" for e in entries)
+    assert entries[-1].id == "TheDeafOne"
+    assert entries[-1].rank == 94
 
     # Monotonic non-decreasing Challenge Level across entire catalog
     levels = [e.level for e in entries]
@@ -178,7 +179,7 @@ def test_bestiary_catalog_ordering_notes_and_filters() -> None:
     # Filter checks
     bosses = filter_bestiary(entries, "bosses")
     boss_ids = {b.id for b in bosses}
-    assert {"SkeletonKing", "MorbidKing", "SpecterKing", "ZombieProphet", "SkeletalProphet", "CrimsonGhost", "WickedQueenJannbrielle"} <= boss_ids
+    assert {"SkeletonKing", "MorbidKing", "SpecterKing", "ZombieProphet", "SkeletalProphet", "CrimsonGhost", "WickedQueenJannbrielle", "TheDeafOne"} <= boss_ids
 
     low_tier = filter_bestiary(entries, "lv1_4")
     assert all(1 <= e.level <= 4 for e in low_tier)
@@ -260,6 +261,14 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
         "Mentor": "mentor",
         "QuantumMaster": "quantum_master",
         "AncientDragon": "ancient_dragon",
+        # Act II Sanctum & Endless Endgame Horrors (Depths 21+)
+        "VoidStalker": "void_stalker",
+        "ObsidianLich": "obsidian_lich",
+        "WyrdColossus": "wyrd_colossus",
+        "BoneBehemoth": "bone_behemoth",
+        "AshAutokrator": "ash_autokrator",
+        "DeepWyrm": "deep_wyrm",
+        "TheDeafOne": "the_deaf_one",
     }
     for mid, skey in expected_sprites.items():
         assert pick_monster_sprite_key(mid) == skey
@@ -279,11 +288,11 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
         app.render_frame()
         assert app.modals.selected_bestiary_entry(app.engine).id == "Gnoll"
 
-        # Keyboard navigation inside Bestiary (Down -> WingedKobold, End -> WickedQueenJannbrielle, C -> Cry)
+        # Keyboard navigation inside Bestiary (Down -> WingedKobold, End -> TheDeafOne, C -> Cry)
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, unicode="", mod=0))
         assert app.modals.selected_bestiary_entry(app.engine).id == "WingedKobold"
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_END, unicode="", mod=0))
-        assert app.modals.selected_bestiary_entry(app.engine).id == "WickedQueenJannbrielle"
+        assert app.modals.selected_bestiary_entry(app.engine).id == "TheDeafOne"
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_c, unicode="c", mod=0))
         assert app.modals.name_input == ""  # Never leaked into Title name field!
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))

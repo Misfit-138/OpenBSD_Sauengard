@@ -322,6 +322,14 @@
         "thriving": [
           "New tempering hearth's burning white-hot! Bring me mundane steel and I'll forge it Masterwork.",
           "Fieldenberg's got a pulse again—iron, trade, and real lanternlight down the road."
+        ],
+        "queen_slain": [
+          "By the forge! You slew Queen Jannbrielle! Fieldenberg will sing your name for a hundred winters!",
+          "The Wyrd Sword gleams at your hip... yet Bramwell says a deeper silence still stirs below."
+        ],
+        "deaf_one_slain": [
+          "The Deaf One is dust! Even the iron on my anvil rings true again—Hail the Savior of Sauengard!",
+          "Nothing in the Shattered Depths can match a blade forged in triumph like yours."
         ]
       }
     },
@@ -374,6 +382,14 @@
         "thriving": [
           "Lucino's new forge glow warms half the square—and merchants are trading safely again!",
           "Fieldenberg hasn't felt this alive since before Tinbar's smoke darkened the pass."
+        ],
+        "queen_slain": [
+          "The Queen is vanquished! My barometers finally ceased their shrieking—yet a deeper void hums past Depth 20!",
+          "Splendid triumph over Jannbrielle! If you pursue the Deaf One below, stock twice the elixirs!"
+        ],
+        "deaf_one_slain": [
+          "The Architect of Silence is undone! The Quantum ley-lines beneath Fieldenberg sing pure gold!",
+          "Unbelievable! You shattered the Deaf One's Sanctum—the Shattered Depths beyond belong to legends alone."
         ]
       }
     },
@@ -426,6 +442,14 @@
         "thriving": [
           "Look at those new road lanterns glowing south—Fieldenberg's standing tall again.",
           "Forty-seven went down before you. You're the one who broke the mountain's grip."
+        ],
+        "queen_slain": [
+          "Hah! Queen Jannbrielle's crown lies in the ash! Yet the Deaf One fled deeper—Depth 21 awaits beneath the gate.",
+          "Never thought these old eyes would see the Wicked Queen fall. Walk proud, hero!"
+        ],
+        "deaf_one_slain": [
+          "Both the Queen and the Deaf One laid low! You've conquered the Black Mountain itself.",
+          "The Shattered Depths past Depth 25 still echo—only a legend dares walk them now."
         ]
       }
     },
@@ -478,6 +502,14 @@
         "thriving": [
           "Lanterns down the south road, Lucino's forge roaring... Fieldenberg feels like home.",
           "For the first time since Tinbar fell, I believe tomorrow will be brighter."
+        ],
+        "queen_slain": [
+          "Tinbar is avenged! The Wicked Queen is dead... thank you from the bottom of my heart.",
+          "People are weeping with relief in the inn—you freed the whole valley!"
+        ],
+        "deaf_one_slain": [
+          "The Deaf One is gone... I swear I heard Tinbar's old valley bells ringing in the wind tonight.",
+          "Peace has returned to the Black Mountain. May your name never fade from memory."
         ]
       }
     },
@@ -523,6 +555,14 @@
         "thriving": [
           "Look at this square now—warm lanterns, roaring forge, full tavern! Glad I stayed.",
           "Best trade post north of old Tinbar—and all thanks to your blade."
+        ],
+        "queen_slain": [
+          "The Wicked Queen is dead! Caravans will pour up this mountain road by midsummer!",
+          "Wait—you're chasing the Deaf One past Depth 20?! Take every lockpick and relic I've got!"
+        ],
+        "deaf_one_slain": [
+          "Queen Jannbrielle AND the Deaf One! I'm hanging a gilded lantern on my cart in your honor!",
+          "Heading down into the Shattered Depths? Bring back a +5 relic and I'll buy you the whole inn!"
         ]
       }
     }

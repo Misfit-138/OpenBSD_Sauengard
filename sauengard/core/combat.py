@@ -26,19 +26,27 @@ from sauengard.core.spells import cast_vozzbozz_spell
 # ---------------------------------------------------------------------------
 
 def boost_monster_for_allies(monster: MonsterInstance, player: PlayerState) -> None:
-    """Scale monster HP, XP, to-hit, and title when the player fights with allies."""
+    """Scale monster HP, XP, to-hit, and boss title proportionally when fighting alongside allies."""
     active = player.active_allies()
     if not active:
         return
-    for ally in active:
-        monster.hit_points += ally.hit_points
-        monster.max_hit_points += ally.hit_points
-        monster.experience_award = round(monster.experience_award * 1.25)
-    if monster.to_hit_bonus <= player.acumen:
-        monster.to_hit_bonus = player.acumen + 1
-    monster.name = f"{monster.name} Dreadnought"
-    if monster.proper_name and monster.proper_name != "None":
-        monster.proper_name = f"{monster.proper_name} Dreadnought"
+    # Add 35% of each active ally's max HP so party fights stay punchy without turning foes into 1,500-HP sponges
+    hp_boost = sum(max(4, round(ally.maximum_hit_points * 0.35)) for ally in active)
+    monster.hit_points += hp_boost
+    monster.max_hit_points += hp_boost
+    # Gentle XP scaling (+8% per companion) keeps heroes hitting Lv 19-20 right around Depths 19-20
+    monster.experience_award = round(monster.experience_award * (1.0 + 0.08 * len(active)))
+    if monster.to_hit_bonus < player.acumen:
+        monster.to_hit_bonus = min(player.acumen, monster.to_hit_bonus + 2)
+    # Reserve the Dreadnought epithet for bosses/elites instead of cluttering every regular mob
+    if monster.is_boss and "Dreadnought" not in monster.name:
+        monster.name = f"{monster.name} Dreadnought"
+        if monster.proper_name and monster.proper_name != "None" and "Dreadnought" not in monster.proper_name:
+            monster.proper_name = f"{monster.proper_name} Dreadnought"
+
+
+_DEPTH1_EXIT_GUARDIANS: tuple[str, ...] = ("Orc", "Skeleton", "Troglodyte", "Gnoll", "Goblin")
+_DEPTH20_HALLWAY_CHAMPIONS: tuple[str, ...] = ("QuantumMaster", "AncientDragon", "AdultRedDragon", "AdultBlueDragon")
 
 
 def spawn_monster_for_encounter(
@@ -49,20 +57,27 @@ def spawn_monster_for_encounter(
     *,
     monster_id: str | None = None,
 ) -> MonsterInstance:
-    """Spawn a regular, elite, legendary, prophet, king, exit, or final boss."""
+    """Spawn a regular, elite, legendary, prophet, king, exit, Deaf One, or Wicked Queen encounter."""
     table = data.monsters_data["challenge_table"]
 
     if kind == "queen":
         m = MonsterInstance.spawn(data, data.monsters_data["final_boss"], rng)
         m.is_boss = True
         m.boss_kind = "queen"
-        # Queen Jannbrielle is intentionally NOT passed through ally booster
+        # Queen Jannbrielle is tuned directly for the endgame climax (no ally HP bloat)
+        return m
+
+    if kind == "deaf_one":
+        boss_id = data.monsters_data.get("act2_final_boss", "TheDeafOne")
+        m = MonsterInstance.spawn(data, boss_id, rng)
+        m.is_boss = True
+        m.boss_kind = "deaf_one"
         return m
 
     if kind == "prophet":
         mid = rng.choice(data.monsters_data["undead_prophets"])
         m = MonsterInstance.spawn(data, mid, rng)
-        m.hit_points = m.max_hit_points = math.ceil(player.maximum_hit_points * 1.5)
+        m.hit_points = m.max_hit_points = math.ceil(player.maximum_hit_points * 1.35)
         m.level = m.number_of_hd = player.level
         m.weapon_bonus = player.wielded_weapon.damage_bonus
         m.dot_multiplier = player.acumen
@@ -85,53 +100,90 @@ def spawn_monster_for_encounter(
         boost_monster_for_allies(m, player)
         return m
 
+    depth = max(1, int(player.dungeon_level))
+    max_table_tier = max((int(k) for k in table.keys()), default=20)
+
     # Use pre-assigned stocked-room monster_id when provided (100% WYSIWYG map-to-combat match!)
     if monster_id and monster_id in data.monsters:
         mid = monster_id
+    elif kind == "exit" and depth == 1:
+        # Fair Depth 1 Stairway Guardian pool (prevents unfair Lv 1 Ghoul paralysis / Shadow drain wipes)
+        pool = [cid for cid in _DEPTH1_EXIT_GUARDIANS if cid in data.monsters]
+        mid = rng.choice(pool or list(table["1"]))
+    elif kind in ("elite", "legendary") and depth == 20:
+        # Depth 20 Long Hallway champions (avoids spamming AC-27 Crimson Ghost wall before the Queen)
+        pool = [cid for cid in _DEPTH20_HALLWAY_CHAMPIONS if cid in data.monsters]
+        mid = rng.choice(pool or list(table["19"]))
     else:
-        # Challenge tier for regular / elite / legendary / exit bosses
-        if kind == "regular":
+        # Challenge tier anchored cleanly to dungeon depth so over-leveling never drags AC-27 Crimson Ghosts onto Depth 12
+        if depth >= 21:
+            tier = min(max_table_tier, depth)
+            if str(tier) not in table:
+                tier = max_table_tier
+        elif kind == "regular":
             if rng.d20() == 1:
-                tier = min(20, max(1, player.level + 1))
+                tier = min(19, max(1, depth + 1))
             else:
-                # Blend player level and dungeon depth so deeper levels stay perilous
-                center = max(player.level, min(20, player.dungeon_level))
-                low = max(1, center - 2) if center > 2 else 1
-                tier = rng.randint(low, min(20, center))
+                low = max(1, depth - 1) if depth > 1 else 1
+                tier = rng.randint(low, min(19, depth))
         else:
-            tier = min(20, max(1, max(player.level, player.dungeon_level) + 1))
-        mid = rng.choice(table[str(tier)])
+            # Elites, legendaries, and exit guardians on Depths 2..19 cap at Tier 19 (CrimsonGhost stays a rare dread encounter)
+            tier = min(19, max(1, depth + 1))
+        tier_pool = list(table.get(str(tier), table["19"]))
+        if kind == "regular" and 17 <= depth <= 20 and "CrimsonGhost" in data.monsters and rng.chance(0.08):
+            mid = "CrimsonGhost"
+        else:
+            mid = rng.choice(tier_pool)
 
     m = MonsterInstance.spawn(data, mid, rng)
 
+    # Endless Shattered Depths scaling beyond authored monster tiers (Depths 26+)
+    if depth > 25:
+        extra = depth - 25
+        scale = 1.0 + extra * 0.14
+        m.hit_points = m.max_hit_points = max(m.hit_points + extra * 18, int(round(m.hit_points * scale)))
+        m.armor_class += min(8, (extra + 1) // 2)
+        m.to_hit_bonus += min(8, (extra + 1) // 2)
+        m.weapon_bonus += extra * 2
+        m.experience_award = int(round(m.experience_award * (1.0 + extra * 0.12)))
+        m.gold = int(round(max(m.gold, 80) * (1.0 + extra * 0.15)))
+        m.level = max(m.level, depth)
+
+    # Smooth early-depth gold floor (Depths 1-6) so early players can realistically upgrade out of Padded Armor
+    if depth <= 6:
+        floor_gp = rng.randint(5, 11) * depth
+        if m.gold < floor_gp:
+            m.gold = floor_gp
+
     if kind == "elite":
-        m.hit_points = m.max_hit_points = m.hit_points * 2
+        m.hit_points = m.max_hit_points = int(round(m.hit_points * 1.55))
         for attr in ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"):
             setattr(m, attr, getattr(m, attr) + 2)
-        m.armor_class += 2
+        m.armor_class += 1
         m.dot_multiplier = player.acumen
-        m.experience_award = 350 * player.level
-        m.weapon_bonus = math.ceil(player.level * 1.5)
+        m.experience_award = max(m.experience_award, 350 * depth)
+        m.weapon_bonus = max(m.weapon_bonus, math.ceil(depth * 1.1))
         m.proper_name = f"Elite {m.name}"
         m.is_boss = True
         m.boss_kind = "elite"
     elif kind == "legendary":
-        m.hit_points = m.max_hit_points = m.hit_points * 2
-        m.experience_award *= 2
+        m.hit_points = m.max_hit_points = int(round(m.hit_points * 1.75))
+        m.experience_award = int(round(m.experience_award * 1.8))
         for attr in ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"):
-            setattr(m, attr, getattr(m, attr) + 4)
+            setattr(m, attr, getattr(m, attr) + 3)
         m.armor_class += 2
         m.resistances = ["All"]
-        m.weapon_bonus = math.ceil(player.acumen * 2.5)
+        m.weapon_bonus = max(m.weapon_bonus, math.ceil(player.acumen * 2.0))
         m.proper_name = f"Legendary {m.name}"
         m.is_boss = True
         m.boss_kind = "legendary"
     elif kind == "exit":
-        m.hit_points = m.max_hit_points = math.ceil(m.hit_points * 1.25)
-        m.level = m.number_of_hd = max(player.level, player.dungeon_level)
-        m.dot_multiplier = max(1, player.dungeon_level)
-        m.experience_award = 450 * player.level
-        m.weapon_bonus = player.wielded_weapon.damage_bonus
+        hp_mult = 1.15 if depth == 1 else 1.25
+        m.hit_points = m.max_hit_points = math.ceil(m.hit_points * hp_mult)
+        m.level = m.number_of_hd = max(1, depth)
+        m.dot_multiplier = max(1, depth)
+        m.experience_award = max(m.experience_award, 380 * depth)
+        m.weapon_bonus = max(m.weapon_bonus, player.wielded_weapon.damage_bonus // 2)
         m.proper_name = f"Stairway Guardian ({m.name})"
         m.is_boss = True
         m.boss_kind = "exit"
@@ -166,7 +218,7 @@ def check_pre_combat_reaction(
     ):
         logs = [
             LogEvent(
-                f"Remarkably, the {monster.display_name} takes a liking to you and offers a boon instead of bloodshed!",
+                f"Remarkably, {monster.named_ref} takes a liking to you and offers a boon instead of bloodshed!",
                 "loot",
             )
         ]
@@ -257,84 +309,42 @@ def check_pre_combat_reaction(
                 return lbl, "belt"
             return None, None
 
-        # Rare Telengard bold snatch: on 1d20 >= equipped_theft_dc (default 16 -> 25% of ambushes),
-        # the thief dares to rip a wielded Weapon, Shield, or Cloak right off you (contested grip save!).
-        stealable_equipped: list[tuple[str, Item]] = []
-        if player.wielded_weapon.id != "BareFists" and player.wielded_weapon.name != "Bare Fists":
-            stealable_equipped.append(("weapon", player.wielded_weapon))
-        if player.shield.ac > 0 and player.shield.name != "No Shield":
-            stealable_equipped.append(("shield", player.shield))
-        if player.cloak.stealth > 0 or player.cloak.id == "ElvenCloak":
-            stealable_equipped.append(("cloak", player.cloak))
-
-        equipped_dc = int(data.rules.get("combat", {}).get("equipped_theft_dc", 16))
-        if stealable_equipped and rng.d20() >= equipped_dc:
-            slot_kind, target_item = rng.choice(stealable_equipped)
-            hero_roll = rng.d20()
-            thief_roll = rng.d20()
-            hero_grip = hero_roll + player.dexterity_modifier + (player.strength_modifier // 2)
-            thief_snatch = thief_roll + monster.dexterity_modifier + (1 if monster.dexterity >= 14 else 0)
-            thief_wins = (thief_roll == 20 and hero_roll != 20) or (
-                hero_roll != 20 and thief_roll != 1 and thief_snatch > hero_grip
-            )
-            if thief_wins:
-                if slot_kind == "weapon":
-                    player.wielded_weapon = Item.from_catalog(data, "BareFists")
-                    logs.append(
-                        LogEvent(
-                            f"...{pronoun} rips your {target_item.name} right from your hand and vanishes into the shadows — leaving you with bare fists!",
-                            "warning",
-                        )
-                    )
-                elif slot_kind == "shield":
-                    player.shield = Item.from_catalog(data, "NoShield")
-                    logs.append(
-                        LogEvent(
-                            f"...{pronoun} wrenches your {target_item.name} off your arm and vanishes into the shadows!",
-                            "warning",
-                        )
-                    )
-                else:
-                    player.cloak = Item.from_catalog(data, "NoCloak")
-                    logs.append(
-                        LogEvent(
-                            f"...{pronoun} tears your {target_item.name} from your shoulders and vanishes into the shadows!",
-                            "warning",
-                        )
-                    )
-                return True, logs
-
-            # Hero kept a firm grip! Thief aborts to loose pack/belt gear or flees empty-handed.
-            loose_name, loose_where = _steal_loose()
-            if loose_name and loose_where == "pack":
+        # Bold snatch (d20 >= 16) can disarm a MUNDANE unenchanted equipped weapon if nothing is loose,
+        # while permanently protecting magical, enchanted (+1..+5), or legendary (Wyrd Sword) blades!
+        w = player.wielded_weapon
+        mundane_wielded = (
+            w.id not in ("BareFists", "WeirdSword")
+            and not getattr(w, "is_magical", False)
+            and "+" not in w.name
+        )
+        loose_name, loose_where = _steal_loose()
+        if loose_name and loose_where == "pack":
+            logs.append(LogEvent(f"...{pronoun} steals your {loose_name} from your pack and vanishes into the shadows!", "warning"))
+        elif loose_name and loose_where == "belt":
+            logs.append(LogEvent(f"...{pronoun} steals a {loose_name} from your belt and vanishes into the dark!", "warning"))
+        elif mundane_wielded and rng.d20() >= 16:
+            p_grip = rng.d20() + player.strength_modifier + player.dexterity_modifier
+            m_pull = rng.d20() + monster.dexterity_modifier
+            if m_pull > p_grip:
+                stolen_w = w.name
+                player.wielded_weapon = Item.from_catalog(data, "BareFists")
                 logs.append(
                     LogEvent(
-                        f"...{pronoun} tries to rip your {target_item.name} free, fails, and instead steals your {loose_name} from your pack before vanishing!",
-                        "warning",
-                    )
-                )
-            elif loose_name and loose_where == "belt":
-                logs.append(
-                    LogEvent(
-                        f"...{pronoun} tries to rip your {target_item.name} free, fails, and instead steals a {loose_name} from your belt before vanishing!",
+                        f"...{pronoun} wrenches your {stolen_w} right out of your hand and bolts into the dark! You are left with Bare Fists!",
                         "warning",
                     )
                 )
             else:
                 logs.append(
                     LogEvent(
-                        f"...{pronoun} tries to rip your {target_item.name} free, fails, and flees empty-handed into the dark!",
+                        f"...{pronoun} lunges for your {w.name}, but your iron grip holds fast and {pronoun} flees empty-handed!",
                         "info",
                     )
                 )
-            return True, logs
-
-        # Standard loose-gear theft (pack or belt)
-        loose_name, loose_where = _steal_loose()
-        if loose_name and loose_where == "pack":
-            logs.append(LogEvent(f"...{pronoun} steals your {loose_name} from your pack and vanishes into the shadows!", "warning"))
-        elif loose_name and loose_where == "belt":
-            logs.append(LogEvent(f"...{pronoun} steals a {loose_name} from your belt and vanishes into the dark!", "warning"))
+        elif player.gold > 0:
+            stolen_gp = min(player.gold, rng.randint(10, 22) + max(0, player.dungeon_level * 3))
+            player.gold -= stolen_gp
+            logs.append(LogEvent(f"...{pronoun} slices your coin purse for {stolen_gp} GP and bolts into the dark!", "warning"))
         else:
             logs.append(LogEvent(f"...finding nothing loose to steal, {pronoun} hisses and flees into the dark!", "info"))
         return True, logs
@@ -407,7 +417,7 @@ def roll_initiative(player: PlayerState, monster: MonsterInstance, rng: DiceRoll
     player_first = p_tot >= m_tot
     msg = (
         f"Initiative: You {p_tot} vs {monster.display_name} {m_tot} — "
-        + ("you seize the initiative!" if player_first else f"the {monster.display_name} strikes first!")
+        + ("you seize the initiative!" if player_first else f"{monster.named_ref} strikes first!")
     )
     return player_first, LogEvent(msg, "initiative" if player_first else "combat")
 
@@ -466,7 +476,7 @@ def player_melee(
             events.append(AudioEvent("sfx", "fist_hit", loop=False))
             events.append(
                 LogEvent(
-                    f"{crit_str}You land a bare-knuckle blow on the {monster.display_name} "
+                    f"{crit_str}You land a bare-knuckle blow on {monster.named_ref} "
                     f"({total} vs AC {monster.armor_class}) for {dmg} damage!",
                     "damage",
                 )
@@ -479,7 +489,7 @@ def player_melee(
             events.append(AudioEvent("sfx", "sword_crit" if is_crit else "sword_hit", loop=False))
             events.append(
                 LogEvent(
-                    f"{crit_str}You strike the {monster.display_name} with your {player.wielded_weapon.name} "
+                    f"{crit_str}You strike {monster.named_ref} with your {player.wielded_weapon.name} "
                     f"({total} vs AC {monster.armor_class}) for {dmg} damage!",
                     "damage",
                 )
@@ -532,7 +542,7 @@ def player_melee(
         events.append(CombatFxEvent("miss", "monster", 0, (195, 208, 225), def_lbl, source="player", effect_id=eff_wpn))
     else:
         events.append(AudioEvent("sfx", "sword_miss", loop=False))
-        events.append(LogEvent(f"Your strike misses the {monster.display_name} ({total} vs AC {monster.armor_class}).", "combat"))
+        events.append(LogEvent(f"Your strike misses {monster.named_ref} ({total} vs AC {monster.armor_class}).", "combat"))
         events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS", source="player", effect_id=eff_wpn))
     return 0, events
 
@@ -564,11 +574,12 @@ def ally_melee(
     is_crit = (roll == 20) or ((total - monster.armor_class) >= 10)
     crit_mult = 2 if is_crit else 1
 
+    ally_dice = max(1, round(ally.level * 0.50))
     if roll == 20 or total >= monster.armor_class:
-        dmg_roll = rng.roll(ally.level * crit_mult, ally.hit_dice)
+        dmg_roll = rng.roll(ally_dice * crit_mult, ally.hit_dice)
         dmg = max(1, math.ceil((dmg_roll + ally.strength_modifier + ally.wielded_weapon.damage_bonus) * ally.strength_bonus))
         crit_str = "CRITICAL! " if is_crit else ""
-        events.append(LogEvent(f"{crit_str}{ally.name} strikes the {monster.display_name} for {dmg} damage!", "combat"))
+        events.append(LogEvent(f"{crit_str}{ally.name} strikes {monster.named_ref} for {dmg} damage!", "combat"))
         events.append(
             CombatFxEvent(
                 "crit" if is_crit else "damage",
@@ -586,7 +597,7 @@ def ally_melee(
         roll2 = rng.d20()
         total2 = roll2 + ally.acumen + ally.dexterity_modifier + ally.wielded_weapon.to_hit_bonus
         if roll2 == 20 or total2 >= monster.armor_class:
-            dmg_roll = rng.roll(ally.level, ally.hit_dice)
+            dmg_roll = rng.roll(ally_dice, ally.hit_dice)
             dmg = max(1, math.ceil((dmg_roll + ally.strength_modifier + ally.wielded_weapon.damage_bonus) * ally.strength_bonus))
             events.append(LogEvent(f"{ally.name} lands a follow-up strike for {dmg} damage!", "combat"))
             events.append(
@@ -602,7 +613,7 @@ def ally_melee(
             )
             return dmg, events
 
-    events.append(LogEvent(f"{ally.name} misses the {monster.display_name}.", "combat"))
+    events.append(LogEvent(f"{ally.name} misses {monster.named_ref}.", "combat"))
     events.append(
         CombatFxEvent(
             "miss",
@@ -652,7 +663,7 @@ def attempt_evade(player: PlayerState, monster: MonsterInstance, rng: DiceRoller
     evade_total = p_roll + player.dexterity_modifier + player.stealth + player.acumen + (player.acumen if player.level > 3 else 0)
     m_total = rng.d20() + monster.dexterity_modifier
     if evade_total >= m_total or evade_total == 20:
-        return True, LogEvent(f"You slip away from the {monster.display_name} into the darkness! ({evade_total} vs {m_total})", "info")
+        return True, LogEvent(f"You slip away from {monster.named_ref} into the darkness! ({evade_total} vs {m_total})", "info")
     return False, LogEvent(f"The {monster.display_name} blocks your escape! ({evade_total} vs {m_total})", "warning")
 
 
@@ -1241,10 +1252,10 @@ def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: 
             events.append(LogEvent(f"{crit_txt}Quantum Energy tears into you ({m_total} vs {p_total}) for {dmg} damage!", "damage"))
             events.append(CombatFxEvent("crit" if crit == 2 else "damage", "player", dmg, (180, 70, 230), f"-{dmg}", source="monster", effect_id=anim_id))
         else:
-            events.append(LogEvent(f"You dodge the {monster.display_name}'s Quantum assault!", "combat"))
+            events.append(LogEvent(f"You dodge {monster.named_ref}'s Quantum assault!", "combat"))
             events.append(CombatFxEvent("miss", "player", 0, (180, 155, 230), "DODGED", source="monster", effect_id=f"resist:{anim_id}"))
     else:
-        events.append(LogEvent(f"You resist the {monster.display_name}'s Quantum Energy ({p_total} vs {m_total}).", "quantum"))
+        events.append(LogEvent(f"You resist {monster.named_ref}'s Quantum Energy ({p_total} vs {m_total}).", "quantum"))
         events.append(CombatFxEvent("miss", "player", 0, (185, 155, 235), "RESISTED", source="monster", effect_id=f"resist:{anim_id}"))
     return events
 
@@ -1256,7 +1267,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
         events.append(LogEvent(monster.poison_phrase, "status"))
     roll = rng.d20()
     if roll == 1:
-        events.append(LogEvent(f"You easily dodge the {monster.display_name}'s poison!", "combat"))
+        events.append(LogEvent(f"You easily dodge {monster.named_ref}'s poison!", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (130, 200, 110), "DODGED", source="monster", effect_id="resist:mon_poison"))
         return events
 
@@ -1272,7 +1283,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
         events.append(LogEvent("Venom bites deep — you have been POISONED!", "status"))
         events.append(CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED", source="monster", effect_id="mon_poison"))
     else:
-        events.append(LogEvent(f"You resist the {monster.display_name}'s poison ({p_total} vs {m_total})!", "combat"))
+        events.append(LogEvent(f"You resist {monster.named_ref}'s poison ({p_total} vs {m_total})!", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (130, 200, 110), "RESISTED", source="monster", effect_id="resist:mon_poison"))
     return events
 
@@ -1284,7 +1295,7 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
         events.append(LogEvent(monster.necrotic_phrase, "status"))
     roll = rng.d20()
     if roll == 1:
-        events.append(LogEvent(f"You evade the {monster.display_name}'s necrotic mist!", "combat"))
+        events.append(LogEvent(f"You evade {monster.named_ref}'s necrotic mist!", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (165, 115, 205), "EVADED", source="monster", effect_id="resist:mon_necrotic"))
         return events
 
@@ -1300,7 +1311,7 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
         events.append(LogEvent("NECROTIC rot seeps into your flesh!", "status"))
         events.append(CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC", source="monster", effect_id="mon_necrotic"))
     else:
-        events.append(LogEvent(f"You ward off the {monster.display_name}'s necrotic rot ({p_total} vs {m_total})!", "combat"))
+        events.append(LogEvent(f"You ward off {monster.named_ref}'s necrotic rot ({p_total} vs {m_total})!", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (165, 115, 205), "WARDED", source="monster", effect_id="resist:mon_necrotic"))
     return events
 
@@ -1332,7 +1343,7 @@ def _monster_paralyze(monster: MonsterInstance, player: PlayerState, rng: DiceRo
         if player.hit_points > 0:
             events.append(LogEvent("You fight through the numbness and regain your faculties.", "info"))
     else:
-        events.append(LogEvent(f"You break free from the {monster.display_name}'s paralyzing grip!", "combat"))
+        events.append(LogEvent(f"You break free from {monster.named_ref}'s paralyzing grip!", "combat"))
     return events
 
 
@@ -1463,6 +1474,12 @@ def apply_xp_and_level_up(
     before_level = player.level
     row = data.level_row_for_xp(player.experience)
     after_level = int(row["level"])
+    # Act I caps hero progression at Level 20; slaying Queen Jannbrielle unlocks Veteran Levels 21-30 for Act II & Endless!
+    if not player.queen_slain and after_level > 20:
+        cap_rows = [r for r in data.rules["level_table"] if int(r["level"]) == 20]
+        if cap_rows:
+            row = cap_rows[0]
+            after_level = 20
     player.level = after_level
     player.quantum_level = int(row["quantum_level"])
     player.maximum_quantum_units = int(row["max_qu"])
@@ -1535,11 +1552,16 @@ def apply_enchantment_tier(
     q_min = int(tcfg.get("quantum_chest_min_tier", 1))
 
     if forced_tier is not None:
-        tier = max(0, min(3, int(forced_tier)))
+        tier = max(0, min(5, int(forced_tier)))
     else:
         eff_depth = max(player.dungeon_level, player.level) + level_bonus
         tier = 0
-        if eff_depth >= t3_depth and rng.randint(1, 100) <= t3_pct:
+        # Act II Sanctum (Depth 21+) unlocks +4 relics; Endless Shattered Depths (26+) unlocks +5 mythic relics
+        if player.dungeon_level >= 26 and rng.randint(1, 100) <= (18 if level_bonus > 0 else 8):
+            tier = 5
+        elif player.dungeon_level >= 21 and rng.randint(1, 100) <= (24 if level_bonus > 0 else 12):
+            tier = 4
+        elif eff_depth >= t3_depth and rng.randint(1, 100) <= t3_pct:
             tier = 3
         elif eff_depth >= t2_depth and rng.randint(1, 100) <= t2_pct:
             tier = 2

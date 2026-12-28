@@ -350,7 +350,7 @@
     },
     "DiamondKingInitiate": {
       "habitat": "Marble Vaults & Aristocratic Crypts",
-      "ecology": "An undead neophyte of the arrogant Diamond Kings—a fallen order of noble revenants who view all living mortals as filthy trespassers fit only for execution.",
+      "ecology": "An undead neophyte of the arrogant Diamond Kings\u2014a fallen order of noble revenants who view all living mortals as filthy trespassers fit only for execution.",
       "tactics": "High HP (155), sturdy armor (AC 18), and proud martial lethality. Prepare for a punishing, drawn-out duel."
     },
     "QueenWasp": {
@@ -435,7 +435,7 @@
     },
     "AdultRedDragon": {
       "habitat": "Cinder-Strewn Vaults of the Deepest Tiers",
-      "ecology": "The undisputed tyrant of chromatic dragons—proud, incandescent, and monstrously strong. Billowing furnace smoke coils from its jaws as gold melts beneath its claws.",
+      "ecology": "The undisputed tyrant of chromatic dragons\u2014proud, incandescent, and monstrously strong. Billowing furnace smoke coils from its jaws as gold melts beneath its claws.",
       "tactics": "225 HP, AC 20, and catastrophic fire and melee damage. Only fully geared endgame heroes survive its wrath."
     },
     "QuantumMaster": {
@@ -446,17 +446,52 @@
     "AncientDragon": {
       "habitat": "Primordial Hoards Near the Abyss",
       "ecology": "A living cataclysm older than the foundations of Fieldenberg itself. Scarred by forgotten wars and swollen with centuries of Quantum exposure, it views mortals as fleeting sparks.",
-      "tactics": "245 HP and AC 23—among the toughest beasts ever recorded in the Bestiary. Bring endgame +3 gear, allies, and every buff you own."
+      "tactics": "245 HP and AC 23\u2014among the toughest beasts ever recorded in the Bestiary. Bring endgame +3 gear, allies, and every buff you own."
     },
     "CrimsonGhost": {
-      "habitat": "The Twentieth Depth — Threshold of Doom",
+      "habitat": "The Twentieth Depth \u2014 Threshold of Doom",
       "ecology": "A towering, eleven-foot phantom draped in a heavy blood-crimson robe, bearing a glowing brass lantern that illuminates a horrific, fleshless skull-grin beneath his cowl. Wielding the terrifying Cyclotrode X, he is the penultimate terror of Sauengard.",
       "tactics": "Immune to All spells and effects, boasting 345 HP, AC 25, and 30 in every physical and mental attribute. Only raw martial mastery, allies, Protection, and relentless courage can fell him."
     },
     "WickedQueenJannbrielle": {
-      "habitat": "The Obsidian Throne — Depth 20 Sanctum",
-      "ecology": "The immortal undead sovereign of Sauengard—seductive, terrifying, and steeped in bottomless Quantum malice. From her shadowed throne at the heart of the twentieth depth, she draws the life-energy of the entire mountain into her cold alabaster flesh.",
+      "habitat": "The Obsidian Throne \u2014 Depth 20 Sanctum",
+      "ecology": "The immortal undead sovereign of Sauengard\u2014seductive, terrifying, and steeped in bottomless Quantum malice. From her shadowed throne at the heart of the twentieth depth, she draws the life-energy of the entire mountain into her cold alabaster flesh.",
       "tactics": "1,750 HP, AC 23, Immunity to All magic, Paralysis, Poison, Necrotic mist, and reality-crushing Quantum armies. Gather your tavern allies, master your finest +3 relics, hoard every potion and scroll, and fight for the fate of Sauengard."
+    },
+    "VoidStalker": {
+      "habitat": "The Deaf One's Sanctum \u2014 Depths 21-22",
+      "ecology": "A gaunt, soundless predator shaped from dead obsidian shadow and marrow-pale bone. It hunts exclusively by heartbeat across sound-deadened corridors.",
+      "tactics": "Fast, high dexterity, double-claw multi-attacks, and a freezing three-eyed glare. Keep companions standing beside you and strike first."
+    },
+    "ObsidianLich": {
+      "habitat": "The Deaf One's Sanctum \u2014 Depths 21-23",
+      "ecology": "Ancient court-sorcerers who bound their skulls to volcanic glass phylacteries in service to the Architect of Silence. Their whispers shatter lantern glass.",
+      "tactics": "Combines high-damage violet Wyrd fire with chilling necrotic rot. Close distance swiftly and purge necrotic affliction before it stacks."
+    },
+    "WyrdColossus": {
+      "habitat": "Obsidian Vaults \u2014 Depths 22-24",
+      "ecology": "Monolithic basalt wardens riveted with heavy chains to contain the howling violet Wyrd core blazing inside their chests.",
+      "tactics": "High armor class and crushing fist slams paired with directional Wyrd pulses. The Wyrd Sword and enchanted +4 steel cleave cleanest."
+    },
+    "BoneBehemoth": {
+      "habitat": "Deep Ossuary Sanctums \u2014 Depths 23-25",
+      "ecology": "Towering titans fused from giant ribs, horned skulls, and rusted prison chains\u2014hefting iron-bound femur mauls that crack flagstones in half.",
+      "tactics": "Massive HP pool, double swings, and necrotic embers. Keep healing draughts and Strength buffs active throughout the brawl."
+    },
+    "AshAutokrator": {
+      "habitat": "Inner Sanctum \u2014 Depths 24-25 & Shattered Depths",
+      "ecology": "Crowned obsidian-and-ash warlords of a burned imperial age predating Tinbar itself. Smoldering embers leak through their fluted iron visors with every breath.",
+      "tactics": "Relentless cinder-glaive strikes, high armor class, necrotic ash, and Quantum waves. Treat every Ash Autokrator as a deadly champion duel."
+    },
+    "DeepWyrm": {
+      "habitat": "Abyssal Faults \u2014 Depths 24-25 & Shattered Depths",
+      "ecology": "Colossal wingless subterranean elder wyrms whose scarred volcanic scales have endured centuries beneath the crushing weight of the Black Mountain.",
+      "tactics": "Massive HP, venom-slick fangs, multi-attack tail sweeps, and searing abyssal breath. Bring antidotes, potions, and every companion."
+    },
+    "TheDeafOne": {
+      "habitat": "Throne of Silence \u2014 Depth 25 Sanctum",
+      "ecology": "The ancient Architect of Silence who watched your entire descent from behind iron-stitched ears\u2014waiting beneath Queen Jannbrielle's throne to unmake the mountain in hushed violet void.",
+      "tactics": "2,450 HP, AC 23, Immunity to All magic, Paralysis, Necrotic hush-mist, and reality-cracking Quantum chords. Wield the Wyrd Sword, rally all four companions, and bring a full belt of potions and elixirs."
     }
   }
 }

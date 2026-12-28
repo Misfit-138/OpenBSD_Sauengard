@@ -471,7 +471,15 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
     eng.respond(preview_opt.key)
     assert eng.current_prompt is not None and eng.current_prompt.title == "INSPECT BOUNTY CONTRACT"
     assert "Targets (" in eng.current_prompt.body and "Hunting Grounds:" in eng.current_prompt.body
+    assert [o.label for o in eng.current_prompt.options] == ["Accept this bounty", "Decline for now"]
+    # Declining must return to the board without accepting
+    eng.respond("decline")
+    assert p.active_bounty is None
+    assert eng.current_prompt is not None and eng.current_prompt.title == "FIELDENBERG VILLAGE BOUNTIES"
+    # Re-open preview and explicitly Accept this bounty
+    eng.respond(preview_opt.key)
     accept_opt = next(o for o in eng.current_prompt.options if o.key.startswith("accept:"))
+    assert accept_opt.label == "Accept this bounty"
     eng.respond(accept_opt.key)
     assert p.active_bounty is not None
     need = int(p.active_bounty["count"])

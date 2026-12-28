@@ -1782,8 +1782,8 @@ class GameEngine:
             title="INSPECT BOUNTY CONTRACT",
             body=body,
             options=[
-                PromptOption(f"accept:{b['id']}", f"Accept Contract (+{rgp} GP / +{rxp} XP)"),
-                PromptOption("back", "Back to Available Bounties"),
+                PromptOption(f"accept:{b['id']}", "Accept this bounty"),
+                PromptOption("decline", "Decline for now"),
             ],
             allow_cancel=True,
             context={

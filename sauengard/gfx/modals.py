@@ -828,17 +828,21 @@ class ModalRenderer:
 
         body_font = self.fonts.body
         if is_bottom_dock:
-            # Dynamically fit dungeon descriptions cleanly inside the compact bottom dock without covering the upper dungeon!
-            avail_text_h = max(body_line_h * 2, max_box_h - 62 - options_block - 22)
+            # Dynamically fit dungeon & guardian descriptions cleanly above the option buttons with zero truncation!
+            fixed_dock_h = 82 + enc_extra_h + options_block
+            avail_text_h = max(body_line_h * 2, max_box_h - fixed_dock_h)
             wrapped_regular = wrap_text(prompt.body, self.fonts.body, text_w)
             if len(wrapped_regular) * body_line_h > avail_text_h:
                 body_font = self.fonts.small
                 body_line_h = 17
                 wrapped_small = wrap_text(prompt.body, body_font, text_w)
-                if len(wrapped_small) * body_line_h > avail_text_h:
-                    # Expand bottom dock modestly while strictly preserving top 52%+ clear for Hero & Prop!
-                    max_box_h = min(int(viewport.height * 0.48), max(max_box_h, 62 + options_block + 24 + len(wrapped_small) * body_line_h))
-                    avail_text_h = max(body_line_h * 2, max_box_h - 62 - options_block - 22)
+                if len(wrapped_small) * body_line_h > (max_box_h - fixed_dock_h):
+                    # Expand bottom dock cleanly so long boss/guardian prose never truncates or collides with Continue
+                    max_box_h = min(
+                        int(viewport.height * 0.56),
+                        max(max_box_h, fixed_dock_h + len(wrapped_small) * body_line_h + 6),
+                    )
+                avail_text_h = max(body_line_h * 2, max_box_h - fixed_dock_h)
                 max_body = max(3, avail_text_h // body_line_h)
                 body_lines = wrapped_small[:max_body]
             else:

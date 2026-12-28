@@ -109,8 +109,10 @@ class TownRenderer:
             for _ in range(42)
         ]
 
-        # Pre-baked radial light sprite cache: (rgb, radius) -> Surface
+        # Pre-baked radial light sprite cache & continuous weathered town ground canvas
         self._light_cache: dict[tuple[tuple[int, int, int], int], pygame.Surface] = {}
+        self._ground_canvas: pygame.Surface | None = None
+        self._ground_canvas_key: tuple[str, int, int, int] | None = None
         self._tiny_font: pygame.font.Font | None = None
         self._bark_font: pygame.font.Font | None = None
 
@@ -895,6 +897,224 @@ class TownRenderer:
                 surface.blit(s_surf, (bx + (bw - s_surf.get_width()) // 2, sy_off))
                 sy_off += s_surf.get_height() + 1
 
+    @staticmethod
+    def _blur_surface(surf: pygame.Surface, radius: int) -> pygame.Surface:
+        """Apply a fast C-accelerated blur (downscaled 2-pass box blur for large radii -> <15ms per layer)."""
+        r = max(1, int(radius))
+        w, h = surf.get_size()
+        if hasattr(pygame.transform, "box_blur"):
+            if r >= 14 and w >= 128 and h >= 128:
+                # 1/4-res 2-pass O(W*H) box blur + smoothscale matches a wide Gaussian blur at ~50x the speed
+                dw, dh = max(4, w // 4), max(4, h // 4)
+                dr = max(1, int(round(r / 4.0)))
+                small = pygame.transform.smoothscale(surf, (dw, dh))
+                small = pygame.transform.box_blur(small, dr)
+                small = pygame.transform.box_blur(small, max(1, dr // 2))
+                return pygame.transform.smoothscale(small, (w, h))
+            # Tight radii (e.g. cobble edge mask): 1/2-res 2-pass box blur stays crisp & sub-10ms
+            if r >= 5 and w >= 128 and h >= 128:
+                dw, dh = max(4, w // 2), max(4, h // 2)
+                dr = max(1, int(round(r / 2.0)))
+                small = pygame.transform.smoothscale(surf, (dw, dh))
+                small = pygame.transform.box_blur(small, dr)
+                small = pygame.transform.box_blur(small, max(1, dr // 2))
+                return pygame.transform.smoothscale(small, (w, h))
+            out = pygame.transform.box_blur(surf, r)
+            return pygame.transform.box_blur(out, max(1, r // 2))
+        if hasattr(pygame.transform, "gaussian_blur"):
+            dw, dh = max(4, w // 4), max(4, h // 4)
+            small = pygame.transform.smoothscale(surf, (dw, dh))
+            small = pygame.transform.gaussian_blur(small, max(1, r // 4))
+            return pygame.transform.smoothscale(small, (w, h))
+        scale = max(2, r // 2)
+        small = pygame.transform.smoothscale(surf, (max(2, w // scale), max(2, h // scale)))
+        return pygame.transform.smoothscale(small, (w, h))
+
+    def _get_ground_canvas(self, town: TownMap) -> pygame.Surface:
+        """Pre-bake Fieldenberg's continuous weathered ground once (zero tile-grid lighting seams!).
+
+        Combines:
+        1. Seamless alpine moss & pine-needle earth (native 2x2 scale) with subtle organic twilight mottling.
+        2. Seamless cobblestones blended through a weathered, irregularly nibbled alpha mask + damp moss collar.
+        3. Softly feathered weathered-granite plaza wash for the central square ('s') with zero hard box borders.
+        4. Softly feathered pine-canopy perimeter shadow ('#') rolling organically into the clearing.
+        """
+        ts = self.ts
+        key = (town.id, town.width, town.height, ts)
+        if self._ground_canvas is not None and self._ground_canvas_key == key:
+            return self._ground_canvas
+
+        cw, ch = max(ts, town.width * ts), max(ts, town.height * ts)
+        ground = pygame.Surface((cw, ch), pygame.SRCALPHA)
+
+        # 1. Seamless alpine grass/moss base at native 2*ts scale (eliminates small repeating grass squares)
+        grass_sz = ts * 2
+        grass_tile = self.assets.get_town_tile_scaled("tile_grass", grass_sz)
+        for py in range(0, ch, grass_sz):
+            for px in range(0, cw, grass_sz):
+                ground.blit(grass_tile, (px, py))
+
+        # Subtle large-scale dappled alpine earth variation so wide grass clearings feel hand-painted
+        mottle_rng = random.Random(4219)
+        mottle = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        for _ in range(34):
+            mx = mottle_rng.randint(0, cw)
+            my = mottle_rng.randint(0, ch)
+            rx = mottle_rng.randint(int(ts * 1.1), int(ts * 2.8))
+            ry = mottle_rng.randint(int(ts * 0.9), int(ts * 2.2))
+            if mottle_rng.random() < 0.62:
+                col = (8, 13, 10, mottle_rng.randint(18, 34))
+            else:
+                col = (168, 178, 166, mottle_rng.randint(8, 15))
+            pygame.draw.ellipse(mottle, col, (mx - rx, my - ry, rx * 2, ry * 2))
+        mottle = self._blur_surface(mottle, max(12, int(ts * 0.65)))
+        ground.blit(mottle, (0, 0))
+
+        # 2. Seamless cobblestone base + feathered weathered-granite wash for central square ('s')
+        cobble_tile = self.assets.get_town_tile("tile_cobble")
+        cobble_layer = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        for py in range(0, ch, ts):
+            for px in range(0, cw, ts):
+                cobble_layer.blit(cobble_tile, (px, py))
+
+        plaza_wash = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        plaza_wash.fill((224, 214, 198, 0))
+        plaza_rng = random.Random(9012)
+        has_plaza = False
+        for ty in range(town.height):
+            for tx in range(town.width):
+                if town.terrain_at(tx, ty) == "s":
+                    has_plaza = True
+                    pygame.draw.rect(plaza_wash, (224, 214, 198, 28), (tx * ts, ty * ts, ts, ts))
+                    if any(town.terrain_at(tx + dx, ty + dy) != "s" for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0))):
+                        cx_p = tx * ts + ts // 2 + plaza_rng.randint(-8, 8)
+                        cy_p = ty * ts + ts // 2 + plaza_rng.randint(-8, 8)
+                        pygame.draw.circle(plaza_wash, (224, 214, 198, 22), (cx_p, cy_p), int(ts * 0.52))
+        if has_plaza:
+            plaza_wash = self._blur_surface(plaza_wash, max(14, int(ts * 0.62)))
+            cobble_layer.blit(plaza_wash, (0, 0))
+
+        # 3. Weathered, irregularly curved cobble-to-grass alpha mask + damp mossy earth collar
+        # Fill mask RGB with 255 everywhere so Gaussian blur softens ONLY alpha without darkening stone rims!
+        cobble_mask = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        cobble_mask.fill((255, 255, 255, 0))
+        moss_rim = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        moss_rim.fill((18, 24, 15, 0))
+        edge_rng = random.Random(1381)
+
+        def _is_cobble(x: int, y: int) -> bool:
+            return town.terrain_at(x, y) in (".", "s")
+
+        for ty in range(town.height):
+            for tx in range(town.width):
+                x0, y0 = tx * ts, ty * ts
+                if _is_cobble(tx, ty):
+                    n_c = _is_cobble(tx, ty - 1)
+                    s_c = _is_cobble(tx, ty + 1)
+                    w_c = _is_cobble(tx - 1, ty)
+                    e_c = _is_cobble(tx + 1, ty)
+
+                    # Inset slightly on exposed borders so edges breathe organically instead of locking to grid lines
+                    in_l = 0 if w_c else 5
+                    in_r = 0 if e_c else 5
+                    in_t = 0 if n_c else 5
+                    in_b = 0 if s_c else 5
+                    pygame.draw.rect(
+                        cobble_mask,
+                        (255, 255, 255, 255),
+                        (x0 + in_l, y0 + in_t, max(4, ts - in_l - in_r), max(4, ts - in_t - in_b)),
+                    )
+
+                    # Stamp organic weathered stone projections & moss-creep pockets along every exposed edge
+                    for has_nb, side in ((n_c, "n"), (s_c, "s"), (w_c, "w"), (e_c, "e")):
+                        if has_nb:
+                            continue
+                        for si in range(5):
+                            frac = (si + 0.5) / 5.0
+                            along = int(round(frac * ts)) + edge_rng.randint(-4, 4)
+                            jut = edge_rng.randint(-7, 7)
+                            rad = edge_rng.randint(7, 13)
+                            if side == "n":
+                                cx_e, cy_e = x0 + along, y0 + 5 - jut
+                                mx_e, my_e = x0 + along, y0 + 2
+                            elif side == "s":
+                                cx_e, cy_e = x0 + along, y0 + ts - 5 + jut
+                                mx_e, my_e = x0 + along, y0 + ts - 2
+                            elif side == "w":
+                                cx_e, cy_e = x0 + 5 - jut, y0 + along
+                                mx_e, my_e = x0 + 2, y0 + along
+                            else:
+                                cx_e, cy_e = x0 + ts - 5 + jut, y0 + along
+                                mx_e, my_e = x0 + ts - 2, y0 + along
+
+                            # Damp mossy earth collar right under the weathered edge
+                            pygame.draw.circle(moss_rim, (18, 24, 15, 76), (mx_e, my_e), rad + 5)
+                            if edge_rng.random() < 0.64:
+                                # Outer cobblestone jutting softly into the grass
+                                pygame.draw.circle(cobble_mask, (255, 255, 255, 255), (cx_e, cy_e), rad)
+                            else:
+                                # Moss/grass pocket creeping naturally into the weathered cobble edge
+                                pygame.draw.circle(cobble_mask, (255, 255, 255, 0), (cx_e, cy_e), max(5, rad - 2))
+
+                    # Softly round off outer 90-degree corners so lanes never end in harsh square spikes
+                    for c1, c2, vx, vy in (
+                        (n_c, w_c, x0, y0),
+                        (n_c, e_c, x0 + ts, y0),
+                        (s_c, w_c, x0, y0 + ts),
+                        (s_c, e_c, x0 + ts, y0 + ts),
+                    ):
+                        if not c1 and not c2:
+                            pygame.draw.circle(cobble_mask, (255, 255, 255, 0), (vx, vy), int(ts * 0.28))
+                else:
+                    # Gently fillet concave L-corners where two cobblestone paths meet at a right angle
+                    n_c = _is_cobble(tx, ty - 1)
+                    s_c = _is_cobble(tx, ty + 1)
+                    w_c = _is_cobble(tx - 1, ty)
+                    e_c = _is_cobble(tx + 1, ty)
+                    for c1, c2, vx, vy in (
+                        (n_c, w_c, x0, y0),
+                        (n_c, e_c, x0 + ts, y0),
+                        (s_c, w_c, x0, y0 + ts),
+                        (s_c, e_c, x0 + ts, y0 + ts),
+                    ):
+                        if c1 and c2:
+                            pygame.draw.circle(cobble_mask, (255, 255, 255, 255), (vx, vy), int(ts * 0.26))
+                            pygame.draw.circle(moss_rim, (18, 24, 15, 62), (vx, vy), int(ts * 0.36))
+
+        moss_rim = self._blur_surface(moss_rim, 9)
+        ground.blit(moss_rim, (0, 0))
+
+        cobble_mask = self._blur_surface(cobble_mask, 7)
+        cobble_layer.blit(cobble_mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        ground.blit(cobble_layer, (0, 0))
+
+        # 4. Feathered evergreen pine-forest perimeter shadow ('#') — completely eliminates dark stairstep boxes!
+        forest_shade = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        forest_shade.fill((4, 8, 6, 0))
+        tree_rng = random.Random(7127)
+        has_forest = False
+        for ty in range(town.height):
+            for tx in range(town.width):
+                if town.terrain_at(tx, ty) != "#":
+                    continue
+                has_forest = True
+                x0, y0 = tx * ts, ty * ts
+                pygame.draw.rect(forest_shade, (4, 8, 6, 150), (x0, y0, ts, ts))
+                # Organic overhanging pine-bough shadow scallops along the treeline edge
+                if any(town.terrain_at(tx + dx, ty + dy) != "#" for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0))):
+                    for _ in range(2):
+                        bx_f = x0 + tree_rng.randint(-8, ts + 8)
+                        by_f = y0 + tree_rng.randint(-8, ts + 8)
+                        brad = tree_rng.randint(int(ts * 0.42), int(ts * 0.68))
+                        pygame.draw.circle(forest_shade, (4, 8, 6, 118), (bx_f, by_f), brad)
+        if has_forest:
+            forest_shade = self._blur_surface(forest_shade, max(18, int(ts * 0.72)))
+            ground.blit(forest_shade, (0, 0))
+
+        self._ground_canvas = ground.convert()
+        self._ground_canvas_key = key
+        return self._ground_canvas
+
     def draw(
         self,
         surface: pygame.Surface,
@@ -920,49 +1140,10 @@ class TownRenderer:
         surface.set_clip(viewport)
         surface.fill((12, 15, 14), viewport)
 
-        # 1. Ground terrain pass (pine-needle moss, damp medieval cobbles, plaza stone)
-        for ty in range(town.height):
-            for tx in range(town.width):
-                sx, sy = self.tile_to_screen(viewport, town, tx, ty)
-                if sx + ts < viewport.x or sx > viewport.right or sy + ts < viewport.y or sy > viewport.bottom:
-                    continue
-                ch = town.terrain_at(tx, ty)
-                if ch in (".", "s"):
-                    tile = self.assets.get_town_tile("tile_cobble", tx=tx, ty=ty)
-                    surface.blit(tile, (sx, sy))
-                    if ch == "s":
-                        # Slightly lighter weathered granite wash for the central town square
-                        tint = pygame.Surface((ts, ts), pygame.SRCALPHA)
-                        tint.fill((220, 212, 198, 20))
-                        surface.blit(tint, (sx, sy))
-                    # Soft organic moss fringe along edges adjacent to grass/forest so cobbles blend naturally
-                    edge_fade = None
-                    for edx, edy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
-                        if town.terrain_at(tx + edx, ty + edy) not in (".", "s"):
-                            if edge_fade is None:
-                                edge_fade = pygame.Surface((ts, ts), pygame.SRCALPHA)
-                            if edy == -1:
-                                pygame.draw.rect(edge_fade, (24, 30, 20, 95), (0, 0, ts, 5))
-                                pygame.draw.rect(edge_fade, (24, 30, 20, 42), (0, 5, ts, 5))
-                            elif edy == 1:
-                                pygame.draw.rect(edge_fade, (24, 30, 20, 95), (0, ts - 5, ts, 5))
-                                pygame.draw.rect(edge_fade, (24, 30, 20, 42), (0, ts - 10, ts, 5))
-                            elif edx == -1:
-                                pygame.draw.rect(edge_fade, (24, 30, 20, 95), (0, 0, 5, ts))
-                                pygame.draw.rect(edge_fade, (24, 30, 20, 42), (5, 0, 5, ts))
-                            elif edx == 1:
-                                pygame.draw.rect(edge_fade, (24, 30, 20, 95), (ts - 5, 0, 5, ts))
-                                pygame.draw.rect(edge_fade, (24, 30, 20, 42), (ts - 10, 0, 5, ts))
-                    if edge_fade is not None:
-                        surface.blit(edge_fade, (sx, sy))
-                else:
-                    tile = self.assets.get_town_tile("tile_grass", tx=tx, ty=ty)
-                    surface.blit(tile, (sx, sy))
-                    if ch == "#":
-                        # Deep shadowed alpine forest rim around village perimeter
-                        rim = pygame.Surface((ts, ts), pygame.SRCALPHA)
-                        rim.fill((4, 8, 6, 120))
-                        surface.blit(rim, (sx, sy))
+        # 1. Pre-baked continuous weathered ground canvas (seamless grass, weathered cobbles, feathered shadows)
+        ground = self._get_ground_canvas(town)
+        gx0, gy0 = self.tile_to_screen(viewport, town, 0, 0)
+        surface.blit(ground, (gx0, gy0))
 
         # 1b. Fading snowy-grass bootprints left behind as the hero walks across Fieldenberg's grounds
         for bp in self._bootprints:

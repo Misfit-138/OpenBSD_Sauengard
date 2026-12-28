@@ -252,3 +252,42 @@ def test_wave4_all_biome_atmospheres_render_cleanly_across_time(tmp_path: Path) 
                 dr.draw(surf, vp, engine)
     finally:
         pygame.quit()
+
+
+def test_town_continuous_weathered_ground_canvas(tmp_path: Path) -> None:
+    engine, app = _make_app(tmp_path)
+    try:
+        tr = app.town_renderer
+        town = engine.town
+
+        # Seamless tile lookup must not apply asymmetric 1-in-4 flips across adjacent tiles
+        t00 = app.assets.get_town_tile("tile_grass", tx=0, ty=0)
+        t10 = app.assets.get_town_tile("tile_grass", tx=1, ty=0)
+        assert t00 is t10
+
+        # Pre-baked continuous ground canvas is built once and cached across subsequent draws
+        c1 = tr._get_ground_canvas(town)
+        c2 = tr._get_ground_canvas(town)
+        assert c1 is c2
+        assert c1.get_size() == (town.width * tr.ts, town.height * tr.ts)
+
+        # Verify feathered forest shade transitions smoothly rather than snapping across a single pixel grid line
+        border_sample = None
+        for ty in range(1, town.height - 1):
+            for tx in range(1, town.width - 1):
+                if town.terrain_at(tx, ty) == "#" and town.terrain_at(tx, ty - 1) not in ("#", ".", "s"):
+                    border_sample = (tx, ty)
+                    break
+            if border_sample is not None:
+                break
+        assert border_sample is not None
+        bx, by = border_sample
+        px = bx * tr.ts + tr.ts // 2
+        seam_y = by * tr.ts
+        c_above = c1.get_at((px, seam_y - 1))
+        c_below = c1.get_at((px, seam_y + 1))
+        lum_diff = abs((c_above.r + c_above.g + c_above.b) - (c_below.r + c_below.g + c_below.b))
+        assert lum_diff < 45, f"Expected feathered treeline shadow across tile seam, got luminance jump {lum_diff}"
+    finally:
+        pygame.quit()
+

@@ -139,9 +139,7 @@ class AssetManager:
 
     def get_town_tile(self, tile_key: str, *, tx: int = 0, ty: int = 0) -> pygame.Surface:
         """Load a seamless town ground tile (cobblestone, moss, plaza stone) with fallback."""
-        qx = tx % 2
-        qy = ty % 2
-        cache_key = f"town_tile:{tile_key}:{qx}:{qy}"
+        cache_key = f"town_tile:{tile_key}:seamless"
         if cache_key in self._surface_cache:
             return self._surface_cache[cache_key]
 
@@ -149,17 +147,35 @@ class AssetManager:
         rel = self.manifest.get("town", {}).get(tile_key)
         raw = self._try_load_png(rel)
         if raw is not None:
-            # For 128x128 seamless tiles, alternate slight flips/rotations or clean scaling
+            # Keep the native seamless wrap intact (never flip individual tiles, which creates grid seams!)
             surf = pygame.transform.smoothscale(raw, (ts, ts)).convert()
-            if (qx + qy) % 2 == 1:
-                surf = pygame.transform.flip(surf, qx == 1, False)
             self._surface_cache[cache_key] = surf
             return surf
 
         surf = pygame.Surface((ts, ts))
         base = (52, 48, 44) if "cobble" in tile_key else (28, 36, 26)
         surf.fill(base)
-        pygame.draw.rect(surf, _shade(base, 0.72), (0, 0, ts, ts), 1)
+        self._surface_cache[cache_key] = surf
+        return surf
+
+    def get_town_tile_scaled(self, tile_key: str, size_px: int) -> pygame.Surface:
+        """Load a seamless town ground texture scaled to `size_px x size_px` for continuous ground baking."""
+        sz = max(16, int(size_px))
+        cache_key = f"town_tile_scaled:{tile_key}:{sz}"
+        if cache_key in self._surface_cache:
+            return self._surface_cache[cache_key]
+        rel = self.manifest.get("town", {}).get(tile_key)
+        raw = self._try_load_png(rel)
+        if raw is not None:
+            surf = (
+                raw.convert()
+                if raw.get_size() == (sz, sz)
+                else pygame.transform.smoothscale(raw, (sz, sz)).convert()
+            )
+            self._surface_cache[cache_key] = surf
+            return surf
+        base = self.get_town_tile(tile_key)
+        surf = pygame.transform.smoothscale(base, (sz, sz)).convert()
         self._surface_cache[cache_key] = surf
         return surf
 

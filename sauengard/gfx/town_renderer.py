@@ -111,12 +111,17 @@ class TownRenderer:
             for _ in range(42)
         ]
 
-        # Pre-baked radial light sprite cache & continuous weathered town ground canvas
+        # Pre-baked radial light sprite cache, weathered town ground canvas, & parchment town map cache
         self._light_cache: dict[tuple[tuple[int, int, int], int], pygame.Surface] = {}
         self._ground_canvas: pygame.Surface | None = None
         self._ground_canvas_key: tuple[str, int, int, int] | None = None
+        self._minimap_canvas: pygame.Surface | None = None
+        self._minimap_canvas_key: tuple[Any, ...] | None = None
         self._tiny_font: pygame.font.Font | None = None
         self._bark_font: pygame.font.Font | None = None
+        self._map_title_font: pygame.font.Font | None = None
+        self._map_label_font: pygame.font.Font | None = None
+        self._map_micro_font: pygame.font.Font | None = None
 
     def _get_tiny_font(self) -> pygame.font.Font:
         if self._tiny_font is None:
@@ -127,6 +132,16 @@ class TownRenderer:
         if self._bark_font is None:
             self._bark_font = pygame.font.SysFont("georgia,dejavuserif,serif", 13, italic=True)
         return self._bark_font
+
+    def _get_map_fonts(self) -> tuple[pygame.font.Font, pygame.font.Font, pygame.font.Font]:
+        """Return (title_font, landmark_label_font, micro_compass_font) tuned for aged parchment cartography."""
+        if self._map_title_font is None:
+            self._map_title_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 15, bold=True)
+        if self._map_label_font is None:
+            self._map_label_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 11, bold=True, italic=True)
+        if self._map_micro_font is None:
+            self._map_micro_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 10, bold=True)
+        return self._map_title_font, self._map_label_font, self._map_micro_font
 
     @staticmethod
     def _delta_to_dir8(dx: float, dy: float) -> str | None:
@@ -2604,65 +2619,436 @@ class TownRenderer:
 
         surface.set_clip(prev_clip)
 
-    def draw_town_minimap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> pygame.Rect | None:
-        """Render the compact Tab-toggled Fieldenberg Village Mini-Map in the top-right corner."""
-        if engine.player is None:
-            return None
-        town = engine.town
-        p = engine.player
-        st = p.town_expansion_stage
-        ust = p.unlocked_town_stairways
+    @staticmethod
+    def _draw_map_mountain(
+        surf: pygame.Surface,
+        cx: int,
+        base_y: int,
+        half_w: int,
+        height: int,
+        rng: random.Random,
+    ) -> None:
+        """Sketch an organic, hand-inked Tolkien-style jagged crag with sunlit slope & cross-hatched shadow face."""
+        apex_x = cx + rng.randint(-3, 3)
+        apex_y = base_y - height
+        left_x = cx - half_w + rng.randint(-2, 1)
+        right_x = cx + half_w + rng.randint(-1, 2)
+        # Organic curved central ridge spine & jagged shoulder inflections
+        l_sh_x = int(apex_x - half_w * rng.uniform(0.42, 0.56))
+        l_sh_y = int(apex_y + height * rng.uniform(0.46, 0.60))
+        r_sh_x = int(apex_x + half_w * rng.uniform(0.40, 0.58))
+        r_sh_y = int(apex_y + height * rng.uniform(0.44, 0.58))
+        mid_kink_x = apex_x + rng.randint(-1, 3)
+        mid_kink_y = int(apex_y + height * 0.52)
+        mid_base_x = apex_x + int(half_w * rng.uniform(0.06, 0.24))
 
-        cell = max(4, min(6, 228 // max(1, town.width, town.height)))
+        # Sunlit warm-granite left face
+        left_poly = [(apex_x, apex_y), (l_sh_x, l_sh_y), (left_x, base_y), (mid_base_x, base_y + 1), (mid_kink_x, mid_kink_y)]
+        pygame.draw.polygon(surf, (176, 160, 130), left_poly)
+        # Shadowed charcoal-umber right face
+        right_poly = [(apex_x, apex_y), (mid_kink_x, mid_kink_y), (mid_base_x, base_y + 1), (right_x, base_y), (r_sh_x, r_sh_y)]
+        pygame.draw.polygon(surf, (108, 92, 74), right_poly)
+        # Subtle alpine frost highlight along upper-left ridge on taller peaks
+        if height >= 14:
+            snow_l = (int(apex_x - half_w * 0.30), int(apex_y + height * 0.34))
+            snow_m = (int(apex_x + half_w * 0.05), int(apex_y + height * 0.40))
+            pygame.draw.polygon(surf, (218, 208, 186), [(apex_x, apex_y + 1), snow_l, snow_m])
+        # Hand-drawn diagonal shadow hachures on shadowed right slope
+        ink_soft = (68, 52, 36)
+        for frac in (0.30, 0.52, 0.74):
+            hy = int(apex_y + height * frac)
+            hx0 = int(apex_x + (mid_base_x - apex_x) * frac)
+            hx1 = int(apex_x + (right_x - apex_x) * frac)
+            if hx1 - hx0 >= 2:
+                pygame.draw.line(surf, ink_soft, (hx0 + 1, hy), (hx1 - 1, hy + 1), 1)
+        # Crisp walnut ink crag silhouette & central spine
+        ink = (50, 36, 24)
+        pygame.draw.lines(surf, ink, False, [(left_x, base_y), (l_sh_x, l_sh_y), (apex_x, apex_y), (r_sh_x, r_sh_y), (right_x, base_y)], 1)
+        pygame.draw.lines(surf, (66, 50, 34), False, [(apex_x, apex_y + 1), (mid_kink_x, mid_kink_y), (mid_base_x, base_y)], 1)
+
+    @staticmethod
+    def _draw_map_pine(surf: pygame.Surface, cx: int, base_y: int, scale: float = 1.0) -> None:
+        """Sketch a miniature hand-inked evergreen conifer tree with tiny rightward sepia ground shadow."""
+        h = max(6, int(round(9.5 * scale)))
+        w = max(4, int(round(6.5 * scale)))
+        # Subtle rightward ground shadow on vellum
+        sh_s = pygame.Surface((w + 6, 4), pygame.SRCALPHA)
+        pygame.draw.ellipse(sh_s, (72, 56, 38, 68), (0, 0, w + 4, 4))
+        surf.blit(sh_s, (cx - 1, base_y - 2))
+        # Tiny ink trunk
+        pygame.draw.line(surf, (68, 48, 30), (cx, base_y - 2), (cx, base_y + 1), 1)
+        # Two-tiered conifer silhouette (muted pine watercolor + dark ink edges)
+        bough_col = (74, 94, 64)
+        bough_dark = (50, 68, 44)
+        ink = (40, 50, 34)
+        # Lower tier
+        lo_pts = [(cx, base_y - int(h * 0.72)), (cx - w // 2, base_y - 1), (cx + w // 2, base_y - 1)]
+        pygame.draw.polygon(surf, bough_col, lo_pts)
+        pygame.draw.polygon(surf, bough_dark, [(cx, base_y - int(h * 0.72)), (cx, base_y - 1), (cx + w // 2, base_y - 1)])
+        pygame.draw.polygon(surf, ink, lo_pts, 1)
+        # Upper crown
+        uw = max(3, int(round(w * 0.72)))
+        hi_pts = [(cx, base_y - h), (cx - uw // 2, base_y - int(h * 0.40)), (cx + uw // 2, base_y - int(h * 0.40))]
+        pygame.draw.polygon(surf, bough_col, hi_pts)
+        pygame.draw.polygon(surf, ink, hi_pts, 1)
+
+    @staticmethod
+    def _draw_map_pitched_roof(
+        surf: pygame.Surface,
+        rect: pygame.Rect,
+        sun_col: tuple[int, int, int],
+        shade_col: tuple[int, int, int],
+        *,
+        chimney: bool = True,
+        horizontal_ridge: bool = True,
+    ) -> None:
+        """Draw an overhead miniature architectural pitched gable roof with sepia shadow, ridge beam & ink outline."""
+        # Offset drop shadow onto parchment
+        sh = pygame.Surface((rect.width + 4, rect.height + 4), pygame.SRCALPHA)
+        pygame.draw.rect(sh, (52, 36, 22, 112), (2, 2, rect.width, rect.height), border_radius=1)
+        surf.blit(sh, (rect.x + 1, rect.y + 1))
+
+        ink = (44, 28, 18)
+        if horizontal_ridge:
+            mid_y = rect.centery
+            top_r = pygame.Rect(rect.x, rect.y, rect.width, max(1, mid_y - rect.y))
+            bot_r = pygame.Rect(rect.x, mid_y, rect.width, max(1, rect.bottom - mid_y))
+            pygame.draw.rect(surf, sun_col, top_r)
+            pygame.draw.rect(surf, shade_col, bot_r)
+            # Subtle gable end bevels
+            pygame.draw.line(surf, ink, (rect.x + 2, mid_y), (rect.right - 3, mid_y), 1)
+            pygame.draw.line(surf, ink, (rect.x, rect.y), (rect.x + 3, mid_y), 1)
+            pygame.draw.line(surf, ink, (rect.x, rect.bottom - 1), (rect.x + 3, mid_y), 1)
+            pygame.draw.line(surf, ink, (rect.right - 1, rect.y), (rect.right - 4, mid_y), 1)
+            pygame.draw.line(surf, ink, (rect.right - 1, rect.bottom - 1), (rect.right - 4, mid_y), 1)
+        else:
+            mid_x = rect.centerx
+            left_r = pygame.Rect(rect.x, rect.y, max(1, mid_x - rect.x), rect.height)
+            right_r = pygame.Rect(mid_x, rect.y, max(1, rect.right - mid_x), rect.height)
+            pygame.draw.rect(surf, sun_col, left_r)
+            pygame.draw.rect(surf, shade_col, right_r)
+            pygame.draw.line(surf, ink, (mid_x, rect.y + 2), (mid_x, rect.bottom - 3), 1)
+
+        pygame.draw.rect(surf, ink, rect, 1)
+        if chimney and rect.width >= 14 and rect.height >= 10:
+            ch = pygame.Rect(rect.right - 6, rect.y + 2, 4, 4)
+            pygame.draw.rect(surf, (92, 76, 66), ch)
+            pygame.draw.rect(surf, ink, ch, 1)
+
+    @staticmethod
+    def _draw_map_compass_rose(
+        surf: pygame.Surface,
+        cx: int,
+        cy: int,
+        radius: int,
+        micro_font: pygame.font.Font,
+    ) -> None:
+        """Draw a classic 8-point illuminated medieval cartographer's compass rose with crimson North point."""
+        ink = (48, 32, 20)
+        ivory = (224, 208, 172)
+        crimson = (156, 36, 32)
+        brass = (182, 144, 72)
+
+        # Delicate outer azimuth ring
+        ring_r = int(radius * 0.72)
+        pygame.draw.circle(surf, (112, 86, 56), (cx, cy), ring_r, 1)
+
+        # Intercardinal points (NE, SE, SW, NW)
+        diag_r = int(radius * 0.74)
+        mid_r = max(3, int(radius * 0.22))
+        for deg in (45, 135, 225, 315):
+            ang = math.radians(deg)
+            tip = (cx + int(round(math.cos(ang) * diag_r)), cy + int(round(math.sin(ang) * diag_r)))
+            l_pt = (cx + int(round(math.cos(ang - 0.55) * mid_r)), cy + int(round(math.sin(ang - 0.55) * mid_r)))
+            r_pt = (cx + int(round(math.cos(ang + 0.55) * mid_r)), cy + int(round(math.sin(ang + 0.55) * mid_r)))
+            pygame.draw.polygon(surf, ivory, [(cx, cy), l_pt, tip])
+            pygame.draw.polygon(surf, (108, 84, 58), [(cx, cy), tip, r_pt])
+            pygame.draw.polygon(surf, ink, [l_pt, tip, r_pt], 1)
+
+        # Cardinal points (N, E, S, W) — North crowned in crimson ink
+        card_mid = max(3, int(radius * 0.25))
+        for deg, is_north in ((-90, True), (0, False), (90, False), (180, False)):
+            ang = math.radians(deg)
+            plen = radius + (2 if is_north else 0)
+            tip = (cx + int(round(math.cos(ang) * plen)), cy + int(round(math.sin(ang) * plen)))
+            l_pt = (cx + int(round(math.cos(ang - 0.65) * card_mid)), cy + int(round(math.sin(ang - 0.65) * card_mid)))
+            r_pt = (cx + int(round(math.cos(ang + 0.65) * card_mid)), cy + int(round(math.sin(ang + 0.65) * card_mid)))
+            left_col = crimson if is_north else ink
+            right_col = (206, 86, 72) if is_north else ivory
+            pygame.draw.polygon(surf, left_col, [(cx, cy), l_pt, tip])
+            pygame.draw.polygon(surf, right_col, [(cx, cy), tip, r_pt])
+            pygame.draw.polygon(surf, ink, [l_pt, tip, r_pt], 1)
+
+        # Central brass boss
+        pygame.draw.circle(surf, brass, (cx, cy), 3)
+        pygame.draw.circle(surf, ink, (cx, cy), 3, 1)
+
+        # Crisp serif 'N' above north tip
+        n_surf = micro_font.render("N", True, crimson)
+        halo = micro_font.render("N", True, (216, 198, 160))
+        nx = cx - n_surf.get_width() // 2
+        ny = cy - radius - n_surf.get_height()
+        for ox_h, oy_h in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            surf.blit(halo, (nx + ox_h, ny + oy_h))
+        surf.blit(n_surf, (nx, ny))
+
+    @staticmethod
+    def _draw_map_scale_bar(
+        surf: pygame.Surface,
+        right_x: int,
+        bottom_y: int,
+        bar_w: int,
+        micro_font: pygame.font.Font,
+    ) -> None:
+        """Draw an alternating ink-and-vellum cartographic scale bar in the lower-right map margin."""
+        ink = (48, 32, 20)
+        ivory = (220, 204, 166)
+        by = bottom_y - 5
+        segs = 4
+        seg_w = max(4, bar_w // segs)
+        actual_w = seg_w * segs
+        bx = right_x - actual_w
+        # Soft parchment backing pill so bar reads cleanly over woodland wash
+        pill = pygame.Surface((actual_w + 10, 20), pygame.SRCALPHA)
+        pygame.draw.rect(pill, (204, 184, 142, 184), (0, 0, actual_w + 10, 20), border_radius=3)
+        surf.blit(pill, (bx - 5, by - 13))
+
+        for i in range(segs):
+            col = ink if (i % 2 == 0) else ivory
+            pygame.draw.rect(surf, col, (bx + i * seg_w, by, seg_w, 4))
+        pygame.draw.rect(surf, ink, (bx, by, actual_w, 4), 1)
+        for i in range(segs + 1):
+            tx = bx + i * seg_w
+            pygame.draw.line(surf, ink, (tx, by - 2), (tx, by + 4), 1)
+        cap = micro_font.render("50 paces", True, ink)
+        surf.blit(cap, (bx + (actual_w - cap.get_width()) // 2, by - cap.get_height() - 1))
+
+    def _get_town_minimap_canvas(
+        self,
+        town: TownMap,
+        cell: int,
+        town_stage: int,
+        unlocked_stairways: tuple[int, ...],
+    ) -> tuple[pygame.Surface, int, int, int, int]:
+        """Build & cache the hand-inked medieval parchment map surface for the current town state.
+
+        Returns `(scroll_surface, ox, oy, mw, mh)` where `(ox, oy)` is the map-sheet origin inside `scroll_surface`.
+        """
         mw = town.width * cell
         mh = town.height * cell
-        pad_x = 8
-        header_h = 22
-        box = pygame.Rect(
-            viewport.right - (mw + pad_x * 2) - 14,
-            viewport.top + 14,
-            mw + pad_x * 2,
-            mh + header_h + 8,
-        )
-        ov = pygame.Surface(box.size, pygame.SRCALPHA)
-        ov.fill((11, 10, 14, 224))
-        surface.blit(ov, box.topleft)
-        pygame.draw.rect(surface, (156, 128, 78), box, 2, border_radius=3)
-        pygame.draw.rect(surface, (52, 43, 38), box.inflate(-5, -5), 1, border_radius=2)
+        pad_x = 13
+        header_h = 30
+        pad_bot = 13
+        box_w = mw + pad_x * 2
+        box_h = mh + header_h + pad_bot
+        cache_key = (town.id, town.width, town.height, cell, town_stage, unlocked_stairways)
+        if self._minimap_canvas is not None and self._minimap_canvas_key == cache_key:
+            return self._minimap_canvas, pad_x, header_h, mw, mh
 
-        hdr_font = self._get_tiny_font()
-        title_s = hdr_font.render(f"MAP — {town.name.upper()}", True, (222, 198, 144))
-        surface.blit(title_s, (box.x + 8, box.y + 4))
+        rng = random.Random(hash((town.id, town.width, town.height, 1387)) & 0xFFFFFFFF)
+        title_font, lbl_font, micro_font = self._get_map_fonts()
 
-        ox = box.x + pad_x
-        oy = box.y + header_h
+        # ------------------------------------------------------------------
+        # 1. Aged vellum parchment sheet with watercolor tea-stains & vignette
+        # ------------------------------------------------------------------
+        canvas = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+        # Warm antique weathered vellum (harmonized with grimdark Fieldenberg)
+        pygame.draw.rect(canvas, (202, 181, 138, 248), (0, 0, box_w, box_h), border_radius=4)
 
-        # 1. Terrain base (forest/mountain border, alpine meadow, cobblestone avenues, market plaza)
-        terrain_colors = {
-            "#": (17, 21, 19),
-            ",": (32, 42, 33),
-            ".": (86, 82, 76),
-            "s": (112, 106, 95),
-        }
+        # Deterministic soft parchment age mottling & toasted sepia edge vignette
+        age_layer = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+        for _ in range(24):
+            sx = rng.randint(0, box_w)
+            sy = rng.randint(0, box_h)
+            rx = rng.randint(24, 68)
+            ry = rng.randint(18, 54)
+            if rng.random() < 0.60:
+                col = (142, 110, 66, rng.randint(24, 44))  # warm sepia tea stain
+            else:
+                col = (228, 212, 174, rng.randint(18, 34))  # sunlit worn vellum
+            pygame.draw.ellipse(age_layer, col, (sx - rx, sy - ry, rx * 2, ry * 2))
+        # Darkened scorched-umber parchment borders
+        edge_w = 20
+        pygame.draw.rect(age_layer, (108, 76, 40, 142), (0, 0, box_w, box_h), edge_w)
+        pygame.draw.rect(age_layer, (74, 50, 24, 152), (0, 0, box_w, box_h), 7)
+        age_layer = self._blur_surface(age_layer, 10)
+        canvas.blit(age_layer, (0, 0))
+
+        # Fine paper-fiber speckle grain
+        grain = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+        for _ in range(int((box_w * box_h) / 130)):
+            gx = rng.randint(4, box_w - 5)
+            gy = rng.randint(4, box_h - 5)
+            gc = (112, 84, 50, rng.randint(18, 38)) if rng.random() < 0.65 else (234, 222, 192, rng.randint(14, 28))
+            grain.set_at((gx, gy), gc)
+        canvas.blit(grain, (0, 0))
+
+        # ------------------------------------------------------------------
+        # 2. Organic map interior clipped cleanly inside the neatline box
+        # ------------------------------------------------------------------
+        ox, oy = pad_x, header_h
+        map_surf = pygame.Surface((mw, mh), pygame.SRCALPHA)
+
+        # 2a. Soft botanical watercolor washes for woodland (#) & alpine meadow (,)
+        # Build road mask at 2x supersampled resolution so smoothscale produces razor-smooth anti-aliased ink lines!
+        wood_wash = pygame.Surface((mw, mh), pygame.SRCALPHA)
+        meadow_wash = pygame.Surface((mw, mh), pygame.SRCALPHA)
+        road_mask_2x = pygame.Surface((mw * 2, mh * 2), pygame.SRCALPHA)
+        plaza_tiles: list[tuple[int, int]] = []
+        wood_tiles: list[tuple[int, int]] = []
+        meadow_tiles: list[tuple[int, int]] = []
+
+        rad_wood = max(4, int(round(cell * 0.78)))
+        rad_road_2x = max(8, int(round(cell * 1.44)))
         for ty in range(town.height):
             row = town.terrain[ty] if ty < len(town.terrain) else ""
             for tx in range(town.width):
                 ch = row[tx] if tx < len(row) else "#"
-                col = terrain_colors.get(ch, (24, 26, 24))
-                pygame.draw.rect(surface, col, (ox + tx * cell, oy + ty * cell, cell, cell))
+                cx_t = tx * cell + cell // 2
+                cy_t = ty * cell + cell // 2
+                if ch == "#":
+                    wood_tiles.append((tx, ty))
+                    if ty >= 4:
+                        pygame.draw.circle(wood_wash, (98, 112, 78, 114), (cx_t, cy_t), rad_wood)
+                    else:
+                        # Northern rocky mountain shadow wash
+                        pygame.draw.circle(wood_wash, (124, 108, 84, 124), (cx_t, cy_t), rad_wood + 2)
+                elif ch == ",":
+                    meadow_tiles.append((tx, ty))
+                    pygame.draw.circle(meadow_wash, (156, 160, 114, 72), (cx_t, cy_t), rad_wood)
+                elif ch in (".", "s"):
+                    pygame.draw.circle(road_mask_2x, (255, 255, 255, 255), (cx_t * 2, cy_t * 2), rad_road_2x)
+                    if ch == "s":
+                        plaza_tiles.append((tx, ty))
 
-        # 2. Scenic village cottages (subtle warm timber silhouette) & pine dots
+        wood_wash = self._blur_surface(wood_wash, max(4, cell))
+        meadow_wash = self._blur_surface(meadow_wash, max(4, cell))
+        map_surf.blit(wood_wash, (0, 0))
+        map_surf.blit(meadow_wash, (0, 0))
+
+        # 2b. 2x supersampled curved hand-inked cobblestone roads & plaza (silky anti-aliased sepia contour!)
+        road_blur_2x = self._blur_surface(road_mask_2x, max(4, (cell * 2) // 3))
+        road_comp_2x = pygame.Surface((mw * 2, mh * 2), pygame.SRCALPHA)
+        rim_2x = pygame.mask.from_surface(road_blur_2x, threshold=76).to_surface(
+            setcolor=(98, 70, 42, 212), unsetcolor=(0, 0, 0, 0)
+        )
+        fill_2x = pygame.mask.from_surface(road_blur_2x, threshold=126).to_surface(
+            setcolor=(220, 202, 162, 238), unsetcolor=(0, 0, 0, 0)
+        )
+        road_comp_2x.blit(rim_2x, (0, 0))
+        road_comp_2x.blit(fill_2x, (0, 0))
+        map_surf.blit(pygame.transform.smoothscale(road_comp_2x, (mw, mh)), (0, 0))
+
+        # Subtle cartographic flagstone & cobbled plaza detail inside central square ('s')
+        if plaza_tiles:
+            plaza_detail = pygame.Surface((mw, mh), pygame.SRCALPHA)
+            min_px = min(t[0] for t in plaza_tiles) * cell
+            max_px = (max(t[0] for t in plaza_tiles) + 1) * cell
+            min_py = min(t[1] for t in plaza_tiles) * cell
+            max_py = (max(t[1] for t in plaza_tiles) + 1) * cell
+            for tx, ty in plaza_tiles:
+                if (tx + ty) % 2 == 0:
+                    sx = tx * cell + rng.randint(1, max(1, cell - 2))
+                    sy = ty * cell + rng.randint(1, max(1, cell - 2))
+                    plaza_detail.set_at((sx, sy), (126, 98, 64, 114))
+            # Faint circular cobble courtyard emblem around town center
+            c_sq_x = town.portal_tile[0] * cell + cell // 2
+            c_sq_y = (town.portal_tile[1] + 1) * cell + cell // 2
+            ring_r = min((max_px - min_px) // 3, (max_py - min_py) // 3, cell * 3)
+            if ring_r >= 10:
+                pygame.draw.circle(plaza_detail, (124, 96, 62, 96), (c_sq_x, c_sq_y), ring_r, 1)
+                pygame.draw.circle(plaza_detail, (124, 96, 62, 64), (c_sq_x, c_sq_y), max(4, ring_r - 4), 1)
+            map_surf.blit(plaza_detail, (0, 0))
+
+        # Delicate hand-inked grass tufts dotted sparingly across open meadows
+        for tx, ty in meadow_tiles:
+            if rng.random() < 0.085 and ty >= 6:
+                gx = tx * cell + rng.randint(2, max(2, cell - 2))
+                gy = ty * cell + rng.randint(2, max(2, cell - 2))
+                pygame.draw.line(map_surf, (90, 96, 64), (gx - 2, gy - 2), (gx, gy), 1)
+                pygame.draw.line(map_surf, (90, 96, 64), (gx + 2, gy - 2), (gx, gy), 1)
+
+        # 2c. Reserve clean pockets for Compass Rose (bottom-left) & Scale Bar (bottom-right)
+        compass_r = max(16, min(22, int(round(cell * 2.5))))
+        compass_cx = compass_r + 10
+        compass_cy = mh - compass_r - 8
+        compass_keepout = pygame.Rect(
+            compass_cx - compass_r - 8,
+            compass_cy - compass_r - 16,
+            (compass_r + 8) * 2,
+            (compass_r + 12) * 2,
+        )
+        scale_w = max(52, int(round(cell * 7.5)))
+        scale_keepout = pygame.Rect(mw - scale_w - 18, mh - 28, scale_w + 18, 28)
+
+        # 2d. Northern Black Mountain Peaks & Cliffside Ridge (organic jagged medieval mountain chain)
+        peaks_to_draw: list[tuple[int, int, int, int]] = []
         for pr in town.props:
-            if not pr.is_unlocked(st):
+            if not pr.is_unlocked(town_stage):
                 continue
-            if pr.kind in ("cottage_slate", "cottage_woodcutter"):
-                cr = pygame.Rect(ox + pr.x * cell, oy + pr.y * cell, pr.w * cell, pr.h * cell)
-                pygame.draw.rect(surface, (76, 62, 50), cr)
-                pygame.draw.rect(surface, (118, 98, 74), cr, 1)
-            elif pr.kind == "pine":
-                pygame.draw.rect(surface, (22, 36, 26), (ox + pr.x * cell, oy + pr.y * cell, cell, cell))
+            if pr.kind == "mountain_peak":
+                px = pr.x * cell + cell // 2 + rng.randint(-3, 3)
+                py = pr.y * cell + int(cell * 1.15) + rng.randint(-2, 2)
+                peaks_to_draw.append((py, px, int(cell * rng.uniform(1.9, 2.5)), int(cell * rng.uniform(1.9, 2.6))))
+            elif pr.kind == "cliff_flank":
+                px = pr.x * cell + cell // 2 + rng.randint(-2, 2)
+                py = pr.y * cell + int(cell * 0.92)
+                peaks_to_draw.append((py, px, int(cell * rng.uniform(1.35, 1.85)), int(cell * rng.uniform(1.2, 1.65))))
+        # Irregular high-altitude ridge peaks along the top horizon
+        cur_rx = 2
+        while cur_rx < town.width - 2:
+            px = cur_rx * cell + rng.randint(-5, 5)
+            py = int(cell * rng.uniform(2.0, 2.7))
+            peaks_to_draw.append((py, px, int(cell * rng.uniform(1.7, 2.5)), int(cell * rng.uniform(1.6, 2.3))))
+            cur_rx += rng.randint(3, 5)
+        peaks_to_draw.sort(key=lambda t: t[0])
+        for py, px, hw, hh in peaks_to_draw:
+            self._draw_map_mountain(map_surf, px, py, hw, hh, rng)
 
-        # 3. Unlocked buildings & interactive landmarks with compact readable micro-labels
+        # 2e. Hand-inked miniature evergreen pine forest silhouettes (props + outer woods)
+        tree_spots: list[tuple[int, int, float]] = []
+        occupied_tree_tiles: set[tuple[int, int]] = set()
+        for pr in town.props:
+            if not pr.is_unlocked(town_stage):
+                continue
+            if pr.kind == "pine":
+                tx_p = pr.x * cell + cell // 2 + rng.randint(-1, 1)
+                ty_p = pr.y * cell + cell - 1
+                if not compass_keepout.collidepoint(tx_p, ty_p) and not scale_keepout.collidepoint(tx_p, ty_p):
+                    tree_spots.append((ty_p, tx_p, rng.uniform(0.95, 1.22)))
+                    occupied_tree_tiles.add((pr.x, pr.y))
+        for tx, ty in wood_tiles:
+            if ty <= 4 or (tx, ty) in occupied_tree_tiles:
+                continue
+            if (tx * 7 + ty * 13) % 3 == 0:
+                tx_p = tx * cell + cell // 2 + rng.randint(-2, 2)
+                ty_p = ty * cell + cell // 2 + rng.randint(-1, 2)
+                if not compass_keepout.collidepoint(tx_p, ty_p) and not scale_keepout.collidepoint(tx_p, ty_p):
+                    tree_spots.append((ty_p, tx_p, rng.uniform(0.80, 1.12)))
+        tree_spots.sort(key=lambda t: t[0])
+        for ty_p, tx_p, sc in tree_spots:
+            self._draw_map_pine(map_surf, tx_p, ty_p, scale=sc)
+
+        # 2f. Scenic hamlet cottages (authentic miniature pitched-roof architecture)
+        for pr in town.props:
+            if not pr.is_unlocked(town_stage):
+                continue
+            if pr.kind == "cottage_slate":
+                cr = pygame.Rect(pr.x * cell + 1, pr.y * cell + 1, pr.w * cell - 2, pr.h * cell - 2)
+                self._draw_map_pitched_roof(map_surf, cr, (134, 130, 118), (94, 90, 80), chimney=True)
+            elif pr.kind == "cottage_woodcutter":
+                cr = pygame.Rect(pr.x * cell + 1, pr.y * cell + 1, pr.w * cell - 2, pr.h * cell - 2)
+                self._draw_map_pitched_roof(map_surf, cr, (168, 140, 94), (124, 98, 62), chimney=True)
+            elif pr.kind == "stone_fence_barrels":
+                # Subtle miniature drystone garden enclosure stones (soft stippled wall, never noisy)
+                fx_c = pr.x * cell + (pr.w * cell) // 2
+                fy_c = pr.y * cell + cell // 2
+                for dx_s, dy_s in ((-5, 1), (-2, -1), (2, -1), (5, 1)):
+                    pygame.draw.rect(map_surf, (136, 122, 98), (fx_c + dx_s - 1, fy_c + dy_s - 1, 3, 2))
+                    pygame.draw.rect(map_surf, (88, 72, 52), (fx_c + dx_s - 1, fy_c + dy_s - 1, 3, 2), 1)
+
+        # 2g. Unlocked town buildings & landmarks (bespoke hand-inked architectural plans)
+        ink = (42, 26, 16)
         short_labels = {
             "black_mountain_crypt": "Crypt",
             "slumbering_bear_inn": "Inn",
@@ -2673,61 +3059,292 @@ class TownRenderer:
             "memorial_cairn": "Cairn",
             "tinbar_shrine": "Shrine",
             "iron_stash": "Stash",
-            "ancient_stairway_lvl1": "Lv1",
-            "ancient_stairway_lvl2": "Lv2",
+            "ancient_stairway_lvl1": "Lv 1",
+            "ancient_stairway_lvl2": "Lv 2",
         }
         label_offsets = {
-            "black_mountain_crypt": (0, -11),
-            "slumbering_bear_inn": (0, -11),
-            "lucinos_blacksmith": (0, -11),
-            "jahns_chemist": (0, 12),
-            "curio_cart": (-14, 13),
-            "village_well": (-14, 9),
-            "memorial_cairn": (16, 9),
-            "tinbar_shrine": (8, -11),
-            "iron_stash": (-10, 10),
+            "black_mountain_crypt": (0, 19),
+            "slumbering_bear_inn": (0, -17),
+            "lucinos_blacksmith": (0, -17),
+            "jahns_chemist": (0, 19),
+            "curio_cart": (-2, 16),
+            "village_well": (-2, 13),
+            "memorial_cairn": (2, 13),
+            "tinbar_shrine": (4, -13),
+            "iron_stash": (4, 12),
+            "ancient_stairway_lvl1": (0, 14),
+            "ancient_stairway_lvl2": (0, 14),
         }
-        lbl_font = self.fonts.micro
         pending_labels: list[tuple[int, int, str, tuple[int, int, int]]] = []
+
         for b in town.buildings:
-            if not b.is_unlocked(ust, town_stage=st):
+            if not b.is_unlocked(unlocked_stairways, town_stage=town_stage):
                 continue
-            br = pygame.Rect(ox + b.x * cell, oy + b.y * cell, max(cell, b.w * cell), max(cell, b.h * cell))
-            fill_col = (182, 146, 78) if b.is_under_construction(st) else b.accent_rgb
-            pygame.draw.rect(surface, fill_col, br)
-            pygame.draw.rect(surface, (18, 14, 12), br, 1)
+            br = pygame.Rect(b.x * cell, b.y * cell, max(cell, b.w * cell), max(cell, b.h * cell))
+            under_build = b.is_under_construction(town_stage)
+
+            if under_build:
+                # Timber scaffolding cross-hatch in warm sepia ink
+                self._draw_map_pitched_roof(map_surf, br.inflate(-2, -2), (188, 158, 104), (150, 120, 74), chimney=False)
+                pygame.draw.line(map_surf, ink, br.topleft, br.bottomright, 1)
+                pygame.draw.line(map_surf, ink, br.topright, br.bottomleft, 1)
+            elif b.id == "black_mountain_crypt":
+                # Heavy arched granite portal cut into the Black Mountain cliff
+                sh = pygame.Surface((br.width + 4, br.height + 4), pygame.SRCALPHA)
+                pygame.draw.rect(sh, (42, 28, 18, 118), (2, 2, br.width, br.height), border_radius=4)
+                map_surf.blit(sh, (br.x + 1, br.y + 1))
+                pygame.draw.rect(map_surf, (114, 104, 92), br, border_radius=4)
+                pygame.draw.rect(map_surf, ink, br, 1, border_radius=4)
+                # Dark crimson-obsidian yawning crypt doorway
+                arch = pygame.Rect(br.centerx - br.width // 4, br.y + 5, max(8, br.width // 2), br.height - 6)
+                pygame.draw.rect(map_surf, (44, 18, 20), arch, border_top_left_radius=6, border_top_right_radius=6)
+                pygame.draw.rect(map_surf, (152, 42, 38), arch, 1, border_top_left_radius=6, border_top_right_radius=6)
+            elif b.id in ("ancient_stairway_lvl1", "ancient_stairway_lvl2"):
+                sr = br.inflate(4, 4)
+                pygame.draw.rect(map_surf, (138, 122, 98), sr, border_radius=2)
+                pygame.draw.rect(map_surf, ink, sr, 1, border_radius=2)
+                # Three tiny descending stone stair treads
+                for step_i in range(3):
+                    sy = sr.y + 3 + step_i * 3
+                    pygame.draw.line(map_surf, (56, 36, 22), (sr.x + 2, sy), (sr.right - 3, sy), 1)
+            elif b.id == "slumbering_bear_inn":
+                self._draw_map_pitched_roof(map_surf, br.inflate(-2, -2), (188, 118, 64), (140, 78, 42), chimney=True)
+            elif b.id == "lucinos_blacksmith":
+                self._draw_map_pitched_roof(map_surf, br.inflate(-2, -2), (108, 94, 86), (70, 58, 54), chimney=True)
+                # Tiny warm ember dot at the smithy hearth
+                pygame.draw.circle(map_surf, (218, 106, 44), (br.centerx, br.bottom - 5), 2)
+            elif b.id == "forge_annex":
+                self._draw_map_pitched_roof(map_surf, br.inflate(2, 2), (120, 104, 92), (82, 68, 60), chimney=False)
+            elif b.id == "jahns_chemist":
+                self._draw_map_pitched_roof(map_surf, br.inflate(-2, -2), (128, 96, 138), (88, 62, 100), chimney=True)
+            elif b.id == "curio_cart":
+                # Striped Venetian crimson & ochre merchant wagon awning
+                cr = br.inflate(-2, -2)
+                self._draw_map_pitched_roof(map_surf, cr, (188, 142, 70), (152, 68, 54), chimney=False)
+                for sx in range(cr.x + 3, cr.right - 2, 4):
+                    pygame.draw.line(map_surf, (132, 46, 38), (sx, cr.y + 1), (sx, cr.bottom - 2), 1)
+            elif b.id == "village_well":
+                w_rad = max(4, cell // 2 + 1)
+                pygame.draw.circle(map_surf, (52, 36, 22, 100), (br.centerx + 1, br.centery + 1), w_rad)
+                pygame.draw.circle(map_surf, (162, 148, 124), br.center, w_rad)
+                pygame.draw.circle(map_surf, (84, 130, 158), br.center, max(2, w_rad - 2))
+                pygame.draw.circle(map_surf, ink, br.center, w_rad, 1)
+            elif b.id == "memorial_cairn":
+                cx_c, cy_c = br.center
+                pts = [(cx_c, cy_c - 6), (cx_c + 4, cy_c + 4), (cx_c - 4, cy_c + 4)]
+                pygame.draw.polygon(map_surf, (132, 122, 108), pts)
+                pygame.draw.polygon(map_surf, ink, pts, 1)
+                pygame.draw.circle(map_surf, (168, 44, 42), (cx_c, cy_c - 1), 1)
+            elif b.id == "tinbar_shrine":
+                cx_s, cy_s = br.center
+                # Radiating golden sunburst altar plinth
+                for deg in range(0, 360, 45):
+                    ang = math.radians(deg)
+                    pygame.draw.line(
+                        map_surf,
+                        (142, 108, 44),
+                        (cx_s, cy_s),
+                        (cx_s + int(round(math.cos(ang) * 7)), cy_s + int(round(math.sin(ang) * 7))),
+                        1,
+                    )
+                pygame.draw.circle(map_surf, (220, 186, 98), (cx_s, cy_s), 4)
+                pygame.draw.circle(map_surf, ink, (cx_s, cy_s), 4, 1)
+            elif b.id == "iron_stash":
+                sr = pygame.Rect(br.centerx - 5, br.centery - 4, 10, 8)
+                pygame.draw.rect(map_surf, (120, 88, 54), sr, border_radius=1)
+                pygame.draw.rect(map_surf, ink, sr, 1, border_radius=1)
+                pygame.draw.line(map_surf, (198, 162, 82), (sr.x + 1, sr.centery), (sr.right - 2, sr.centery), 1)
+            else:
+                # Generic fallback for any future data-driven town building
+                r_col = tuple(max(40, min(204, int(c * 0.70))) for c in b.accent_rgb)
+                s_col = tuple(max(30, int(c * 0.75)) for c in r_col)
+                self._draw_map_pitched_roof(map_surf, br.inflate(-2, -2), r_col, s_col, chimney=True)
+
             tag = short_labels.get(b.id)
             if tag:
-                dx_l, dy_l = label_offsets.get(b.id, (0, -10))
-                pending_labels.append((br.centerx + dx_l, br.centery + dy_l, tag, fill_col))
+                dx_l, dy_l = label_offsets.get(b.id, (0, -14))
+                ink_col = (132, 26, 22) if b.id == "black_mountain_crypt" else (38, 22, 12)
+                pending_labels.append((br.centerx + dx_l, br.centery + dy_l, tag, ink_col))
 
-        # 4. Live Town Portal diamond beacon (when active)
+        # 2h. Compass Rose (bottom-left) & Scale Bar (bottom-right)
+        self._draw_map_compass_rose(map_surf, compass_cx, compass_cy, compass_r, micro_font)
+        self._draw_map_scale_bar(map_surf, mw - 8, mh - 8, scale_w, micro_font)
+
+        # 2i. Hand-lettered sepia ink landmark labels over delicate warm parchment halo
+        halo_col = (218, 200, 160)
+        for lx, ly, tag, col in pending_labels:
+            tsurf = lbl_font.render(tag, True, col)
+            hsurf = lbl_font.render(tag, True, halo_col)
+            tx_pos = max(4, min(mw - tsurf.get_width() - 4, lx - tsurf.get_width() // 2))
+            ty_pos = max(3, min(mh - tsurf.get_height() - 3, ly - tsurf.get_height() // 2))
+            for hx, hy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                map_surf.blit(hsurf, (tx_pos + hx, ty_pos + hy))
+            map_surf.blit(tsurf, (tx_pos, ty_pos))
+
+        # Blit completed interior map onto the vellum sheet
+        canvas.blit(map_surf, (ox, oy))
+
+        # ------------------------------------------------------------------
+        # 3. Antique map fold creases across the vellum
+        # ------------------------------------------------------------------
+        fold_surf = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+        fx_fold = ox + mw // 2
+        fy_fold = oy + mh // 2
+        pygame.draw.line(fold_surf, (88, 64, 38, 44), (fx_fold, 4), (fx_fold, box_h - 5), 1)
+        pygame.draw.line(fold_surf, (238, 226, 194, 36), (fx_fold + 1, 4), (fx_fold + 1, box_h - 5), 1)
+        pygame.draw.line(fold_surf, (88, 64, 38, 44), (4, fy_fold), (box_w - 5, fy_fold), 1)
+        pygame.draw.line(fold_surf, (238, 226, 194, 36), (4, fy_fold + 1), (box_w - 5, fy_fold + 1), 1)
+        canvas.blit(fold_surf, (0, 0))
+
+        # ------------------------------------------------------------------
+        # 4. Cartographic double-ruled neatline border, degree ticks & title cartouche
+        # ------------------------------------------------------------------
+        ink_frame = (44, 28, 18)
+        brass_rim = (154, 118, 60)
+        neat_rect = pygame.Rect(ox, oy, mw, mh)
+        outer_neat = neat_rect.inflate(6, 6)
+
+        # Alternating black/parchment cartographic degree border between outer_neat and neat_rect
+        tick_step = 18
+        for x0 in range(neat_rect.left, neat_rect.right, tick_step):
+            w_seg = min(tick_step, neat_rect.right - x0)
+            col = ink_frame if ((x0 - neat_rect.left) // tick_step) % 2 == 0 else (218, 200, 160)
+            pygame.draw.rect(canvas, col, (x0, outer_neat.top, w_seg, 3))
+            pygame.draw.rect(canvas, col, (x0, neat_rect.bottom, w_seg, 3))
+        for y0 in range(neat_rect.top, neat_rect.bottom, tick_step):
+            h_seg = min(tick_step, neat_rect.bottom - y0)
+            col = ink_frame if ((y0 - neat_rect.top) // tick_step) % 2 == 0 else (218, 200, 160)
+            pygame.draw.rect(canvas, col, (outer_neat.left, y0, 3, h_seg))
+            pygame.draw.rect(canvas, col, (neat_rect.right, y0, 3, h_seg))
+
+        pygame.draw.rect(canvas, ink_frame, outer_neat, 1)
+        pygame.draw.rect(canvas, ink_frame, neat_rect, 1)
+
+        # Outer walnut & antique brass folio border + 4 corner brass rivets
+        pygame.draw.rect(canvas, ink_frame, (0, 0, box_w, box_h), 2, border_radius=4)
+        pygame.draw.rect(canvas, brass_rim, (2, 2, box_w - 4, box_h - 4), 1, border_radius=3)
+        for rx_c, ry_c in ((6, 6), (box_w - 7, 6), (6, box_h - 7), (box_w - 7, box_h - 7)):
+            pygame.draw.circle(canvas, brass_rim, (rx_c, ry_c), 2)
+            pygame.draw.circle(canvas, ink_frame, (rx_c, ry_c), 2, 1)
+
+        # Centered gothic/serif cartouche title banner ("FIELDENBERG")
+        clean_name = town.name.replace("Town of ", "").strip().upper()
+        title_s = title_font.render(clean_name, True, (40, 22, 12))
+        tx_t = (box_w - title_s.get_width()) // 2
+        ty_t = (header_h - title_s.get_height()) // 2 - 1
+        # Decorative cartouche horizontal rule & crimson diamond flourishes flanking the title
+        rule_y = header_h // 2 - 1
+        left_end = max(14, tx_t - 10)
+        right_start = min(box_w - 14, tx_t + title_s.get_width() + 10)
+        if left_end > 22:
+            pygame.draw.line(canvas, (108, 78, 44), (18, rule_y), (left_end - 4, rule_y), 1)
+            pygame.draw.polygon(
+                canvas,
+                (144, 36, 32),
+                [(left_end, rule_y - 3), (left_end + 3, rule_y), (left_end, rule_y + 3), (left_end - 3, rule_y)],
+            )
+        if right_start < box_w - 22:
+            pygame.draw.line(canvas, (108, 78, 44), (right_start + 4, rule_y), (box_w - 18, rule_y), 1)
+            pygame.draw.polygon(
+                canvas,
+                (144, 36, 32),
+                [(right_start, rule_y - 3), (right_start + 3, rule_y), (right_start, rule_y + 3), (right_start - 3, rule_y)],
+            )
+        canvas.blit(title_s, (tx_t, ty_t))
+
+        self._minimap_canvas = canvas
+        self._minimap_canvas_key = cache_key
+        return canvas, ox, oy, mw, mh
+
+    def draw_town_minimap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> pygame.Rect | None:
+        """Render the hand-inked medieval parchment Map of Fieldenberg in the top-right corner."""
+        if engine.player is None:
+            return None
+        town = engine.town
+        p = engine.player
+        st = p.town_expansion_stage
+        ust = tuple(sorted(p.unlocked_town_stairways))
+
+        # Generous cartographic scale (8px/tile at 1366x768 -> 304x240 parchment sheet)
+        cell = max(
+            5,
+            min(
+                8,
+                (viewport.width - 64) // max(1, town.width),
+                (viewport.height - 96) // max(1, town.height),
+            ),
+        )
+        scroll_surf, ox_rel, oy_rel, _mw, _mh = self._get_town_minimap_canvas(town, cell, st, ust)
+        box = pygame.Rect(
+            viewport.right - scroll_surf.get_width() - 14,
+            viewport.top + 14,
+            scroll_surf.get_width(),
+            scroll_surf.get_height(),
+        )
+
+        # Soft drop shadow under the floating parchment folio
+        sh = pygame.Surface((box.width + 8, box.height + 8), pygame.SRCALPHA)
+        pygame.draw.rect(sh, (6, 4, 8, 145), (4, 5, box.width, box.height), border_radius=5)
+        surface.blit(sh, (box.x, box.y))
+        surface.blit(scroll_surf, box.topleft)
+
+        ox = box.x + ox_rel
+        oy = box.y + oy_rel
+
+        # Live animated Town Portal cerulean Wyrd sigil (when portal is active)
         if p.town_portal_exists:
             ptx, pty = town.portal_tile
             pcx = ox + ptx * cell + cell // 2
             pcy = oy + pty * cell + cell // 2
-            pulse_p = 0.5 + 0.5 * math.sin(self._time * 5.2)
-            r_p = max(3, int(round(3.5 + pulse_p * 1.5)))
-            diamond = [(pcx, pcy - r_p), (pcx + r_p, pcy), (pcx, pcy + r_p), (pcx - r_p, pcy)]
-            pygame.draw.polygon(surface, (104, 224, 255), diamond)
-            pygame.draw.polygon(surface, (230, 248, 255), diamond, 1)
+            pulse_p = 0.5 + 0.5 * math.sin(self._time * 5.0)
+            r_outer = max(5, int(round(5.5 + pulse_p * 2.2)))
+            ps = pygame.Surface((r_outer * 2 + 6, r_outer * 2 + 6), pygame.SRCALPHA)
+            c_ps = r_outer + 3
+            pygame.draw.circle(ps, (42, 148, 212, int(92 + 56 * pulse_p)), (c_ps, c_ps), r_outer)
+            pygame.draw.circle(ps, (28, 72, 118, 210), (c_ps, c_ps), r_outer, 1)
+            surface.blit(ps, (pcx - c_ps, pcy - c_ps))
+            r_d = max(3, int(round(3.6 + pulse_p * 0.9)))
+            diamond = [(pcx, pcy - r_d), (pcx + r_d, pcy), (pcx, pcy + r_d), (pcx - r_d, pcy)]
+            pygame.draw.polygon(surface, (112, 226, 255), diamond)
+            pygame.draw.polygon(surface, (28, 66, 108), diamond, 1)
 
-        # 5. Compact landmark labels with crisp 1px dark drop shadow
-        for lx, ly, tag, col in pending_labels:
-            tsurf = lbl_font.render(tag, True, col)
-            sh_s = lbl_font.render(tag, True, (8, 7, 10))
-            tx_pos = max(ox + 2, min(ox + mw - tsurf.get_width() - 2, lx - tsurf.get_width() // 2))
-            ty_pos = max(oy + 1, min(oy + mh - tsurf.get_height() - 1, ly - tsurf.get_height() // 2))
-            surface.blit(sh_s, (tx_pos + 1, ty_pos + 1))
-            surface.blit(tsurf, (tx_pos, ty_pos))
+        # Subtle pulsing gold ring on the Memorial Cairn when a completed bounty is ready to turn in
+        if any(getattr(b, "completed", False) and not getattr(b, "turned_in", False) for b in getattr(p, "bounties", [])):
+            cairn = next((b for b in town.buildings if b.id == "memorial_cairn"), None)
+            if cairn is not None:
+                ccx = ox + int(round((cairn.x + cairn.w * 0.5) * cell))
+                ccy = oy + int(round((cairn.y + cairn.h * 0.5) * cell))
+                bp = 0.5 + 0.5 * math.sin(self._time * 5.6)
+                pygame.draw.circle(surface, (196, 142, 34), (ccx, ccy), int(round(6 + bp * 3.0)), 1)
 
-        # 6. Pulsing Hero beacon marker
+        # Live directional Crimson-and-Gold Cartographer's Hero Pin
         hcx = ox + int(round((self.visual_x + 0.5) * cell))
         hcy = oy + int(round((self.visual_y + 0.5) * cell))
-        pulse = 0.5 + 0.5 * math.sin(self._time * 6.0)
-        pygame.draw.circle(surface, (255, 226, 128), (hcx, hcy), max(4, int(round(4.5 + pulse * 2.0))), 1)
-        pygame.draw.circle(surface, (242, 76, 68), (hcx, hcy), 3)
-        pygame.draw.circle(surface, (255, 244, 210), (hcx, hcy), 1)
+        pulse = 0.5 + 0.5 * math.sin(self._time * 5.8)
+
+        # Breathing dark-gold brass compass locator halo
+        halo_r = max(6, int(round(6.5 + pulse * 2.5)))
+        halo_s = pygame.Surface((halo_r * 2 + 4, halo_r * 2 + 4), pygame.SRCALPHA)
+        hc = halo_r + 2
+        pygame.draw.circle(halo_s, (186, 44, 36, int(46 + 44 * (1.0 - pulse))), (hc, hc), halo_r)
+        pygame.draw.circle(halo_s, (142, 34, 28, int(175 - 65 * pulse)), (hc, hc), halo_r, 1)
+        surface.blit(halo_s, (hcx - hc, hcy - hc))
+
+        # Oriented directional arrow pointing along hero's facing direction
+        vx, vy = _DIR_VECTORS.get(self.facing_dir, (0.0, 1.0))
+        vlen = math.hypot(vx, vy) or 1.0
+        ux, uy = vx / vlen, vy / vlen
+        px_v, py_v = -uy, ux
+        tip = (hcx + int(round(ux * 6.5)), hcy + int(round(uy * 6.5)))
+        left_wing = (hcx - int(round(ux * 4.0 - px_v * 4.2)), hcy - int(round(uy * 4.0 - py_v * 4.2)))
+        right_wing = (hcx - int(round(ux * 4.0 + px_v * 4.2)), hcy - int(round(uy * 4.0 + py_v * 4.2)))
+        notch = (hcx - int(round(ux * 1.8)), hcy - int(round(uy * 1.8)))
+        arrow_pts = [tip, left_wing, notch, right_wing]
+        # Crisp dark ink drop shadow + ruby fill + gold center rivet
+        pygame.draw.polygon(surface, (42, 22, 14), [(x + 1, y + 1) for x, y in arrow_pts])
+        pygame.draw.polygon(surface, (198, 38, 34), arrow_pts)
+        pygame.draw.polygon(surface, (42, 20, 14), arrow_pts, 1)
+        pygame.draw.circle(surface, (252, 226, 146), (hcx, hcy), 2)
         return box
 
     def _draw_cold_breath_plume(

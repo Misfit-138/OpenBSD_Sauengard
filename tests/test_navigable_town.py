@@ -766,4 +766,89 @@ def test_barnaby_hound_tail_wag_and_thump_animation(monkeypatch) -> None:
         pygame.quit()
 
 
+def test_town_portal_delays_fieldenberg_music_1_5s_after_arrival(monkeypatch) -> None:
+    """Fieldenberg town music must NOT play during portal_warp; it waits until arriving in town plus 1.5 seconds."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.core.events import GameMode
+    from sauengard.gfx.app import SauengardApp
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app.splash_active = False
+        app.engine.new_game("PortalTester", world_seed=55, skip_intro=True)
+        eng = app.engine
+        assert eng.player is not None
+        p = eng.player
+        p.in_town = False
+        p.dungeon_level = 1
+        p.town_portals = 2
+        eng.mode = GameMode.EXPLORING
+        eng._load_current_floor()
+        app.audio._current_music_id = "dungeon"
+
+        played_music: list[str] = []
+        stopped_music = 0
+        orig_play_music = app.audio.play_music
+        orig_stop_music = app.audio.stop_music
+
+        def _spy_play_music(track_id: str, *, loop: bool = True) -> None:
+            played_music.append(track_id)
+            orig_play_music(track_id, loop=loop)
+
+        def _spy_stop_music() -> None:
+            nonlocal stopped_music
+            stopped_music += 1
+            orig_stop_music()
+
+        monkeypatch.setattr(app.audio, "play_music", _spy_play_music)
+        monkeypatch.setattr(app.audio, "stop_music", _spy_stop_music)
+
+        # 1. Read a Scroll of Town Portal from the dungeon
+        res = eng.use_consumable("town_portal")
+        app._consume_result(res)
+        assert stopped_music == 1
+        assert played_music == [], f"Town music fired prematurely during portal warp: {played_music}"
+        assert app._town_portal_fx is not None
+        portal_dur = float(app._town_portal_fx["duration"])
+
+        # 2. Still swirling in portal animation -> town music must NOT start yet
+        app.update(portal_dur * 0.60)
+        assert app._town_portal_fx is not None
+        assert played_music == []
+
+        # 3. Portal animation finishes -> now actually in town, 1.5s countdown starts (still silent!)
+        app.update(portal_dur * 0.45)
+        assert app._town_portal_fx is None
+        assert app._pending_town_music is not None
+        assert played_music == []
+
+        # 4. At 1.0s after arriving in town -> still waiting!
+        app.update(1.0)
+        assert played_music == []
+
+        # 5. Past 1.5s after arriving in town -> Fieldenberg town music starts cleanly!
+        app.update(0.6)
+        assert played_music == ["town"]
+        assert app._pending_town_music is None
+
+        # 6. If player enters the Tavern during the 1.5s arrival window, stale town music is cancelled cleanly
+        played_music.clear()
+        p.in_town = False
+        eng.mode = GameMode.EXPLORING
+        eng._load_current_floor()
+        app._consume_result(eng.use_consumable("town_portal"))
+        app.update(portal_dur + 0.05)  # arrived in town, 1.5s countdown active
+        assert app._pending_town_music is not None
+        app._consume_result(eng.town_action("tavern"))
+        assert app._pending_town_music is None
+        assert "tavern" in played_music
+        app.update(2.0)
+        assert played_music[-1] == "tavern"
+    finally:
+        pygame.quit()
+
+
+
 

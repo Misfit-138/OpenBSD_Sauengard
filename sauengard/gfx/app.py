@@ -125,6 +125,7 @@ class SauengardApp:
         self._stairs_transition: dict[str, Any] | None = None
         self._teleporter_fx: dict[str, Any] | None = None
         self._town_portal_fx: dict[str, Any] | None = None
+        self._pending_town_music: list[Any] | None = None  # [remaining_sec, AudioEvent] after arriving in Fieldenberg
         self._chest_open_fx: dict[str, Any] | None = None
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
         self._wall_bump_sfx_cd: float = 0.0  # Smooth rate-limit so rapid wall taps never machine-gun thuds
@@ -340,6 +341,7 @@ class SauengardApp:
         self._stairs_transition = None
         self._teleporter_fx = None
         self._town_portal_fx = None
+        self._pending_town_music = None
         self._chest_open_fx = None
         self.engine.pending_teleporter_fx = None
         self.engine.pending_town_portal_fx = None
@@ -352,6 +354,15 @@ class SauengardApp:
         self.modals.sandbox_open = False
         self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
         self.audio.play_music("sad_cello", loop=True)
+
+    def _finish_town_portal_fx(self) -> None:
+        """Complete the town portal animation and begin the 1.5s post-arrival delay before Fieldenberg music starts."""
+        pt = self._town_portal_fx
+        self._town_portal_fx = None
+        if isinstance(pt, dict):
+            deferred = pt.get("deferred_music")
+            if isinstance(deferred, AudioEvent):
+                self._pending_town_music = [1.5, deferred]
 
     def _consume_result(
         self,
@@ -482,8 +493,30 @@ class SauengardApp:
             self.engine.pending_town_bell_ring = False
             self.town_renderer.trigger_bell_ring(self.engine.town)
 
+        has_portal_warp = any(
+            isinstance(e, AudioEvent) and e.channel == "sfx" and e.track_id == "portal_warp"
+            for e in res.events
+        )
+        is_portal_to_town = (
+            (self._town_portal_fx is not None and self._town_portal_fx.get("direction") == "to_town")
+            or has_portal_warp
+        )
+
         for ev in res.events:
             if isinstance(ev, AudioEvent):
+                if ev.channel == "music":
+                    if ev.track_id == "town" and is_portal_to_town:
+                        # Stop dungeon music while the portal warp SFX plays; start Fieldenberg music 1.5s after arriving in town
+                        self.audio.stop_music()
+                        self._pending_town_music = None
+                        if self._town_portal_fx is not None:
+                            self._town_portal_fx["deferred_music"] = ev
+                        else:
+                            warp_dur = max(1.25, min(1.65, self.audio.sfx_duration("portal_warp", default=1.45)))
+                            self._pending_town_music = [warp_dur + 1.5, ev]
+                        continue
+                    # Any other explicit music switch cancels any stale post-portal town music countdown
+                    self._pending_town_music = None
                 if ev.channel == "sfx" and ev.track_id == "wall_bump":
                     if self._wall_bump_sfx_cd > 0.0:
                         continue
@@ -656,7 +689,22 @@ class SauengardApp:
         if self._town_portal_fx is not None:
             self._town_portal_fx["age"] += dt
             if self._town_portal_fx["age"] >= self._town_portal_fx["duration"]:
-                self._town_portal_fx = None
+                self._finish_town_portal_fx()
+        elif self._pending_town_music is not None:
+            self._pending_town_music[0] -= dt
+            if self._pending_town_music[0] <= 0.0:
+                mus_ev = self._pending_town_music[1]
+                self._pending_town_music = None
+                still_in_town = (
+                    self.engine.mode == GameMode.TOWN
+                    or (
+                        self.engine.player is not None
+                        and self.engine.player.in_town
+                        and self.engine.mode == GameMode.PROMPT
+                    )
+                )
+                if still_in_town:
+                    self.audio.handle_event(mus_ev)
         if self._chest_open_fx is not None:
             self._chest_open_fx["age"] += dt
             same_floor = (
@@ -1644,7 +1692,7 @@ class SauengardApp:
         if self._town_portal_fx is not None:
             pt = self._town_portal_fx
             u = float(pt.get("age", 0.0)) / max(0.25, float(pt.get("duration", 1.45)))
-            self._town_portal_fx = None
+            self._finish_town_portal_fx()
             if u < 0.72:
                 return
 
@@ -2061,7 +2109,7 @@ class SauengardApp:
 
         if self._town_portal_fx is not None:
             if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_ESCAPE):
-                self._town_portal_fx = None
+                self._finish_town_portal_fx()
             return
 
         # Playtest Sandbox hotkey (F9 — ONLY active for playtest heroes!)

@@ -255,5 +255,8 @@
     "prop_cottage_woodcutter": "assets/town/prop_cottage_woodcutter.png",
     "prop_signpost": "assets/town/prop_signpost.png",
     "prop_stone_fence_barrels": "assets/town/prop_stone_fence_barrels.png"
+  },
+  "ui": {
+    "cursor_skeleton_hand": "assets/ui/cursor_skeleton_hand.png"
   }
 }

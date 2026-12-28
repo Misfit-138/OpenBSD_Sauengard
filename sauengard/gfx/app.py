@@ -66,6 +66,8 @@ class SauengardApp:
         self.data = load_game_data()
         self.engine = engine or GameEngine(data=self.data)
         self.assets = AssetManager(self.data)
+        self._custom_cursor_active: bool = False
+        self._apply_custom_cursor()
         self.audio = AudioManager(self.data)
         self.fonts = None  # Initialized after pygame.font.init()
 
@@ -297,6 +299,20 @@ class SauengardApp:
         else:
             self._blocked_hold_dir = None
 
+    def _apply_custom_cursor(self) -> None:
+        """Install Sauengard's grimdark skeleton hand as the native hardware RGBA mouse cursor (zero input lag)."""
+        loaded = self.assets.get_ui_cursor("cursor_skeleton_hand", size=40)
+        if loaded is None:
+            self._custom_cursor_active = False
+            return
+        surf, hotspot = loaded
+        try:
+            pygame.mouse.set_cursor(pygame.cursors.Cursor(hotspot, surf))
+            self._custom_cursor_active = True
+        except pygame.error:
+            # Headless / dummy SDL video drivers without hardware cursor support fall back cleanly
+            self._custom_cursor_active = False
+
     def toggle_fullscreen(self) -> None:
         """Toggle seamlessly between Fullscreen and Resizable Windowed mode (F11 / Alt+Enter)."""
         if not self.fullscreen:
@@ -314,6 +330,7 @@ class SauengardApp:
         else:
             self.screen = pygame.display.set_mode(self.windowed_size, pygame.RESIZABLE)
             self.fullscreen = False
+        self._apply_custom_cursor()
 
     def _can_save_now(self) -> bool:
         """Return True when saving to JSON is safe (alive, outside combat and death saves)."""

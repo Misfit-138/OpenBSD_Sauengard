@@ -124,6 +124,38 @@ class AssetManager:
         self._image_cache[cache_key] = fitted
         return fitted
 
+    def get_ui_cursor(
+        self,
+        key: str = "cursor_skeleton_hand",
+        size: int = 40,
+    ) -> tuple[pygame.Surface, tuple[int, int]] | None:
+        """Load a custom RGBA mouse cursor sprite and detect its exact top-left fingertip hotspot."""
+        s = max(16, int(size))
+        cache_key = (f"ui_cursor:{key}", s, s)
+        cached = self._image_cache.get(cache_key)
+        if cached is not None:
+            surf = cached
+        else:
+            rel = self.manifest.get("ui", {}).get(key) or f"assets/ui/{key}.png"
+            raw = self._try_load_png(rel)
+            if raw is None:
+                self._image_cache[cache_key] = None
+                return None
+            surf = pygame.transform.smoothscale(raw, (s, s))
+            self._image_cache[cache_key] = surf
+
+        # Locate the exact top-leftmost opaque pixel so clicks align dead-on with the skeletal fingertip
+        best_pt = (1, 1)
+        best_score = s * 4
+        for py in range(s):
+            for px in range(s):
+                if surf.get_at((px, py)).a >= 128:
+                    sc = px + py
+                    if sc < best_score:
+                        best_score = sc
+                        best_pt = (px, py)
+        return surf, best_pt
+
     def get_backdrop(self, biome_id: str, width: int, height: int) -> pygame.Surface | None:
         """Load and aspect-cover a grimdark biome wall backdrop with a dark atmospheric veil.
 

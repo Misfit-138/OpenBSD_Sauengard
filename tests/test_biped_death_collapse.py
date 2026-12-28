@@ -12,11 +12,13 @@ import pygame
 from sauengard.core.data_loader import load_game_data
 from sauengard.gfx.assets import AssetManager
 from sauengard.gfx.monster_motion import (
+    DEATH_PROFILES,
     _death_variation,
     death_profile_for_monster,
     is_biped_monster,
     render_monster_death_collapse,
     slice_biped_segments,
+    slice_skeleton_parts,
     strip_baked_ground_shadow,
 )
 
@@ -104,5 +106,73 @@ def test_biped_buckle_gravity_ground_pin_and_variation() -> None:
             render_monster_death_collapse(c_seed_a, tok, profile=prof, frac=0.78, tile_x=tx, tile_y=ty, ts=ts, flip_x=True, is_biped=biped, death_seed=3)
             render_monster_death_collapse(c_seed_b, tok, profile=prof, frac=0.78, tile_x=tx, tile_y=ty, ts=ts, flip_x=True, is_biped=biped, death_seed=17)
             assert pygame.image.tobytes(c_seed_a, "RGBA") != pygame.image.tobytes(c_seed_b, "RGBA")
+    finally:
+        pygame.quit()
+
+
+def test_bespoke_non_warrior_death_profiles_and_skeleton_slicing() -> None:
+    """Verify all 10 DEATH_PROFILES are represented across the roster, skeleton skull slicing rolls outward, and every profile renders cleanly."""
+    pygame.init()
+    try:
+        pygame.display.set_mode((240, 240))
+        data = load_game_data()
+        assets = AssetManager(data)
+
+        # Every monster maps to a valid profile and all 10 profiles are represented across the roster
+        seen = {death_profile_for_monster(mid) for mid in data.monsters_data["monsters"]}
+        assert seen == set(DEATH_PROFILES)
+        assert len(DEATH_PROFILES) == 10
+
+        # Skeleton anatomical slicing produces tight skull, ribcage, and legs chunks
+        for sk_id in ("Skeleton", "SkeletonKing", "BoneBehemoth"):
+            assert death_profile_for_monster(sk_id) == "shatter_bones"
+            clean = strip_baked_ground_shadow(assets.get_monster_sprite(sk_id, flip_x=True))
+            parts = slice_skeleton_parts(clean)
+            assert parts["skull"].get_width() >= 4 and parts["skull"].get_height() >= 4
+            assert parts["rib"].get_height() >= 6 and parts["legs"].get_height() >= 6
+            # Skull is trimmed tightly horizontally relative to the full sprite canvas
+            assert parts["skull"].get_width() <= clean.get_width()
+
+        # Rolling skull expands the silhouette cleanly outward in fall_dir (+x when death_seed=0, flip_x=True)
+        sk_tok = assets.get_monster_sprite("Skeleton", flip_x=True)
+        c_early = pygame.Surface((240, 240), pygame.SRCALPHA)
+        c_roll = pygame.Surface((240, 240), pygame.SRCALPHA)
+        render_monster_death_collapse(c_early, sk_tok, profile="shatter_bones", frac=0.22, tile_x=88, tile_y=96, ts=64, flip_x=True, death_seed=0)
+        render_monster_death_collapse(c_roll, sk_tok, profile="shatter_bones", frac=0.78, tile_x=88, tile_y=96, ts=64, flip_x=True, death_seed=0)
+        bb_early = c_early.get_bounding_rect(min_alpha=40)
+        bb_roll = c_roll.get_bounding_rect(min_alpha=40)
+        assert bb_roll.right > bb_early.right + 8, f"Expected rolling skull to extend rightward ({bb_roll.right} vs {bb_early.right})"
+
+        # Every bespoke archetype renders cleanly across the entire 0.0..1.0 timeline with visible non-empty frames
+        exemplars = [
+            ("Skeleton", "shatter_bones"),
+            ("Mummy", "bandage_unravel"),
+            ("Ghoul", "rot_collapse"),
+            ("Widow", "ichor_burst"),
+            ("Wraith", "spectral_dissolve"),
+            ("Doppelganger", "water_melt"),
+            ("Cultist", "cultist_fall"),
+            ("WickedQueenJannbrielle", "arcane_implode"),
+        ]
+        for mid, expected_prof in exemplars:
+            assert death_profile_for_monster(mid) == expected_prof
+            tok = assets.get_monster_sprite(mid, flip_x=True)
+            biped = is_biped_monster(mid)
+            for frac in (0.05, 0.25, 0.45, 0.65, 0.82, 0.96):
+                frame = pygame.Surface((240, 240), pygame.SRCALPHA)
+                render_monster_death_collapse(
+                    frame,
+                    tok,
+                    profile=expected_prof,
+                    frac=frac,
+                    tile_x=88,
+                    tile_y=96,
+                    ts=64,
+                    flip_x=True,
+                    is_biped=biped,
+                    death_seed=11,
+                )
+                if frac <= 0.82:
+                    assert frame.get_bounding_rect(min_alpha=24).width > 4, f"{mid} ({expected_prof}) empty at frac={frac}"
     finally:
         pygame.quit()

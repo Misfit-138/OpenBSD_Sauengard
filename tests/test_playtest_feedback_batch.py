@@ -873,11 +873,17 @@ def test_wave3_boss_party_sweeps_and_archetype_death_collapses() -> None:
         seen_profiles.add(prof)
     assert seen_profiles == set(DEATH_PROFILES)
 
-    # Spot-check iconic archetypes
+    # Spot-check iconic archetypes across all 10 bespoke death profiles
     assert death_profile_for_monster("SkeletonKing") == "shatter_bones"
+    assert death_profile_for_monster("BoneBehemoth") == "shatter_bones"
+    assert death_profile_for_monster("Mummy") == "bandage_unravel"
+    assert death_profile_for_monster("Ghoul") == "rot_collapse"
     assert death_profile_for_monster("SpecterKing") == "spectral_dissolve"
     assert death_profile_for_monster("CrimsonGhost") == "spectral_dissolve"
+    assert death_profile_for_monster("Doppelganger") == "water_melt"
+    assert death_profile_for_monster("Cultist") == "cultist_fall"
     assert death_profile_for_monster("WickedQueenJannbrielle") == "arcane_implode"
+    assert death_profile_for_monster("ObsidianLich") == "arcane_implode"
     assert death_profile_for_monster("AdultRedDragon") == "colossal_topple"
     assert death_profile_for_monster("Widow") == "ichor_burst"
     assert death_profile_for_monster("Orc") == "warrior_fall"
@@ -886,8 +892,12 @@ def test_wave3_boss_party_sweeps_and_archetype_death_collapses() -> None:
     surf = pygame.Surface((320, 260), pygame.SRCALPHA)
     samples = [
         ("SkeletonKing", "shatter_bones", False),
+        ("Mummy", "bandage_unravel", False),
+        ("Ghoul", "rot_collapse", False),
         ("SpecterKing", "spectral_dissolve", False),
         ("CrimsonGhost", "spectral_dissolve", True),
+        ("Doppelganger", "water_melt", False),
+        ("Cultist", "cultist_fall", False),
         ("WickedQueenJannbrielle", "arcane_implode", False),
         ("AdultRedDragon", "colossal_topple", False),
         ("Widow", "ichor_burst", False),
@@ -1016,22 +1026,23 @@ def test_troglodyte_facing_and_spiral_stairs_descent_transition() -> None:
     app.update(1.50)
     assert app._stairs_transition is None
 
-    # Ghoul collapse uses all-green slime tones (no red droplets!)
+    # Ghoul (rot_collapse) & Widow (ichor_burst) use muted dark-olive/venom tones (zero bright-red blood!)
     from sauengard.gfx.monster_motion import death_profile_for_monster, render_monster_death_collapse
 
-    assert death_profile_for_monster("Ghoul") == "ichor_burst"
-    g_surf = pygame.Surface((220, 220), pygame.SRCALPHA)
-    g_tok = pygame.Surface((40, 56), pygame.SRCALPHA)
-    g_tok.fill((60, 90, 55, 255))
-    render_monster_death_collapse(g_surf, g_tok, profile="ichor_burst", frac=0.65, tile_x=80, tile_y=80, ts=56)
-    # Confirm zero bright-red pixels anywhere in the slime splatter output
-    red_px = 0
-    for y in range(g_surf.get_height()):
-        for x in range(g_surf.get_width()):
-            r, g, b, a = g_surf.get_at((x, y))
-            if a > 40 and r > 150 and r > g + 60:
-                red_px += 1
-    assert red_px == 0, f"Expected all-green Ghoul slime, found {red_px} red pixels"
+    assert death_profile_for_monster("Ghoul") == "rot_collapse"
+    assert death_profile_for_monster("Widow") == "ichor_burst"
+    for prof_check in ("rot_collapse", "ichor_burst"):
+        g_surf = pygame.Surface((220, 220), pygame.SRCALPHA)
+        g_tok = pygame.Surface((40, 56), pygame.SRCALPHA)
+        g_tok.fill((60, 90, 55, 255))
+        render_monster_death_collapse(g_surf, g_tok, profile=prof_check, frac=0.65, tile_x=80, tile_y=80, ts=56)
+        red_px = 0
+        for y in range(g_surf.get_height()):
+            for x in range(g_surf.get_width()):
+                r, g, b, a = g_surf.get_at((x, y))
+                if a > 40 and r > 150 and r > g + 60:
+                    red_px += 1
+        assert red_px == 0, f"Expected muted dark-olive/venom tones in {prof_check}, found {red_px} red pixels"
 
 
 def test_ssi_splash_screen_forged_iron_and_level12_town_stairs() -> None:

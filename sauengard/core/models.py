@@ -662,11 +662,16 @@ class PlayerState:
     pack_grid: Any = None
     stash_grid: Any = None
 
-    # Status effects & durations
+    # Status effects & durations (independent Poison & Necrosis intensities/timers;
+    # legacy dot_multiplier / dot_turns retained as backward-compatible fallbacks)
     poisoned: bool = False
     poisoned_turns: int = 0
+    poison_dmg: int = 0
+    poison_max_turns: int = 0
     necrotic: bool = False
     necrotic_turns: int = 0
+    necrotic_dmg: int = 0
+    necrotic_max_turns: int = 0
     dot_multiplier: int = 1
     dot_turns: int = 1
 
@@ -927,28 +932,120 @@ class PlayerState:
             con_boosted = True
         return old_val, new_val, con_boosted
 
+    @property
+    def poison_to_hit_penalty(self) -> int:
+        """Return -2 melee To-Hit penalty while poisoned (blurred vision / trembling grip), else 0."""
+        return -2 if self.poisoned else 0
+
+    def effective_poison_dmg(self) -> int:
+        """Return per-turn Poison damage (falls back to legacy dot_multiplier for older saves/tests)."""
+        return self.poison_dmg if self.poison_dmg > 0 else max(1, int(self.dot_multiplier))
+
+    def effective_poison_max_turns(self) -> int:
+        """Return total Poison tick duration (falls back to legacy dot_turns for older saves/tests)."""
+        return self.poison_max_turns if self.poison_max_turns > 0 else max(1, int(self.dot_turns))
+
+    def effective_poison_remaining(self) -> int:
+        """Return remaining Poison ticks (0 when not poisoned)."""
+        if not self.poisoned:
+            return 0
+        return max(0, self.effective_poison_max_turns() - max(0, int(self.poisoned_turns)))
+
+    def effective_necrotic_dmg(self) -> int:
+        """Return per-turn Necrosis damage (falls back to legacy dot_multiplier for older saves/tests)."""
+        return self.necrotic_dmg if self.necrotic_dmg > 0 else max(1, int(self.dot_multiplier))
+
+    def effective_necrotic_max_turns(self) -> int:
+        """Return total Necrosis tick duration (falls back to legacy dot_turns for older saves/tests)."""
+        return self.necrotic_max_turns if self.necrotic_max_turns > 0 else max(1, int(self.dot_turns))
+
+    def effective_necrotic_remaining(self) -> int:
+        """Return remaining Necrosis ticks (0 when not necrotic)."""
+        if not self.necrotic:
+            return 0
+        return max(0, self.effective_necrotic_max_turns() - max(0, int(self.necrotic_turns)))
+
+    def apply_poison(self, dmg: int, turns: int) -> None:
+        """Inflict or refresh Poison independently of Necrosis without downgrading a stronger venom."""
+        new_dmg = max(1, int(dmg))
+        new_turns = max(1, int(turns))
+        if self.poisoned:
+            cur_dmg = self.effective_poison_dmg()
+            cur_rem = self.effective_poison_remaining()
+            self.poison_dmg = max(cur_dmg, new_dmg)
+            self.poison_max_turns = max(cur_rem, new_turns)
+            self.poisoned_turns = 0
+        else:
+            self.poisoned = True
+            self.poisoned_turns = 0
+            self.poison_dmg = new_dmg
+            self.poison_max_turns = new_turns
+        # Keep legacy scalar mirrors coherent for any external readers
+        self.dot_multiplier = max(self.poison_dmg, self.necrotic_dmg) if self.necrotic else self.poison_dmg
+        self.dot_turns = max(self.poison_max_turns, self.necrotic_max_turns) if self.necrotic else self.poison_max_turns
+
+    def apply_necrosis(self, dmg: int, turns: int) -> None:
+        """Inflict or refresh Necrotic Rot independently of Poison without downgrading a stronger curse."""
+        new_dmg = max(1, int(dmg))
+        new_turns = max(1, int(turns))
+        if self.necrotic:
+            cur_dmg = self.effective_necrotic_dmg()
+            cur_rem = self.effective_necrotic_remaining()
+            self.necrotic_dmg = max(cur_dmg, new_dmg)
+            self.necrotic_max_turns = max(cur_rem, new_turns)
+            self.necrotic_turns = 0
+        else:
+            self.necrotic = True
+            self.necrotic_turns = 0
+            self.necrotic_dmg = new_dmg
+            self.necrotic_max_turns = new_turns
+        self.dot_multiplier = max(self.poison_dmg, self.necrotic_dmg) if self.poisoned else self.necrotic_dmg
+        self.dot_turns = max(self.poison_max_turns, self.necrotic_max_turns) if self.poisoned else self.necrotic_max_turns
+
+    def clear_poison(self) -> None:
+        """Cleanse Poison and zero its independent intensity/duration counters."""
+        self.poisoned = False
+        self.poisoned_turns = 0
+        self.poison_dmg = 0
+        self.poison_max_turns = 0
+
+    def clear_necrosis(self) -> None:
+        """Cleanse Necrotic Rot and zero its independent intensity/duration counters."""
+        self.necrotic = False
+        self.necrotic_turns = 0
+        self.necrotic_dmg = 0
+        self.necrotic_max_turns = 0
+
+    def clear_afflictions(self) -> None:
+        """Cleanse both Poison and Necrotic Rot cleanly."""
+        self.clear_poison()
+        self.clear_necrosis()
+
     def apply_end_of_turn_ticks(self) -> list[tuple[str, str]]:
         """Execute Sauengard's exact end-of-turn status order.
 
-        Strict original order:
-        1. Ring of Regeneration
-        2. Potion of Strength duration
+        Strict order:
+        1. Ring of Regeneration (suppressed while Necrotic!)
+        2. Brawn Ampoule (Potion of Strength) duration
         3. Quantum Strength duration
         4. Protection from Evil duration
-        5. Poison DoT
-        6. Necrotic DoT
+        5. Poison DoT (independent intensity & duration)
+        6. Necrotic DoT (independent intensity & duration)
 
         Returns a list of (category, message) log tuples.
         """
         logs: list[tuple[str, str]] = []
 
-        # 1. Ring of Regeneration
+        # 1. Ring of Regeneration (Necrosis suppresses passive regeneration until cleansed)
         if self.hit_points < self.maximum_hit_points and self.ring_of_reg.regenerate > 0:
-            before = self.hit_points
-            self.hit_points = min(self.maximum_hit_points, self.hit_points + self.ring_of_reg.regenerate)
-            gained = self.hit_points - before
-            if gained > 0:
-                logs.append(("heal", f"Your Ring of Regeneration restores {gained} HP."))
+            if self.necrotic:
+                logs.append(("status", "Necrotic rot suppresses your Ring of Regeneration."))
+            else:
+                before = self.hit_points
+                self.hit_points = min(self.maximum_hit_points, self.hit_points + self.ring_of_reg.regenerate)
+                gained = self.hit_points - before
+                if gained > 0:
+                    logs.append(("heal", f"Your Ring of Regeneration restores {gained} HP."))
 
         # 2. Potion of Strength duration
         if self.potion_of_strength_effect:
@@ -980,29 +1077,35 @@ class PlayerState:
                 if self.protection_effect_value > 10:
                     self.protection_effect_value = 10
 
-        # 5. Poison DoT
+        # 5. Poison DoT (independent intensity & duration; expires cleanly after its final tick)
         if self.poisoned:
-            if self.poisoned_turns >= self.dot_turns:
-                self.poisoned = False
-                self.poisoned_turns = 0
+            p_max = self.effective_poison_max_turns()
+            if self.poisoned_turns >= p_max:
+                self.clear_poison()
                 logs.append(("status", "The poison finally clears from your veins."))
             else:
                 self.poisoned_turns += 1
-                dmg = 1 * self.dot_multiplier
+                dmg = self.effective_poison_dmg()
                 self.hit_points -= dmg
                 logs.append(("damage", f"Poison courses through you for {dmg} damage!"))
+                if self.poisoned_turns >= p_max:
+                    self.clear_poison()
+                    logs.append(("status", "The poison finally clears from your veins."))
 
-        # 6. Necrotic DoT
+        # 6. Necrotic DoT (independent intensity & duration; expires cleanly after its final tick)
         if self.necrotic:
-            if self.necrotic_turns >= self.dot_turns:
-                self.necrotic = False
-                self.necrotic_turns = 0
+            n_max = self.effective_necrotic_max_turns()
+            if self.necrotic_turns >= n_max:
+                self.clear_necrosis()
                 logs.append(("status", "The necrotic rot recedes from your flesh."))
             else:
                 self.necrotic_turns += 1
-                dmg = 1 * self.dot_multiplier
+                dmg = self.effective_necrotic_dmg()
                 self.hit_points -= dmg
                 logs.append(("damage", f"Necrotic forces wither you for {dmg} damage!"))
+                if self.necrotic_turns >= n_max:
+                    self.clear_necrosis()
+                    logs.append(("status", "The necrotic rot recedes from your flesh."))
 
         return logs
 
@@ -1133,8 +1236,12 @@ class PlayerState:
             "stash_grid": self.stash_grid.to_dict() if self.stash_grid is not None else None,
             "poisoned": self.poisoned,
             "poisoned_turns": self.poisoned_turns,
+            "poison_dmg": int(self.poison_dmg),
+            "poison_max_turns": int(self.poison_max_turns),
             "necrotic": self.necrotic,
             "necrotic_turns": self.necrotic_turns,
+            "necrotic_dmg": int(self.necrotic_dmg),
+            "necrotic_max_turns": int(self.necrotic_max_turns),
             "dot_multiplier": self.dot_multiplier,
             "dot_turns": self.dot_turns,
             "potion_of_strength_effect": self.potion_of_strength_effect,
@@ -1217,6 +1324,10 @@ class PlayerState:
         )
         d.setdefault("is_playtest", False)
         d.setdefault("invulnerable", False)
+        d["poison_dmg"] = int(d.get("poison_dmg", 0))
+        d["poison_max_turns"] = int(d.get("poison_max_turns", 0))
+        d["necrotic_dmg"] = int(d.get("necrotic_dmg", 0))
+        d["necrotic_max_turns"] = int(d.get("necrotic_max_turns", 0))
         raw_stash = d.get("town_stash")
         d["town_stash"] = (
             [Item.from_dict(it) for it in raw_stash if isinstance(it, dict)]

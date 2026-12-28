@@ -1313,6 +1313,10 @@ class SauengardApp:
             if not prompt_overlay_visible and not self.modals.quest_log_open and not self.inventory_ui.is_open and self._queen_demise_fx is None:
                 self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
 
+        # Eerie pulsing peripheral vignette around the viewport while Poisoned and/or Necrotic
+        if self._queen_demise_fx is None:
+            self.hud.draw_affliction_vignette(self.screen, self.viewport, self.engine)
+
         # Gameplay overlays anchor cleanly inside self.viewport so the Hero Sheet & Chronicle Log stay visible!
         self.modals.last_bottom_dock_h = 0
         if self.modals.bestiary_open:

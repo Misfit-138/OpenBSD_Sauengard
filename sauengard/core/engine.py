@@ -1999,10 +1999,7 @@ class GameEngine:
             if choice in ("drink", "d"):
                 p.hit_points = max(p.hit_points, p.maximum_hit_points)
                 p.quantum_units = max(p.quantum_units, p.maximum_quantum_units)
-                p.poisoned = False
-                p.poisoned_turns = 0
-                p.necrotic = False
-                p.necrotic_turns = 0
+                p.clear_afflictions()
                 for ally in p.active_allies():
                     ally.heal_full_and_rally()
                 ev = self._leave_town_building("well")
@@ -3432,10 +3429,7 @@ class GameEngine:
                 if p.hit_points < p.maximum_hit_points:
                     p.hit_points = p.maximum_hit_points
                 p.quantum_units = p.maximum_quantum_units
-                p.poisoned = False
-                p.poisoned_turns = 0
-                p.necrotic = False
-                p.necrotic_turns = 0
+                p.clear_afflictions()
                 p.potion_of_strength_effect = False
                 p.potion_of_strength_uses = 0
                 p.quantum_strength_effect = False
@@ -6092,10 +6086,7 @@ class GameEngine:
             if trap_kind == "poison_needle":
                 dmg = max(1, self.rng.randint(1, 4) * max(1, level))
                 p.hit_points -= dmg
-                p.dot_multiplier = max(1, level)
-                p.dot_turns = self.rng.randint(2, 4)
-                p.poisoned = True
-                p.poisoned_turns = 0
+                p.apply_poison(max(1, level), self.rng.randint(2, 4))
                 evs.append(AudioEvent("sfx", "status_poison", loop=False))
                 note = f"A concealed poisoned needle springs from the lock for {dmg} damage — venom seeps into your hand!"
                 evs.append(LogEvent(note, "damage"))
@@ -6456,10 +6447,7 @@ class GameEngine:
                     LogEvent("Wyrd luminescence courses through you — your Quantum Units are completely RESTORED!", "quantum"),
                 ]
             elif roll == 4:
-                p.dot_multiplier = max(1, p.dungeon_level)
-                p.dot_turns = self.rng.randint(1, 5)
-                p.poisoned = True
-                p.poisoned_turns = 0
+                p.apply_poison(max(1, p.dungeon_level), self.rng.randint(1, 5))
                 evs = [
                     AudioEvent("sfx", "status_poison", loop=False),
                     LogEvent(
@@ -6848,10 +6836,7 @@ class GameEngine:
                 # 4. Emerald Restoration: Full HP & QU, cure afflictions, +2 AC Protection ward
                 p.hit_points = p.maximum_hit_points
                 p.quantum_units = p.maximum_quantum_units
-                p.poisoned = False
-                p.poisoned_turns = 0
-                p.necrotic = False
-                p.necrotic_turns = 0
+                p.clear_afflictions()
                 p.protection_effect = True
                 p.protection_effect_value = max(p.protection_effect_value, 2)
                 p.protection_effect_uses = max(p.protection_effect_uses, 8)
@@ -6995,16 +6980,10 @@ class GameEngine:
                 parts.append("Cold void-fire claws painfully at your mind!")
             if not saved:
                 if self.rng.chance(0.5):
-                    p.poisoned = True
-                    p.poisoned_turns = 0
-                    p.dot_multiplier = max(1, floor.level)
-                    p.dot_turns = self.rng.randint(2, 4)
+                    p.apply_poison(max(1, floor.level), self.rng.randint(2, 4))
                     parts.append("Venomous prismatic mist seeps into your veins — you are POISONED!")
                 else:
-                    p.necrotic = True
-                    p.necrotic_turns = 0
-                    p.dot_multiplier = max(1, floor.level)
-                    p.dot_turns = self.rng.randint(2, 4)
+                    p.apply_necrosis(max(1, floor.level), self.rng.randint(2, 4))
                     parts.append("Withering black-violet rot clings to your flesh — you are afflicted by NECROSIS!")
                 if d20 == 1:
                     stat_evs = self._adjust_random_ability(-1)
@@ -7324,10 +7303,7 @@ class GameEngine:
                     p.hit_points = 1
                 pois_txt = ""
                 if (self.rng.d20() + p.constitution_modifier) < (11 + lvl // 3):
-                    p.poisoned = True
-                    p.poisoned_turns = 0
-                    p.dot_multiplier = max(1, lvl)
-                    p.dot_turns = self.rng.randint(2, 3)
+                    p.apply_poison(max(1, lvl), self.rng.randint(2, 3))
                     pois_txt = " Venom burns in your veins — you are POISONED!"
                 if p.hit_points <= 0:
                     self._clear_prompt(GameMode.EXPLORING)
@@ -7479,10 +7455,7 @@ class GameEngine:
                 qu_amt = max(1, round(p.maximum_quantum_units * 0.25))
                 p.hit_points = min(p.maximum_hit_points, p.hit_points + heal_amt)
                 p.quantum_units = min(p.maximum_quantum_units, p.quantum_units + qu_amt)
-                p.poisoned = False
-                p.poisoned_turns = 0
-                p.necrotic = False
-                p.necrotic_turns = 0
+                p.clear_afflictions()
                 p.protection_effect = True
                 p.protection_effect_value = max(p.protection_effect_value, 1)
                 p.protection_effect_uses = max(p.protection_effect_uses, 6)
@@ -7689,10 +7662,7 @@ class GameEngine:
                     self._queue_outcome_prompt("Quiet Water", [msg], kind="outcome")
                     return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "info")]
                 if (self.rng.d20() + p.constitution_modifier) < (11 + lvl // 3):
-                    p.poisoned = True
-                    p.poisoned_turns = 0
-                    p.dot_multiplier = max(1, lvl)
-                    p.dot_turns = self.rng.randint(2, 3)
+                    p.apply_poison(max(1, lvl), self.rng.randint(2, 3))
                     msg = "Insulted by your meager offering, black mire erupts over your face — you are POISONED!"
                 else:
                     msg = "Foul water splashes angrily from the well, though you leap back in time!"
@@ -8246,10 +8216,7 @@ class GameEngine:
         """Fully restore player HP/QE and cleanse poison and necrotic rot (used by shrines, fountains, and boons)."""
         assert self.player is not None
         p = self.player
-        p.poisoned = False
-        p.poisoned_turns = 0
-        p.necrotic = False
-        p.necrotic_turns = 0
+        p.clear_afflictions()
         if p.hit_points < p.maximum_hit_points:
             p.hit_points = p.maximum_hit_points
             return [
@@ -8393,25 +8360,37 @@ class GameEngine:
             if p.hit_points >= p.maximum_hit_points:
                 return self._finish([LogEvent("Your Hit Points are already full.", "info")])
             consume_belt_slot(p, "potions_of_healing")
+            heal = math.ceil(p.maximum_hit_points * 0.66)
+            necrotic_cut = p.necrotic
+            if necrotic_cut:
+                heal = max(1, math.ceil(heal * 0.5))
             before = p.hit_points
-            p.hit_points = min(p.maximum_hit_points, p.hit_points + math.ceil(p.maximum_hit_points * 0.66))
+            p.hit_points = min(p.maximum_hit_points, p.hit_points + heal)
             gained = p.hit_points - before
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
-            events.append(LogEvent(f"You drink a Vital Tincture and recover {gained} HP!", "heal"))
+            suffix = " (halved by necrotic rot!)" if necrotic_cut else "!"
+            events.append(LogEvent(f"You drink a Vital Tincture and recover {gained} HP{suffix}", "heal"))
             events.append(CombatFxEvent("heal", "player", gained, (90, 230, 120), f"+{gained} HP"))
             self.pending_hero_aura_fx = {"kind": "potion_heal", "color": (232, 84, 96), "duration": 0.65}
             used = True
         elif k in ("g", "strength"):
             if total_consumable_count(p, "potions_of_strength") <= 0:
-                return self._finish([LogEvent("You have no Potions of Strength.", "warning")])
+                return self._finish([LogEvent("You have no Brawn Ampoules.", "warning")])
             consume_belt_slot(p, "potions_of_strength")
             p.potion_of_strength_effect = True
             p.potion_of_strength_uses = -1
+            necrotic_note = ""
             if p.hit_points < p.maximum_hit_points:
-                p.hit_points = p.maximum_hit_points
+                if p.necrotic:
+                    missing = p.maximum_hit_points - p.hit_points
+                    gained = max(1, math.ceil(missing * 0.5))
+                    p.hit_points = min(p.maximum_hit_points, p.hit_points + gained)
+                    necrotic_note = f" (+{gained} HP, halved by necrotic rot!)"
+                else:
+                    p.hit_points = p.maximum_hit_points
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
-            events.append(LogEvent("Giant strength surges through your arms (1.33x melee damage)!", "quantum"))
-            events.append(CombatFxEvent("spell", "player", 0, (240, 150, 70), "STR POTION"))
+            events.append(LogEvent(f"Giant strength surges through your arms (1.33x melee damage)!{necrotic_note}", "quantum"))
+            events.append(CombatFxEvent("spell", "player", 0, (240, 150, 70), "BRAWN"))
             self.pending_hero_aura_fx = {"kind": "potion_strength", "color": (246, 178, 64), "duration": 0.72}
             used = True
         elif k in ("v", "antidote"):
@@ -8420,10 +8399,9 @@ class GameEngine:
             if not p.poisoned:
                 return self._finish([LogEvent("You are not poisoned.", "info")])
             consume_belt_slot(p, "antidotes")
-            p.poisoned = False
-            p.poisoned_turns = 0
+            p.clear_poison()
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
-            events.append(LogEvent("The Antidote neutralizes the poison in your veins!", "heal"))
+            events.append(LogEvent("The Venom-Purge Vial neutralizes the poison in your veins!", "heal"))
             self.pending_hero_aura_fx = {"kind": "potion_antidote", "color": (86, 224, 134), "duration": 0.65}
             used = True
         elif k in ("c", "elixir"):
@@ -8432,8 +8410,7 @@ class GameEngine:
             if not p.necrotic:
                 return self._finish([LogEvent("You are not afflicted by necrosis.", "info")])
             consume_belt_slot(p, "elixirs")
-            p.necrotic = False
-            p.necrotic_turns = 0
+            p.clear_necrosis()
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent("The Clarifying Elixir banishes the necrotic rot!", "heal"))
             self.pending_hero_aura_fx = {"kind": "potion_elixir", "color": (176, 114, 248), "duration": 0.65}
@@ -8959,7 +8936,7 @@ class GameEngine:
             vanish_tile = guardian_pos or self._pick_combat_tile(guardian_pos)
             if guardian_pos is not None:
                 self._mark_guardian_cleared(guardian_pos)
-            p.poisoned = p.necrotic = False
+            p.clear_afflictions()
             p.hit_points = p.maximum_hit_points
             p.quantum_units = p.maximum_quantum_units
             for ally in p.active_allies():
@@ -9568,7 +9545,7 @@ class GameEngine:
             p.celebration_pending = True
             p.last_slain_boss = "The Deaf One, Architect of Silence"
             p.max_depth_reached = max(int(p.max_depth_reached), 25)
-            p.poisoned = p.necrotic = False
+            p.clear_afflictions()
             p.hit_points = p.maximum_hit_points
             p.quantum_units = p.maximum_quantum_units
             # Award mythic Act II heirloom cloak (+5 Mantle of Silence)
@@ -9612,7 +9589,7 @@ class GameEngine:
                     _stash_add_lossless(p.stash_grid, old_wep)
                     sync_legacy_views(p)
             p.wielded_weapon = Item.from_catalog(self.data, "WeirdSword")
-            p.poisoned = p.necrotic = False
+            p.clear_afflictions()
             p.hit_points = p.maximum_hit_points
             p.quantum_units = p.maximum_quantum_units
             for ally in p.active_allies():
@@ -10152,10 +10129,7 @@ class GameEngine:
         if action == "full_restore":
             p.hit_points = p.maximum_hit_points
             p.quantum_units = p.maximum_quantum_units
-            p.poisoned = False
-            p.poisoned_turns = 0
-            p.necrotic = False
-            p.necrotic_turns = 0
+            p.clear_afflictions()
             events.append(AudioEvent("sfx", "spell_heal", loop=False))
             events.append(CombatFxEvent("heal", "player", p.maximum_hit_points, (110, 245, 165), "FULL RESTORE", source="player", effect_id="quantum_medicine"))
             events.append(LogEvent(f"Playtest Restore: {p.hit_points} HP & {p.quantum_units} QP restored.", "system"))

@@ -181,17 +181,21 @@ def _vfx_color(meta: dict) -> tuple[int, int, int]:
 
 @register_spell("quantum_medicine")
 def _spell_quantum_medicine(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
-    """Restore 75% of the player's maximum Hit Points (refunds turn if already full)."""
+    """Restore 75% of the player's maximum Hit Points (halved while necrotic; refunds turn if already full)."""
     if player.hit_points >= player.maximum_hit_points:
         return SpellResult(consumed_turn=False, events=[LogEvent("Your Hit Points are already at maximum.", "info")])
     player.quantum_units -= int(meta["qe_cost"])
     heal = math.ceil(player.maximum_hit_points * 0.75)
+    necrotic_cut = player.necrotic
+    if necrotic_cut:
+        heal = max(1, math.ceil(heal * 0.5))
     before = player.hit_points
     player.hit_points = min(player.maximum_hit_points, player.hit_points + heal)
     gained = player.hit_points - before
+    suffix = " (halved by necrotic rot!)" if necrotic_cut else "!"
     return SpellResult(
         events=[
-            LogEvent(f"Quantum Medicine knits your flesh, restoring {gained} Hit Points!", "heal"),
+            LogEvent(f"Quantum Medicine knits your flesh, restoring {gained} Hit Points{suffix}", "heal"),
             CombatFxEvent("heal", "player", gained, _vfx_color(meta), f"+{gained} HP"),
         ]
     )
@@ -220,14 +224,11 @@ def _spell_protection_from_evil(player: PlayerState, monster: MonsterInstance | 
 
 @register_spell("quantum_purify")
 def _spell_quantum_purify(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
-    """Cleanse active poison and necrotic rot while restoring 66%-75% of maximum HP if wounded."""
+    """Cleanse active poison and necrotic rot FIRST, then restore 66%-75% of maximum HP at full strength if wounded."""
     if not (player.poisoned or player.necrotic):
         return SpellResult(consumed_turn=False, events=[LogEvent("You are neither poisoned nor necrotic.", "info")])
     player.quantum_units -= int(meta["qe_cost"])
-    player.poisoned = False
-    player.poisoned_turns = 0
-    player.necrotic = False
-    player.necrotic_turns = 0
+    player.clear_afflictions()
     events: list[LogEvent | CombatFxEvent] = [
         LogEvent("Quantum Purify scours every trace of poison and necrotic rot from your body!", "heal")
     ]
@@ -245,7 +246,7 @@ def _spell_quantum_purify(player: PlayerState, monster: MonsterInstance | None, 
 
 @register_spell("quantum_strength")
 def _spell_quantum_strength(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
-    """Double melee damage for the encounter and top off the player's Hit Points."""
+    """Double melee damage for the encounter and top off the player's Hit Points (HP top-off halved while necrotic)."""
     player.quantum_units -= int(meta["qe_cost"])
     player.quantum_strength_effect = True
     player.quantum_strength_uses = -1
@@ -254,14 +255,20 @@ def _spell_quantum_strength(player: PlayerState, monster: MonsterInstance | None
         CombatFxEvent("spell", "player", 0, _vfx_color(meta), "2x STR"),
     ]
     if player.hit_points < player.maximum_hit_points:
-        player.hit_points = player.maximum_hit_points
-        events.append(LogEvent("The surge of energy restores your Hit Points to maximum!", "heal"))
+        missing = player.maximum_hit_points - player.hit_points
+        if player.necrotic:
+            gained = max(1, math.ceil(missing * 0.5))
+            player.hit_points = min(player.maximum_hit_points, player.hit_points + gained)
+            events.append(LogEvent(f"The surge of energy restores {gained} Hit Points (halved by necrotic rot!).", "heal"))
+        else:
+            player.hit_points = player.maximum_hit_points
+            events.append(LogEvent("The surge of energy restores your Hit Points to maximum!", "heal"))
     return SpellResult(events=events)
 
 
 @register_spell("quantum_medicine_enhanced")
 def _spell_quantum_medicine_enhanced(player: PlayerState, monster: MonsterInstance | None, meta: dict, rng: DiceRoller) -> SpellResult:
-    """Rally and fully heal all active allies while restoring 90% of the hero's maximum HP."""
+    """Rally and fully heal all active allies while restoring 90% of the hero's maximum HP (hero heal halved while necrotic)."""
     events: list[LogEvent | CombatFxEvent] = []
     healed_any = False
 
@@ -273,16 +280,18 @@ def _spell_quantum_medicine_enhanced(player: PlayerState, monster: MonsterInstan
             events.append(LogEvent(f"{ally.name} is restored to full health and returns to the fray!", "heal"))
             events.append(CombatFxEvent("heal", f"ally:{ally.id}", ally.maximum_hit_points, _vfx_color(meta), "FULL HP"))
 
-    # Heal player 90% of max HP if wounded
+    # Heal player 90% of max HP if wounded (halved while afflicted by necrotic rot)
     if player.hit_points < player.maximum_hit_points:
+        heal = math.ceil(player.maximum_hit_points * 0.90)
+        necrotic_cut = player.necrotic
+        if necrotic_cut:
+            heal = max(1, math.ceil(heal * 0.5))
         before = player.hit_points
-        player.hit_points = min(
-            player.maximum_hit_points,
-            player.hit_points + math.ceil(player.maximum_hit_points * 0.90),
-        )
+        player.hit_points = min(player.maximum_hit_points, player.hit_points + heal)
         gained = player.hit_points - before
         healed_any = True
-        events.append(LogEvent(f"Enhanced Quantum Medicine restores {gained} Hit Points!", "heal"))
+        suffix = " (halved by necrotic rot!)" if necrotic_cut else "!"
+        events.append(LogEvent(f"Enhanced Quantum Medicine restores {gained} Hit Points{suffix}", "heal"))
         events.append(CombatFxEvent("heal", "player", gained, _vfx_color(meta), f"+{gained} HP"))
 
     if not healed_any:
@@ -431,7 +440,7 @@ def _resolve_incapacitate_kill(
 
     # Stage 2: Finishing strike against monster AC
     strike_roll = rng.d20()
-    strike_total = strike_roll + player.wielded_weapon.to_hit_bonus + player.dexterity_modifier
+    strike_total = strike_roll + player.wielded_weapon.to_hit_bonus + player.dexterity_modifier + player.poison_to_hit_penalty
     stage2_ok = (strike_total > monster.armor_class) if stage2_strict_gt else (strike_total >= monster.armor_class)
     if stage2_ok:
         dmg = max(1, monster.hit_points)

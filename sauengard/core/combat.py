@@ -489,7 +489,17 @@ def player_melee(
     forge_hit = player.forge_to_hit_bonus
     forge_dmg = player.forge_damage_bonus
     wpn_wear = player.wielded_weapon.wear_penalty
-    total = roll + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus + player.shrine_to_hit_bonus + forge_hit
+    poison_pen = player.poison_to_hit_penalty
+    poison_note = " [poisoned -2]" if poison_pen < 0 else ""
+    total = (
+        roll
+        + player.acumen
+        + player.dexterity_modifier
+        + player.wielded_weapon.to_hit_bonus
+        + player.shrine_to_hit_bonus
+        + forge_hit
+        + poison_pen
+    )
     is_crit = (roll == 20) or ((total - monster.armor_class) >= 10)
     crit_mult = 2 if is_crit else 1
     is_unarmed = (player.wielded_weapon.id == "BareFists" or player.wielded_weapon.name == "Bare Fists")
@@ -505,7 +515,7 @@ def player_melee(
             events.append(
                 LogEvent(
                     f"{crit_str}You land a bare-knuckle blow on {monster.named_ref} "
-                    f"({total} vs AC {monster.armor_class}) for {dmg} damage!",
+                    f"({total} vs AC {monster.armor_class}{poison_note}) for {dmg} damage!",
                     "damage",
                 )
             )
@@ -518,7 +528,7 @@ def player_melee(
             events.append(
                 LogEvent(
                     f"{crit_str}You strike {monster.named_ref} with your {player.wielded_weapon.name} "
-                    f"({total} vs AC {monster.armor_class}) for {dmg} damage!",
+                    f"({total} vs AC {monster.armor_class}{poison_note}) for {dmg} damage!",
                     "damage",
                 )
             )
@@ -546,7 +556,15 @@ def player_melee(
     # Level 5+ Extra Attack triggers on non-nat-1 miss
     if player.extra_attack:
         roll2 = rng.d20()
-        total2 = roll2 + player.acumen + player.dexterity_modifier + player.wielded_weapon.to_hit_bonus + forge_hit
+        total2 = (
+            roll2
+            + player.acumen
+            + player.dexterity_modifier
+            + player.wielded_weapon.to_hit_bonus
+            + player.shrine_to_hit_bonus
+            + forge_hit
+            + poison_pen
+        )
         if roll2 == 20 or total2 >= monster.armor_class:
             if is_unarmed:
                 dmg_roll = rng.roll(1, 4)
@@ -561,7 +579,7 @@ def player_melee(
                     events.append(wear_ev)
             events.append(
                 LogEvent(
-                    f"Your first swing misses, but your Extra Attack lands ({total2} vs AC {monster.armor_class}) for {dmg} damage!",
+                    f"Your first swing misses, but your Extra Attack lands ({total2} vs AC {monster.armor_class}{poison_note}) for {dmg} damage!",
                     "damage",
                 )
             )
@@ -576,11 +594,11 @@ def player_melee(
     if total >= 10:
         def_sfx, def_msg, def_lbl = pick_monster_defense_feedback(monster, total=total)
         events.append(AudioEvent("sfx", def_sfx, loop=False))
-        events.append(LogEvent(def_msg, "combat"))
+        events.append(LogEvent(f"{def_msg}{poison_note}", "combat"))
         events.append(CombatFxEvent("miss", "monster", 0, (195, 208, 225), def_lbl, source="player", effect_id=eff_wpn))
     else:
         events.append(AudioEvent("sfx", "sword_miss", loop=False))
-        events.append(LogEvent(f"Your strike misses {monster.named_ref} ({total} vs AC {monster.armor_class}).", "combat"))
+        events.append(LogEvent(f"Your strike misses {monster.named_ref} ({total} vs AC {monster.armor_class}{poison_note}).", "combat"))
         events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "MISS", source="player", effect_id=eff_wpn))
     return 0, events
 
@@ -879,25 +897,27 @@ def monster_turn_vs_player(
     if data is not None and monster.is_doppelganger:
         events.extend(maybe_doppelganger_shapeshift(data, monster, player, rng))
 
-    use_special = (
-        monster.quantum_energy
-        and rng.d20() > 10
-        and not player.poisoned
-        and not player.necrotic
-    )
+    # Eligible special actions on a 50% special roll (d20 > 10):
+    # - Poison / Necrotic no longer require quantum_energy, so physical venomous/undead foes
+    #   (Mummy, Wyvern, Wraith, Green Dragons, Morbid Assassin, Bone Behemoth) actually afflict!
+    # - Dual-affliction foes (Wicked Queen, Morbid Assassin) can layer Poison AND Necrosis independently.
+    # - Bosses with both afflictions and Quantum spells can weave both instead of dead-coding Quantum attacks.
+    specials: list[str] = []
+    if monster.can_poison and not player.poisoned:
+        specials.append("poison")
+    if monster.necrotic and not player.necrotic:
+        specials.append("necrotic")
+    if monster.quantum_energy and monster.quantum_attacks:
+        specials.append("quantum")
 
-    if use_special:
-        if not monster.can_poison and not monster.necrotic:
-            events.extend(_monster_quantum_attack(monster, player, rng))
-        elif monster.can_poison and monster.necrotic:
-            if rng.d20() > 10:
-                events.extend(_monster_poison_attack(monster, player, rng))
-            else:
-                events.extend(_monster_necrotic_attack(monster, player, rng))
-        elif monster.can_poison:
+    if specials and rng.d20() > 10:
+        pick = specials[0] if len(specials) == 1 else rng.choice(specials)
+        if pick == "poison":
             events.extend(_monster_poison_attack(monster, player, rng))
-        elif monster.necrotic:
+        elif pick == "necrotic":
             events.extend(_monster_necrotic_attack(monster, player, rng))
+        else:
+            events.extend(_monster_quantum_attack(monster, player, rng))
     else:
         events.extend(_monster_melee_attack(monster, player, rng, data=data))
 
@@ -1299,7 +1319,7 @@ def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: 
 
 
 def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-    """Attempt to inflict recurring poison damage (monster INT vs player CON save)."""
+    """Attempt to inflict recurring poison damage + -2 To-Hit (monster INT vs player CON save)."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if monster.poison_phrase:
         events.append(LogEvent(monster.poison_phrase, "status"))
@@ -1313,12 +1333,16 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
     m_total = roll + monster.intelligence_modifier
     p_total = rng.d20() + player.constitution_modifier
     if roll == 20 or m_total >= p_total:
-        player.dot_multiplier = monster.dot_multiplier * crit
-        player.dot_turns = monster.dot_turns
-        player.poisoned = True
-        player.poisoned_turns = 0
+        player.apply_poison(monster.dot_multiplier * crit, monster.dot_turns)
+        p_dmg = player.effective_poison_dmg()
+        p_rem = player.effective_poison_remaining()
         events.append(AudioEvent("sfx", "status_poison", loop=False))
-        events.append(LogEvent("Venom bites deep — you have been POISONED!", "status"))
+        events.append(
+            LogEvent(
+                f"Venom bites deep — you are POISONED (-{p_dmg} HP/turn for {p_rem}t, -2 To-Hit)!",
+                "status",
+            )
+        )
         events.append(CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED", source="monster", effect_id="mon_poison"))
     else:
         events.append(LogEvent(f"You resist {monster.named_ref}'s poison ({p_total} vs {m_total})!", "combat"))
@@ -1327,7 +1351,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
 
 
 def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng: DiceRoller) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-    """Attempt to inflict recurring necrotic rot (monster WIS vs player CON save)."""
+    """Attempt to inflict recurring necrotic rot + healing halving & regen suppression (monster WIS vs player CON save)."""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = []
     if monster.necrotic_phrase:
         events.append(LogEvent(monster.necrotic_phrase, "status"))
@@ -1341,12 +1365,16 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
     m_total = roll + monster.wisdom_modifier
     p_total = rng.d20() + player.constitution_modifier
     if roll == 20 or m_total >= p_total:
-        player.dot_multiplier = monster.dot_multiplier * crit
-        player.dot_turns = monster.dot_turns
-        player.necrotic = True
-        player.necrotic_turns = 0
+        player.apply_necrosis(monster.dot_multiplier * crit, monster.dot_turns)
+        n_dmg = player.effective_necrotic_dmg()
+        n_rem = player.effective_necrotic_remaining()
         events.append(AudioEvent("sfx", "status_necrotic", loop=False))
-        events.append(LogEvent("NECROTIC rot seeps into your flesh!", "status"))
+        events.append(
+            LogEvent(
+                f"NECROTIC rot seeps into your flesh (-{n_dmg} HP/turn for {n_rem}t, healing halved & regen suppressed)!",
+                "status",
+            )
+        )
         events.append(CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC", source="monster", effect_id="mon_necrotic"))
     else:
         events.append(LogEvent(f"You ward off {monster.named_ref}'s necrotic rot ({p_total} vs {m_total})!", "combat"))

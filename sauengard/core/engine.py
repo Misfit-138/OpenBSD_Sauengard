@@ -6903,7 +6903,6 @@ class GameEngine:
 
                 def _enter_player_turn(_c2: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
                     self._clear_prompt(GameMode.COMBAT)
-                    self._record_combat_ticker([init_log])
                     return []
 
                 self._set_prompt(p_init_prompt, _enter_player_turn, return_mode=GameMode.COMBAT)

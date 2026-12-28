@@ -432,10 +432,11 @@ def test_symmetric_emerald_player_initiative_card() -> None:
     app.splash_active = False
     app.render_frame()
 
-    # Second Continue clears card cleanly into live COMBAT mode for the player's turn
+    # Second Continue clears card cleanly into live COMBAT mode without spawning a duplicate ticker bar
     res2 = eng.respond("enter")
     assert res2.mode == GameMode.COMBAT
     assert res2.prompt is None
+    assert eng.last_combat_summary == []
 
 
 def test_iron_safe_animation_sfx_and_four_color_loot_glow() -> None:

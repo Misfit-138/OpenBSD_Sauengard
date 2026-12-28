@@ -667,6 +667,36 @@ class GameEngine:
     # Session Lifecycle: New Game, Load Game, Save Game
     # -----------------------------------------------------------------------
 
+    def _reset_session_state(self) -> None:
+        """Clear all transient per-run engine caches before starting or loading a character."""
+        self.active_monster = None
+        self.last_combat_tile = None
+        self.hoard_chest_tile = None
+        self._hoard_chest_pending = 0
+        self.current_prompt = None
+        self.current_cutscene = None
+        self._cutscene_queue.clear()
+        self._post_prompt_queue.clear()
+        self._perception_rolls.clear()
+        self._announced_shadows.clear()
+        self._announced_monsters.clear()
+        self._recent_shadow_phrases.clear()
+        self.pursuer = None
+        self._stalk_rolled.clear()
+        self.active_pursuer_room_id = None
+        self._pending_augment_points = 0
+        self.last_combat_summary.clear()
+        self._pending_beat_recovery_events.clear()
+        self._bar_chat_turns.clear()
+        self._last_bar_line.clear()
+        self.pending_teleporter_fx = None
+        self.pending_town_portal_fx = None
+        self.pending_town_bell_ring = False
+        self._cube_resonance.clear()
+        self._cube_studied.clear()
+        self.encounter_text.reset_history()
+        self.log_history.clear()
+
     def new_game(
         self,
         name: str,
@@ -688,18 +718,7 @@ class GameEngine:
         is_playtest = cleaned.lower() in {"playtest", "misfit", "godmode", "sandbox"}
         if is_playtest:
             self._apply_playtest_loadout(self.player)
-        self.active_monster = None
-        self.current_prompt = None
-        self.current_cutscene = None
-        self._cutscene_queue.clear()
-        self._post_prompt_queue.clear()
-        self._perception_rolls.clear()
-        self._announced_shadows.clear()
-        self._announced_monsters.clear()
-        self._recent_shadow_phrases.clear()
-        self._pending_augment_points = 0
-        self.encounter_text.reset_history()
-        self.log_history.clear()
+        self._reset_session_state()
 
         # Prepare Level 1 staircase start coordinates (do not cast FOV until seated on staircase!)
         f1 = self._load_current_floor(update_fov=False)
@@ -730,18 +749,7 @@ class GameEngine:
     def load_saved_game(self, path: Path) -> StepResult:
         """Load a JSON save file and resume in Town or Dungeon."""
         self.player = load_game(path)
-        self.active_monster = None
-        self.current_prompt = None
-        self.current_cutscene = None
-        self._cutscene_queue.clear()
-        self._post_prompt_queue.clear()
-        self._perception_rolls.clear()
-        self._announced_shadows.clear()
-        self._announced_monsters.clear()
-        self._recent_shadow_phrases.clear()
-        self._pending_augment_points = 0
-        self.encounter_text.reset_history()
-        self.log_history.clear()
+        self._reset_session_state()
         self._load_current_floor()
         self.town = self.data.town(self.player.town_id)
 
@@ -5391,8 +5399,10 @@ class GameEngine:
     def _prompt_fallen_adventurer(self, tag: str, *, journal_note: str = "") -> None:
         """Grimdark Fallen Adventurer's Remains: read torn journal clue, search pack, or lay to rest."""
         assert self.player is not None and self.floor is not None
+        p = self.player
         floor = self.floor
-        j_key = f"{floor.floor_key}:fallen_journal"
+        origin = floor.landmarks.get("fallen_adventurer") or (p.x, p.y)
+        j_key = f"{p.world_seed}:{floor.floor_key}:{origin[0]},{origin[1]}:fallen_journal"
         read_already = self._cube_studied.get(j_key)
         base = (
             "Slumped against the damp flagstones lie the skeletal remains of an ill-fated dungeon delver, "
@@ -5419,23 +5429,27 @@ class GameEngine:
             assert self.player is not None and self.floor is not None
             p = self.player
             lvl = self.floor.level
+            ox, oy = self.floor.landmarks.get("fallen_adventurer") or (p.x, p.y)
             if choice == "read" and self._cube_studied.get(j_key) is None:
                 if self.floor.is_pit:
                     el_pos = self.floor.landmarks.get("elevator")
                     hd_pos = self.floor.landmarks.get("quantum_treasure_chest")
                     parts_j: list[str] = []
                     if el_pos is not None:
-                        edir = self._compass_direction(el_pos[0] - p.x, el_pos[1] - p.y)
+                        edir = self._compass_direction(el_pos[0] - ox, el_pos[1] - oy)
                         parts_j.append(f"'The rusted iron cage hoist hangs somewhere to the {edir}...'")
                     if hd_pos is not None:
-                        hdir = self._compass_direction(hd_pos[0] - p.x, hd_pos[1] - p.y)
+                        hdir = self._compass_direction(hd_pos[0] - ox, hd_pos[1] - oy)
                         parts_j.append(f"'A dread warden guards a glowing Quantum hoard to the {hdir}...'")
                     clue = "TORN JOURNAL: " + (" ".join(parts_j) if parts_j else "'My rope snapped. Do not linger in the dark.'")
                 else:
                     ex_pos = self.floor.landmarks.get("exit")
                     if ex_pos is not None:
-                        cdir = self._compass_direction(ex_pos[0] - p.x, ex_pos[1] - p.y)
-                        clue = f"TORN JOURNAL: 'We heard the stairway guardian prowling somewhere to the {cdir}...'"
+                        cdir = self._compass_direction(ex_pos[0] - ox, ex_pos[1] - oy)
+                        if self.is_exit_cleared(lvl):
+                            clue = f"TORN JOURNAL: 'We found the stairway descending deeper somewhere to the {cdir}...'"
+                        else:
+                            clue = f"TORN JOURNAL: 'We heard the stairway guardian prowling somewhere to the {cdir}...'"
                     else:
                         clue = "TORN JOURNAL: 'Do not trust the shifting faces in the dark. Keep steel close.'"
                 if "teleporter" in self.floor.landmarks and f"level {lvl} teleporter" not in p.discovered_interactives:

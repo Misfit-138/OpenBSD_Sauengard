@@ -967,7 +967,41 @@ def test_wyrd_sight_scales_torchlight_and_fov() -> None:
     assert ws_pit >= 2.15
 
 
+def test_fallen_adventurer_journal_resets_across_runs_and_points_accurately() -> None:
+    """Fallen Adventurer journals must never leak across runs and must report true compass direction to exit."""
+    data = load_game_data()
+    eng = GameEngine(data=data, rng=DiceRoller(seed=17))
 
+    # Run 1: exit is directly NORTH of the fallen adventurer
+    eng.new_game("RunOne", world_seed=1001, skip_intro=True)
+    assert eng.player is not None
+    eng.player.in_town = False
+    eng.player.dungeon_level = 1
+    fl1 = eng._load_current_floor()
+    fl1.landmarks["fallen_adventurer"] = (15, 22)
+    fl1.landmarks["exit"] = (15, 4)
+    eng.player.x, eng.player.y = 15, 22
+    eng._prompt_fallen_adventurer("level 1 fallen adventurer")
+    assert eng.current_prompt is not None
+    read_opt1 = next(o for o in eng.current_prompt.options if o.key == "read")
+    assert read_opt1.enabled is True
+    assert "TORN JOURNAL:" not in eng.current_prompt.body
+    eng.respond("read")
+    assert eng.current_prompt is not None and "somewhere to the north" in eng.current_prompt.body
 
-
-
+    # Run 2: new character/world where exit is in the SOUTHWEST corner!
+    eng.new_game("RunTwo", world_seed=2002, skip_intro=True)
+    assert eng.player is not None
+    eng.player.in_town = False
+    eng.player.dungeon_level = 1
+    fl2 = eng._load_current_floor()
+    fl2.landmarks["fallen_adventurer"] = (20, 8)
+    fl2.landmarks["exit"] = (4, 24)
+    eng.player.x, eng.player.y = 20, 8
+    eng._prompt_fallen_adventurer("level 1 fallen adventurer")
+    assert eng.current_prompt is not None
+    read_opt2 = next(o for o in eng.current_prompt.options if o.key == "read")
+    assert read_opt2.enabled is True, "Read the Torn Journal button must be active on a fresh run!"
+    assert "TORN JOURNAL:" not in eng.current_prompt.body, "Stale journal from Run 1 must NOT leak into Run 2!"
+    eng.respond("read")
+    assert eng.current_prompt is not None and "somewhere to the southwest" in eng.current_prompt.body

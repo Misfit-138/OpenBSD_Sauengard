@@ -1330,7 +1330,22 @@ class TownRenderer:
                     if raven_flying:
                         tw = int(round(ts * 1.48 * cr.scale))
                         th = int(round(ts * 1.36 * cr.scale))
-                spr = self.assets.get_town_sprite(sprite_key, tw, th, flip_x=flip_cr)
+                if cr.kind == "hound":
+                    body_spr = self.assets.get_town_sprite("critter_hound_body", tw, th, flip_x=flip_cr)
+                    tail_spr_check = (
+                        self.assets.get_town_sprite(
+                            "critter_hound_tail",
+                            max(8, int(round(56.0 * ((body_spr.get_width() if body_spr else tw) / 110.0)))),
+                            max(8, int(round(56.0 * ((body_spr.get_width() if body_spr else tw) / 110.0)))),
+                            flip_x=flip_cr,
+                        )
+                        if body_spr is not None
+                        else None
+                    )
+                    spr = body_spr if (body_spr is not None and tail_spr_check is not None) else self.assets.get_town_sprite(sprite_key, tw, th, flip_x=flip_cr)
+                else:
+                    tail_spr_check = None
+                    spr = self.assets.get_town_sprite(sprite_key, tw, th, flip_x=flip_cr)
                 if spr is not None:
                     # Hounds rest flat on their woven mat — zero vertical float or flying-carpet drop shadow!
                     if raven_flying:
@@ -1352,12 +1367,18 @@ class TownRenderer:
                         dx = csx + (ts - spr.get_width()) // 2 + ox + anim_dx
                         dy = csy + ts - spr.get_height() + oy + anim_dy
                     surface.blit(spr, (dx, dy))
-                    if cr.kind == "hound" and reacting:
-                        # Subtle warm pet-affection shimmer above Barnaby while his mat stays firmly grounded
-                        rpulse = 0.55 + 0.45 * math.sin(self._time * 8.0)
-                        glow = pygame.Surface((26, 26), pygame.SRCALPHA)
-                        pygame.draw.circle(glow, (242, 198, 118, int(62 * rpulse)), (13, 13), 11)
-                        surface.blit(glow, (dx + spr.get_width() // 2 - 13, dy + 2))
+                    if cr.kind == "hound" and tail_spr_check is not None:
+                        self._draw_hound_tail_wag_and_thump(
+                            surface,
+                            cr,
+                            dx,
+                            dy,
+                            spr.get_width(),
+                            spr.get_height(),
+                            tail_spr_check,
+                            flip_x=flip_cr,
+                            reacting=reacting,
+                        )
                     crect = pygame.Rect(dx - 4, dy - 4, spr.get_width() + 8, spr.get_height() + 8)
                 else:
                     crect = pygame.Rect(csx + 12 + ox, csy + 12 + oy, ts - 24, ts - 24)
@@ -1620,3 +1641,98 @@ class TownRenderer:
 
         surface.blit(bubble, (min_x, min_y))
         return pygame.Rect(bx, by, bw, bh)
+
+    def _draw_hound_tail_wag_and_thump(
+        self,
+        surface: pygame.Surface,
+        cr: TownCritter,
+        dx: int,
+        dy: int,
+        bw: int,
+        bh: int,
+        tail_spr: pygame.Surface,
+        *,
+        flip_x: bool,
+        reacting: bool,
+    ) -> None:
+        """Animate Barnaby's shaggy tail wagging & thumping against his burlap mat with subtle dust puffs."""
+        wag_angle = 0.0
+        thump_u: float | None = None
+        thump_strength = 0.0
+
+        if reacting:
+            rem = max(0.0, self._critter_react_timers.get(cr.id, 0.0))
+            dur = max(0.5, self._critter_react_durations.get(cr.id, 2.4))
+            u = max(0.0, min(1.0, 1.0 - (rem / dur)))
+            beats = 5.0 if dur >= 2.0 else 3.0
+            env = min(1.0, u / 0.08) * (1.0 - max(0.0, (u - 0.72) / 0.28) ** 1.35)
+            cycle = u * beats
+            phase = cycle % 1.0
+            # Asymmetric happy wag: brisk lift, brief playful hang, then crisp downward slap onto the mat
+            lift = math.sin(phase * math.pi) ** 0.72
+            wag_angle = (-4.0 + 74.0 * lift) * env
+            if cycle >= 0.85 and phase < 0.30:
+                thump_u = phase / 0.30
+                thump_strength = max(0.25, env)
+        else:
+            # Cozy sleepy idle single tail-thump every ~8.5 seconds while dozing on the porch mat
+            idle_cyc = (self._time + cr.x * 1.7) % 8.5
+            if idle_cyc < 0.78:
+                ip = idle_cyc / 0.78
+                lift = math.sin(ip * math.pi) ** 0.8
+                wag_angle = -2.0 + 38.0 * lift
+            elif idle_cyc < 1.12:
+                wag_angle = -2.0 * (1.0 - (idle_cyc - 0.78) / 0.34)
+                thump_u = (idle_cyc - 0.78) / 0.34
+                thump_strength = 0.55
+
+        # Tail base pivot in body_spr pixel space (matches 89/110, 21/59 in critter_hound.png)
+        piv_u = (1.0 - (89.0 / 110.0)) if flip_x else (89.0 / 110.0)
+        piv_v = 21.0 / 59.0
+        piv_sx = dx + int(round(bw * piv_u))
+        piv_sy = dy + int(round(bh * piv_v))
+
+        # Tail-tip impact coordinates on the woven burlap mat
+        tip_u = (1.0 - (78.0 / 110.0)) if flip_x else (78.0 / 110.0)
+        tip_v = 37.0 / 59.0
+        tip_sx = dx + int(round(bw * tip_u))
+        tip_sy = dy + int(round(bh * tip_v))
+
+        # 1. Soft grounded shadow on the burlap mat beneath the lifting tail
+        if wag_angle > 6.0:
+            lift_f = min(1.0, wag_angle / 72.0)
+            sh_w = max(8, int(round(bw * 0.16 * (1.0 - 0.25 * lift_f))))
+            sh_h = max(4, int(round(bh * 0.12 * (1.0 - 0.20 * lift_f))))
+            sh_a = int(round(76 * (1.0 - 0.45 * lift_f)))
+            if sh_a > 6:
+                tsh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+                pygame.draw.ellipse(tsh, (24, 15, 9, sh_a), (0, 0, sh_w, sh_h))
+                sh_off_x = int(round((bw * 0.05) * lift_f * (-1 if flip_x else 1)))
+                surface.blit(tsh, (tip_sx - sh_w // 2 + sh_off_x, tip_sy - sh_h // 2))
+
+        # 2. Mat-thump shock-arc & gentle warm wool-dust motes on each downward slap
+        if thump_u is not None and thump_strength > 0.05:
+            fade = (1.0 - thump_u) * thump_strength
+            rx = max(4, int(round(4 + 9 * thump_u)))
+            ry = max(2, int(round(2 + 4 * thump_u)))
+            arc_a = int(round(135 * fade))
+            if arc_a > 8:
+                arc_s = pygame.Surface((rx * 2 + 4, ry * 2 + 4), pygame.SRCALPHA)
+                pygame.draw.ellipse(arc_s, (212, 178, 128, arc_a), (2, 2, rx * 2, ry * 2), 1)
+                surface.blit(arc_s, (tip_sx - rx - 2, tip_sy - ry - 2))
+            # 3 tiny warm wool-dust specks puffing gently off the burlap mat
+            dust_s = pygame.Surface((28, 22), pygame.SRCALPHA)
+            dcx, dcy = 14, 15
+            for di, (vx, vy) in enumerate(((-7.5, -5.0), (0.5, -7.5), (8.0, -4.5))):
+                mx = int(round(dcx + vx * thump_u * (-1 if flip_x else 1)))
+                my = int(round(dcy + vy * (thump_u ** 0.75)))
+                da = int(round(165 * fade * (0.85 if di == 1 else 0.72)))
+                if da > 10:
+                    pygame.draw.circle(dust_s, (218, 188, 142, da), (mx, my), 1 if thump_u > 0.45 else 2)
+            surface.blit(dust_s, (tip_sx - dcx, tip_sy - dcy))
+
+        # 3. Rotate and blit Barnaby's own pivot-centered shaggy painted tail cleanly on his rump
+        rot_angle = -wag_angle if flip_x else wag_angle
+        rot_tail = pygame.transform.rotozoom(tail_spr, rot_angle, 1.0) if abs(rot_angle) > 0.35 else tail_spr
+        surface.blit(rot_tail, (piv_sx - rot_tail.get_width() // 2, piv_sy - rot_tail.get_height() // 2))
+

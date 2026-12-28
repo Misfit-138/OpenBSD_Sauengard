@@ -701,3 +701,69 @@ def test_hidden_cliffside_side_stairways_unlock_and_two_way_travel(monkeypatch) 
         pygame.quit()
 
 
+def test_barnaby_hound_tail_wag_and_thump_animation(monkeypatch) -> None:
+    """Barnaby's shaggy tail must wag and thump visibly against his mat when petted while his mat stays grounded."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.gfx.app import SauengardApp
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app.splash_active = False
+        app.engine.new_game("DogPetter", world_seed=42, skip_intro=True)
+        eng = app.engine
+        assert eng.player is not None
+        barnaby = eng.town.critter_by_id("barnaby_hound")
+        assert barnaby is not None
+
+        # Verify layered hound assets are registered and load cleanly
+        body = app.assets.get_town_sprite("critter_hound_body", 64, 42, flip_x=False)
+        tail = app.assets.get_town_sprite("critter_hound_tail", 32, 32, flip_x=False)
+        assert body is not None and tail is not None
+
+        eng.player.town_x, eng.player.town_y = barnaby.x + 2, barnaby.y + 1
+        app.town_renderer.snap_to_player(eng)
+        app.town_renderer._time = 3.0
+
+        # 1. Resting frame (outside idle thump window)
+        app.town_renderer._critter_react_timers.pop(barnaby.id, None)
+        app.render_frame()
+        crect_rest = next(r for r, c in app.town_renderer._critter_rects if c.id == barnaby.id)
+        crop_r = crect_rest.inflate(24, 16).clip(app.screen.get_rect())
+        frame_rest = app.screen.subsurface(crop_r).copy()
+
+        # 2. Peak wag frame after petting
+        app.town_renderer.trigger_critter_reaction(barnaby)
+        app.town_renderer._critter_react_timers[barnaby.id] = 2.4 * 0.90  # u = 0.10 (peak wag #1)
+        app.render_frame()
+        crect_wag = next(r for r, c in app.town_renderer._critter_rects if c.id == barnaby.id)
+        frame_wag = app.screen.subsurface(crop_r).copy()
+
+        # 3. Mat-thump impact frame (u = 0.21)
+        app.town_renderer._critter_react_timers[barnaby.id] = 2.4 * 0.79
+        app.render_frame()
+        frame_thump = app.screen.subsurface(crop_r).copy()
+
+        # Mat/body bounding rect stays 100% grounded (zero vertical floating!)
+        assert crect_wag == crect_rest
+
+        # Tail region visibly animates between resting, peak wag, and mat-thump frames
+        def _diff_pixels(a: pygame.Surface, b: pygame.Surface) -> int:
+            diffs = 0
+            w_c, h_c = a.get_size()
+            for yy in range(h_c):
+                for xx in range(w_c):
+                    ca = a.get_at((xx, yy))
+                    cb = b.get_at((xx, yy))
+                    if abs(ca[0] - cb[0]) + abs(ca[1] - cb[1]) + abs(ca[2] - cb[2]) > 24:
+                        diffs += 1
+            return diffs
+
+        assert _diff_pixels(frame_rest, frame_wag) >= 18
+        assert _diff_pixels(frame_wag, frame_thump) >= 18
+    finally:
+        pygame.quit()
+
+
+

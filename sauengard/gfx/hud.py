@@ -612,7 +612,19 @@ class GameHUD:
             y += 4
 
         # Active Enemy Combat Card (cleanly wraps long boss names & trait lists inside sidebar width)
-        if engine.mode == GameMode.COMBAT and engine.active_monster is not None:
+        # Active Enemy Combat Card (keep visible during Beat 1 crimson_ghost_surge so 100% HP surge is unmistakable!)
+        show_enemy_card = (
+            engine.active_monster is not None
+            and (
+                engine.mode == GameMode.COMBAT
+                or (
+                    engine.mode == GameMode.PROMPT
+                    and engine.current_prompt is not None
+                    and engine.current_prompt.kind in ("crimson_ghost_surge", "combat_beat")
+                )
+            )
+        )
+        if show_enemy_card and engine.active_monster is not None:
             m = engine.active_monster
             m_inner_w = max(120, w - 20)
             hdr_txt = f"{m.display_name}{'  [UNDEAD]' if m.undead else ''}"
@@ -647,7 +659,9 @@ class GameHUD:
 
             hdr_line_h = 20
             row_line_h = 18
-            plate_h = 14 + len(hdr_lines) * hdr_line_h + 4 + len(wrapped_rows) * row_line_h + 6
+            show_cg_bar = (m.id == "CrimsonGhost" and m.max_hit_points > 0)
+            bar_block_h = 26 if show_cg_bar else 0
+            plate_h = 14 + len(hdr_lines) * hdr_line_h + 4 + bar_block_h + len(wrapped_rows) * row_line_h + 6
             plate = pygame.Rect(x, y, w, plate_h)
             draw_stone_panel(surface, plate, bg=(36, 15, 20), border=BLOOD_BRIGHT, ornate=True)
             my = y + 7
@@ -655,6 +669,28 @@ class GameHUD:
                 draw_text_shadow(surface, self.fonts.body_bold, hln, BLOOD_BRIGHT, (x + 10, my))
                 my += hdr_line_h
             my += 4
+            if show_cg_bar:
+                pct = max(0, min(100, int(round((m.hit_points / float(max(1, m.max_hit_points))) * 100.0))))
+                is_surge = (
+                    engine.current_prompt is not None
+                    and engine.current_prompt.kind == "crimson_ghost_surge"
+                )
+                bar_lbl = (
+                    f"VITALITY  {m.hit_points:,} / {m.max_hit_points:,}  (100% FULL!)"
+                    if is_surge
+                    else f"VITALITY  {m.hit_points:,} / {m.max_hit_points:,}  ({pct}%)"
+                )
+                draw_resource_bar(
+                    surface,
+                    pygame.Rect(x + 10, my, w - 20, 20),
+                    m.hit_points,
+                    m.max_hit_points,
+                    bg_color=BLOOD_DARK,
+                    fill_color=(236, 46, 68) if is_surge else BLOOD_RED,
+                    label=bar_lbl,
+                    font=self.fonts.micro,
+                )
+                my += bar_block_h
             for txt, col in wrapped_rows:
                 surface.blit(self.fonts.small.render(txt, True, col), (x + 10, my))
                 my += row_line_h

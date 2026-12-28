@@ -8669,7 +8669,7 @@ class GameEngine:
             body=beat1_body,
             options=[PromptOption("enter", "Continue")],
             allow_cancel=False,
-            context={"accent": [224, 52, 64]},
+            context={"accent": [224, 52, 64], "dock": "bottom"},
         )
 
         def _after_beat1(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:

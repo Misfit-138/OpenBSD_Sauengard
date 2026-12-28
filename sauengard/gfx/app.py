@@ -1266,6 +1266,7 @@ class SauengardApp:
                 path_queue=self.path_queue if self.engine.mode == GameMode.TOWN else None,
                 hover_info=hover_info,
                 hero_aura_fx=self._hero_aura_fx,
+                show_automap=(self.show_automap and not town_overlay_open),
             )
             if not town_overlay_open:
                 self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
@@ -3243,6 +3244,8 @@ class SauengardApp:
         if self.engine.mode == GameMode.TOWN:
             if ev.key == pygame.K_ESCAPE:
                 self._dispatch_button("toggle_system_menu")
+            elif ev.key == pygame.K_TAB:
+                self.show_automap = not self.show_automap
             elif ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 self._interact_adjacent_world()
             elif ev.key in self._key_to_dir:

@@ -211,7 +211,10 @@ def test_no_town_hotkeys_and_headless_town_rendering(monkeypatch: pytest.MonkeyP
         assert app.engine.mode == GameMode.TOWN
         assert (p.town_x, p.town_y) == (start_pos[0] + 1, start_pos[1] + 1)
 
-        # Clicking directly on The Slumbering Bear Inn's rendered rect queues an A* path to its doorway
+        # Walk into the West Hearth Quarter so The Slumbering Bear Inn is on-screen, then click its rect to A*-path to its door
+        inn_b = app.engine.town.building_by_action("tavern")
+        assert inn_b is not None
+        p.town_x, p.town_y = inn_b.exit_tile[0] + 2, inn_b.exit_tile[1]
         app.town_renderer.snap_to_player(app.engine)
         app.render_frame()
         inn_rect = next(r for r, b in app.town_renderer._building_rects if b.action == "tavern")
@@ -241,14 +244,29 @@ def test_wave1_sensory_footsteps_door_foley_wildlife_barks_and_depth_mood(
     assert p is not None
 
     # 1. Cobble vs grass footsteps
-    p.town_x, p.town_y = 12, 11
-    res_cobble = eng.step_to_town_tile(12, 10)
+    sx, sy = eng.town.spawn_tile
+    p.town_x, p.town_y = sx, sy
+    res_cobble = eng.step_to_town_tile(sx, sy - 1)
     sfx_cobble = [e.track_id for e in res_cobble.events if isinstance(e, AudioEvent) and e.channel == "sfx"]
     assert any(s in ("footstep_cobble", "footstep_cobble_alt") for s in sfx_cobble)
 
-    # Step onto alpine grass (tile (4, 5) is ',' walkable grass)
-    p.town_x, p.town_y = 5, 5
-    res_grass = eng.step_to_town_tile(4, 5)
+    # Step onto alpine grass (locate any adjacent pair of walkable ',' grass tiles dynamically)
+    grass_pair = None
+    for gy in range(eng.town.height):
+        for gx in range(eng.town.width - 1):
+            if (
+                eng.town.terrain_at(gx, gy) == ","
+                and eng.town.terrain_at(gx + 1, gy) == ","
+                and eng.town.is_walkable(gx, gy)
+                and eng.town.is_walkable(gx + 1, gy)
+            ):
+                grass_pair = ((gx + 1, gy), (gx, gy))
+                break
+        if grass_pair is not None:
+            break
+    assert grass_pair is not None
+    p.town_x, p.town_y = grass_pair[0]
+    res_grass = eng.step_to_town_tile(*grass_pair[1])
     sfx_grass = [e.track_id for e in res_grass.events if isinstance(e, AudioEvent) and e.channel == "sfx"]
     assert any(s in ("footstep_grass", "footstep_grass_alt") for s in sfx_grass)
 
@@ -301,19 +319,23 @@ def test_wave1_sensory_footsteps_door_foley_wildlife_barks_and_depth_mood(
         assert ap is not None
         # Walk right outside Lucino's forge while injured -> triggers low_hp overhead bark & forge clink!
         ap.hit_points = 3
-        ap.town_x, ap.town_y = 16, 10
+        lucino_npc = next(n for n in app.engine.town.npcs if n.id == "lucino")
+        ap.town_x, ap.town_y = lucino_npc.talk_tiles[0]
         app.town_renderer.snap_to_player(app.engine)
         app.town_renderer._ambient_timer = 0.05
         app.town_renderer.update(app.engine, 0.25)
         assert "lucino" in app.town_renderer._active_barks
-        lucino_npc = next(n for n in app.engine.town.npcs if n.id == "lucino")
         assert app.town_renderer._active_barks["lucino"]["text"] in lucino_npc.barks["low_hp"]
 
         # Positional ambient audio queue emitted forge clink near Lucino's Blacksmith
         cues = app.town_renderer.pop_ambient_sfx()
         assert any(track == "ambient_forge_clink" and 0.1 <= vol <= 0.6 for track, vol in cues)
 
-        # Render Depth 11 haunted Wyrd-mist mood + Crypt Raven without errors
+        # Render Depth 11 haunted Wyrd-mist mood + Crypt Raven without errors (stand on Crypt causeway)
+        crypt_b = app.engine.town.building_by_action("dungeon")
+        assert crypt_b is not None
+        ap.town_x, ap.town_y = crypt_b.exit_tile
+        app.town_renderer.snap_to_player(app.engine)
         ap.dungeon_level = 11
         app.render_frame()
         assert any(cr.id == "crypt_raven" for _, cr in app.town_renderer._critter_rects)
@@ -605,7 +627,9 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
         assert ap is not None
         ap.slain_counts["SkeletonKing"] = 1
         ap.slain_counts["AncientDragon"] = 1
-        ap.town_x, ap.town_y = 16, 13
+        shrine_b = app.engine.town.building_by_action("shrine")
+        assert shrine_b is not None
+        ap.town_x, ap.town_y = shrine_b.exit_tile
         app.town_renderer.snap_to_player(app.engine)
         app.engine.pending_town_bell_ring = True
         app._consume_result(app.engine.town_action("shrine"))
@@ -692,7 +716,9 @@ def test_hidden_cliffside_side_stairways_unlock_and_two_way_travel(monkeypatch) 
         app.splash_active = False
         ap = app.engine.player
         assert ap is not None
-        ap.town_x, ap.town_y = 12, 7
+        crypt_r = app.engine.town.building_by_action("dungeon")
+        assert crypt_r is not None
+        ap.town_x, ap.town_y = crypt_r.exit_tile
         app.town_renderer.snap_to_player(app.engine)
         app.render_frame()
         ids_before = {b.id for _, _, _, b in app.town_renderer._building_hit_targets}

@@ -373,7 +373,7 @@ class GameHUD:
         self.buttons.append(mute_btn)
         draw_button(surface, mute_btn, self.fonts, mouse_pos)
 
-        if p is not None and not p.in_town:
+        if p is not None:
             map_w = 112
             cursor_x -= (map_w + gap)
             map_btn = UIButton(

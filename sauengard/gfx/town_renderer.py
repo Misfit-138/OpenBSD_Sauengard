@@ -41,17 +41,17 @@ _DIR_VECTORS: dict[str, tuple[float, float]] = {
 class TownRenderer:
     """Renders any navigable data-driven TownMap with 2.5D Y-sorted buildings, NPCs, wildlife, weather, & barks."""
 
-    GLIDE_SPEED: float = 3.6  # Tiles/sec — identical to DungeonRenderer
+    GLIDE_SPEED: float = 4.35  # Tiles/sec (+20% brisk village stride across expanded Fieldenberg)
 
     def __init__(self, assets: AssetManager, fonts: FontSet) -> None:
         self.assets = assets
         self.fonts = fonts
         self.ts: int = assets.tile_size
 
-        self.visual_x: float = 12.0
-        self.visual_y: float = 11.0
-        self.cam_x: float = 12.0 * self.ts
-        self.cam_y: float = 11.0 * self.ts
+        self.visual_x: float = 19.0
+        self.visual_y: float = 16.0
+        self.cam_x: float = 19.0 * self.ts
+        self.cam_y: float = 16.0 * self.ts
         self.facing_dir: str = "s"
         self.facing_left: bool = False
         self._last_town_id: str | None = None
@@ -1650,6 +1650,7 @@ class TownRenderer:
         path_queue: list[tuple[int, int]] | None = None,
         hover_info: tuple[tuple[int, int] | None, str, Any] | None = None,
         hero_aura_fx: dict[str, Any] | None = None,
+        show_automap: bool = False,
     ) -> None:
         """Render the complete 2.5D navigable Town of Fieldenberg inside `viewport`."""
         if engine.player is None:
@@ -1720,7 +1721,7 @@ class TownRenderer:
                 rad = 5 if idx == len(path_queue) - 1 else 3
                 pygame.draw.circle(surface, (230, 198, 122), (qsx + ts // 2, qsy + ts // 2), rad)
 
-        # 4. Warm building light pools on cobblestones (additive ground spill; skipped while under construction)
+        # 4. Warm building & scenic cottage light pools on cobblestones (additive ground spill; skipped under construction)
         st = p.town_expansion_stage
         ust = p.unlocked_town_stairways
         for b in town.buildings:
@@ -1738,7 +1739,18 @@ class TownRenderer:
             light = self._get_radial_light(b.light_rgb, rad)
             surface.blit(light, (lsx - rad, lsy - rad), special_flags=pygame.BLEND_RGB_ADD)
 
-        # 5. Y-depth-sorted render queue: Buildings, Props (Pines & Lanterns), Portal, NPCs, Wildlife, Allies, Hero
+        for pr in town.props:
+            if not pr.is_unlocked(st) or pr.kind not in ("cottage_slate", "cottage_woodcutter"):
+                continue
+            lx = pr.x + pr.w * (0.42 if pr.flip_x else 0.58)
+            ly = pr.y + pr.h * 0.88
+            lsx, lsy = self.tile_to_screen(viewport, town, lx, ly)
+            flick = 0.92 + 0.08 * math.sin(self._time * 5.8 + pr.x * 1.1 + pr.y * 0.7)
+            rad = int(ts * 1.75 * flick)
+            light = self._get_radial_light((245, 168, 76), rad)
+            surface.blit(light, (lsx - rad, lsy - rad), special_flags=pygame.BLEND_RGB_ADD)
+
+        # 5. Y-depth-sorted render queue: Buildings, Props (Cottages, Pines & Lanterns), Portal, NPCs, Wildlife, Allies, Hero
         hover_tile, hover_kind, hover_obj = hover_info if hover_info is not None else (None, "none", None)
         draw_queue: list[tuple[float, int, str, Any]] = []
 
@@ -1753,6 +1765,10 @@ class TownRenderer:
                 draw_queue.append((float(pr.y) + 0.02, 1, "prop", pr))
             elif pr.kind == "cliff_flank":
                 draw_queue.append((float(pr.y) + 0.04, 2, "prop", pr))
+            elif pr.kind in ("cottage_slate", "cottage_woodcutter"):
+                draw_queue.append((float(pr.y + pr.h - 1) + 0.14, 4, "prop", pr))
+            elif pr.kind == "stone_fence_barrels":
+                draw_queue.append((float(pr.y + pr.h - 1) + 0.10, 3, "prop", pr))
             else:
                 draw_queue.append((float(pr.y) + 0.08, 3, "prop", pr))
         cel = self._celebration
@@ -2070,19 +2086,72 @@ class TownRenderer:
                             height_frac = 1.0 - ((y0 + y1) * 0.5 / max(1.0, float(limb_y)))
                             band_dx = int(round(sway_amp * (height_frac ** 1.45)))
                             surface.blit(spr, (base_x + band_dx, base_y + y0), area=pygame.Rect(0, y0, sw, bh_s))
+                elif pr.kind in ("cottage_slate", "cottage_woodcutter"):
+                    sprite_key = "prop_cottage_slate" if pr.kind == "cottage_slate" else "prop_cottage_woodcutter"
+                    target_w = int(round(pr.w * ts * 1.18 * pr.scale))
+                    target_h = int(round((pr.h + 1.35) * ts * pr.scale))
+                    spr = self.assets.get_town_sprite(sprite_key, target_w, target_h, flip_x=pr.flip_x)
+                    foot_cx = psx_p + (pr.w * ts) // 2
+                    foot_bottom = psy_p + pr.h * ts + 10
+                    sh_w = int(max(ts, pr.w * ts * 1.04))
+                    sh_h = int(max(18, pr.h * ts * 0.42))
+                    sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+                    pygame.draw.ellipse(sh, (4, 4, 8, 134), (0, 0, sh_w, sh_h))
+                    surface.blit(sh, (foot_cx - sh_w // 2, foot_bottom - sh_h + 4))
+                    if spr is not None:
+                        dx = foot_cx - spr.get_width() // 2
+                        dy = foot_bottom - spr.get_height()
+                        surface.blit(spr, (dx, dy))
+                        # Gentle hearth chimney woodsmoke drifting into the alpine breeze
+                        ch_x = dx + int(spr.get_width() * (0.68 if pr.flip_x else 0.32))
+                        ch_y = dy + int(spr.get_height() * 0.12)
+                        for puff in range(3):
+                            phase = (self._time * 0.45 + puff * 0.33 + pr.x * 0.17) % 1.0
+                            px_s = ch_x + int(math.sin(self._time * 1.3 + puff * 2.0) * 6 * phase) + int(phase * 9)
+                            py_s = ch_y - int(phase * 38)
+                            prad = int(4 + phase * 9)
+                            palpha = int((1.0 - phase) * 50)
+                            ps = pygame.Surface((prad * 2 + 2, prad * 2 + 2), pygame.SRCALPHA)
+                            pygame.draw.circle(ps, (132, 136, 146, palpha), (prad + 1, prad + 1), prad)
+                            surface.blit(ps, (px_s - prad, py_s - prad))
+                elif pr.kind == "signpost":
+                    sw = int(round(ts * 1.08 * pr.scale))
+                    sh_px = int(round(ts * 1.88 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_signpost", sw, sh_px, flip_x=pr.flip_x)
+                    if spr is not None:
+                        sh = pygame.Surface((int(ts * 0.72), int(ts * 0.24)), pygame.SRCALPHA)
+                        pygame.draw.ellipse(sh, (5, 5, 8, 128), (0, 0, sh.get_width(), sh.get_height()))
+                        surface.blit(sh, (psx_p + (ts - sh.get_width()) // 2, psy_p + ts - sh.get_height() + 2))
+                        dx = psx_p + (ts - spr.get_width()) // 2
+                        dy = psy_p + ts - spr.get_height() + 6
+                        surface.blit(spr, (dx, dy))
+                elif pr.kind == "stone_fence_barrels":
+                    fw = int(round(pr.w * ts * 1.12 * pr.scale))
+                    fh = int(round(ts * 1.24 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_stone_fence_barrels", fw, fh, flip_x=pr.flip_x)
+                    if spr is not None:
+                        foot_cx = psx_p + (pr.w * ts) // 2
+                        foot_bottom = psy_p + pr.h * ts + 6
+                        sh_w = int(pr.w * ts * 0.98)
+                        sh_h = int(ts * 0.34)
+                        sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+                        pygame.draw.ellipse(sh, (5, 5, 8, 124), (0, 0, sh_w, sh_h))
+                        surface.blit(sh, (foot_cx - sh_w // 2, foot_bottom - sh_h + 2))
+                        surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
 
             elif kind == "portal":
                 is_hov = (hover_kind == "portal")
                 self._portal_rect = self._draw_live_town_portal(surface, pcx, pcy, hovered=is_hov)
-                nameplate_queue.append((
-                    pcx,
-                    self._portal_rect.y - 2,
-                    f"Town Portal  →  Depth {p.dungeon_level}",
-                    "Walk through or click to return to the dungeon" if is_hov else "",
-                    (118, 214, 255),
-                    is_hov,
-                    None,
-                ))
+                if self._portal_rect.colliderect(viewport):
+                    nameplate_queue.append((
+                        pcx,
+                        self._portal_rect.y - 2,
+                        f"Town Portal  →  Depth {p.dungeon_level}",
+                        "Walk through or click to return to the dungeon" if is_hov else "",
+                        (118, 214, 255),
+                        is_hov,
+                        None,
+                    ))
 
             elif kind == "npc":
                 npc: TownNPC = obj
@@ -2539,7 +2608,137 @@ class TownRenderer:
                     adj_y = min(viewport.bottom - 10, ty_n + ts + 56)
             self._draw_nameplate(surface, viewport, cx_n, adj_y, ttl, sub, accent=acc, prominent=True)
 
+        # 9. Tab-toggled Fieldenberg Village Mini-Map (top-right corner, matching dungeon automap chrome)
+        if show_automap:
+            self.draw_town_minimap(surface, viewport, engine)
+
         surface.set_clip(prev_clip)
+
+    def draw_town_minimap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> pygame.Rect | None:
+        """Render the compact Tab-toggled Fieldenberg Village Mini-Map in the top-right corner."""
+        if engine.player is None:
+            return None
+        town = engine.town
+        p = engine.player
+        st = p.town_expansion_stage
+        ust = p.unlocked_town_stairways
+
+        cell = max(4, min(6, 228 // max(1, town.width, town.height)))
+        mw = town.width * cell
+        mh = town.height * cell
+        pad_x = 8
+        header_h = 22
+        box = pygame.Rect(
+            viewport.right - (mw + pad_x * 2) - 14,
+            viewport.top + 14,
+            mw + pad_x * 2,
+            mh + header_h + 8,
+        )
+        ov = pygame.Surface(box.size, pygame.SRCALPHA)
+        ov.fill((11, 10, 14, 224))
+        surface.blit(ov, box.topleft)
+        pygame.draw.rect(surface, (156, 128, 78), box, 2, border_radius=3)
+        pygame.draw.rect(surface, (52, 43, 38), box.inflate(-5, -5), 1, border_radius=2)
+
+        hdr_font = self._get_tiny_font()
+        title_s = hdr_font.render(f"MAP — {town.name.upper()}", True, (222, 198, 144))
+        surface.blit(title_s, (box.x + 8, box.y + 4))
+
+        ox = box.x + pad_x
+        oy = box.y + header_h
+
+        # 1. Terrain base (forest/mountain border, alpine meadow, cobblestone avenues, market plaza)
+        terrain_colors = {
+            "#": (17, 21, 19),
+            ",": (32, 42, 33),
+            ".": (86, 82, 76),
+            "s": (112, 106, 95),
+        }
+        for ty in range(town.height):
+            row = town.terrain[ty] if ty < len(town.terrain) else ""
+            for tx in range(town.width):
+                ch = row[tx] if tx < len(row) else "#"
+                col = terrain_colors.get(ch, (24, 26, 24))
+                pygame.draw.rect(surface, col, (ox + tx * cell, oy + ty * cell, cell, cell))
+
+        # 2. Scenic village cottages (subtle warm timber silhouette) & pine dots
+        for pr in town.props:
+            if not pr.is_unlocked(st):
+                continue
+            if pr.kind in ("cottage_slate", "cottage_woodcutter"):
+                cr = pygame.Rect(ox + pr.x * cell, oy + pr.y * cell, pr.w * cell, pr.h * cell)
+                pygame.draw.rect(surface, (76, 62, 50), cr)
+                pygame.draw.rect(surface, (118, 98, 74), cr, 1)
+            elif pr.kind == "pine":
+                pygame.draw.rect(surface, (22, 36, 26), (ox + pr.x * cell, oy + pr.y * cell, cell, cell))
+
+        # 3. Unlocked buildings & interactive landmarks with compact readable micro-labels
+        short_labels = {
+            "black_mountain_crypt": "Crypt",
+            "slumbering_bear_inn": "Inn",
+            "lucinos_blacksmith": "Forge",
+            "jahns_chemist": "Chemist",
+            "curio_cart": "Curios",
+            "village_well": "Well",
+            "memorial_cairn": "Cairn",
+            "tinbar_shrine": "Shrine",
+            "iron_stash": "Stash",
+            "ancient_stairway_lvl1": "Lv1",
+            "ancient_stairway_lvl2": "Lv2",
+        }
+        label_offsets = {
+            "black_mountain_crypt": (0, -11),
+            "slumbering_bear_inn": (0, -11),
+            "lucinos_blacksmith": (0, -11),
+            "jahns_chemist": (0, 12),
+            "curio_cart": (-14, 13),
+            "village_well": (-14, 9),
+            "memorial_cairn": (16, 9),
+            "tinbar_shrine": (8, -11),
+            "iron_stash": (-10, 10),
+        }
+        lbl_font = self.fonts.micro
+        pending_labels: list[tuple[int, int, str, tuple[int, int, int]]] = []
+        for b in town.buildings:
+            if not b.is_unlocked(ust, town_stage=st):
+                continue
+            br = pygame.Rect(ox + b.x * cell, oy + b.y * cell, max(cell, b.w * cell), max(cell, b.h * cell))
+            fill_col = (182, 146, 78) if b.is_under_construction(st) else b.accent_rgb
+            pygame.draw.rect(surface, fill_col, br)
+            pygame.draw.rect(surface, (18, 14, 12), br, 1)
+            tag = short_labels.get(b.id)
+            if tag:
+                dx_l, dy_l = label_offsets.get(b.id, (0, -10))
+                pending_labels.append((br.centerx + dx_l, br.centery + dy_l, tag, fill_col))
+
+        # 4. Live Town Portal diamond beacon (when active)
+        if p.town_portal_exists:
+            ptx, pty = town.portal_tile
+            pcx = ox + ptx * cell + cell // 2
+            pcy = oy + pty * cell + cell // 2
+            pulse_p = 0.5 + 0.5 * math.sin(self._time * 5.2)
+            r_p = max(3, int(round(3.5 + pulse_p * 1.5)))
+            diamond = [(pcx, pcy - r_p), (pcx + r_p, pcy), (pcx, pcy + r_p), (pcx - r_p, pcy)]
+            pygame.draw.polygon(surface, (104, 224, 255), diamond)
+            pygame.draw.polygon(surface, (230, 248, 255), diamond, 1)
+
+        # 5. Compact landmark labels with crisp 1px dark drop shadow
+        for lx, ly, tag, col in pending_labels:
+            tsurf = lbl_font.render(tag, True, col)
+            sh_s = lbl_font.render(tag, True, (8, 7, 10))
+            tx_pos = max(ox + 2, min(ox + mw - tsurf.get_width() - 2, lx - tsurf.get_width() // 2))
+            ty_pos = max(oy + 1, min(oy + mh - tsurf.get_height() - 1, ly - tsurf.get_height() // 2))
+            surface.blit(sh_s, (tx_pos + 1, ty_pos + 1))
+            surface.blit(tsurf, (tx_pos, ty_pos))
+
+        # 6. Pulsing Hero beacon marker
+        hcx = ox + int(round((self.visual_x + 0.5) * cell))
+        hcy = oy + int(round((self.visual_y + 0.5) * cell))
+        pulse = 0.5 + 0.5 * math.sin(self._time * 6.0)
+        pygame.draw.circle(surface, (255, 226, 128), (hcx, hcy), max(4, int(round(4.5 + pulse * 2.0))), 1)
+        pygame.draw.circle(surface, (242, 76, 68), (hcx, hcy), 3)
+        pygame.draw.circle(surface, (255, 244, 210), (hcx, hcy), 1)
+        return box
 
     def _draw_cold_breath_plume(
         self,

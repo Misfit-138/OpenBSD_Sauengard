@@ -1371,6 +1371,8 @@ class GameEngine:
             music = "town"
             msg = f"Loaded {self.player.name} (Lv {self.player.level}) in Fieldenberg."
         else:
+            if not self._is_valid_town_position((self.player.town_x, self.player.town_y)):
+                self.player.town_x, self.player.town_y = self.town.spawn_tile
             self.mode = GameMode.EXPLORING
             music = "pit" if self.player.in_a_pit else "dungeon"
             msg = f"Loaded {self.player.name} (Lv {self.player.level}) on Depth {self.player.dungeon_level}."
@@ -1434,16 +1436,29 @@ class GameEngine:
     # Town of Fieldenberg (Navigable Tristram-Style Hub + Buildings & Landmarks)
     # -----------------------------------------------------------------------
 
+    def _is_valid_town_position(self, tile: tuple[int, int]) -> bool:
+        """Return True if `tile` is walkable in `self.town` and reachable from `spawn_tile`."""
+        assert self.player is not None
+        p = self.player
+        st = p.town_expansion_stage
+        ust = p.unlocked_town_stairways
+        if not self.town.is_walkable(tile[0], tile[1], town_stage=st, unlocked_stairways=ust):
+            return False
+        if tile == self.town.spawn_tile:
+            return True
+        from sauengard.core.town import find_town_path_8way
+        return bool(find_town_path_8way(self.town, self.town.spawn_tile, tile, town_stage=st, unlocked_stairways=ust))
+
     def _place_in_town(self, tile: tuple[int, int] | None = None) -> None:
-        """Load the hero's current town map and place them on a guaranteed walkable tile."""
+        """Load the hero's current town map and place them on a guaranteed walkable, reachable tile."""
         assert self.player is not None
         p = self.player
         st = p.town_expansion_stage
         ust = p.unlocked_town_stairways
         self.town = self.data.town(p.town_id)
-        if tile is not None and self.town.is_walkable(tile[0], tile[1], town_stage=st, unlocked_stairways=ust):
+        if tile is not None and self._is_valid_town_position(tile):
             p.town_x, p.town_y = tile
-        elif not self.town.is_walkable(p.town_x, p.town_y, town_stage=st, unlocked_stairways=ust):
+        elif not self._is_valid_town_position((p.town_x, p.town_y)):
             p.town_x, p.town_y = self.town.spawn_tile
         self.current_location_note = self.town.describe_tile(
             p.town_x, p.town_y, portal_active=p.town_portal_exists, unlocked_stairways=ust, town_stage=st

@@ -286,23 +286,29 @@ class TownAllySpot:
 
 @dataclass(frozen=True)
 class TownProp:
-    """Decorative or light-emitting outdoor prop (pine trees, street lanterns, fire braziers, mountain cliffs, etc.)."""
+    """Decorative or light-emitting outdoor prop (pines, street lanterns, braziers, cliffs, cottages, signposts)."""
 
-    kind: str  # "pine", "lantern", "brazier", "mountain_peak", "cliff_flank"
+    kind: str  # "pine", "lantern", "brazier", "mountain_peak", "cliff_flank", "cottage_slate", "cottage_woodcutter", "signpost", "stone_fence_barrels"
     x: int
     y: int
     blocking: bool = True
     scale: float = 1.0
     flip_x: bool = False
     min_town_stage: int = 0
+    w: int = 1
+    h: int = 1
 
     def is_unlocked(self, town_stage: int = 0) -> bool:
         """Return True when this exterior prop is active at the current town expansion stage."""
         return int(town_stage) >= self.min_town_stage
 
+    def contains_footprint(self, tx: int, ty: int) -> bool:
+        """Return True when tile `(tx, ty)` falls inside this prop's collision footprint."""
+        return self.x <= tx < self.x + self.w and self.y <= ty < self.y + self.h
+
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "TownProp":
-        """Parse an exterior town prop record (pine, lantern, brazier, cliff) from JSON."""
+        """Parse an exterior town prop record (pine, lantern, brazier, cliff, cottage, signpost) from JSON."""
         return cls(
             kind=str(raw["kind"]),
             x=int(raw["x"]),
@@ -311,6 +317,8 @@ class TownProp:
             scale=float(raw.get("scale", 1.0)),
             flip_x=bool(raw.get("flip_x", False)),
             min_town_stage=int(raw.get("min_town_stage", 0)),
+            w=max(1, int(raw.get("w", 1))),
+            h=max(1, int(raw.get("h", 1))),
         )
 
 
@@ -362,7 +370,9 @@ class TownMap:
             if pr.min_town_stage > 0:
                 self._dynamic_props.append(pr)
                 continue
-            self._blocked.add((pr.x, pr.y))
+            for py in range(pr.y, pr.y + pr.h):
+                for px in range(pr.x, pr.x + pr.w):
+                    self._blocked.add((px, py))
         for cr in self.critters:
             if cr.blocking:
                 self._blocked.add((cr.x, cr.y))
@@ -488,7 +498,7 @@ class TownMap:
             if npc.is_unlocked(town_stage) and (npc.x, npc.y) == (x, y):
                 return False
         for pr in self._dynamic_props:
-            if pr.is_unlocked(town_stage) and (pr.x, pr.y) == (x, y):
+            if pr.is_unlocked(town_stage) and pr.contains_footprint(x, y):
                 return False
         return True
 
@@ -637,9 +647,16 @@ def find_town_path_8way(
     town_stage: int = 0,
     unlocked_stairways: Any = None,
 ) -> list[tuple[str, int, int]]:
-    """8-way A* pathfinder across `town` returning `[(dir, x, y), ...]`."""
+    """8-way A* pathfinder across `town` returning `[(dir, x, y), ...]` (avoids brushing unrelated doors)."""
     if start == goal or not town.is_walkable(goal[0], goal[1], town_stage=town_stage, unlocked_stairways=unlocked_stairways):
         return []
+
+    avoid_doors: set[tuple[int, int]] = set()
+    for b in town.buildings:
+        if b.is_unlocked(unlocked_stairways, town_stage=town_stage):
+            for dt in b.door_tiles:
+                if dt != goal and dt != start:
+                    avoid_doors.add(dt)
 
     def _h(a: tuple[int, int], b: tuple[int, int]) -> float:
         dx, dy = abs(a[0] - b[0]), abs(a[1] - b[1])
@@ -668,6 +685,8 @@ def find_town_path_8way(
                 continue
             nxt = (cx + dx, cy + dy)
             step_cost = math.sqrt(2.0) if (dx != 0 and dy != 0) else 1.0
+            if nxt in avoid_doors:
+                step_cost += 4.5
             ng = cur_g + step_cost
             if ng < g_score.get(nxt, 1e18):
                 g_score[nxt] = ng

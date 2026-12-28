@@ -127,6 +127,9 @@ class SauengardApp:
         self._town_portal_fx: dict[str, Any] | None = None
         self._pending_town_music: list[Any] | None = None  # [remaining_sec, AudioEvent] after arriving in Fieldenberg
         self._chest_open_fx: dict[str, Any] | None = None
+        self._exit_unseal_fx: dict[str, Any] | None = None
+        self._hero_aura_fx: dict[str, Any] | None = None
+        self._last_seen_hero_level: tuple[str, int] | None = None
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
         self._wall_bump_sfx_cd: float = 0.0  # Smooth rate-limit so rapid wall taps never machine-gun thuds
         # Diablo 1 style point-and-hold Left Mouse Button steering state
@@ -343,9 +346,14 @@ class SauengardApp:
         self._town_portal_fx = None
         self._pending_town_music = None
         self._chest_open_fx = None
+        self._exit_unseal_fx = None
+        self._hero_aura_fx = None
+        self._last_seen_hero_level = None
         self.engine.pending_teleporter_fx = None
         self.engine.pending_town_portal_fx = None
         self.engine.pending_chest_open_fx = None
+        self.engine.pending_exit_unseal_fx = None
+        self.engine.pending_hero_aura_fx = None
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
@@ -489,6 +497,37 @@ class SauengardApp:
             self._defer_prompt_timer = max(self._defer_prompt_timer, dur * 0.94)
             self._clear_held_movement()
             self.path_queue.clear()
+
+        if self.engine.pending_exit_unseal_fx is not None:
+            unseal_fx = dict(self.engine.pending_exit_unseal_fx)
+            self.engine.pending_exit_unseal_fx = None
+            unseal_fx["age"] = 0.0
+            unseal_fx["duration"] = float(unseal_fx.get("duration") or 1.10)
+            self._exit_unseal_fx = unseal_fx
+
+        if self.engine.pending_hero_aura_fx is not None:
+            aura_fx = dict(self.engine.pending_hero_aura_fx)
+            self.engine.pending_hero_aura_fx = None
+            aura_fx["age"] = 0.0
+            aura_fx["duration"] = float(aura_fx.get("duration") or 0.65)
+            # Never overwrite an active regal level-up light column with a brief potion shimmer
+            if self._hero_aura_fx is None or self._hero_aura_fx.get("kind") != "level_up":
+                self._hero_aura_fx = aura_fx
+
+        if self.engine.player is not None:
+            cur_hero = (self.engine.player.name, int(self.engine.player.level))
+            if (
+                self._last_seen_hero_level is not None
+                and self._last_seen_hero_level[0] == cur_hero[0]
+                and cur_hero[1] > self._last_seen_hero_level[1]
+            ):
+                self._hero_aura_fx = {
+                    "kind": "level_up",
+                    "color": (244, 206, 112),
+                    "age": 0.0,
+                    "duration": 1.48,
+                }
+            self._last_seen_hero_level = cur_hero
 
         if self.engine.pending_town_bell_ring:
             self.engine.pending_town_bell_ring = False
@@ -721,6 +760,28 @@ class SauengardApp:
                 self._chest_open_fx["age"] >= self._chest_open_fx["duration"] and not loot_prompt_active
             ):
                 self._chest_open_fx = None
+        if self._exit_unseal_fx is not None:
+            same_floor = (
+                self.engine.floor is not None
+                and self.engine.floor.floor_key == self._exit_unseal_fx.get("floor_key")
+            )
+            if not same_floor:
+                self._exit_unseal_fx = None
+            else:
+                # Hold the unseal beat until the defeated Stairway Guardian has finished collapsing
+                guardian_clearing = (
+                    self._dying_monster_ghost is not None
+                    and self._dying_monster_ghost.get("age", 0.0)
+                    < self._dying_monster_ghost.get("duration", 0.68) * 0.85
+                )
+                if not guardian_clearing:
+                    self._exit_unseal_fx["age"] += dt
+                    if self._exit_unseal_fx["age"] >= self._exit_unseal_fx["duration"]:
+                        self._exit_unseal_fx = None
+        if self._hero_aura_fx is not None:
+            self._hero_aura_fx["age"] += dt
+            if self._hero_aura_fx["age"] >= self._hero_aura_fx["duration"]:
+                self._hero_aura_fx = None
         self.combat_anim.update(dt)
         in_town_view = (
             self.engine.mode == GameMode.TOWN
@@ -967,6 +1028,7 @@ class SauengardApp:
                 mouse_pos=mouse_pos,
                 path_queue=self.path_queue if self.engine.mode == GameMode.TOWN else None,
                 hover_info=hover_info,
+                hero_aura_fx=self._hero_aura_fx,
             )
             if not town_overlay_open:
                 self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
@@ -996,6 +1058,8 @@ class SauengardApp:
                 combat_anim=self.combat_anim,
                 dying_monster=self._dying_monster_ghost,
                 chest_open_fx=self._chest_open_fx,
+                exit_unseal_fx=self._exit_unseal_fx,
+                hero_aura_fx=self._hero_aura_fx,
             )
             prompt_overlay_visible = (
                 self.engine.mode == GameMode.PROMPT

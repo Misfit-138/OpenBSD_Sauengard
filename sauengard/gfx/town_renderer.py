@@ -94,6 +94,9 @@ class TownRenderer:
         self._ambient_timer: float = 3.2
         self._pending_ambient_sfx: list[tuple[str, float]] = []
         self._bell_ring_timer: float = 0.0
+        # Living town micro-details: fading grass bootprints & audio-synced Lucino forge sparks
+        self._bootprints: list[dict[str, float]] = []
+        self._forge_sparks: list[dict[str, float]] = []
         self._snow_flakes: list[tuple[float, float, float, float, int, int]] = [
             (
                 self._rng.random(),             # u_x in [0, 1)
@@ -243,10 +246,37 @@ class TownRenderer:
             ):
                 self.snap_to_player(engine)
                 return 0.0
+            if self._last_player_tile is not None:
+                px_old, py_old = self._last_player_tile
+                if town.terrain_at(px_old, py_old) not in (".", "s", "#"):
+                    sdx = cur_tile[0] - px_old
+                    sdy = cur_tile[1] - py_old
+                    self._bootprints.append({
+                        "x": float(px_old),
+                        "y": float(py_old),
+                        "dx": float(sdx),
+                        "dy": float(sdy),
+                        "age": 0.0,
+                        "ttl": 3.4,
+                    })
+                    if len(self._bootprints) > 28:
+                        self._bootprints = self._bootprints[-28:]
             self._trail.insert(0, cur_tile)
             if len(self._trail) > 12:
                 self._trail = self._trail[:12]
             self._last_player_tile = cur_tile
+
+        if self._bootprints:
+            for bp in self._bootprints:
+                bp["age"] += dt
+            self._bootprints = [bp for bp in self._bootprints if bp["age"] < bp["ttl"]]
+        if self._forge_sparks:
+            for sp in self._forge_sparks:
+                sp["age"] += dt
+                sp["x"] += sp["vx"] * dt
+                sp["y"] += sp["vy"] * dt
+                sp["vy"] += 22.0 * dt
+            self._forge_sparks = [sp for sp in self._forge_sparks if sp["age"] < sp["ttl"]]
 
         dx = float(p.town_x) - self.visual_x
         dy = float(p.town_y) - self.visual_y
@@ -516,6 +546,27 @@ class TownRenderer:
                 falloff = max(0.0, 1.0 - (best_dist / 5.6))
                 vol = 0.16 + 0.32 * (falloff ** 1.1)
                 self._pending_ambient_sfx.append((best_bldg.ambient_sfx, vol))
+                if best_bldg.ambient_sfx == "ambient_forge_clink" or best_bldg.action == "blacksmith":
+                    self._spawn_forge_sparks(best_bldg)
+
+    def _spawn_forge_sparks(self, bldg: TownBuilding) -> None:
+        """Emit a subtle burst of golden-orange hammer sparks from Lucino's forge threshold."""
+        origin_x = float(bldg.x) + bldg.w * 0.44
+        origin_y = float(bldg.y) + bldg.h * 0.78
+        for _ in range(7):
+            ang = self._rng.uniform(-2.6, -0.5)
+            spd = self._rng.uniform(0.32, 0.85)
+            self._forge_sparks.append({
+                "x": origin_x + self._rng.uniform(-0.18, 0.18),
+                "y": origin_y + self._rng.uniform(-0.10, 0.10),
+                "vx": math.cos(ang) * spd,
+                "vy": math.sin(ang) * spd - 0.35,
+                "age": 0.0,
+                "ttl": self._rng.uniform(0.55, 0.95),
+                "hot": 1.0 if self._rng.random() < 0.5 else 0.0,
+            })
+        if len(self._forge_sparks) > 28:
+            self._forge_sparks = self._forge_sparks[-28:]
 
     def _clamped_camera(self, viewport: pygame.Rect, town: TownMap) -> tuple[float, float]:
         """Keep the camera cleanly centered on the hero while clamping smoothly to town margins."""
@@ -853,6 +904,7 @@ class TownRenderer:
         mouse_pos: tuple[int, int] = (-1, -1),
         path_queue: list[tuple[int, int]] | None = None,
         hover_info: tuple[tuple[int, int] | None, str, Any] | None = None,
+        hero_aura_fx: dict[str, Any] | None = None,
     ) -> None:
         """Render the complete 2.5D navigable Town of Fieldenberg inside `viewport`."""
         if engine.player is None:
@@ -911,6 +963,30 @@ class TownRenderer:
                         rim = pygame.Surface((ts, ts), pygame.SRCALPHA)
                         rim.fill((4, 8, 6, 120))
                         surface.blit(rim, (sx, sy))
+
+        # 1b. Fading snowy-grass bootprints left behind as the hero walks across Fieldenberg's grounds
+        for bp in self._bootprints:
+            bsx, bsy = self.tile_to_screen(viewport, town, bp["x"], bp["y"])
+            if bsx + ts < viewport.x or bsx > viewport.right or bsy + ts < viewport.y or bsy > viewport.bottom:
+                continue
+            fade = max(0.0, 1.0 - (bp["age"] / max(0.1, bp["ttl"])))
+            alpha = int(round(82 * (fade ** 1.25)))
+            if alpha <= 4:
+                continue
+            bcx = bsx + ts // 2
+            bcy = bsy + int(ts * 0.72)
+            # Paired left/right sole impressions perpendicular to movement direction
+            step_x, step_y = bp["dx"], bp["dy"]
+            if abs(step_x) > abs(step_y):
+                offsets = ((-4, -3), (4, 3))
+                pw, ph = 6, 4
+            else:
+                offsets = ((-4, -3), (4, 2))
+                pw, ph = 4, 6
+            bs = pygame.Surface((22, 18), pygame.SRCALPHA)
+            for ox_b, oy_b in offsets:
+                pygame.draw.ellipse(bs, (16, 22, 26, alpha), (11 + ox_b - pw // 2, 9 + oy_b - ph // 2, pw, ph))
+            surface.blit(bs, (bcx - 11, bcy - 9))
 
         # 2. Carved granite plaza portal circle around town.portal_tile
         ptx, pty = town.portal_tile
@@ -1084,6 +1160,36 @@ class TownRenderer:
                             pygame.draw.circle(bs, (248, 206, 86, int(155 * bpulse)), (13, 13), 11)
                             pygame.draw.circle(bs, (255, 246, 202, int(235 * bpulse)), (13, 13), 5)
                             surface.blit(bs, (bx_g - 13, by_g - 13))
+                    # Village Well: slow concentric dark-water ripples & subtle cold moonlit reflection
+                    if b.action == "well":
+                        wcx = dx + int(spr.get_width() * 0.50)
+                        wcy = dy + int(spr.get_height() * 0.62)
+                        near_well = math.hypot(self.visual_x - (b.x + 0.5), self.visual_y - (b.y + 0.5)) <= 3.5
+                        speed = 0.55 if near_well else 0.34
+                        max_rx = max(10, int(spr.get_width() * 0.24))
+                        max_ry = max(5, int(spr.get_height() * 0.11))
+                        wsurf = pygame.Surface((max_rx * 2 + 8, max_ry * 2 + 8), pygame.SRCALPHA)
+                        wcx_l, wcy_l = max_rx + 4, max_ry + 4
+                        # Subtle cold moonlit water sheen inside the dark well opening
+                        sh_a = int(round((28 if near_well else 18) * (0.75 + 0.25 * math.sin(self._time * 2.1))))
+                        pygame.draw.ellipse(
+                            wsurf,
+                            (132, 166, 194, sh_a),
+                            (wcx_l - max_rx // 2, wcy_l - max_ry // 2, max_rx, max_ry),
+                        )
+                        for ri in range(2):
+                            ru = (self._time * speed + ri * 0.50) % 1.0
+                            rxi = max(3, int(round(max_rx * (0.20 + 0.80 * ru))))
+                            ryi = max(2, int(round(max_ry * (0.20 + 0.80 * ru))))
+                            ra = int(round((115 if near_well else 72) * math.sin(ru * math.pi) * (1.0 - ru * 0.35)))
+                            if ra > 4:
+                                pygame.draw.ellipse(
+                                    wsurf,
+                                    (154, 188, 214, ra),
+                                    (wcx_l - rxi, wcy_l - ryi, rxi * 2, ryi * 2),
+                                    1,
+                                )
+                        surface.blit(wsurf, (wcx - wcx_l, wcy - wcy_l))
                     # Roadside Tinbar Bell Shrine flickering votive candles & bronze bell sound-wave rings
                     if b.action == "shrine":
                         for ci, (cu, cv) in enumerate(((0.24, 0.78), (0.56, 0.85))):
@@ -1452,6 +1558,39 @@ class TownRenderer:
                     p_tok,
                     (hsx + (ts - p_tok.get_width()) // 2 + bx, hsy + ts - p_tok.get_height() + by),
                 )
+                if hero_aura_fx is not None:
+                    from sauengard.gfx.renderer import draw_hero_aura_fx
+                    draw_hero_aura_fx(
+                        surface,
+                        hsx + ts // 2 + bx,
+                        hsy + ts - 4 + by,
+                        ts,
+                        hero_aura_fx,
+                    )
+                p_sign = -1 if self.facing_left else 1
+                p_mx = hsx + ts // 2 + bx + p_sign * 4
+                p_my = hsy + ts - int(p_tok.get_height() * 0.72) + by
+                self._draw_cold_breath_plume(surface, p_mx, p_my, p_sign, phase_seed=0.7)
+
+        # 5b. Subtle cold alpine breath plumes on outdoor NPCs & relaxing companions (using mouth anchors)
+        for sp_key, (mx_a, my_a, _ht, d_sign) in speaker_anchors.items():
+            if sp_key.startswith("critter:"):
+                continue
+            seed_val = sum(ord(ch) for ch in sp_key) * 0.37
+            self._draw_cold_breath_plume(surface, mx_a, my_a, d_sign, phase_seed=seed_val)
+
+        # 5c. Audio-synced golden-orange anvil spark bursts drifting out of Lucino's forge
+        for sp in self._forge_sparks:
+            ssx, ssy = self.tile_to_screen(viewport, town, sp["x"], sp["y"])
+            if not viewport.collidepoint((ssx, ssy)):
+                continue
+            life = max(0.0, 1.0 - (sp["age"] / max(0.1, sp["ttl"])))
+            sa = int(round(230 * (life ** 1.1)))
+            if sa > 8:
+                scol = (255, 224, 128, sa) if sp["hot"] > 0.5 else (255, 146, 52, sa)
+                dot = pygame.Surface((6, 6), pygame.SRCALPHA)
+                pygame.draw.circle(dot, scol, (3, 3), 2 if life > 0.45 else 1)
+                surface.blit(dot, (ssx - 3, ssy - 3))
 
         # 6. Depth-reactive Fieldenberg twilight mood veil + drifting alpine mist & cold flurries
         depth = p.dungeon_level
@@ -1539,6 +1678,36 @@ class TownRenderer:
             self._draw_nameplate(surface, viewport, cx_n, adj_y, ttl, sub, accent=acc, prominent=True)
 
         surface.set_clip(prev_clip)
+
+    def _draw_cold_breath_plume(
+        self,
+        surface: pygame.Surface,
+        mouth_x: int,
+        mouth_y: int,
+        dir_sign: int,
+        *,
+        phase_seed: float = 0.0,
+    ) -> None:
+        """Render a delicate, intermittent puff of cold mountain breath rising gently in Fieldenberg."""
+        cycle = 3.9
+        t_in = (self._time + phase_seed) % cycle
+        puff_dur = 1.15
+        if t_in > puff_dur:
+            return
+        u = t_in / puff_dur
+        # Soft fade-in then airy dissipation as the breath drifts outward & up
+        env = math.sin(u * math.pi) * (1.0 - u * 0.30)
+        alpha = int(round(56 * env))
+        if alpha <= 4:
+            return
+        dx = int(round(dir_sign * (3.0 + u * 9.0) - u * 2.5))  # gentle alpine cross-breeze
+        dy = -int(round(1.0 + u * 8.5))
+        r = max(2, int(round(2.4 + u * 4.2)))
+        ps = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
+        pygame.draw.circle(ps, (214, 228, 238, alpha), (r + 2, r + 2), r)
+        if r >= 3:
+            pygame.draw.circle(ps, (236, 244, 250, int(alpha * 0.65)), (r + 2, r + 2), max(1, r - 2))
+        surface.blit(ps, (mouth_x + dx - r - 2, mouth_y + dy - r - 2))
 
     def _draw_overhead_bark(
         self,

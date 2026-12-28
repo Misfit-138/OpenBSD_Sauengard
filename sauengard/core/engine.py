@@ -178,6 +178,8 @@ class GameEngine:
         self.pending_teleporter_fx: dict[str, Any] | None = None
         self.pending_town_portal_fx: dict[str, Any] | None = None
         self.pending_chest_open_fx: dict[str, Any] | None = None
+        self.pending_exit_unseal_fx: dict[str, Any] | None = None
+        self.pending_hero_aura_fx: dict[str, Any] | None = None
         self.pending_town_bell_ring: bool = False
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
@@ -785,6 +787,8 @@ class GameEngine:
         self.pending_teleporter_fx = None
         self.pending_town_portal_fx = None
         self.pending_chest_open_fx = None
+        self.pending_exit_unseal_fx = None
+        self.pending_hero_aura_fx = None
         self.pending_town_bell_ring = False
         self._cube_resonance.clear()
         self._cube_studied.clear()
@@ -6703,6 +6707,7 @@ class GameEngine:
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent(f"You drink a Potion of Healing and recover {gained} HP!", "heal"))
             events.append(CombatFxEvent("heal", "player", gained, (90, 230, 120), f"+{gained} HP"))
+            self.pending_hero_aura_fx = {"kind": "potion_heal", "color": (232, 84, 96), "duration": 0.65}
             used = True
         elif k in ("g", "strength"):
             if p.potions_of_strength <= 0:
@@ -6715,6 +6720,7 @@ class GameEngine:
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent("Giant strength surges through your arms (1.33x melee damage)!", "quantum"))
             events.append(CombatFxEvent("spell", "player", 0, (240, 150, 70), "STR POTION"))
+            self.pending_hero_aura_fx = {"kind": "potion_strength", "color": (246, 178, 64), "duration": 0.72}
             used = True
         elif k in ("v", "antidote"):
             if p.antidotes <= 0:
@@ -6726,6 +6732,7 @@ class GameEngine:
             p.poisoned_turns = 0
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent("The Antidote neutralizes the poison in your veins!", "heal"))
+            self.pending_hero_aura_fx = {"kind": "potion_antidote", "color": (86, 224, 134), "duration": 0.65}
             used = True
         elif k in ("c", "elixir"):
             if p.elixirs <= 0:
@@ -6737,6 +6744,7 @@ class GameEngine:
             p.necrotic_turns = 0
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent("The Clarifying Elixir banishes the necrotic rot!", "heal"))
+            self.pending_hero_aura_fx = {"kind": "potion_elixir", "color": (176, 114, 248), "duration": 0.65}
             used = True
 
         if not used:
@@ -7516,6 +7524,11 @@ class GameEngine:
             exit_tag = f"level {p.dungeon_level} exit guardian"
             if exit_tag not in p.discovered_interactives:
                 p.discovered_interactives.append(exit_tag)
+            if self.floor is not None and "exit" in self.floor.landmarks:
+                self.pending_exit_unseal_fx = {
+                    "tile": self.floor.landmarks["exit"],
+                    "floor_key": self.floor.floor_key,
+                }
             events.append(
                 LogEvent(
                     f"The exit to Depth {p.dungeon_level + 1} is unsealed and marked on your map! You may continue exploring Depth {p.dungeon_level} or descend whenever ready.",

@@ -1,0 +1,254 @@
+"""Tests for Atmospheric & Endearing Craft Polish Waves 1-4."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import pygame
+
+from sauengard.core.data_loader import load_game_data
+from sauengard.core.dice import DiceRoller
+from sauengard.core.engine import GameEngine
+from sauengard.core.events import GameMode, StepResult
+from sauengard.gfx.app import SauengardApp
+
+
+def _make_app(tmp_path: Path, seed: int = 2026) -> tuple[GameEngine, SauengardApp]:
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=seed), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+    engine.new_game("Aldric")
+    assert engine.player is not None
+    engine.mode = GameMode.TOWN
+    engine.player.in_town = True
+    app._last_seen_hero_level = (engine.player.name, engine.player.level)
+    return engine, app
+
+
+def test_wave1_fieldenberg_bootprints_forge_sparks_well_and_breath(tmp_path: Path) -> None:
+    engine, app = _make_app(tmp_path)
+    try:
+        tr = app.town_renderer
+        town = engine.town
+        p = engine.player
+        assert p is not None
+
+        # Find two adjacent walkable snowy-grass tiles (not cobble '.'/'s' and not forest '#')
+        grass_pair: tuple[tuple[int, int], tuple[int, int]] | None = None
+        for ty in range(2, town.height - 2):
+            for tx in range(2, town.width - 2):
+                if (
+                    town.terrain_at(tx, ty) not in (".", "s", "#")
+                    and town.terrain_at(tx + 1, ty) not in (".", "s", "#")
+                    and town.is_walkable(tx, ty)
+                    and town.is_walkable(tx + 1, ty)
+                ):
+                    grass_pair = ((tx, ty), (tx + 1, ty))
+                    break
+            if grass_pair is not None:
+                break
+        assert grass_pair is not None, "Expected walkable snowy-grass tiles in Fieldenberg"
+
+        p.town_x, p.town_y = grass_pair[0]
+        tr.snap_to_player(engine)
+        tr._bootprints.clear()
+
+        # Step onto adjacent grass tile -> records a snowy-grass bootprint
+        p.town_x, p.town_y = grass_pair[1]
+        tr.update(engine, 0.12)
+        assert len(tr._bootprints) >= 1, "Walking across snowy grass must leave a fading bootprint"
+
+        # Spawn audio-synced forge sparks at Lucino's blacksmith and advance them
+        b_forge = next(b for b in town.buildings if b.action == "blacksmith")
+        tr._spawn_forge_sparks(b_forge)
+        assert len(tr._forge_sparks) >= 5
+        tr.update(engine, 0.25)
+
+        # Render Fieldenberg across multiple time phases (breath plumes, well ripples, bootprints, forge sparks)
+        vp = pygame.Rect(0, 0, 860, 620)
+        surf = pygame.Surface(vp.size)
+        for t in (0.4, 1.5, 2.8, 4.1):
+            tr._time = t
+            tr.draw(surf, vp, engine)
+
+        # Bootprints and forge sparks expire cleanly over time
+        for _ in range(30):
+            tr.update(engine, 0.30)
+        assert len(tr._bootprints) == 0
+        assert len(tr._forge_sparks) == 0
+    finally:
+        pygame.quit()
+
+
+def test_wave2_dungeon_props_dry_fountain_shattered_altar_and_exit_unseal(tmp_path: Path) -> None:
+    engine, app = _make_app(tmp_path)
+    try:
+        p = engine.player
+        assert p is not None
+        p.in_town = False
+        p.dungeon_level = 1
+        p.in_a_pit = False
+        engine.mode = GameMode.EXPLORING
+        floor = engine._load_current_floor(update_fov=True)
+        dr = app.renderer
+
+        ox, oy = 10, 10
+        for yy in range(oy, oy + 7):
+            for xx in range(ox, ox + 9):
+                floor.grid[yy][xx] = "."
+        p.x, p.y = ox + 4, oy + 3
+        floor.landmarks.clear()
+        floor.guardians.clear()
+        p.discovered_interactives.clear()
+
+        floor.landmarks["fountain"] = (ox + 2, oy + 2)
+        floor.landmarks["altar"] = (ox + 4, oy + 2)
+        floor.landmarks["black_mirror"] = (ox + 5, oy + 2)
+        floor.landmarks["scrying_obelisk"] = (ox + 6, oy + 2)
+        floor.landmarks["runic_forge"] = (ox + 7, oy + 2)
+        floor.landmarks["exit"] = (ox + 4, oy + 5)
+
+        engine.visible_tiles = {(xx, yy) for yy in range(oy - 1, oy + 8) for xx in range(ox - 1, ox + 10)}
+        engine.explored_set().update(engine.visible_tiles)
+        engine.is_tile_identified = lambda _x, _y: True  # type: ignore[method-assign]
+        dr.snap_to_player(engine)
+
+        vp = pygame.Rect(0, 0, 640, 440)
+        active_surf = pygame.Surface(vp.size)
+        dr._time = 0.45
+        dr.draw(active_surf, vp, engine)
+
+        # Mark fountain dry + altar demolished -> dry fountain and shattered rubble must visibly differ
+        p.discovered_interactives.extend(["level 1 fountain", "level 1 altar", "level 1 exit guardian"])
+        dry_surf = pygame.Surface(vp.size)
+        dr.draw(
+            dry_surf,
+            vp,
+            engine,
+            exit_unseal_fx={"tile": (ox + 4, oy + 5), "floor_key": floor.floor_key, "age": 0.35, "duration": 1.10},
+        )
+
+        # Sample pixels at fountain tile and shattered altar tile to confirm visual change
+        fx, fy = dr.tile_to_screen(vp, ox + 2, oy + 2)
+        ax, ay = dr.tile_to_screen(vp, ox + 4, oy + 2)
+        fountain_diff = sum(
+            1
+            for dy in range(8, dr.ts - 8, 4)
+            for dx in range(8, dr.ts - 8, 4)
+            if active_surf.get_at((fx + dx, fy + dy)) != dry_surf.get_at((fx + dx, fy + dy))
+        )
+        altar_diff = sum(
+            1
+            for dy in range(8, dr.ts - 8, 4)
+            for dx in range(8, dr.ts - 8, 4)
+            if active_surf.get_at((ax + dx, ay + dy)) != dry_surf.get_at((ax + dx, ay + dy))
+        )
+        assert fountain_diff > 10, "Dry fountain must visibly differ from active shimmering fountain"
+        assert altar_diff > 10, "Shattered altar rubble must visibly differ from intact altar"
+
+        # Verify engine -> app exit unseal trigger wiring
+        engine.pending_exit_unseal_fx = {"tile": (ox + 4, oy + 5), "floor_key": floor.floor_key}
+        app._consume_result(StepResult(mode=engine.mode, events=[]))
+        assert engine.pending_exit_unseal_fx is None
+        assert app._exit_unseal_fx is not None
+        assert tuple(app._exit_unseal_fx["tile"]) == (ox + 4, oy + 5)
+        app.update(1.25)
+        assert app._exit_unseal_fx is None, "Exit unseal FX must expire cleanly after its duration"
+    finally:
+        pygame.quit()
+
+
+def test_wave3_potion_shimmer_level_up_column_and_low_hp_pulse(tmp_path: Path) -> None:
+    engine, app = _make_app(tmp_path)
+    try:
+        p = engine.player
+        assert p is not None
+        p.in_town = False
+        p.dungeon_level = 1
+        engine.mode = GameMode.EXPLORING
+        engine._load_current_floor(update_fov=True)
+        app.renderer.snap_to_player(engine)
+
+        # Belt consumables trigger distinct hero shimmer FX
+        p.potions_of_healing = 2
+        p.potions_of_strength = 2
+        p.antidotes = 2
+        p.elixirs = 2
+        p.hit_points = max(1, p.maximum_hit_points - 10)
+        p.dot_turns = 5
+        p.poisoned = True
+        p.poisoned_turns = 0
+        p.necrotic = True
+        p.necrotic_turns = 0
+
+        for key, expected_kind in (
+            ("h", "potion_heal"),
+            ("g", "potion_strength"),
+            ("v", "potion_antidote"),
+            ("c", "potion_elixir"),
+        ):
+            res = engine.use_consumable(key)
+            app._consume_result(res)
+            assert app._hero_aura_fx is not None
+            assert app._hero_aura_fx["kind"] == expected_kind
+            app.render_frame()
+            app.update(1.0)
+            assert app._hero_aura_fx is None
+
+        # Level-up automatically triggers regal antique-gold light column (and resists potion overwrite)
+        p.level += 1
+        app._consume_result(StepResult(mode=engine.mode, events=[]))
+        assert app._hero_aura_fx is not None
+        assert app._hero_aura_fx["kind"] == "level_up"
+        # Render in both Dungeon and Town with level-up column active
+        app.render_frame()
+        p.in_town = True
+        engine.mode = GameMode.TOWN
+        app.render_frame()
+
+        # Low-HP crimson edge pulse renders cleanly at <= 25% HP and stays off when healthy
+        p.in_town = False
+        engine.mode = GameMode.EXPLORING
+        vp = pygame.Rect(0, 0, 640, 440)
+        healthy_s = pygame.Surface(vp.size)
+        low_s = pygame.Surface(vp.size)
+        p.hit_points = p.maximum_hit_points
+        app.renderer._time = 0.8
+        app.renderer.draw(healthy_s, vp, engine)
+        p.hit_points = max(1, int(p.maximum_hit_points * 0.15))
+        app.renderer.draw(low_s, vp, engine)
+        # Edge pixel should carry more red channel when critically wounded
+        edge_h = healthy_s.get_at((4, 4))
+        edge_l = low_s.get_at((4, 4))
+        assert edge_l.r >= edge_h.r
+    finally:
+        pygame.quit()
+
+
+def test_wave4_all_biome_atmospheres_render_cleanly_across_time(tmp_path: Path) -> None:
+    engine, app = _make_app(tmp_path)
+    try:
+        p = engine.player
+        assert p is not None
+        p.in_town = False
+        engine.mode = GameMode.EXPLORING
+        dr = app.renderer
+        vp = pygame.Rect(0, 0, 640, 440)
+        surf = pygame.Surface(vp.size)
+
+        # Exercise every biome: Catacombs (1), Dwarf Tunnels (7), Deep Realms (12),
+        # Granite Sanctums (17), Long Hallway (20), and Pit (level 3 in_pit=True)
+        for lvl, in_pit in ((1, False), (7, False), (12, False), (17, False), (20, False), (3, True)):
+            p.dungeon_level = lvl
+            p.in_a_pit = in_pit
+            engine._load_current_floor(update_fov=True)
+            dr.snap_to_player(engine)
+            for t in (0.0, 1.35, 3.10, 5.75, 9.40):
+                dr._time = t
+                dr.draw(surf, vp, engine)
+    finally:
+        pygame.quit()

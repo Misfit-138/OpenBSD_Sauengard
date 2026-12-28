@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections import deque
 import math
+import random
 from typing import Any
 
 import pygame
@@ -23,6 +24,156 @@ from sauengard.core.dungeon_gen import PIT_ARCHETYPES
 from sauengard.core.engine import GameEngine
 from sauengard.core.events import GameMode
 from sauengard.gfx.assets import AssetManager
+
+
+def draw_hero_aura_fx(
+    surface: pygame.Surface,
+    center_x: int,
+    foot_y: int,
+    ts: int,
+    aura_fx: dict[str, Any] | None,
+) -> None:
+    """Render grounded grimdark potion shimmer or regal antique-gold level-up light column on the hero."""
+    if not aura_fx:
+        return
+    age = max(0.0, float(aura_fx.get("age", 0.0)))
+    dur = max(0.20, float(aura_fx.get("duration", 0.65)))
+    if age >= dur:
+        return
+    u = max(0.0, min(1.0, age / dur))
+    kind = str(aura_fx.get("kind") or "potion_heal")
+    raw_col = aura_fx.get("color")
+    if isinstance(raw_col, (tuple, list)) and len(raw_col) >= 3:
+        col = (int(raw_col[0]), int(raw_col[1]), int(raw_col[2]))
+    else:
+        col = (244, 206, 112)
+
+    if kind == "level_up":
+        # Regal, restrained ascending antique-gold + pale-Wyrd column of light (~1.48s)
+        if u < 0.18:
+            env = u / 0.18
+        elif u < 0.62:
+            env = 1.0
+        else:
+            env = max(0.0, (1.0 - u) / 0.38)
+        env = env * env * (3.0 - 2.0 * env)  # smoothstep
+        if env <= 0.02:
+            return
+
+        col_w = max(54, int(ts * 1.15))
+        col_h = max(130, int(ts * 2.55))
+        layer = pygame.Surface((col_w, col_h), pygame.SRCALPHA)
+        lcx = col_w // 2
+        base_y = col_h - 14
+
+        # Soft concentric warm antique-gold ground halo beneath the hero's boots
+        for ri, (rx, ry, a_max) in enumerate(((int(ts * 0.44), 10, 46), (int(ts * 0.31), 7, 74), (int(ts * 0.18), 4, 96))):
+            grow = 1.0 + 0.14 * u
+            erx = max(4, int(round(rx * grow)))
+            ery = max(2, int(round(ry * grow)))
+            a = int(round(a_max * env))
+            if a > 3:
+                pygame.draw.ellipse(layer, (*col, a), (lcx - erx, base_y - ery, erx * 2, ery * 2))
+        ring_rx = int(round(ts * (0.28 + 0.24 * u)))
+        ring_ry = max(3, int(round(ring_rx * 0.30)))
+        ring_a = int(round(135 * env * (1.0 - u * 0.45)))
+        if ring_a > 4:
+            pygame.draw.ellipse(
+                layer,
+                (252, 232, 164, ring_a),
+                (lcx - ring_rx, base_y - ring_ry, ring_rx * 2, ring_ry * 2),
+                1,
+            )
+
+        # Vertical translucent light shaft tapering gracefully upward with subtle Wyrd-silver core
+        beam_h = int(round((col_h - 18) * min(1.0, 0.42 + u * 1.35)))
+        strip_steps = 16
+        for si in range(strip_steps):
+            frac_h = si / float(strip_steps)
+            sy0 = base_y - int(round(beam_h * (si + 1) / float(strip_steps)))
+            sy1 = base_y - int(round(beam_h * frac_h))
+            sh = max(1, sy1 - sy0)
+            v_fade = (1.0 - frac_h) ** 1.35
+            taper = 1.0 - frac_h * 0.32
+            # Outer antique-gold veil
+            ow = max(6, int(round(ts * 0.62 * taper)))
+            oa = int(round(36 * env * v_fade))
+            if oa > 2:
+                pygame.draw.rect(layer, (238, 190, 96, oa), (lcx - ow // 2, sy0, ow, sh))
+            # Inner pale cream-gold shaft
+            iw = max(3, int(round(ts * 0.30 * taper)))
+            ia = int(round(72 * env * v_fade))
+            if ia > 2:
+                pygame.draw.rect(layer, (252, 234, 178, ia), (lcx - iw // 2, sy0, iw, sh))
+            # Hairline pale-Wyrd silver-cyan axial filament
+            fw = max(1, int(round(ts * 0.09 * taper)))
+            fa = int(round(58 * env * v_fade))
+            if fa > 2:
+                pygame.draw.rect(layer, (186, 232, 238, fa), (lcx - fw // 2, sy0, fw, sh))
+
+        # Delicate rising antique-gold & Wyrd-silver flecks drifting quietly up the shaft
+        for mi in range(11):
+            m_phase = (u * 1.35 + mi * 0.19) % 1.0
+            m_env = math.sin(m_phase * math.pi) * env
+            ma = int(round(195 * m_env))
+            if ma <= 8:
+                continue
+            angle = mi * 1.9 + u * 2.4
+            mx = lcx + int(round(math.sin(angle) * (ts * 0.24) * (1.0 - m_phase * 0.25)))
+            my = base_y - 4 - int(round(m_phase * (beam_h * 0.92)))
+            mcol = (196, 238, 244, ma) if (mi % 4 == 0) else (255, 228, 148, ma)
+            rad = 2 if (mi % 3 == 0 and m_env > 0.55) else 1
+            pygame.draw.circle(layer, mcol, (mx, my), rad)
+
+        surface.blit(layer, (center_x - lcx, foot_y - base_y))
+        return
+
+    # Tactile Potion / Belt Shimmer (~0.65s): crisp upward translucent veil & fine rising droplets
+    env = math.sin(u * math.pi)
+    if env <= 0.02:
+        return
+    w = max(48, int(ts * 0.96))
+    h = max(76, int(ts * 1.48))
+    layer = pygame.Surface((w, h), pygame.SRCALPHA)
+    lcx = w // 2
+    base_y = h - 10
+
+    # Expanding soft ground ring at the hero's feet
+    rx = max(8, int(round(ts * (0.24 + 0.18 * u))))
+    ry = max(3, int(round(rx * 0.34)))
+    ring_a = int(round(135 * env))
+    fill_a = int(round(48 * env))
+    pygame.draw.ellipse(layer, (*col, fill_a), (lcx - rx, base_y - ry, rx * 2, ry * 2))
+    pygame.draw.ellipse(layer, (min(255, col[0] + 30), min(255, col[1] + 30), min(255, col[2] + 30), ring_a), (lcx - rx, base_y - ry, rx * 2, ry * 2), 1)
+
+    # Translucent ascending shimmer wrap hugging the hero silhouette
+    veil_top = base_y - int(round(ts * (0.38 + 0.72 * u)))
+    veil_h = max(14, int(round(ts * 0.54)))
+    veil_w = max(16, int(round(ts * 0.50)))
+    for si in range(7):
+        sf = si / 6.0
+        sy_s = veil_top + int(round(sf * veil_h))
+        if sy_s > base_y:
+            continue
+        sh_s = max(2, veil_h // 6 + 1)
+        sa = int(round(58 * env * math.sin(sf * math.pi)))
+        if sa > 3:
+            sw_s = max(6, int(round(veil_w * (0.75 + 0.25 * math.sin(sf * math.pi)))))
+            pygame.draw.ellipse(layer, (*col, sa), (lcx - sw_s // 2, sy_s, sw_s, sh_s + 2))
+
+    # 8 fine ascending pinpoint droplets spiraling cleanly upward around the hero
+    bright = (min(255, col[0] + 48), min(255, col[1] + 48), min(255, col[2] + 48))
+    for mi in range(8):
+        m_u = (u * 1.28 + mi * 0.11) % 1.0
+        m_a = int(round(215 * env * math.sin(m_u * math.pi)))
+        if m_a <= 8:
+            continue
+        ang = mi * 0.95 + u * 4.2
+        mx = lcx + int(round(math.cos(ang) * ts * (0.19 + 0.08 * (mi % 2))))
+        my = base_y - 3 - int(round(m_u * ts * 1.12))
+        pygame.draw.circle(layer, (*bright, m_a), (mx, my), 2 if (mi % 3 == 0) else 1)
+
+    surface.blit(layer, (center_x - lcx, foot_y - base_y))
 
 
 class DungeonRenderer:
@@ -70,9 +221,23 @@ class DungeonRenderer:
         self._bump_duration: float = 0.22
         self._bump_amplitude_px: float = 6.5
 
-        # Pre-built dark vignette, ambient occlusion shadows, webbed overlay cache, & torch glow cache
+        # Pre-built dark vignette, low-HP crimson edge vignette cache, ambient occlusion shadows, & webbed overlay cache
         self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self._low_hp_vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._web_overlay_cache: dict[tuple[int, int], pygame.Surface] = {}
+        # Deterministic micro-atmosphere particles across all dungeon biomes (zero per-frame list allocations)
+        mote_rng = random.Random(1982)
+        self._biome_motes: list[tuple[float, float, float, float, float, int]] = [
+            (
+                mote_rng.random(),
+                mote_rng.random(),
+                mote_rng.uniform(-9.0, 9.0),
+                mote_rng.uniform(-11.0, 11.0),
+                mote_rng.uniform(0.0, math.tau),
+                mote_rng.randint(0, 3),
+            )
+            for _ in range(28)
+        ]
         self._font_small: pygame.font.Font | None = None
         self._font_tiny: pygame.font.Font | None = None
         self._dim_overlay = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
@@ -756,6 +921,8 @@ class DungeonRenderer:
         combat_anim: Any = None,
         dying_monster: dict[str, Any] | None = None,
         chest_open_fx: dict[str, Any] | None = None,
+        exit_unseal_fx: dict[str, Any] | None = None,
+        hero_aura_fx: dict[str, Any] | None = None,
     ) -> None:
         """Render the complete 2.5D claustrophobic dungeon into `viewport`."""
         if engine.player is None or engine.floor is None:
@@ -960,6 +1127,10 @@ class DungeonRenderer:
             if lkey == "quantum_treasure_chest" and f"level {floor.level} {pit_pfx}quantum treasure chest" in discovered:
                 continue
             if lkey == "altar" and f"level {floor.level} {pit_pfx}altar" in discovered:
+                sx, sy = self.tile_to_screen(viewport, lx, ly)
+                self._draw_shattered_altar_rubble(surface, sx, sy, seed=(lx * 31 + ly * 17))
+                if (lx, ly) not in visible:
+                    surface.blit(dim_overlay, (sx, sy))
                 continue
             if lkey in (
                 "quantum_cube",
@@ -1159,12 +1330,45 @@ class DungeonRenderer:
 
                 prop_key = "staircase_barred" if is_barred_stairs else ("staircase" if is_town_stairs else lkey)
                 prop_surf = self.assets.get_prop(prop_key)
-                if lkey == "fountain" and f"level {floor.level} {pit_pfx}fountain" in discovered:
+                is_dry_fountain = (lkey == "fountain" and f"level {floor.level} {pit_pfx}fountain" in discovered)
+                if is_dry_fountain:
                     dry_surf = prop_surf.copy()
-                    dry_surf.fill((128, 122, 118, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                    dry_surf.fill((126, 120, 114, 255), special_flags=pygame.BLEND_RGBA_MULT)
                     surface.blit(dry_surf, (sx, sy))
                 else:
                     surface.blit(prop_surf, (sx, sy))
+                if lkey == "fountain":
+                    self._draw_fountain_detail(
+                        surface,
+                        sx,
+                        sy,
+                        is_dry=is_dry_fountain,
+                        phase_seed=(lx * 1.13 + ly * 0.71),
+                    )
+                elif lkey in ("black_mirror", "scrying_obelisk"):
+                    self._draw_wyrd_specular_sweep(
+                        surface,
+                        prop_surf,
+                        sx,
+                        sy,
+                        lkey,
+                        phase_seed=(lx * 0.83 + ly * 1.29),
+                    )
+                elif lkey == "runic_forge":
+                    self._draw_runic_forge_embers(
+                        surface,
+                        sx,
+                        sy,
+                        phase_seed=(lx * 0.91 + ly * 0.57),
+                    )
+                elif (
+                    lkey == "exit"
+                    and is_open_exit
+                    and exit_unseal_fx is not None
+                    and exit_unseal_fx.get("floor_key") == floor.floor_key
+                    and tuple(exit_unseal_fx.get("tile") or ()) == (lx, ly)
+                ):
+                    self._draw_exit_unseal_fx(surface, sx, sy, exit_unseal_fx)
             else:
                 shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
@@ -1363,13 +1567,17 @@ class DungeonRenderer:
                 )
                 pshift_x = int(round(self._hero_prop_shift_px[0]))
                 pshift_y = int(round(self._hero_prop_shift_px[1]))
-                surface.blit(
-                    p_tok,
-                    (
-                        psx + (ts - p_tok.get_width()) // 2 + bx + lunge_x + pshift_x,
-                        psy + ts - p_tok.get_height() + by + lunge_y + pshift_y,
-                    ),
-                )
+                p_draw_x = psx + (ts - p_tok.get_width()) // 2 + bx + lunge_x + pshift_x
+                p_draw_y = psy + ts - p_tok.get_height() + by + lunge_y + pshift_y
+                surface.blit(p_tok, (p_draw_x, p_draw_y))
+                if hero_aura_fx is not None:
+                    draw_hero_aura_fx(
+                        surface,
+                        psx + ts // 2 + bx + lunge_x + pshift_x,
+                        psy + ts - 4 + by + lunge_y + pshift_y,
+                        ts,
+                        hero_aura_fx,
+                    )
             elif kind == "monster":
                 m = obj
                 mx, my = self.tile_to_screen(viewport, ex, ey)
@@ -1557,9 +1765,18 @@ class DungeonRenderer:
                 surface.blit(shadow, (fx_x - txt.get_width() // 2 + 1, fx_y + 1))
                 surface.blit(txt, (fx_x - txt.get_width() // 2, fx_y))
 
-        # 7. Claustrophobic Dark Edge Vignette
+        # 6b. Subtle Dungeon Biome Micro-Atmosphere (dust motes, damp drips, forge ash, pit vapor, Wyrd specks)
+        self._draw_biome_atmosphere(surface, viewport, active_biome_id, floor, visible)
+
+        # 7. Claustrophobic Dark Edge Vignette (+ subtle low-HP dark-crimson edge pulse at <= 25% HP)
         vignette = self._get_vignette(viewport.width, viewport.height)
         surface.blit(vignette, viewport.topleft)
+        if 0 < p.hit_points <= max(1, int(p.maximum_hit_points * 0.25)):
+            self._draw_low_hp_vignette(
+                surface,
+                viewport,
+                p.hit_points / float(max(1, p.maximum_hit_points)),
+            )
 
         # 8. Optional Tab Automap Overlay + Telengard-Style Crimson Pursuit Ring!
         hud_top_y = viewport.top + 14
@@ -2368,3 +2585,371 @@ class DungeonRenderer:
             filled = i < fled
             pygame.draw.circle(surface, (232, 196, 112) if filled else (46, 32, 38), (pip_x + i * 14, box.y + 36), 4)
             pygame.draw.circle(surface, (210, 175, 110), (pip_x + i * 14, box.y + 36), 4, 1)
+
+    def _draw_shattered_altar_rubble(
+        self,
+        surface: pygame.Surface,
+        sx: int,
+        sy: int,
+        *,
+        seed: int = 0,
+    ) -> None:
+        """Render low grimdark shattered obsidian/limestone altar rubble left on the flagstones."""
+        ts = self.ts
+        layer = pygame.Surface((ts, ts), pygame.SRCALPHA)
+        cx, cy = ts // 2, int(ts * 0.58)
+        # Faint weathered scorch / old blood stain beneath the broken stones
+        pygame.draw.ellipse(layer, (34, 14, 16, 86), (cx - int(ts * 0.31), cy - 9, int(ts * 0.62), 18))
+        pygame.draw.ellipse(layer, (18, 12, 14, 72), (cx - int(ts * 0.22), cy - 6, int(ts * 0.44), 12))
+
+        flip = -1 if (seed % 2 == 1) else 1
+        slabs = (
+            # (dx, dy, pts_rel, base_col, edge_col)
+            (-11 * flip, -3, [(-7, 2), (-2, -5), (6, -3), (7, 4), (-4, 6)], (48, 46, 52), (96, 92, 102)),
+            (10 * flip, -1, [(-6, -2), (3, -5), (9, 1), (5, 6), (-5, 4)], (42, 40, 46), (88, 84, 94)),
+            (-2 * flip, 6, [(-8, -2), (1, -4), (8, 0), (4, 5), (-6, 4)], (54, 50, 56), (104, 98, 108)),
+            (14 * flip, 7, [(-4, -2), (3, -3), (5, 2), (-2, 4)], (38, 36, 42), (78, 74, 84)),
+            (-15 * flip, 5, [(-4, -1), (2, -3), (5, 2), (-1, 3)], (44, 42, 48), (84, 80, 90)),
+        )
+        for dx, dy, rel_pts, bcol, ecol in slabs:
+            sh_pts = [(cx + dx + px + 1, cy + dy + py + 2) for px, py in rel_pts]
+            pygame.draw.polygon(layer, (6, 5, 8, 132), sh_pts)
+            pts = [(cx + dx + px, cy + dy + py) for px, py in rel_pts]
+            pygame.draw.polygon(layer, (*bcol, 240), pts)
+            pygame.draw.lines(layer, (*ecol, 215), False, pts[:3], 1)
+            pygame.draw.polygon(layer, (22, 20, 26, 220), pts, 1)
+
+        # Tiny scattered stone chips
+        for ci, (cdx, cdy) in enumerate(((-18, -2), (18, 2), (-7, 13), (9, -9), (3, 12), (-12, -8))):
+            px = cx + cdx * flip
+            py = cy + cdy
+            pygame.draw.circle(layer, (76, 72, 80, 185), (px, py), 1 if ci % 2 else 2)
+
+        surface.blit(layer, (sx, sy))
+
+    def _draw_fountain_detail(
+        self,
+        surface: pygame.Surface,
+        sx: int,
+        sy: int,
+        *,
+        is_dry: bool,
+        phase_seed: float = 0.0,
+    ) -> None:
+        """Overlay active shimmering basin water ripples or parched mineral-salt streaks on fountains."""
+        ts = self.ts
+        layer = pygame.Surface((ts, ts), pygame.SRCALPHA)
+        cx = ts // 2
+        cy = int(ts * 0.44)
+        if is_dry:
+            # Parched shadowed basin interior + faint pale chalk/mineral salt streaks (zero water)
+            pygame.draw.ellipse(layer, (14, 12, 12, 118), (cx - 12, cy - 4, 24, 9))
+            for ox, oy, w_s in ((-9, 2, 7), (-1, 4, 8), (5, 1, 6)):
+                pygame.draw.line(layer, (168, 162, 150, 74), (cx + ox, cy + oy), (cx + ox + w_s, cy + oy + 1), 1)
+            surface.blit(layer, (sx, sy))
+            return
+
+        # Active fountain: gentle expanding cool-silver water ripples + tiny falling water glints
+        for ri in range(2):
+            u = (self._time * 0.62 + phase_seed + ri * 0.5) % 1.0
+            rx = max(3, int(round(3 + u * 11.0)))
+            ry = max(2, int(round(rx * 0.42)))
+            a = int(round(92 * (1.0 - u) ** 1.25))
+            if a > 6:
+                pygame.draw.ellipse(layer, (164, 214, 232, a), (cx - rx, cy - ry, rx * 2, ry * 2), 1)
+        # Subtle shimmering water highlight center
+        glint = 0.55 + 0.45 * math.sin(self._time * 3.8 + phase_seed)
+        pygame.draw.ellipse(layer, (186, 228, 242, int(round(42 * glint))), (cx - 7, cy - 2, 14, 5))
+        # 2 fine falling droplets cascading into the basin
+        for di in range(2):
+            du = (self._time * 1.45 + phase_seed * 1.3 + di * 0.52) % 1.0
+            dx_d = cx + (-3 if di == 0 else 3)
+            dy_d = int(round(cy - 12 + du * 12.0))
+            da = int(round(170 * math.sin(du * math.pi)))
+            if da > 10:
+                pygame.draw.line(layer, (206, 238, 248, da), (dx_d, dy_d - 2), (dx_d, dy_d), 1)
+        surface.blit(layer, (sx, sy))
+
+    def _draw_wyrd_specular_sweep(
+        self,
+        surface: pygame.Surface,
+        prop_surf: pygame.Surface,
+        sx: int,
+        sy: int,
+        lkey: str,
+        *,
+        phase_seed: float = 0.0,
+    ) -> None:
+        """Render a periodic eerie diagonal specular reflection sweep clipped strictly to the prop silhouette."""
+        period = 4.6
+        sweep_dur = 0.96
+        local_t = (self._time + phase_seed) % period
+        if local_t >= sweep_dur:
+            return
+        u = local_t / sweep_dur
+        env = math.sin(u * math.pi)
+        alpha = int(round(78 * env))
+        if alpha <= 4:
+            return
+
+        pw, ph = prop_surf.get_size()
+        sheen = pygame.Surface((pw, ph), pygame.SRCALPHA)
+        col = (212, 186, 248, alpha) if lkey == "black_mirror" else (168, 236, 242, alpha)
+        x_pos = int(round(-ph * 0.45 + u * (pw + ph * 0.90)))
+        pts = [
+            (x_pos, 0),
+            (x_pos + 9, 0),
+            (x_pos - int(ph * 0.36) + 9, ph),
+            (x_pos - int(ph * 0.36), ph),
+        ]
+        pygame.draw.polygon(sheen, col, pts)
+        # Clip cleanly against the prop's own alpha channel so sheen never bleeds onto the floor
+        mask_surf = prop_surf.copy()
+        mask_surf.fill((255, 255, 255, 255), special_flags=pygame.BLEND_RGBA_MAX)
+        sheen.blit(mask_surf, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        surface.blit(sheen, (sx, sy))
+
+    def _draw_runic_forge_embers(
+        self,
+        surface: pygame.Surface,
+        sx: int,
+        sy: int,
+        *,
+        phase_seed: float = 0.0,
+    ) -> None:
+        """Draw a low pulsing coal ember bed and slow rising sparks on a dungeon Runic Forge."""
+        ts = self.ts
+        layer = pygame.Surface((ts, ts), pygame.SRCALPHA)
+        cx = ts // 2
+        ey = int(ts * 0.62)
+        pulse = 0.62 + 0.38 * math.sin(self._time * 3.4 + phase_seed)
+        pygame.draw.ellipse(layer, (238, 102, 26, int(round(74 * pulse))), (cx - 12, ey - 4, 24, 9))
+        pygame.draw.ellipse(layer, (255, 184, 72, int(round(92 * pulse))), (cx - 7, ey - 2, 14, 5))
+
+        for si in range(3):
+            u = (self._time * 0.58 + phase_seed * 0.9 + si * 0.34) % 1.0
+            sa = int(round(188 * math.sin(u * math.pi)))
+            if sa <= 8:
+                continue
+            sx_p = cx + int(round(math.sin(u * 5.2 + si * 2.1 + phase_seed) * 6.5))
+            sy_p = ey - 3 - int(round(u * 22.0))
+            scol = (255, 214, 114, sa) if si == 0 else (246, 134, 46, sa)
+            pygame.draw.circle(layer, scol, (sx_p, sy_p), 1)
+
+        surface.blit(layer, (sx, sy))
+
+    def _draw_exit_unseal_fx(
+        self,
+        surface: pygame.Surface,
+        sx: int,
+        sy: int,
+        fx: dict[str, Any],
+    ) -> None:
+        """Animate iron bars/chains dropping away with a pale Wyrd-cyan & gold light bloom over the unsealed exit."""
+        age = max(0.0, float(fx.get("age", 0.0)))
+        dur = max(0.35, float(fx.get("duration", 1.10)))
+        if age >= dur:
+            return
+        u = max(0.0, min(1.0, age / dur))
+        ts = self.ts
+        pad = 18
+        layer = pygame.Surface((ts + pad * 2, ts + pad * 2), pygame.SRCALPHA)
+        cx = pad + ts // 2
+        cy = pad + ts // 2
+
+        # Pale Wyrd-cyan & antique-gold light bloom from the newly unsealed archway
+        bloom_env = math.sin(min(1.0, u * 1.08) * math.pi)
+        if bloom_env > 0.02:
+            max_r = int(round(ts * (0.42 + 0.34 * u)))
+            for ring_i in range(5, 0, -1):
+                rf = ring_i / 5.0
+                r = max(4, int(round(max_r * rf)))
+                a = int(round((28.0 * ((1.0 - rf) ** 1.3) + 6.0) * bloom_env))
+                col = (146, 224, 236, a) if ring_i >= 3 else (248, 210, 120, min(220, int(a * 1.35)))
+                pygame.draw.circle(layer, col, (cx, cy), r)
+
+        # Broken dark-iron bars & chain fragments falling away under gravity
+        bar_alpha = int(round(235 * (1.0 if u < 0.52 else max(0.0, (1.0 - u) / 0.48))))
+        if bar_alpha > 8:
+            drop = 26.0 * (u ** 1.85)
+            pieces = (
+                (-11, -9, -10.0, -0.45, 11),
+                (9, -10, 11.0, 0.52, 11),
+                (-6, 1, -13.0, -0.68, 9),
+                (7, 2, 12.0, 0.62, 9),
+            )
+            for ox, oy, vx, rot_rate, length in pieces:
+                px = cx + ox + vx * u
+                py = cy + oy + drop
+                ang = rot_rate * u * 2.2
+                dx = math.cos(ang) * (length * 0.5)
+                dy = math.sin(ang) * (length * 0.5)
+                p0 = (int(round(px - dx)), int(round(py - dy)))
+                p1 = (int(round(px + dx)), int(round(py + dy)))
+                pygame.draw.line(layer, (34, 36, 42, bar_alpha), p0, p1, 4)
+                pygame.draw.line(layer, (148, 158, 172, min(255, bar_alpha)), p0, p1, 1)
+
+        # Crisp snapping steel & Wyrd sparks during the initial break (u < 0.55)
+        if u < 0.55:
+            su = u / 0.55
+            sa = int(round(220 * (1.0 - su)))
+            for si in range(6):
+                ang = (si / 6.0) * math.tau + 0.35
+                dist = (6.0 + 18.0 * su) * (0.8 + 0.25 * (si % 2))
+                spx = cx + int(round(math.cos(ang) * dist))
+                spy = cy + int(round(math.sin(ang) * dist + 6.0 * su * su))
+                scol = (176, 238, 246, sa) if si % 2 == 0 else (255, 224, 140, sa)
+                pygame.draw.circle(layer, scol, (spx, spy), 2 if su < 0.4 else 1)
+
+        surface.blit(layer, (sx - pad, sy - pad))
+
+    def _draw_biome_atmosphere(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        biome_id: str,
+        floor: Any,
+        visible: set[tuple[int, int]],
+    ) -> None:
+        """Render ultra-subtle, biome-tuned micro-atmosphere clipped to the dungeon viewport."""
+        vw, vh = max(1, viewport.width), max(1, viewport.height)
+        atmo = pygame.Surface((vw, vh), pygame.SRCALPHA)
+        t = self._time
+
+        if biome_id == "pit" or getattr(floor, "is_pit", False):
+            # Pits: slow rising pale sickly-sage vapor wisps + rare damp slime-drip ripples
+            for idx, (ux, uy, vx, _vy, ph, sb) in enumerate(self._biome_motes[:10]):
+                fx = int((ux * vw + math.sin(t * 0.45 + ph) * 24.0 + t * (vx * 0.35)) % vw)
+                fy = int((uy * vh - t * (5.5 + sb * 1.4)) % vh)
+                rw = 26 + sb * 8
+                rh = 7 + sb * 2
+                pulse = 0.65 + 0.35 * math.sin(t * 0.8 + ph)
+                alpha = max(0, min(255, int(round((11 + sb * 3) * pulse))))
+                pygame.draw.ellipse(atmo, (148, 182, 128, alpha), (fx - rw // 2, fy - rh // 2, rw, rh))
+            self._draw_floor_drip_ripples(atmo, viewport, floor, visible, color=(156, 190, 124), max_ripples=3)
+        elif biome_id == "dwarf_tunnels":
+            # Dwarven Tunnels: drifting pale forge ash + rare rising warm ember flecks
+            for idx, (ux, uy, vx, _vy, ph, sb) in enumerate(self._biome_motes[:22]):
+                is_ember = idx >= 17
+                if is_ember:
+                    fx = int((ux * vw + math.sin(t * 1.1 + ph) * 16.0) % vw)
+                    fy = int((uy * vh - t * (9.5 + sb * 2.2)) % vh)
+                    pulse = 0.55 + 0.45 * math.sin(t * 3.2 + ph)
+                    alpha = max(0, min(255, int(round(56 * pulse))))
+                    pygame.draw.circle(atmo, (246, 146, 62, alpha), (fx, fy), 1)
+                else:
+                    fx = int((ux * vw + t * (4.5 + abs(vx) * 0.3) + math.sin(t * 0.6 + ph) * 10.0) % vw)
+                    fy = int((uy * vh + t * (6.0 + sb * 1.6)) % vh)
+                    pulse = 0.70 + 0.30 * math.sin(t * 0.9 + ph)
+                    alpha = max(0, min(255, int(round((18 + sb * 5) * pulse))))
+                    pygame.draw.circle(atmo, (172, 158, 150, alpha), (fx, fy), 1)
+        elif biome_id == "deep_realms":
+            # Deep Realms (Depth 11-15): cool limestone condensation mist motes + faint Wyrd specks + cavern drips
+            for idx, (ux, uy, vx, vy, ph, sb) in enumerate(self._biome_motes[:20]):
+                is_wyrd = idx >= 15
+                fx = int((ux * vw + math.sin(t * 0.7 + ph) * 14.0 + t * (vx * 0.25)) % vw)
+                fy = int((uy * vh + t * (-5.5 if is_wyrd else (3.5 + abs(vy) * 0.2))) % vh)
+                pulse = 0.55 + 0.45 * math.sin(t * (1.8 if is_wyrd else 1.0) + ph)
+                if is_wyrd:
+                    alpha = max(0, min(255, int(round(44 * pulse))))
+                    pygame.draw.circle(atmo, (186, 152, 232, alpha), (fx, fy), 1)
+                else:
+                    alpha = max(0, min(255, int(round((16 + sb * 5) * pulse))))
+                    pygame.draw.circle(atmo, (164, 208, 206, alpha), (fx, fy), 1)
+            self._draw_floor_drip_ripples(atmo, viewport, floor, visible, color=(146, 198, 202), max_ripples=3)
+        elif biome_id in ("granite_sanctums", "long_hallway") or getattr(floor, "level", 1) >= 16:
+            # Granite Sanctums & Long Hallway: faint silver-violet & pale-rose Wyrd motes rising in stillness
+            for idx, (ux, uy, _vx, _vy, ph, sb) in enumerate(self._biome_motes[:18]):
+                fx = int((ux * vw + math.sin(t * 0.65 + ph) * 12.0) % vw)
+                fy = int((uy * vh - t * (4.8 + sb * 1.5)) % vh)
+                pulse = 0.52 + 0.48 * math.sin(t * 1.7 + ph)
+                alpha = max(0, min(255, int(round((22 + sb * 7) * pulse))))
+                col = (196, 154, 240, alpha) if idx % 3 != 0 else (228, 178, 196, alpha)
+                pygame.draw.circle(atmo, col, (fx, fy), 2 if (sb == 3 and pulse > 0.82) else 1)
+        else:
+            # Catacombs (Depth 1-5): warm torchlit dust motes + rare damp flagstone water-drip ripples
+            for ux, uy, vx, vy, ph, sb in self._biome_motes[:20]:
+                fx = int((ux * vw + t * (vx * 0.32) + math.sin(t * 0.65 + ph) * 11.0) % vw)
+                fy = int((uy * vh + t * (vy * 0.25) + math.cos(t * 0.52 + ph) * 7.0) % vh)
+                pulse = 0.52 + 0.48 * math.sin(t * 1.15 + ph)
+                alpha = max(0, min(255, int(round((16 + sb * 6) * pulse))))
+                pygame.draw.circle(atmo, (228, 200, 154, alpha), (fx, fy), 1)
+            self._draw_floor_drip_ripples(atmo, viewport, floor, visible, color=(150, 176, 190), max_ripples=3)
+
+        surface.blit(atmo, viewport.topleft)
+
+    def _draw_floor_drip_ripples(
+        self,
+        atmo_surface: pygame.Surface,
+        viewport: pygame.Rect,
+        floor: Any,
+        visible: set[tuple[int, int]],
+        *,
+        color: tuple[int, int, int],
+        max_ripples: int = 3,
+    ) -> None:
+        """Render rare, delicate damp flagstone drip ripples on a few deterministic visible walkable tiles."""
+        ts = self.ts
+        drawn = 0
+        for tx, ty in visible:
+            if drawn >= max_ripples:
+                break
+            # Deterministic sparse tile selection (~1 in 23 floor tiles)
+            if ((tx * 73856093) ^ (ty * 19349663)) % 23 != 0:
+                continue
+            if not floor.is_walkable(tx, ty):
+                continue
+            phase = ((tx * 13 + ty * 29) % 19) * 0.41
+            cycle = (self._time + phase) % 5.4
+            if cycle >= 0.85:
+                continue
+            u = cycle / 0.85
+            sx, sy = self.tile_to_screen(viewport, tx, ty)
+            lx = sx - viewport.x + ts // 2 + ((tx * 7) % 13) - 6
+            ly = sy - viewport.y + ts // 2 + ((ty * 5) % 11) - 5
+            if lx < 8 or lx >= viewport.width - 8 or ly < 8 or ly >= viewport.height - 8:
+                continue
+            rx = max(2, int(round(2 + u * 8.0)))
+            ry = max(1, int(round(rx * 0.45)))
+            a = int(round(58 * (1.0 - u) ** 1.3))
+            if a > 5:
+                pygame.draw.ellipse(atmo_surface, (*color, a), (lx - rx, ly - ry, rx * 2, ry * 2), 1)
+            drawn += 1
+
+    def _get_low_hp_vignette(self, w: int, h: int) -> pygame.Surface:
+        """Build & cache an edge-only dark-crimson vignette mask (100% clear across the center)."""
+        key = (w, h)
+        cached = self._low_hp_vignette_cache.get(key)
+        if cached is not None:
+            return cached
+        surf = pygame.Surface((w, h), pygame.SRCALPHA)
+        band = max(26, min(58, min(w, h) // 10))
+        steps = 12
+        for i in range(steps):
+            frac = 1.0 - (i / float(steps))
+            inset = int(round((i / float(steps)) * band))
+            a = int(round(175 * (frac ** 2.1)))
+            if a <= 2:
+                continue
+            rect = pygame.Rect(inset, inset, max(2, w - inset * 2), max(2, h - inset * 2))
+            pygame.draw.rect(surf, (132, 16, 22, a), rect, max(2, band // steps + 1))
+        self._low_hp_vignette_cache[key] = surf
+        return surf
+
+    def _draw_low_hp_vignette(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        hp_ratio: float,
+    ) -> None:
+        """Composite a subtle slow dark-crimson edge pulse strictly at the viewport borders when HP <= 25%."""
+        severity = max(0.0, min(1.0, (0.25 - hp_ratio) / 0.25))
+        pulse = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(self._time * 2.55))
+        # Strictly restrained alpha (18..46 out of 255) so it signals danger without flashing or clutter
+        alpha = int(round((18.0 + 28.0 * severity) * pulse))
+        if alpha <= 4:
+            return
+        vig = self._get_low_hp_vignette(viewport.width, viewport.height)
+        vig.set_alpha(alpha)
+        surface.blit(vig, viewport.topleft)
+

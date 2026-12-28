@@ -2282,6 +2282,15 @@ class ModalRenderer:
                         bs = self.fonts.micro.render(btxt, True, TEXT_GOLD)
                         surface.blit(bs, (brect.x + 5, brect.y + 2))
                         right_reserve = bw_p + 12
+                    else:
+                        stxt = "Seen"
+                        sw_p = self.fonts.micro.size(stxt)[0] + 12
+                        srect = pygame.Rect(row_rect.right - sw_p - 6, row_rect.y + 5, sw_p, 17)
+                        pygame.draw.rect(surface, (28, 25, 34), srect, border_radius=3)
+                        pygame.draw.rect(surface, BORDER_IRON, srect, 1, border_radius=3)
+                        ss = self.fonts.micro.render(stxt, True, TEXT_MUTED)
+                        surface.blit(ss, (srect.x + 6, srect.y + 2))
+                        right_reserve = sw_p + 12
 
                     # Name + mini combat vitals (hidden as Sighting Recorded until first duel!)
                     max_name_w = max(60, row_rect.right - right_reserve - tx)

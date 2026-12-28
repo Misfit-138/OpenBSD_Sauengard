@@ -305,22 +305,22 @@ class GameHUD:
                 prog = int(ab.get("progress", 0))
                 cnt = max(1, int(ab.get("count", 1)))
                 if prog >= cnt:
-                    q_lbl = "BOUNTY DONE!"
+                    q_lbl = "WRIT DONE!"
                     q_acc = EMERALD_OK
-                    q_w = 154
+                    q_w = 136
                 elif ab.get("kind") == "unique_hunt":
                     tgt_lvl = int(ab.get("target_level", ab.get("min_depth", 1)))
-                    q_lbl = f"BOUNTY Lv {tgt_lvl}"
+                    q_lbl = f"WRIT Lv {tgt_lvl}"
                     q_acc = BORDER_GOLD
-                    q_w = 144
+                    q_w = 126
                 else:
-                    q_lbl = f"BOUNTY {prog}/{cnt}"
+                    q_lbl = f"WRIT {prog}/{cnt}"
                     q_acc = BORDER_GOLD
-                    q_w = 140
+                    q_w = 122
             else:
-                q_lbl = "QUESTS"
+                q_lbl = "WRITS"
                 q_acc = BORDER_GOLD if quest_log_open else BORDER_IRON
-                q_w = 108
+                q_w = 100
             cursor_x -= (q_w + gap)
             quest_btn = UIButton(
                 rect=pygame.Rect(cursor_x, rect.y + 7, q_w, 30),
@@ -832,7 +832,7 @@ class GameHUD:
                 ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", (not in_gear_menu) and total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 96),
                 ("use_v", _belt_lbl("Anti", "antidotes"), "V", (not in_gear_menu) and total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 96),
                 ("use_c", _belt_lbl("Elix", "elixirs"), "C", (not in_gear_menu) and total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 94),
-                ("use_p", _belt_lbl("Portal", "town_portals"), "P", (not in_gear_menu) and total_consumable_count(p, "town_portals") > 0, (118, 206, 238), 114),
+                ("use_p", _belt_lbl("Reprieve", "town_portals"), "P", (not in_gear_menu) and total_consumable_count(p, "town_portals") > 0, (118, 206, 238), 124),
             ]
         elif engine.mode == GameMode.TOWN or (in_gear_menu and p.in_town):
             specs = [

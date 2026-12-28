@@ -433,7 +433,7 @@
     "Antidote": {
       "id": "Antidote",
       "base": "Antidote",
-      "name": "Vial of Antidote",
+      "name": "Venom-Purge Vial",
       "item_type": "Antidotes",
       "uses": 0,
       "buy_price": 45,
@@ -444,7 +444,7 @@
     "HealingPotion": {
       "id": "HealingPotion",
       "base": "Healing",
-      "name": "Potion of Healing",
+      "name": "Vital Tincture",
       "item_type": "Healing",
       "heal_points": 0,
       "buy_price": 45,
@@ -455,7 +455,7 @@
     "StrengthPotion": {
       "id": "StrengthPotion",
       "base": "StrengthPotion",
-      "name": "Potion of Strength",
+      "name": "Brawn Ampoule",
       "item_type": "Potions of Strength",
       "duration": 5,
       "buy_price": 55,
@@ -466,7 +466,7 @@
     "TownPortalImplements": {
       "id": "TownPortalImplements",
       "base": "TownPortalImplements",
-      "name": "Scroll of Town Portal",
+      "name": "Scroll of Wyrd Reprieve",
       "item_type": "Town Portal Implements",
       "protect": 1,
       "sell_price": 22,

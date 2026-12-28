@@ -867,10 +867,10 @@ def test_bounty_spawn_certainty_and_toggleable_quest_journal_hud(monkeypatch, tm
                 assert 1 <= int(b["target_level"]) <= 19
                 assert b["proof_name"] and b["reward_gp"] >= 75
 
-        # 2. Before accepting any bounty: top bar shows [J QUESTS], and ZERO unique bounty guardians exist on Floor 1!
+        # 2. Before accepting any bounty: top bar shows [J WRITS], and ZERO unique bounty guardians exist on Floor 1!
         app.render_frame()
         q_btn = next(b for b in app.hud.buttons if b.action_id == "toggle_quest_log")
-        assert q_btn.label == "QUESTS"
+        assert q_btn.label == "WRITS"
         app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=q_btn.rect.center))
         assert app.modals.quest_log_open is True
         app.render_frame()
@@ -903,17 +903,17 @@ def test_bounty_spawn_certainty_and_toggleable_quest_journal_hud(monkeypatch, tm
         assert bginfo["bounty_id"] == chosen_b["id"]
         assert bginfo["bounty_name"] == chosen_b["unique_name"]
 
-        # 4. Top-bar button shows BOUNTY Lv 1, floor aura renders when identified, and abandoning despawns it cleanly!
+        # 4. Top-bar button shows WRIT Lv 1, floor aura renders when identified, and abandoning despawns it cleanly!
         app.render_frame()
         b_btn = next(b for b in app.hud.buttons if b.action_id == "toggle_quest_log")
-        assert b_btn.label == "BOUNTY Lv 1"
+        assert b_btn.label == "WRIT Lv 1"
 
         # Render with the unique bounty guardian identified in Wyrd-Sight (tests pulsing floor aura)
         engine.visible_tiles.add(bpos)
         engine._perception_rolls[(fl.floor_key, bpos[0], bpos[1])] = True
         app.render_frame()
 
-        # Pressing J opens the Quest & Bounty Journal showing Main Quest + Active Unique Bounty, and J again closes it
+        # Pressing J opens the Oath & Writs Journal showing Main Oath + Active Unique Hunt-Writ, and J again closes it
         app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_j, unicode="j", mod=0))
         assert app.modals.quest_log_open is True
         app.render_frame()
@@ -931,7 +931,7 @@ def test_bounty_spawn_certainty_and_toggleable_quest_journal_hud(monkeypatch, tm
         app.render_frame()
         app._dispatch_button("prompt:enter")
 
-        # Slay the unique target -> Victory card shows BOUNTY COMPLETE + proof secured, top-bar flips to emerald BOUNTY DONE!
+        # Slay the unique target -> Victory card shows BOUNTY COMPLETE + proof secured, top-bar flips to emerald WRIT DONE!
         engine._finish(engine._resolve_combat_victory(grant_loot=True))
         assert engine.current_prompt is not None and engine.current_prompt.kind == "combat_victory"
         assert "BOUNTY COMPLETE" in engine.current_prompt.body
@@ -945,7 +945,7 @@ def test_bounty_spawn_certainty_and_toggleable_quest_journal_hud(monkeypatch, tm
 
         app.render_frame()
         b_btn_done = next(b for b in app.hud.buttons if b.action_id == "toggle_quest_log")
-        assert b_btn_done.label == "BOUNTY DONE!"
+        assert b_btn_done.label == "WRIT DONE!"
 
         # 5. Also verify abandoning an active bounty despawns its unique guardian from the current floor immediately!
         p.active_bounty = None

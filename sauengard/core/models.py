@@ -955,7 +955,7 @@ class PlayerState:
             if self.potion_of_strength_uses >= self.max_quantum_strength_uses:
                 self.potion_of_strength_effect = False
                 self.potion_of_strength_uses = 0
-                logs.append(("status", "The Potion of Strength effect wears off."))
+                logs.append(("status", "The Brawn Ampoule effect wears off."))
             else:
                 self.potion_of_strength_uses += 1
 

@@ -423,7 +423,7 @@ class InventoryOverlay:
             UIButton(
                 pygame.Rect(self.stash_grid_rect.x, btn_y, 136, 34),
                 "inv_sort_stash",
-                "Tidy Stash",
+                "Tidy Coffer",
                 enabled=True,
                 hotkey="",
                 accent=BORDER_GOLD,
@@ -584,7 +584,7 @@ class InventoryOverlay:
                 entry = p.pack_grid.item_at(cell[0], cell[1])
                 if entry is not None:
                     if self.mode == "stash":
-                        hint = "L-Click: Move  •  R-Click: Store in Iron Stash"
+                        hint = "L-Click: Move  •  R-Click: Store in Iron Coffer"
                     elif self.mode == "satchel":
                         hint = "L-Click: Move  •  R-Click: Drop into Satchel"
                     elif is_consumable_item(entry.item):
@@ -1230,15 +1230,15 @@ class InventoryOverlay:
                             press_pos=pos,
                             dragged=False,
                         )
-                        self.set_status(f"Swapped {held.item.name} with {displaced.name} in Iron Stash.", TEXT_GOLD, 2.2)
+                        self.set_status(f"Swapped {held.item.name} with {displaced.name} in Iron Coffer.", TEXT_GOLD, 2.2)
                     else:
                         self.held = None
-                        self.set_status(f"Stored {held.item.name} in Iron Stash.", EMERALD_OK, 2.0)
+                        self.set_status(f"Stored {held.item.name} in Iron Coffer.", EMERALD_OK, 2.0)
                     return (True, ["sfx:equip_gear"])
-            self.set_status("Blocked — overlaps multiple items in Iron Stash.", BLOOD_BRIGHT)
+            self.set_status("Blocked — overlaps multiple items in Iron Coffer.", BLOOD_BRIGHT)
             return (True, [])
 
-        # 3. Drop onto Paper-Doll Equipment Slot
+        # 3. Drop onto Wargear Equipment Slot
         for skey, rect in self.equip_slot_rects.items():
             if rect.collidepoint(pos):
                 expected = slot_key_for_item(held.item)
@@ -1262,20 +1262,20 @@ class InventoryOverlay:
                 self.set_status(msg, BLOOD_BRIGHT)
                 return (True, [])
 
-        # 4. Drop consumable onto matching Quick Belt slot
+        # 4. Drop consumable onto matching Bandolier pouch
         for attr, rect in self.belt_slot_rects.items():
             if rect.collidepoint(pos):
                 item_attr = BELT_ATTR_BY_ITEM_ID.get(held.item.id) or BELT_ATTR_BY_ITEM_TYPE.get(held.item.item_type)
                 if item_attr != attr:
-                    self.set_status("Wrong belt pouch for that item.", BLOOD_BRIGHT)
+                    self.set_status("Wrong bandolier pouch for that item.", BLOOD_BRIGHT)
                     return (True, [])
                 cur = int(getattr(p, attr, 0))
                 if cur >= BELT_SLOT_CAP:
-                    self.set_status(f"Belt pouch already full ({BELT_SLOT_CAP}/{BELT_SLOT_CAP}) — stow spares in pack!", TEXT_GOLD)
+                    self.set_status(f"Bandolier pouch already full ({BELT_SLOT_CAP}/{BELT_SLOT_CAP}) — stow spares in pack!", TEXT_GOLD)
                     return (True, [])
                 setattr(p, attr, cur + 1)
                 self.held = None
-                self.set_status(f"Slipped {held.item.name} onto Quick Belt ({cur + 1}/{BELT_SLOT_CAP}).", EMERALD_OK)
+                self.set_status(f"Slipped {held.item.name} into Bandolier ({cur + 1}/{BELT_SLOT_CAP}).", EMERALD_OK)
                 return (True, ["sfx:equip_gear"])
 
         # 5. Drop onto Floor / Satchel Drop Zone (dungeon only!)
@@ -1371,8 +1371,8 @@ class InventoryOverlay:
 
         # Header title + live stat badges
         titles = {
-            "gear": "EQUIPMENT & PACK",
-            "stash": "FIELDENBERG IRON STASH",
+            "gear": "WARGEAR & PACK",
+            "stash": "FIELDENBERG IRON COFFER",
             "satchel": "ABANDONED SATCHEL",
         }
         draw_text_shadow(surface, self.fonts.heading, titles.get(self.mode or "gear", "PACK"), TEXT_GOLD, (pr.x + 20, pr.y + 12))
@@ -1402,7 +1402,7 @@ class InventoryOverlay:
                 self.stash_grid_rect,
                 self.stash_cell_px,
                 p.stash_grid,
-                f"IRON STASH ({p.stash_grid.cols}×{p.stash_grid.rows})",
+                f"IRON COFFER ({p.stash_grid.cols}×{p.stash_grid.rows})",
                 eff_pos,
             )
             self._draw_spatial_grid(
@@ -1569,7 +1569,7 @@ class InventoryOverlay:
             return
         first_r = next(iter(self.belt_slot_rects.values()))
         hdr = self.fonts.micro.render(
-            "QUICK BELT (CAP 2 EACH — AUTO-BACKFILLS FROM PACK)" if not compact else "QUICK BELT (AUTO-BACKFILL)",
+            "BANDOLIER (CAP 2 EACH — AUTO-BACKFILLS FROM PACK)" if not compact else "BANDOLIER (AUTO-BACKFILL)",
             True,
             TEXT_GOLD,
         )

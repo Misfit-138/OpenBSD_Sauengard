@@ -1,8 +1,21 @@
 # GEMINI.md — Sauengard Graphical Upgrade Rules
 
-## Project Identity
+## Project Identity & First Principles
 - **Game:** Sauengard — a grimdark, eerie, haunting graphical spiritual successor to *Telengard* and *Eye of the Beholder* built in Python 3 + `pygame-ce`.
-- **Tone & Lore:** Preserve 100% of existing lore (`text/*.txt`), Quantum Wyrdness terminology (never rename to generic "magic" or "mana"), heavy-metal monster roster, and oppressive dungeon atmosphere. Never introduce cutesy or JRPG aesthetics.
+- **Tone & Lore:** Preserve 100% of existing lore (`text/*.txt`), **Wyrdness** terminology (never rename to generic "magic" or "mana", and lean into *Wyrdness* over gratuitous new "Quantum" coinages while preserving existing iconic Quantum Wyrdness mechanics), heavy-metal monster roster, and oppressive dungeon atmosphere. Never introduce cutesy or JRPG aesthetics.
+- **Distinctive Voice, Instant Clarity ("Grounded Iron, Strange Wyrdness"):**
+  1. **Readability never bends to flavor:** Core combat math and glanceable HUD readouts (`HP`, `AC`, `Lv`, `QU`, `GP`, `Elven`, `Melee`, `Evade`, `Heal`, `Str`, `Anti`, `Elix`, `Reprieve`) remain scannable in under half a second.
+  2. **Ban borrowed Diablo / RPG dev boilerplate in player-facing UI:** Always prefer tactile, self-explanatory Sauengard nomenclature over generic clones:
+     - `Wargear` *(not "Paper-Doll")*
+     - `Iron Coffer` *(not "Iron Stash")*
+     - `Bandolier` *(not "Quick Belt")*
+     - `Oath & Writs` / `WRITS` *(not "Quests & Bounties" / "QUESTS")*
+     - `Codex of Wyrdness` *(not "Grimoire")*
+     - `Scroll of Wyrd Reprieve` *(not "Scroll of Town Portal")*
+     - `Vital Tincture`, `Brawn Ampoule`, `Venom-Purge Vial`, `Clarifying Elixir` *(Jahns' alchemical brews)*
+     - `Sell All Scrap` *(not "Liquidate Pack")* and `Roll Name` *(not "Random")*
+  3. **Earned strangeness:** Keep everyday steel (`Short Sword`, `Scale Mail`, `Full Plate`) grounded so rare Wyrdness relics, bosses, and deep-sanctum discoveries feel genuinely uncanny.
+  4. **Never break save compatibility:** Nomenclature updates apply strictly to display labels and copy—preserve all internal JSON item IDs and save keys.
 
 ## Git & Workflow
 - Active development branch: `Sauengard-graphical-pygame`.

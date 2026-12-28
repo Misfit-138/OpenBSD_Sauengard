@@ -255,7 +255,7 @@ class MerchantOverlay:
                 UIButton(
                     pygame.Rect(right_x + 136, ctrl_y, max(120, pack_w - 136), 34),
                     "merch_manage_gear",
-                    "Open Paper-Doll",
+                    "Inspect Wargear",
                     enabled=True,
                     hotkey="",
                     accent=BORDER_IRON,
@@ -394,7 +394,7 @@ class MerchantOverlay:
             )
         )
         wide_w = cr.width - bw - 6
-        liq_lbl = f"Liquidate Pack (+{liq_val:,} GP)" if pack_eq_items else "Liquidate Pack (Empty)"
+        liq_lbl = f"Sell All Scrap (+{liq_val:,} GP)" if pack_eq_items else "Sell All Scrap (Empty)"
         self.buttons.append(
             UIButton(
                 pygame.Rect(cr.x + bw + 6, srv_y + bh + 8, wide_w, bh),
@@ -1252,7 +1252,7 @@ class MerchantOverlay:
         else:
             hints = {
                 "blacksmith": "Arrows/Tab + Enter (Place/Move) • Space/R-Click (Instant Buy/Sell) • Esc: Leave",
-                "chemist": "Arrows/Tab + Enter (Place/Move) • Space/R-Click (Buy/Sell Pack & Belt) • Esc: Leave",
+                "chemist": "Arrows/Tab + Enter (Place/Move) • Space/R-Click (Buy/Sell Pack & Bandolier) • Esc: Leave",
                 "curio_cart": "Arrows/Tab + Enter (Buy/Move Pack) • Space/R-Click (Instant Buy) • Esc: Leave",
             }[self.merchant]
             hs = self.fonts.micro.render(hints, True, TEXT_MUTED)
@@ -1351,7 +1351,7 @@ class MerchantOverlay:
 
         if self.merchant == "chemist":
             note = self.fonts.micro.render(
-                "Tip: R-Click any potion in Pack/Belt (or drag left) to sell to Jahns",
+                "Tip: R-Click any vial in Pack/Bandolier (or drag left) to sell to Jahns",
                 True,
                 TEXT_GOLD,
             )
@@ -1411,7 +1411,7 @@ class MerchantOverlay:
         if not self.belt_slot_rects:
             return
         first_r = next(iter(self.belt_slot_rects.values()))
-        hdr = self.fonts.micro.render("QUICK BELT (CAP 2 + PACK AUTO-BACKFILL)", True, TEXT_GOLD)
+        hdr = self.fonts.micro.render("BANDOLIER (CAP 2 + PACK AUTO-BACKFILL)", True, TEXT_GOLD)
         surface.blit(hdr, (first_r.x, first_r.y - 16))
         for attr, iid, _itype, short_lbl in BELT_SLOTS:
             rect = self.belt_slot_rects[attr]

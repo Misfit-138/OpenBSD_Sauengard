@@ -187,7 +187,7 @@
     },
     {
       "id": "iron_stash",
-      "name": "Personal Iron Stash Chest",
+      "name": "Fieldenberg Iron Coffer",
       "subtitle": "Store or withdraw spare blades, armor, shields, boots, and cloaks",
       "sprite": "prop_stash_chest",
       "action": "stash",
@@ -351,7 +351,7 @@
       "barks": {
         "idle": [
           "Careful—that violet flask's humming again.",
-          "A Scroll of Town Portal's worth ten times its weight in gold.",
+          "A Scroll of Wyrd Reprieve's worth ten times its weight in gold.",
           "Never drink anything glowing green without asking me first.",
           "Fresh healing draughts—still warm from the alembic!"
         ],

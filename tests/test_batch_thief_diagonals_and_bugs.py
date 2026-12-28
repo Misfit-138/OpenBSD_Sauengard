@@ -187,11 +187,11 @@ def test_option_a_tiered_gear_upgrades_stowing_and_plural_loot() -> None:
     ]
     logs, summaries, _ = engine._describe_found_items(drops)
     log_texts = [lg.text for lg in logs]
-    assert "Found 2 Potions of Healing!" in log_texts
-    assert "Found 2 Scrolls of Town Portal!" in log_texts
+    assert "Found 2 Vital Tinctures!" in log_texts
+    assert "Found 2 Scrolls of Wyrd Reprieve!" in log_texts
     bullets = engine._coalesce_loot_bullets(summaries)
-    assert "2 Potions of Healing" in bullets
-    assert "2 Scrolls of Town Portal" in bullets
+    assert "2 Vital Tinctures" in bullets
+    assert "2 Scrolls of Wyrd Reprieve" in bullets
 
     # 2. Option A: Two identical Elven Cloaks dropped in same battle -> equip #1, #2 stows cleanly in pack!
     c1 = Item.from_catalog(data, "ElvenCloak")

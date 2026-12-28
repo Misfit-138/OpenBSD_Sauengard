@@ -465,7 +465,7 @@ def test_exit_guardian_explore_augment_points_clean_prose_and_ogg_audio() -> Non
     assert len(bullets) == 3
     for b in bullets:
         assert not b.lower().startswith(("you found", "found a", "another "))
-    assert bullets[1] == "Scroll of Town Portal"
+    assert bullets[1] == "Scroll of Wyrd Reprieve"
     assert bullets[0].startswith("Ring of Protection — fuses")
     assert bullets[2].startswith("Ring of Protection — merges")
 

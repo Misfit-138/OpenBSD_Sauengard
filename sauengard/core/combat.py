@@ -1705,13 +1705,13 @@ def apply_found_item_auto(
     """
     from sauengard.core.inventory import BELT_SLOT_CAP, sync_legacy_views
 
-    # Belt consumables: fill Quick Belt up to BELT_SLOT_CAP (2), overflow extras to 1x1 pack cells, then overflow!
+    # Bandolier consumables: fill Bandolier up to BELT_SLOT_CAP (2), overflow extras to 1x1 pack cells, then floor satchel!
     belt_map = {
-        "Healing": ("potions_of_healing", "Potion of Healing"),
-        "Potions of Strength": ("potions_of_strength", "Potion of Strength"),
-        "Antidotes": ("antidotes", "Vial of Antidote"),
+        "Healing": ("potions_of_healing", "Vital Tincture"),
+        "Potions of Strength": ("potions_of_strength", "Brawn Ampoule"),
+        "Antidotes": ("antidotes", "Venom-Purge Vial"),
         "Elixirs": ("elixirs", "Clarifying Elixir"),
-        "Town Portal Implements": ("town_portals", "Scroll of Town Portal"),
+        "Town Portal Implements": ("town_portals", "Scroll of Wyrd Reprieve"),
     }
     if item.item_type in belt_map:
         attr, label = belt_map[item.item_type]

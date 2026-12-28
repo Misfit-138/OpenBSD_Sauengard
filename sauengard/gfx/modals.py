@@ -397,7 +397,7 @@ class ModalRenderer:
         rand_btn = UIButton(
             pygame.Rect(inp_rect.right + rand_gap, y, rand_w, 38),
             "random_name",
-            "Random",
+            "Roll Name",
             accent=BORDER_GOLD,
         )
         self.buttons.append(rand_btn)
@@ -671,7 +671,7 @@ class ModalRenderer:
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
         draw_ornate_medieval_frame(surface, box, bg=(16, 13, 24), alpha=202, border_gold=QUANTUM_BRIGHT, rim=22)
 
-        hdr = f"QUANTUM WYRDNESS GRIMOIRE   •   QLv {p.quantum_level}   •   QU {p.quantum_units}/{p.maximum_quantum_units}"
+        hdr = f"CODEX OF WYRDNESS   •   QLv {p.quantum_level}   •   QU {p.quantum_units}/{p.maximum_quantum_units}"
         draw_text_shadow(surface, self.fonts.heading, hdr, QUANTUM_BRIGHT, (box.x + 20, box.y + 16))
 
         close_btn = UIButton(pygame.Rect(box.right - 108, box.y + 12, 90, 30), "close_grimoire", "Close", hotkey="Esc")
@@ -2655,17 +2655,17 @@ class ModalRenderer:
         )
 
         # Header
-        draw_text_shadow(surface, self.fonts.heading, "QUESTS & BOUNTIES", TEXT_GOLD, (box.x + 24, box.y + 18))
+        draw_text_shadow(surface, self.fonts.heading, "OATH & WRITS", TEXT_GOLD, (box.x + 24, box.y + 18))
         draw_divider(surface, box.x + 22, box.y + 52, box.width - 44, BORDER_GOLD)
 
         ix = box.x + 22
         iw = box.width - 44
         y = box.y + 64
 
-        # --- SECTION 1: MAIN QUEST ---
+        # --- SECTION 1: MAIN OATH ---
         mq = engine.main_quest_summary()
         mq_hdr_rect = pygame.Rect(ix, y, iw, 24)
-        draw_text_shadow(surface, self.fonts.small_bold, f"MAIN QUEST  •  {mq['title']}", TEXT_GOLD, (ix + 4, y))
+        draw_text_shadow(surface, self.fonts.small_bold, f"MAIN OATH  •  {mq['title']}", TEXT_GOLD, (ix + 4, y))
         depth_lbl = self.fonts.small.render(f"Depth {mq['depth']} / {mq.get('final_depth', 20)}", True, TEXT_MUTED)
         surface.blit(depth_lbl, (ix + iw - depth_lbl.get_width() - 4, y + 1))
         y = mq_hdr_rect.bottom + 4
@@ -2702,10 +2702,10 @@ class ModalRenderer:
 
         y = mq_card.bottom + 14
 
-        # --- SECTION 2: ACTIVE VILLAGE BOUNTY ---
+        # --- SECTION 2: ACTIVE VILLAGE HUNT-WRIT ---
         ab = p.active_bounty if isinstance(p.active_bounty, dict) else None
         done_cnt = len(p.completed_bounties)
-        draw_text_shadow(surface, self.fonts.small_bold, "VILLAGE BOUNTY CONTRACT", TEXT_GOLD, (ix + 4, y))
+        draw_text_shadow(surface, self.fonts.small_bold, "VILLAGE HUNT-WRIT", TEXT_GOLD, (ix + 4, y))
         comp_lbl = self.fonts.small.render(f"Completed: {done_cnt}", True, TEXT_MUTED)
         surface.blit(comp_lbl, (ix + iw - comp_lbl.get_width() - 4, y + 1))
         y += 26
@@ -2728,7 +2728,7 @@ class ModalRenderer:
             pygame.draw.rect(surface, EMERALD_OK if is_done else BORDER_GOLD, b_card, 1, border_radius=6)
             by = b_card.y + 12
 
-            title_str = str(ab.get("unique_name") or ab.get("title") or "Village Bounty")
+            title_str = str(ab.get("unique_name") or ab.get("title") or "Village Hunt-Writ")
             draw_text_shadow(surface, self.fonts.body_bold, title_str, EMERALD_OK if is_done else TEXT_GOLD, (b_card.x + 14, by))
             issuer_s = self.fonts.small.render(f"Posted by {ab.get('issuer', 'Fieldenberg Watch')}", True, TEXT_MUTED)
             surface.blit(issuer_s, (b_card.right - issuer_s.get_width() - 14, by + 2))
@@ -2805,8 +2805,8 @@ class ModalRenderer:
         else:
             pygame.draw.rect(surface, BORDER_IRON, b_card, 1, border_radius=6)
             empty_lines = wrap_text(
-                "No active village bounty contract.\n\n"
-                "Visit the Notice Board & Memorial Cairn in Fieldenberg to inspect available contracts, "
+                "No active village hunt-writ.\n\n"
+                "Visit the Notice Board & Memorial Cairn in Fieldenberg to inspect posted writs, "
                 "view target creatures and hunting depths, and claim Gold & XP rewards.",
                 self.fonts.body,
                 iw - 32,
@@ -2816,14 +2816,14 @@ class ModalRenderer:
                 surface.blit(self.fonts.body.render(eln, True, TEXT_SOFT), (b_card.x + 16, ey))
                 ey += 22
 
-        # Footer action buttons (focus defaults safely to Close so Enter never accidentally abandons a bounty!)
+        # Footer action buttons (focus defaults safely to Close so Enter never accidentally abandons a writ!)
         btn_y = box.bottom - 48
         footer_btns: list[UIButton] = []
         if ab is not None and int(ab.get("progress", 0)) < max(1, int(ab.get("count", 1))):
             ab_btn = UIButton(
                 pygame.Rect(ix, btn_y, 198, 34),
                 "abandon_bounty",
-                "Abandon Contract",
+                "Abandon Writ",
                 accent=BLOOD_RED,
             )
             footer_btns.append(ab_btn)

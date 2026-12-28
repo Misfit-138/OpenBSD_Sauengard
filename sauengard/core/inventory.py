@@ -36,7 +36,7 @@ BELT_SLOTS: tuple[tuple[str, str, str, str], ...] = (
     ("potions_of_strength", "StrengthPotion", "Potions of Strength", "Str"),
     ("antidotes", "Antidote", "Antidotes", "Anti"),
     ("elixirs", "Elixir", "Elixirs", "Elix"),
-    ("town_portals", "TownPortalImplements", "Town Portal Implements", "Port"),
+    ("town_portals", "TownPortalImplements", "Town Portal Implements", "Wyrd"),
 )
 
 BELT_ATTR_BY_ITEM_ID: dict[str, str] = {iid: attr for attr, iid, _, _ in BELT_SLOTS}

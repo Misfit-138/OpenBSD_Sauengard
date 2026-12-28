@@ -112,6 +112,7 @@ class GameHUD:
         show_automap: bool,
         fullscreen: bool = False,
         menu_open: bool = False,
+        quest_log_open: bool = False,
         mouse_pos: tuple[int, int],
     ) -> pygame.Rect:
         """Draw the cohesive HUD chrome and return the central dungeon viewport Rect."""
@@ -134,6 +135,7 @@ class GameHUD:
             show_automap=show_automap,
             fullscreen=fullscreen,
             menu_open=menu_open,
+            quest_log_open=quest_log_open,
             mouse_pos=mouse_pos,
         )
         self._draw_sidebar(surface, side_rect, engine)
@@ -225,12 +227,13 @@ class GameHUD:
         show_automap: bool,
         fullscreen: bool,
         menu_open: bool,
+        quest_log_open: bool = False,
         mouse_pos: tuple[int, int],
     ) -> None:
         draw_stone_panel(surface, rect, bg=(15, 13, 19), border=BORDER_IRON)
         p = engine.player
 
-        # Right-to-left utility buttons: [Esc MENU] [F11 FULL/WIN] [M MUTE] [Tab MAP]
+        # Right-to-left utility buttons: [Esc MENU] [F11 FULL/WIN] [M MUTE] [Tab MAP] [J QUESTS/BOUNTY]
         cursor_x = rect.right - 10
         gap = 6
 
@@ -284,6 +287,33 @@ class GameHUD:
             draw_button(surface, map_btn, self.fonts, mouse_pos)
 
         if p is not None:
+            ab = p.active_bounty if isinstance(p.active_bounty, dict) else None
+            if ab is not None:
+                prog = int(ab.get("progress", 0))
+                cnt = max(1, int(ab.get("count", 1)))
+                if prog >= cnt:
+                    q_lbl = "BOUNTY DONE!"
+                    q_acc = EMERALD_OK
+                    q_w = 154
+                else:
+                    q_lbl = f"BOUNTY {prog}/{cnt}"
+                    q_acc = BORDER_GOLD
+                    q_w = 140
+            else:
+                q_lbl = "QUESTS"
+                q_acc = BORDER_GOLD if quest_log_open else BORDER_IRON
+                q_w = 108
+            cursor_x -= (q_w + gap)
+            quest_btn = UIButton(
+                rect=pygame.Rect(cursor_x, rect.y + 7, q_w, 30),
+                action_id="toggle_quest_log",
+                label=q_lbl,
+                hotkey="J",
+                accent=q_acc,
+            )
+            self.buttons.append(quest_btn)
+            draw_button(surface, quest_btn, self.fonts, mouse_pos)
+
             if p.in_town:
                 loc = "Town of Fieldenberg"
             elif engine.floor is not None:
@@ -293,7 +323,13 @@ class GameHUD:
 
             brand_surf = draw_text_shadow(surface, self.fonts.heading, "SAUENGARD", TEXT_GOLD, (16, rect.y + 9))
             loc_x = 16 + brand_surf.get_width() + 14
-            draw_text_shadow(surface, self.fonts.body_bold, f"•   {loc}", TEXT_BONE, (loc_x, rect.y + 12))
+            max_loc_w = max(80, cursor_x - loc_x - 10)
+            loc_txt = f"•   {loc}"
+            if self.fonts.body_bold.size(loc_txt)[0] > max_loc_w:
+                while len(loc_txt) > 8 and self.fonts.body_bold.size(loc_txt + "...")[0] > max_loc_w:
+                    loc_txt = loc_txt[:-1]
+                loc_txt += "..."
+            draw_text_shadow(surface, self.fonts.body_bold, loc_txt, TEXT_BONE, (loc_x, rect.y + 12))
 
     def _draw_sidebar(self, surface: pygame.Surface, rect: pygame.Rect, engine: GameEngine) -> None:
         draw_stone_panel(surface, rect, bg=PANEL_DARK, border=BORDER_IRON, ornate=True)

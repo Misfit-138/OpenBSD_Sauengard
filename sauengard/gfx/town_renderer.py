@@ -1128,13 +1128,29 @@ class TownRenderer:
                     viewport.x + 24 <= foot_cx <= viewport.right - 24
                     and viewport.y + 18 <= tag_y <= viewport.bottom - 10
                 )
-                if is_hov or (b.w >= 3 and tag_visible):
+                cairn_bounty_ready = (
+                    b.action == "cairn"
+                    and isinstance(p.active_bounty, dict)
+                    and int(p.active_bounty.get("progress", 0)) >= max(1, int(p.active_bounty.get("count", 1)))
+                )
+                if is_hov or (b.w >= 3 and tag_visible) or (cairn_bounty_ready and tag_visible):
+                    lbl_title = (
+                        f"{b.name} — Bounty Ready!"
+                        if cairn_bounty_ready
+                        else b.name
+                    )
+                    lbl_sub = (
+                        "Click to claim your bounty reward"
+                        if (cairn_bounty_ready and is_hov)
+                        else (b.subtitle if is_hov else "")
+                    )
+                    lbl_acc = (92, 224, 138) if cairn_bounty_ready else b.accent_rgb
                     nameplate_queue.append((
                         foot_cx,
                         tag_y,
-                        b.name,
-                        b.subtitle if is_hov else "",
-                        b.accent_rgb,
+                        lbl_title,
+                        lbl_sub,
+                        lbl_acc,
                         is_hov,
                         None,
                     ))

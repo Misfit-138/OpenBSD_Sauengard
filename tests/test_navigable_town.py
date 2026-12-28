@@ -464,9 +464,13 @@ def test_wave3_stash_bounties_cairn_trophies_and_tinbar_shrine(
     assert "Skeleton King" in eng.current_prompt.body and "Crimson Ghost" in eng.current_prompt.body
     eng.respond("back")
 
-    # 4. Village Notice Board Bounties: accept -> kill tracking -> claim reward (GP + XP)
+    # 4. Village Notice Board Bounties: preview -> accept -> kill tracking -> claim reward (GP + XP)
     eng.respond("bounties")
     assert eng.current_prompt is not None and eng.current_prompt.kind == "town_bounties"
+    preview_opt = next(o for o in eng.current_prompt.options if o.key.startswith("preview:"))
+    eng.respond(preview_opt.key)
+    assert eng.current_prompt is not None and eng.current_prompt.title == "INSPECT BOUNTY CONTRACT"
+    assert "Targets (" in eng.current_prompt.body and "Hunting Grounds:" in eng.current_prompt.body
     accept_opt = next(o for o in eng.current_prompt.options if o.key.startswith("accept:"))
     eng.respond(accept_opt.key)
     assert p.active_bounty is not None

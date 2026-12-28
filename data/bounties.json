@@ -1,38 +1,25 @@
 {
-  "_notes": "Extensible Village Notice Board bounty contracts posted at Fieldenberg's Memorial Cairn. Add new entries here without modifying engine code; target_ids must match canonical monster IDs in data/monsters.json.",
+  "_notes": "Extensible Village Notice Board bounty contracts posted at Fieldenberg's Memorial Cairn. Every target_id matches a canonical monster ID in data/monsters.json and every min_depth..max_depth band is verified against actual dungeon spawn tables.",
   "bounties": [
     {
       "id": "catacomb_vermin",
       "title": "Cull the Catacomb Scavengers",
       "issuer": "Bramwell, Crypt Watchman",
       "min_depth": 1,
-      "max_depth": 5,
-      "target_ids": ["Gnoll", "Goblin", "Kobold", "WingedKobold"],
-      "target_label": "Gnolls, Goblins, or Kobolds",
+      "max_depth": 4,
+      "target_ids": ["Gnoll", "Goblin", "Kobold", "WingedKobold", "Troglodyte"],
+      "target_label": "Gnolls, Goblins, Kobolds, or Troglodytes",
       "count": 4,
       "reward_gp": 85,
       "reward_xp": 160,
       "description": "Scavengers have been sniffing up the iron stairs after nightfall. Clear four of the wretched pack from the upper Catacombs and bring peace to the watch."
     },
     {
-      "id": "restless_dead",
-      "title": "Quiet the Restless Ossuary",
-      "issuer": "Jenna of the Slumbering Bear",
-      "min_depth": 1,
-      "max_depth": 6,
-      "target_ids": ["Skeleton", "Zombie", "Ghoul", "Shadow", "Specter"],
-      "target_label": "Undead (Skeletons, Zombies, Ghouls, Shadows, or Specters)",
-      "count": 4,
-      "reward_gp": 120,
-      "reward_xp": 240,
-      "description": "Cold drafts from the crypt carry the rattle of bone and grave-rot. Put four of the walking dead back into the dark."
-    },
-    {
       "id": "cult_cell",
       "title": "Break the Wyrd Cult Cell",
       "issuer": "Jahns, Quantum Chemist",
       "min_depth": 1,
-      "max_depth": 8,
+      "max_depth": 5,
       "target_ids": ["Cultist", "CultFanatic", "DarkElfUnderling"],
       "target_label": "Cultists, Cult Fanatics, or Dark Elf Underlings",
       "count": 3,
@@ -41,11 +28,38 @@
       "description": "Jannbrielle's zealots are siphoning raw Wyrdness right under Fieldenberg's well-shafts. Cut down three of their operatives."
     },
     {
+      "id": "restless_dead",
+      "title": "Quiet the Restless Ossuary",
+      "issuer": "Jenna of the Slumbering Bear",
+      "min_depth": 2,
+      "max_depth": 8,
+      "target_ids": [
+        "Skeleton",
+        "Zombie",
+        "Ghoul",
+        "Shadow",
+        "Specter",
+        "SkeletonKing",
+        "SpecterKing",
+        "SkeletalProphet",
+        "ZombieProphet",
+        "Mummy",
+        "ZombieOgre",
+        "WrathfulAvenger",
+        "Wraith"
+      ],
+      "target_label": "Undead (Skeletons, Zombies, Ghouls, Shadows, Specters, Mummies, or Wraiths)",
+      "count": 4,
+      "reward_gp": 140,
+      "reward_xp": 280,
+      "description": "Cold drafts from the crypt carry the rattle of bone and grave-rot. Put four of the walking dead back into the dark."
+    },
+    {
       "id": "raider_captains",
       "title": "Shatter the Tunnel Warbands",
       "issuer": "Lucino, Master Blacksmith",
-      "min_depth": 3,
-      "max_depth": 9,
+      "min_depth": 2,
+      "max_depth": 8,
       "target_ids": ["Orc", "Bugbear", "BugbearCaptain", "HobgoblinCaptain", "HobgoblinWarlord", "HalfOgre"],
       "target_label": "Orcs, Bugbears, Hobgoblins, or Half-Ogres",
       "count": 4,
@@ -54,24 +68,11 @@
       "description": "Brute raiders have been hauling stolen Tinbar steel deeper into the galleries. Break four of them and leave their banners in the mud."
     },
     {
-      "id": "dark_dwarf_reclaim",
-      "title": "Reclaim the Dwarf Tunnels",
-      "issuer": "Lucino, Master Blacksmith",
-      "min_depth": 4,
-      "max_depth": 13,
-      "target_ids": ["DarkDwarf", "DarkDwarfVeteran", "DarkDwarfWarlord", "Minotaur", "Troll", "Ogre"],
-      "target_label": "Dark Dwarves, Minotaurs, Trolls, or Ogres",
-      "count": 4,
-      "reward_gp": 420,
-      "reward_xp": 1400,
-      "description": "The lower masonry halls swarm with iron-clad Dark Dwarves and subterranean brutes. Thin their ranks by four."
-    },
-    {
       "id": "wyrm_scales",
       "title": "Bounty on Wyrm-Kind",
       "issuer": "Jahns, Quantum Chemist",
       "min_depth": 4,
-      "max_depth": 20,
+      "max_depth": 12,
       "target_ids": [
         "GreenDragonWyrmling",
         "WhiteDragonWyrmling",
@@ -93,17 +94,54 @@
       "description": "Dragon-blood and wyrm-bile are worth a king's ransom at the alembic—and twice as much to the safety of the mountain pass. Fell two draconic beasts."
     },
     {
+      "id": "dark_dwarf_reclaim",
+      "title": "Reclaim the Dwarf Tunnels",
+      "issuer": "Lucino, Master Blacksmith",
+      "min_depth": 5,
+      "max_depth": 14,
+      "target_ids": ["DarkDwarf", "DarkDwarfVeteran", "DarkDwarfWarlord", "Minotaur", "Troll", "Ogre"],
+      "target_label": "Dark Dwarves, Minotaurs, Trolls, or Ogres",
+      "count": 4,
+      "reward_gp": 420,
+      "reward_xp": 1400,
+      "description": "The lower masonry halls swarm with iron-clad Dark Dwarves and subterranean brutes. Thin their ranks by four."
+    },
+    {
       "id": "deep_giants",
       "title": "Fell the Deep Titans",
       "issuer": "Bramwell, Crypt Watchman",
       "min_depth": 6,
-      "max_depth": 16,
+      "max_depth": 17,
       "target_ids": ["HillGiant", "Cyclops", "FrostGiant", "FireGiant", "FireGiantCaptain", "FrostGiantChampion"],
       "target_label": "Giants or Cyclopes",
       "count": 3,
       "reward_gp": 850,
       "reward_xp": 3600,
       "description": "Tremors rattle the tavern floorboards every time the deep giants march beneath the Black Mountain. Bring down three of the towering brutes."
+    },
+    {
+      "id": "morbid_legion",
+      "title": "Purge the Morbid Guard",
+      "issuer": "Bramwell, Crypt Watchman",
+      "min_depth": 7,
+      "max_depth": 18,
+      "target_ids": [
+        "MorbidDefender",
+        "MorbidKnight",
+        "MorbidBehemoth",
+        "MorbidAssassin",
+        "MorbidVastator",
+        "MorbidTroll",
+        "MorbidKing",
+        "CorpseGrinder",
+        "BerserkCorpseGrinder",
+        "Necrophagist"
+      ],
+      "target_label": "Morbid Guard, Corpsegrinders, or Necrophagists",
+      "count": 3,
+      "reward_gp": 1500,
+      "reward_xp": 7500,
+      "description": "The Queen's black-armored horrors patrol the granite sanctums without sleep or mercy. Break three of her Morbid elite."
     },
     {
       "id": "quantum_manipulators",
@@ -121,34 +159,11 @@
         "Mentor",
         "QuantumMaster"
       ],
-      "target_label": "Quantum Manipulators, Initiates, or Masters",
+      "target_label": "Quantum Manipulators, Initiates, Mentors, or Masters",
       "count": 3,
       "reward_gp": 1200,
       "reward_xp": 5500,
       "description": "It was these Wyrd-weavers who tore Tinbar's wards apart before the Wicked Queen claimed the mountain. Hunt three of them in the Deep Realms."
-    },
-    {
-      "id": "morbid_legion",
-      "title": "Purge the Morbid Guard",
-      "issuer": "Bramwell, Crypt Watchman",
-      "min_depth": 8,
-      "max_depth": 20,
-      "target_ids": [
-        "MorbidDefender",
-        "MorbidKnight",
-        "MorbidBehemoth",
-        "MorbidAssassin",
-        "MorbidVastator",
-        "MorbidTroll",
-        "CorpseGrinder",
-        "BerserkCorpseGrinder",
-        "Necrophagist"
-      ],
-      "target_label": "Morbid Guard or Corpsegrinders",
-      "count": 3,
-      "reward_gp": 1500,
-      "reward_xp": 7500,
-      "description": "The Queen's black-armored horrors patrol the granite sanctums without sleep or mercy. Break three of her Morbid elite."
     }
   ]
 }

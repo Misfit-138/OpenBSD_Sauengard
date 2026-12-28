@@ -335,6 +335,7 @@ class GameEngine:
             in_pit=p.in_a_pit,
             cleared_room_ids=cleared,
         )
+        self._ensure_bounty_targets_on_floor(self.floor)
         self.pursuer = None
         self.hoard_chest_tile = None
         self._hoard_chest_pending = 0
@@ -1380,27 +1381,112 @@ class GameEngine:
         trophies.sort(key=lambda t: (-t["level"], t["name"]))
         return trophies
 
+    def _bounty_depth_bounds(self, bounty: dict[str, Any]) -> tuple[int, int]:
+        """Return canonical (min_depth, max_depth) bounds for an active or catalog bounty."""
+        if "min_depth" in bounty and "max_depth" in bounty:
+            return int(bounty["min_depth"]), int(bounty["max_depth"])
+        bid = str(bounty.get("id", ""))
+        for cat_b in self.data.bounties:
+            if str(cat_b.get("id", "")) == bid:
+                return int(cat_b.get("min_depth", 1)), int(cat_b.get("max_depth", 20))
+        return 1, 20
+
+    def _bounty_targets_for_depth(self, bounty: dict[str, Any], depth: int) -> list[str]:
+        """Return canonical target monster IDs from `bounty` appropriate to spawn on dungeon `depth`."""
+        raw_ids = [str(tid) for tid in bounty.get("target_ids", []) if str(tid) in self.data.monsters]
+        if not raw_ids:
+            return []
+        d = max(1, int(depth))
+        # Prefer monsters matching the exact natural regular-spawn window [d - 2 .. d]
+        natural = [
+            tid for tid in raw_ids
+            if max(1, d - 2) <= int(self.data.monsters[tid].get("level", 1)) <= d
+        ]
+        if natural:
+            return natural
+        # Next: gently widen to [d - 3 .. d + 1] so boundary floors (e.g. Depth 10) never stall
+        near = [
+            tid for tid in raw_ids
+            if max(1, d - 3) <= int(self.data.monsters[tid].get("level", 1)) <= (d + 1)
+        ]
+        if near:
+            return near
+        # Fallback within the bounty's valid depth range: closest-level target not exceeding depth + 2
+        closest = sorted(raw_ids, key=lambda tid: abs(int(self.data.monsters[tid].get("level", 1)) - d))
+        fair = [tid for tid in closest if int(self.data.monsters[tid].get("level", 1)) <= d + 2]
+        return fair[:2] if fair else closest[:1]
+
+    def _ensure_bounty_targets_on_floor(self, floor: DungeonFloor) -> None:
+        """Guarantee stocked room guardians on a matching floor include battle-ready bounty targets."""
+        if self.player is None or floor.is_pit:
+            return
+        ab = self.player.active_bounty
+        if not isinstance(ab, dict):
+            return
+        need = max(1, int(ab.get("count", 1)))
+        cur = int(ab.get("progress", 0))
+        if cur >= need:
+            return
+        min_d, max_d = self._bounty_depth_bounds(ab)
+        if not (min_d <= floor.level <= max_d):
+            return
+        eligible = self._bounty_targets_for_depth(ab, floor.level)
+        if not eligible:
+            return
+
+        target_set = {str(t) for t in ab.get("target_ids", [])}
+        reg_positions = [
+            pos for pos, ginfo in sorted(floor.guardians.items())
+            if ginfo.get("kind", "regular") == "regular"
+        ]
+        if not reg_positions:
+            return
+
+        existing = sum(1 for pos in reg_positions if str(floor.guardians[pos].get("monster_id", "")) in target_set)
+        still_needed = need - cur
+        want = min(len(reg_positions), max(min(still_needed, 2), min(still_needed, len(reg_positions) // 2)))
+        if existing >= want:
+            return
+
+        non_matching = [
+            pos for pos in reg_positions
+            if str(floor.guardians[pos].get("monster_id", "")) not in target_set
+        ]
+        det_rng = DiceRoller(seed=self.player.world_seed * 31 + floor.level * 17 + len(ab.get("id", "")))
+        det_rng.shuffle(non_matching)
+        to_convert = want - existing
+        for idx, pos in enumerate(non_matching[:to_convert]):
+            floor.guardians[pos]["monster_id"] = eligible[idx % len(eligible)]
+
     def _available_bounties(self) -> list[dict[str, Any]]:
-        """Return depth-appropriate Village Notice Board contracts from data/bounties.json."""
+        """Return depth-reachable Village Notice Board contracts whose targets are guaranteed to spawn."""
         assert self.player is not None
         p = self.player
         all_b = self.data.bounties
         if not all_b:
             return []
-        depth_ref = max(1, p.dungeon_level, p.level)
+        depth_ref = max(1, p.dungeon_level)
         done = set(p.completed_bounties)
 
-        def _matches(b: dict[str, Any]) -> bool:
+        def _matches_now(b: dict[str, Any]) -> bool:
             return int(b.get("min_depth", 1)) <= depth_ref <= int(b.get("max_depth", 20))
 
-        pool = [b for b in all_b if str(b.get("id")) not in done and _matches(b)]
-        if len(pool) < 3:
-            extra = [b for b in all_b if str(b.get("id")) not in done and b not in pool]
-            extra.sort(key=lambda b: abs(int(b.get("min_depth", 1)) - depth_ref))
-            pool.extend(extra[: max(0, 3 - len(pool))])
+        pool = [b for b in all_b if str(b.get("id")) not in done and _matches_now(b)]
+        if len(pool) < 2:
+            # Offer up to 1 upcoming contract at most 1 floor deeper (never unreachable deep-dungeon contracts!)
+            near_next = [
+                b for b in all_b
+                if str(b.get("id")) not in done
+                and b not in pool
+                and int(b.get("min_depth", 1)) <= depth_ref + 1
+            ]
+            near_next.sort(key=lambda b: abs(int(b.get("min_depth", 1)) - depth_ref))
+            pool.extend(near_next[: max(0, 3 - len(pool))])
         if not pool:
-            # All unique contracts finished — refresh depth-relevant patrols so the board stays alive!
-            pool = [b for b in all_b if _matches(b)] or list(all_b[:3])
+            # Refresh depth-matching contracts once all unique contracts at this depth are completed
+            pool = [b for b in all_b if _matches_now(b)] or [
+                b for b in all_b if int(b.get("min_depth", 1)) <= depth_ref + 1
+            ] or list(all_b[:2])
         return pool[:5]
 
     def _advance_bounty_on_kill(self, monster_id: str, monster_name: str) -> list[LogEvent]:
@@ -1433,6 +1519,67 @@ class GameEngine:
                 "info",
             )
         ]
+
+    def abandon_active_bounty(self) -> StepResult:
+        """Abandon the player's currently carried Village Bounty contract cleanly from anywhere."""
+        if self.player is None or not isinstance(self.player.active_bounty, dict):
+            return self._finish([])
+        old_title = str(self.player.active_bounty.get("title") or "Village Bounty")
+        self.player.active_bounty = None
+        return self._finish([LogEvent(f"Abandoned village bounty: {old_title}.", "info")])
+
+    def main_quest_summary(self) -> dict[str, Any]:
+        """Return structured Main Quest objective & 3-clue trail toward Queen Jannbrielle."""
+        if self.player is None:
+            return {
+                "title": "The Wicked Queen of Black Mountain",
+                "objective": "Enter the Black Mountain Crypt beneath Fieldenberg.",
+                "depth": 1,
+                "clues": [],
+            }
+        p = self.player
+        m = self.data.lore_data["story_milestones"]
+        f1 = int(m.get("boss_clue_1_floor", 5))
+        f2 = int(m.get("boss_clue_2_floor", 10))
+        f3 = int(m.get("boss_clue_3_floor", 15))
+        f_final = int(m.get("final_boss_floor", 20))
+
+        clues = [
+            (
+                p.boss_hint_1,
+                f"Depth {f1} Clue — Crowned Woman Ringed by Skulls",
+                f"Defeat the Exit Guardian on Depth {f1} to uncover the first sign.",
+            ),
+            (
+                p.boss_hint_2,
+                f"Depth {f2} Clue — Ancient Runed Dagger",
+                f"Defeat the Exit Guardian on Depth {f2} to recover the runed blade.",
+            ),
+            (
+                p.boss_hint_3,
+                f"Depth {f3} Clue — Dark Winged Emblem",
+                f"Defeat the Exit Guardian on Depth {f3} to pierce the Queen's veil.",
+            ),
+        ]
+
+        if p.dungeon_level >= f_final:
+            objective = f"You stand in the Final Sanctum (Depth {f_final}). Confront and vanquish Queen Jannbrielle!"
+        elif p.boss_hint_3:
+            objective = f"All three clues uncovered. Descend to Depth {f_final} and break Queen Jannbrielle's reign."
+        elif p.boss_hint_2:
+            objective = f"Delve to Depth {f3} and defeat its Exit Guardian to uncover the final clue (and speak with Vozzbozz at the Tavern)."
+        elif p.boss_hint_1:
+            objective = f"Delve to Depth {f2} and defeat its Exit Guardian for the second clue (ask Jenna at the Slumbering Bear about the skull-ringed cloak)."
+        else:
+            objective = f"Delve beneath Fieldenberg to Depth {f1} and defeat the Catacombs Exit Guardian for the first trail toward Tinbar's destroyer."
+
+        return {
+            "title": "The Wicked Queen of Black Mountain",
+            "objective": objective,
+            "depth": p.dungeon_level,
+            "final_depth": f_final,
+            "clues": clues,
+        }
 
     def _expire_shrine_blessing_on_town_return(self) -> list[LogEvent]:
         """Clear a 1-delve Tinbar Wyrd-Bell tuning cleanly upon returning from the dungeon."""
@@ -1585,8 +1732,77 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return self._finish([])
 
+    def _accept_bounty_contract(self, b: dict[str, Any]) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Store a verified bounty contract onto the player and re-stock current floor if applicable."""
+        assert self.player is not None
+        p = self.player
+        p.active_bounty = {
+            "id": str(b["id"]),
+            "title": str(b["title"]),
+            "issuer": str(b.get("issuer", "Fieldenberg Watch")),
+            "description": str(b.get("description", "")),
+            "target_ids": list(b.get("target_ids", [])),
+            "target_label": str(b.get("target_label", "Dungeon Foes")),
+            "min_depth": int(b.get("min_depth", 1)),
+            "max_depth": int(b.get("max_depth", 20)),
+            "count": int(b.get("count", 3)),
+            "progress": 0,
+            "reward_gp": int(b.get("reward_gp", 100)),
+            "reward_xp": int(b.get("reward_xp", 200)),
+        }
+        if self.floor is not None:
+            self._ensure_bounty_targets_on_floor(self.floor)
+        self._prompt_village_bounties(status_note="Contract accepted! Press [J] or click the Bounty button anytime to track progress.")
+        return [
+            AudioEvent("sfx", "scroll_read", loop=False),
+            LogEvent(
+                f"Accepted Bounty: {b['title']} — slay {b['count']} {b.get('target_label', 'foes')} "
+                f"(Depths {b.get('min_depth', 1)}–{b.get('max_depth', 20)}) for {b['reward_gp']} GP & {b['reward_xp']} XP.",
+                "lore",
+            ),
+        ]
+
+    def _prompt_bounty_preview(self, b: dict[str, Any]) -> StepResult:
+        """Preview full targets, hunting depths, and reward BEFORE accepting a Village Bounty."""
+        min_d = int(b.get("min_depth", 1))
+        max_d = int(b.get("max_depth", 20))
+        cnt = int(b.get("count", 3))
+        rgp = int(b.get("reward_gp", 100))
+        rxp = int(b.get("reward_xp", 200))
+        body = (
+            f"CONTRACT: {b.get('title', 'Village Bounty')}\n"
+            f"Posted by: {b.get('issuer', 'Fieldenberg Watch')}\n\n"
+            f"\"{b.get('description', '')}\"\n\n"
+            f"Targets ({cnt}×): {b.get('target_label', 'Dungeon Foes')}\n"
+            f"Hunting Grounds: Depths {min_d} – {max_d}\n"
+            f"Reward: +{rgp} GP  •  +{rxp} XP"
+        )
+        prompt = PendingPrompt(
+            kind="town_bounties",
+            title="INSPECT BOUNTY CONTRACT",
+            body=body,
+            options=[
+                PromptOption(f"accept:{b['id']}", f"Accept Contract (+{rgp} GP / +{rxp} XP)"),
+                PromptOption("back", "Back to Available Bounties"),
+            ],
+            allow_cancel=True,
+            context={
+                "pointer_menu": True,
+                "accent": [216, 182, 108],
+            },
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == f"accept:{b['id']}" or choice == "accept":
+                return self._accept_bounty_contract(b)
+            self._prompt_village_bounties()
+            return []
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
     def _prompt_village_bounties(self, *, status_note: str | None = None) -> StepResult:
-        """Village Notice Board Bounty Contracts — accept, track, abandon, or claim GP & XP rewards."""
+        """Village Notice Board Bounty Contracts — inspect, accept, track, abandon, or claim GP & XP rewards."""
         assert self.player is not None
         p = self.player
         ab = p.active_bounty if isinstance(p.active_bounty, dict) else None
@@ -1597,11 +1813,13 @@ class GameEngine:
             done = prog >= cnt
             rgp = int(ab.get("reward_gp", 0))
             rxp = int(ab.get("reward_xp", 0))
+            min_d, max_d = self._bounty_depth_bounds(ab)
             body = (
                 f"CONTRACT: {ab.get('title', 'Village Bounty')}\n"
                 f"Posted by: {ab.get('issuer', 'Fieldenberg Watch')}\n\n"
                 f"\"{ab.get('description', '')}\"\n\n"
-                f"Target: {ab.get('target_label', 'Dungeon Foes')}\n"
+                f"Targets: {ab.get('target_label', 'Dungeon Foes')}\n"
+                f"Hunting Grounds: Depths {min_d} – {max_d}\n"
                 f"Progress: {prog} / {cnt} slain"
                 + ("  —  COMPLETE!" if done else "")
                 + f"\nReward: +{rgp} GP  •  +{rxp} XP"
@@ -1668,7 +1886,7 @@ class GameEngine:
         avail = self._available_bounties()
         body = (
             "Tacked beneath the cairn lantern are fresh wax-sealed bounty contracts posted by Fieldenberg's folk. "
-            "You may carry one active contract at a time.\n\n"
+            "Select any contract to inspect its targets and hunting depths before accepting.\n\n"
             f"Completed Contracts: {len(p.completed_bounties)}"
         )
         if status_note:
@@ -1676,8 +1894,8 @@ class GameEngine:
 
         opts = [
             PromptOption(
-                f"accept:{b['id']}",
-                f"{b['title']} ({b['count']}×) — {b['reward_gp']} GP / {b['reward_xp']} XP",
+                f"preview:{b['id']}",
+                f"{b['title']} (Depths {b.get('min_depth', 1)}–{b.get('max_depth', 20)}, {b['count']}×) — {b['reward_gp']} GP / {b['reward_xp']} XP",
             )
             for b in avail
         ]
@@ -1699,30 +1917,17 @@ class GameEngine:
         by_id = {str(b["id"]): b for b in avail}
 
         def _handle_pick(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice.startswith("preview:"):
+                bid = choice.split(":", 1)[1]
+                b = by_id.get(bid)
+                if b is not None:
+                    self._prompt_bounty_preview(b)
+                    return []
             if choice.startswith("accept:"):
                 bid = choice.split(":", 1)[1]
                 b = by_id.get(bid)
                 if b is not None:
-                    p.active_bounty = {
-                        "id": str(b["id"]),
-                        "title": str(b["title"]),
-                        "issuer": str(b.get("issuer", "Fieldenberg Watch")),
-                        "description": str(b.get("description", "")),
-                        "target_ids": list(b.get("target_ids", [])),
-                        "target_label": str(b.get("target_label", "Dungeon Foes")),
-                        "count": int(b.get("count", 3)),
-                        "progress": 0,
-                        "reward_gp": int(b.get("reward_gp", 100)),
-                        "reward_xp": int(b.get("reward_xp", 200)),
-                    }
-                    self._prompt_village_bounties(status_note="Contract accepted! Hunt the marked foes beneath Fieldenberg.")
-                    return [
-                        AudioEvent("sfx", "scroll_read", loop=False),
-                        LogEvent(
-                            f"Accepted Bounty: {b['title']} — slay {b['count']} {b.get('target_label', 'foes')} for {b['reward_gp']} GP & {b['reward_xp']} XP.",
-                            "lore",
-                        ),
-                    ]
+                    return self._accept_bounty_contract(b)
             self._prompt_memorial_cairn()
             return []
 
@@ -3179,7 +3384,21 @@ class GameEngine:
             if stealth_bonus > 0
             else "Something emerges silently from the darkness!"
         )
-        return [LogEvent(warn, "warning")] + self._start_encounter("regular", stealth_bonus=stealth_bonus)
+        bounty_mid: str | None = None
+        ab = p.active_bounty if isinstance(p.active_bounty, dict) else None
+        if (
+            ab is not None
+            and not floor.is_pit
+            and int(ab.get("progress", 0)) < max(1, int(ab.get("count", 1)))
+        ):
+            min_d, max_d = self._bounty_depth_bounds(ab)
+            if min_d <= floor.level <= max_d and self.rng.chance(0.45):
+                cands = self._bounty_targets_for_depth(ab, floor.level)
+                if cands:
+                    bounty_mid = self.rng.choice(cands)
+        return [LogEvent(warn, "warning")] + self._start_encounter(
+            "regular", monster_id=bounty_mid, stealth_bonus=stealth_bonus
+        )
 
     # -----------------------------------------------------------------------
     # Landmarks & Interactive Dungeon Events
@@ -6862,7 +7081,9 @@ class GameEngine:
         p.vanquished_foes += 1
         p.slain_counts[m.id] = int(p.slain_counts.get(m.id, 0)) + 1
         events.append(LogEvent(f"VICTORY! You vanquished {m.named_ref}!", "loot"))
-        events.extend(self._advance_bounty_on_kill(m.id, m.display_name))
+        bounty_logs = self._advance_bounty_on_kill(m.id, m.display_name)
+        events.extend(bounty_logs)
+        bounty_completed_now = any("BOUNTY COMPLETE" in lg.text for lg in bounty_logs)
 
         # Allies heal to full and rally
         for ally in p.active_allies():
@@ -6962,6 +7183,9 @@ class GameEngine:
         else:
             events.append(AudioEvent("sfx", "victory_minor", loop=False))
 
+        if bounty_completed_now:
+            events.append(AudioEvent("sfx", "gold_coins", loop=False))
+
         # Segmented Turn-Based Pacing: show a clean Victory pause BEFORE spoils/level-up/landmarks pop up!
         summary_lines = [
             f"You have vanquished {slain_ref}!",
@@ -6973,6 +7197,9 @@ class GameEngine:
         if level_up_lines:
             summary_lines.append("")
             summary_lines.extend(level_up_lines[:3])
+        if bounty_logs:
+            summary_lines.append("")
+            summary_lines.append(bounty_logs[0].text)
         if was_exit_guardian:
             summary_lines.append("")
             summary_lines.append(f"The exit to Depth {p.dungeon_level + 1} is now unsealed and marked on your map!")

@@ -78,6 +78,7 @@ class ModalRenderer:
         self.bestiary_lore_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self._bestiary_cache: list[BestiaryEntry] | None = None
         self._bestiary_cache_source_id: int = 0
+        self.quest_log_open: bool = False
 
         # Scrollable & pointer-driven prompt list state (Inventory, Blacksmith, Chemist, controller-ready focus)
         self.prompt_list_scroll: int = 0
@@ -2284,5 +2285,201 @@ class ModalRenderer:
             lratio = self.bestiary_lore_scroll / max(1, self.bestiary_lore_max_scroll)
             lthumb_y = lsb_track.y + int((lsb_track.height - lthumb_h) * lratio)
             pygame.draw.rect(surface, BORDER_GOLD, pygame.Rect(lsb_x, lthumb_y, 4, lthumb_h), border_radius=2)
+
+    # -----------------------------------------------------------------------
+    # 10. Split Main Quest & Village Bounty Journal Overlay (Anchored in Viewport)
+    # -----------------------------------------------------------------------
+
+    def draw_quest_journal(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        engine: GameEngine,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        """Render the clean two-section Main Quest & Village Bounty progress overlay inside `viewport`."""
+        self.buttons.clear()
+        p = engine.player
+        if p is None:
+            return
+
+        dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 155))
+        surface.blit(dim, viewport.topleft)
+
+        box_w = min(680, viewport.width - 44)
+        box_h = min(560, viewport.height - 34)
+        box = pygame.Rect(
+            viewport.x + (viewport.width - box_w) // 2,
+            viewport.y + (viewport.height - box_h) // 2,
+            box_w,
+            box_h,
+        )
+        draw_ornate_medieval_frame(
+            surface,
+            box,
+            bg=(15, 13, 20),
+            alpha=246,
+            border_gold=BORDER_GOLD,
+            rim=22,
+            show_crest=True,
+        )
+
+        # Header
+        draw_text_shadow(surface, self.fonts.heading, "QUESTS & BOUNTIES", TEXT_GOLD, (box.x + 24, box.y + 18))
+        draw_divider(surface, box.x + 22, box.y + 52, box.width - 44, BORDER_GOLD)
+
+        ix = box.x + 22
+        iw = box.width - 44
+        y = box.y + 64
+
+        # --- SECTION 1: MAIN QUEST ---
+        mq = engine.main_quest_summary()
+        mq_hdr_rect = pygame.Rect(ix, y, iw, 24)
+        draw_text_shadow(surface, self.fonts.small_bold, f"MAIN QUEST  •  {mq['title']}", TEXT_GOLD, (ix + 4, y))
+        depth_lbl = self.fonts.small.render(f"Depth {mq['depth']} / {mq.get('final_depth', 20)}", True, TEXT_MUTED)
+        surface.blit(depth_lbl, (ix + iw - depth_lbl.get_width() - 4, y + 1))
+        y = mq_hdr_rect.bottom + 4
+
+        obj_lines = wrap_text(str(mq["objective"]), self.fonts.body, iw - 24)[:2]
+        clues = list(mq.get("clues", []))
+        mq_card_h = 16 + len(obj_lines) * 21 + 8 + len(clues) * 20 + 8
+        mq_card = pygame.Rect(ix, y, iw, mq_card_h)
+        pygame.draw.rect(surface, (22, 19, 29), mq_card, border_radius=6)
+        pygame.draw.rect(surface, (92, 76, 118), mq_card, 1, border_radius=6)
+
+        cy = mq_card.y + 10
+        for ln in obj_lines:
+            surface.blit(self.fonts.body.render(ln, True, TEXT_BONE), (mq_card.x + 12, cy))
+            cy += 21
+        cy += 6
+        for found, found_txt, hidden_txt in clues:
+            col = EMERALD_OK if found else TEXT_MUTED
+            txt = found_txt if found else hidden_txt
+            chk_r = pygame.Rect(mq_card.x + 14, cy + 3, 12, 12)
+            pygame.draw.rect(surface, (16, 26, 20) if found else (18, 16, 24), chk_r, border_radius=2)
+            pygame.draw.rect(surface, EMERALD_OK if found else BORDER_IRON, chk_r, 1, border_radius=2)
+            if found:
+                pygame.draw.lines(
+                    surface,
+                    EMERALD_OK,
+                    False,
+                    [(chk_r.x + 2, chk_r.y + 6), (chk_r.x + 5, chk_r.y + 9), (chk_r.x + 10, chk_r.y + 3)],
+                    2,
+                )
+            row_lines = wrap_text(txt, self.fonts.small, iw - 44)[:1]
+            surface.blit(self.fonts.small.render(row_lines[0], True, col), (chk_r.right + 8, cy))
+            cy += 20
+
+        y = mq_card.bottom + 14
+
+        # --- SECTION 2: ACTIVE VILLAGE BOUNTY ---
+        ab = p.active_bounty if isinstance(p.active_bounty, dict) else None
+        done_cnt = len(p.completed_bounties)
+        draw_text_shadow(surface, self.fonts.small_bold, "VILLAGE BOUNTY CONTRACT", TEXT_GOLD, (ix + 4, y))
+        comp_lbl = self.fonts.small.render(f"Completed: {done_cnt}", True, TEXT_MUTED)
+        surface.blit(comp_lbl, (ix + iw - comp_lbl.get_width() - 4, y + 1))
+        y += 26
+
+        footer_h = 54
+        b_card_h = max(130, box.bottom - footer_h - y - 10)
+        b_card = pygame.Rect(ix, y, iw, b_card_h)
+        pygame.draw.rect(surface, (22, 19, 27), b_card, border_radius=6)
+
+        if ab is not None:
+            prog = int(ab.get("progress", 0))
+            cnt = max(1, int(ab.get("count", 1)))
+            is_done = prog >= cnt
+            rgp = int(ab.get("reward_gp", 0))
+            rxp = int(ab.get("reward_xp", 0))
+            min_d, max_d = engine._bounty_depth_bounds(ab)
+            in_band = (not p.in_town) and (min_d <= p.dungeon_level <= max_d)
+
+            pygame.draw.rect(surface, EMERALD_OK if is_done else BORDER_GOLD, b_card, 1, border_radius=6)
+            by = b_card.y + 12
+
+            title_str = str(ab.get("title", "Village Bounty"))
+            draw_text_shadow(surface, self.fonts.body_bold, title_str, EMERALD_OK if is_done else TEXT_GOLD, (b_card.x + 14, by))
+            issuer_s = self.fonts.small.render(f"Posted by {ab.get('issuer', 'Fieldenberg Watch')}", True, TEXT_MUTED)
+            surface.blit(issuer_s, (b_card.right - issuer_s.get_width() - 14, by + 2))
+            by += 25
+
+            desc = str(ab.get("description", "")).strip()
+            if desc:
+                for dln in wrap_text(f"\"{desc}\"", self.fonts.small, iw - 28)[:2]:
+                    surface.blit(self.fonts.small.render(dln, True, TEXT_SOFT), (b_card.x + 14, by))
+                    by += 18
+                by += 6
+
+            tgt_txt = f"Targets:  {ab.get('target_label', 'Dungeon Foes')}"
+            for tln in wrap_text(tgt_txt, self.fonts.small_bold, iw - 28)[:2]:
+                surface.blit(self.fonts.small_bold.render(tln, True, TEXT_BONE), (b_card.x + 14, by))
+                by += 19
+
+            band_status = "In hunting grounds" if in_band else (
+                f"Descend to Depths {min_d}–{max_d}" if p.in_town or p.dungeon_level < min_d else f"Return to Depths {min_d}–{max_d}"
+            )
+            band_col = EMERALD_OK if (in_band or is_done) else TEXT_GOLD
+            band_txt = f"Hunting Grounds:  Depths {min_d} – {max_d}   •   {band_status}"
+            surface.blit(self.fonts.small.render(band_txt, True, band_col), (b_card.x + 14, by))
+            by += 22
+
+            # Crisp visual progress bar
+            bar_r = pygame.Rect(b_card.x + 14, by, iw - 28, 22)
+            pygame.draw.rect(surface, (14, 12, 18), bar_r, border_radius=4)
+            fill_frac = max(0.0, min(1.0, prog / float(cnt)))
+            if fill_frac > 0.0:
+                fill_w = max(6, int(round((bar_r.width - 2) * fill_frac)))
+                fill_col = (44, 146, 86) if is_done else (154, 118, 52)
+                pygame.draw.rect(surface, fill_col, (bar_r.x + 1, bar_r.y + 1, fill_w, bar_r.height - 2), border_radius=3)
+            pygame.draw.rect(surface, EMERALD_OK if is_done else BORDER_IRON, bar_r, 1, border_radius=4)
+            prog_txt = (
+                f"COMPLETE ({prog} / {cnt}) — Return to Fieldenberg's Notice Board!"
+                if is_done
+                else f"Progress:  {prog} / {cnt} slain"
+            )
+            pt_s = self.fonts.small_bold.render(prog_txt, True, (248, 245, 232))
+            surface.blit(pt_s, (bar_r.centerx - pt_s.get_width() // 2, bar_r.y + 3))
+            by = bar_r.bottom + 9
+
+            rew_s = self.fonts.small_bold.render(f"Reward:  +{rgp} GP   •   +{rxp} XP", True, TEXT_GOLD)
+            surface.blit(rew_s, (b_card.x + 14, by))
+        else:
+            pygame.draw.rect(surface, BORDER_IRON, b_card, 1, border_radius=6)
+            empty_lines = wrap_text(
+                "No active village bounty contract.\n\n"
+                "Visit the Notice Board & Memorial Cairn in Fieldenberg to inspect available contracts, "
+                "view target creatures and hunting depths, and claim Gold & XP rewards.",
+                self.fonts.body,
+                iw - 32,
+            )
+            ey = b_card.y + 18
+            for eln in empty_lines:
+                surface.blit(self.fonts.body.render(eln, True, TEXT_SOFT), (b_card.x + 16, ey))
+                ey += 22
+
+        # Footer action buttons
+        btn_y = box.bottom - 48
+        if ab is not None and int(ab.get("progress", 0)) < max(1, int(ab.get("count", 1))):
+            ab_btn = UIButton(
+                pygame.Rect(ix, btn_y, 198, 34),
+                "abandon_bounty",
+                "Abandon Contract",
+                accent=BLOOD_RED,
+            )
+            self.buttons.append(ab_btn)
+            draw_button(surface, ab_btn, self.fonts, mouse_pos)
+
+        close_w = 156
+        close_btn = UIButton(
+            pygame.Rect(ix + iw - close_w, btn_y, close_w, 34),
+            "close_quest_log",
+            "Close",
+            hotkey="J / Esc",
+            accent=BORDER_GOLD,
+        )
+        self.buttons.append(close_btn)
+        draw_button(surface, close_btn, self.fonts, mouse_pos)
+
 
 

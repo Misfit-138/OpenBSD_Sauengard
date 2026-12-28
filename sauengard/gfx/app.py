@@ -345,6 +345,7 @@ class SauengardApp:
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
         self.modals.bestiary_open = False
+        self.modals.quest_log_open = False
         self.modals.sandbox_open = False
         self.modals.reset_char_create(self.data.rules["starting_stats"]["pool"])
         self.audio.play_music("sad_cello", loop=True)
@@ -660,6 +661,7 @@ class SauengardApp:
                 ambient_cues
                 and self.engine.mode == GameMode.TOWN
                 and not self.modals.bestiary_open
+                and not self.modals.quest_log_open
                 and not self.modals.system_menu_open
                 and not self.modals.sandbox_open
                 and not self.modals.grimoire_open
@@ -699,6 +701,7 @@ class SauengardApp:
             and not self.modals.grimoire_open
             and not self.modals.system_menu_open
             and not self.modals.bestiary_open
+            and not self.modals.quest_log_open
             and not self.modals.sandbox_open
         )
         if not can_explore:
@@ -860,6 +863,7 @@ class SauengardApp:
             show_automap=self.show_automap,
             fullscreen=self.fullscreen,
             menu_open=self.modals.system_menu_open,
+            quest_log_open=self.modals.quest_log_open,
             mouse_pos=mouse_pos,
         )
 
@@ -868,6 +872,7 @@ class SauengardApp:
             town_overlay_open = (
                 self.engine.mode == GameMode.PROMPT
                 or self.modals.bestiary_open
+                or self.modals.quest_log_open
                 or self.modals.sandbox_open
                 or self.modals.system_menu_open
                 or self.modals.grimoire_open
@@ -923,11 +928,12 @@ class SauengardApp:
                 and self.engine.current_prompt is not None
                 and self._defer_prompt_timer <= 0.0
                 and not self.modals.bestiary_open
+                and not self.modals.quest_log_open
                 and not self.modals.sandbox_open
                 and not self.modals.system_menu_open
                 and not self.modals.grimoire_open
             )
-            if not prompt_overlay_visible:
+            if not prompt_overlay_visible and not self.modals.quest_log_open:
                 self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
 
         # Gameplay overlays anchor cleanly inside self.viewport so the Hero Sheet & Chronicle Log stay visible!
@@ -947,6 +953,8 @@ class SauengardApp:
                 sfx_volume=self.audio.sfx_volume,
                 muted=self.audio.muted,
             )
+        elif self.modals.quest_log_open:
+            self.modals.draw_quest_journal(self.screen, self.viewport, self.engine, mouse_pos)
         elif self.modals.grimoire_open:
             self.modals.draw_grimoire(self.screen, self.viewport, self.engine, mouse_pos)
         elif (
@@ -1567,6 +1575,7 @@ class SauengardApp:
         """Return True only when a modal/title/cutscene/end-screen button layer is actually visible."""
         if (
             self.modals.bestiary_open
+            or self.modals.quest_log_open
             or self.modals.sandbox_open
             or self.modals.system_menu_open
             or self.modals.grimoire_open
@@ -1651,15 +1660,15 @@ class SauengardApp:
                 self._dispatch_button(m_btn.action_id)
                 return
 
-        # 2. Always allow clicking top-bar global utility buttons (Mute, Fullscreen, Menu) even when a modal/prompt is open
+        # 2. Always allow clicking top-bar global utility buttons (Quests/Bounty, Mute, Fullscreen, Menu) even when a modal/prompt is open
         if self.engine.mode not in (GameMode.TITLE, GameMode.CUTSCENE, GameMode.GAME_OVER, GameMode.VICTORY):
             for btn in self.hud.buttons:
-                if btn.action_id in ("toggle_mute", "toggle_fullscreen", "toggle_system_menu") and btn.rect.collidepoint(pos):
+                if btn.action_id in ("toggle_quest_log", "toggle_mute", "toggle_fullscreen", "toggle_system_menu") and btn.rect.collidepoint(pos):
                     self._dispatch_button(btn.action_id)
                     return
 
-        # Block clicks underneath the Expedition Menu when it is open
-        if self.modals.system_menu_open:
+        # Block clicks underneath the Expedition Menu or Quest Journal when open
+        if self.modals.system_menu_open or self.modals.quest_log_open:
             return
 
         # Allow clicking the Quantum HUD button a second time to toggle the Grimoire closed (same as Esc/Q)
@@ -1797,6 +1806,19 @@ class SauengardApp:
                 self._clear_held_movement()
         elif action_id == "close_system_menu":
             self.modals.system_menu_open = False
+        elif action_id == "toggle_quest_log":
+            self.modals.quest_log_open = not self.modals.quest_log_open
+            if self.modals.quest_log_open:
+                self.modals.grimoire_open = False
+                self.modals.system_menu_open = False
+                self.path_queue.clear()
+                self._clear_held_movement()
+                self.audio.play_sfx("scroll_read")
+        elif action_id == "close_quest_log":
+            self.modals.quest_log_open = False
+        elif action_id == "abandon_bounty":
+            self._consume_result(self.engine.abandon_active_bounty())
+            self.audio.play_sfx("scroll_read")
         elif action_id == "toggle_map":
             self.show_automap = not self.show_automap
         elif action_id == "quit_app":
@@ -2090,6 +2112,12 @@ class SauengardApp:
                 self._dispatch_button("menu_save_quit" if self._can_save_now() else "quit_app")
             return
 
+        # Quest & Bounty Journal overlay hotkeys (Esc or J toggles closed cleanly)
+        if self.modals.quest_log_open:
+            if ev.key in (pygame.K_ESCAPE, pygame.K_j):
+                self.modals.quest_log_open = False
+            return
+
         # End-of-game screen hotkeys (R = Return to Title, Q = Quit Sauengard)
         if self.engine.mode in (GameMode.GAME_OVER, GameMode.VICTORY):
             if ev.key == pygame.K_r or (ev.unicode and ev.unicode.lower() == "r"):
@@ -2262,6 +2290,8 @@ class SauengardApp:
                 self._dispatch_button("open_equip")
             elif ev.key == pygame.K_f:
                 self._dispatch_button("open_bestiary")
+            elif ev.key == pygame.K_j:
+                self._dispatch_button("toggle_quest_log")
             return
 
         if self.engine.mode == GameMode.EXPLORING:
@@ -2290,6 +2320,8 @@ class SauengardApp:
                 self._dispatch_button("open_grimoire")
             elif ev.key == pygame.K_i:
                 self._dispatch_button("open_equip")
+            elif ev.key == pygame.K_j:
+                self._dispatch_button("toggle_quest_log")
             elif ev.unicode and ev.unicode.lower() in ("h", "g", "v", "c", "p"):
                 self._dispatch_button(f"use_{ev.unicode.lower()}")
             return
@@ -2301,6 +2333,8 @@ class SauengardApp:
                 self._dispatch_button("combat_attack")
             elif ev.key == pygame.K_q:
                 self._dispatch_button("open_grimoire")
+            elif ev.key == pygame.K_j:
+                self._dispatch_button("toggle_quest_log")
             elif ev.key == pygame.K_e:
                 self._dispatch_button("combat_evade")
             elif ev.unicode and ev.unicode.lower() in ("h", "g", "v", "c"):

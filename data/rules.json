@@ -223,6 +223,7 @@
     "enc_cultist": "assets/sfx/enc_cultist.ogg",
     "enc_arcane": "assets/sfx/enc_arcane.ogg",
     "enc_queen": "assets/sfx/enc_queen.ogg",
+    "queen_demise": "assets/sfx/queen_demise.ogg",
     "footstep_cobble": "assets/sfx/footstep_cobble.ogg",
     "footstep_cobble_alt": "assets/sfx/footstep_cobble_alt.ogg",
     "footstep_grass": "assets/sfx/footstep_grass.ogg",

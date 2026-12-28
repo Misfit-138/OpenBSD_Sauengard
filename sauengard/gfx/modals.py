@@ -1748,6 +1748,7 @@ class ModalRenderer:
             (f"playtest:warp_depth:{min(30, p.dungeon_level + 1)}", "+1"),
             ("playtest:set_town_stage:next", f"Stg {p.town_expansion_stage}"),
             ("playtest:trigger_celebration", "Celebrate!"),
+            ("playtest:trigger_queen_demise", "Queen Fall"),
         ]
         cols = 7
         gap = 6
@@ -1758,7 +1759,7 @@ class ModalRenderer:
                 pygame.Rect(pad_x + c * (cell_w + gap), y + r * 34, cell_w, 28),
                 aid,
                 lbl,
-                accent=BORDER_GOLD if lbl in ("Town", "D20", "D25", "Celebrate!") else BORDER_IRON,
+                accent=BLOOD_BRIGHT if lbl == "Queen Fall" else (BORDER_GOLD if lbl in ("Town", "D20", "D25", "Celebrate!") else BORDER_IRON),
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos)

@@ -114,6 +114,7 @@ class GameHUD:
         menu_open: bool = False,
         quest_log_open: bool = False,
         mouse_pos: tuple[int, int],
+        location_override: str | None = None,
     ) -> pygame.Rect:
         """Draw the cohesive HUD chrome and return the central dungeon viewport Rect."""
         self.buttons.clear()
@@ -137,6 +138,7 @@ class GameHUD:
             menu_open=menu_open,
             quest_log_open=quest_log_open,
             mouse_pos=mouse_pos,
+            location_override=location_override,
         )
         self._draw_sidebar(surface, side_rect, engine)
         self._draw_action_bar(surface, bot_rect, engine, mouse_pos=mouse_pos)
@@ -229,6 +231,7 @@ class GameHUD:
         menu_open: bool,
         quest_log_open: bool = False,
         mouse_pos: tuple[int, int],
+        location_override: str | None = None,
     ) -> None:
         """Render the top banner showing floor depth/biome and global controls (Quests, Map, Mute, Fullscreen, Menu)."""
         draw_stone_panel(surface, rect, bg=(15, 13, 19), border=BORDER_IRON)
@@ -320,7 +323,9 @@ class GameHUD:
             self.buttons.append(quest_btn)
             draw_button(surface, quest_btn, self.fonts, mouse_pos)
 
-            if p.in_town:
+            if location_override:
+                loc = location_override
+            elif p.in_town:
                 loc = "Town of Fieldenberg"
             elif engine.floor is not None:
                 loc = f"{engine.floor.name}  ({p.x}, {p.y})" if not engine.floor.is_pit else engine.floor.name

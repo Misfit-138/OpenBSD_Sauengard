@@ -783,6 +783,7 @@ def _render_biped_collapse(
     flip_x: bool,
     heavy: bool,
     death_seed: int,
+    keep_fallen: bool = False,
 ) -> None:
     """Render an articulated 2-segment or 3-segment gravity-driven biped collapse.
 
@@ -803,10 +804,13 @@ def _render_biped_collapse(
     seg_count = 3 if vis_h >= 70 else 2
     segs = slice_biped_segments(clean_tok, segments=seg_count)
 
-    # Active physical collapse finishes at u = 0.80 (~0.52..0.62s), then fades out smoothly (keeping current fade!)
+    # Active physical collapse finishes at u = 0.80 (~0.52..0.62s), then fades out smoothly (unless keep_fallen=True!)
     c = min(1.0, u / 0.80)
     fade_start = 0.68 if heavy else 0.64
-    fade_a = 255 if u < fade_start else int(round(255.0 * (max(0.0, 1.0 - (u - fade_start) / (1.0 - fade_start)) ** 1.35)))
+    if keep_fallen:
+        fade_a = 255
+    else:
+        fade_a = 255 if u < fade_start else int(round(255.0 * (max(0.0, 1.0 - (u - fade_start) / (1.0 - fade_start)) ** 1.35)))
 
     # Phase 1: Initial Buckle (0.00 .. 0.25) — knees buckle downward with slight stagger before tipping
     buckle = _smoothstep(0.0, 0.25, c)
@@ -976,7 +980,7 @@ def _render_biped_collapse(
         surface.blit(comp, (blit_cx, blit_cy))
 
     # Soft painterly ground-contact dust cloud & stone-debris specks right when the upper torso slams the floor (c >= 0.79)!
-    if c >= 0.79:
+    if c >= 0.79 and not keep_fallen:
         du = min(1.0, (u - 0.63) / 0.37)
         if du > 0.0:
             da = int(round((185 if heavy else 145) * ((1.0 - du) ** 1.15)))
@@ -2016,6 +2020,462 @@ def render_monster_death_collapse(
         heavy=False,
         death_seed=death_seed,
     )
+
+
+# ---------------------------------------------------------------------------
+# Grand Act I Climax — Wicked Queen Jannbrielle's 4-Act Grimdark Demise
+# ---------------------------------------------------------------------------
+# Synchronized millisecond-for-millisecond to `assets/sfx/queen_demise.ogg` (4.90s):
+#   Act I   (0.00..0.90s): Lethal blow recoil + dark-iron scepter slips, falls, & clatters onto the flagstones
+#                          right on the opening iron strike/groan (0.00..0.72s).
+#   Act II  (0.85..2.65s): Hollow dread & ash unraveling — knees weaken, dark Wyrd hairline fractures pulse,
+#                          charcoal ash & crimson-violet wisps peel off her mantle as the chamber dims.
+#   Act III (2.65..3.90s): Dead-heavy stone collapse — synced to the 2.65s seismic boom & 2.88s settling dust;
+#                          articulated biped collapse slams her visible ash-cloaked remains onto the floor.
+#   Act IV  (3.85..7.60s): Cold stillness over her fallen remains & scepter -> dim pulsing gold-violet glow of
+#                          the Wyrd Sword emerges beneath her cloak -> at 5.30s `final_victory.ogg` swells in
+#                          while companions rally on the hallway floor -> velvety fade (7.00..7.60s) into end_game.
+
+QUEEN_DEMISE_TOTAL_DURATION = 7.60
+QUEEN_DEMISE_VICTORY_MUSIC_AT = 5.30
+QUEEN_DEMISE_RALLY_START = 5.20
+
+
+def queen_demise_camera_shake(age: float) -> tuple[int, int]:
+    """Return synchronized `(dx, dy)` screen-tremor pixels for Queen Jannbrielle's demise beats."""
+    t = max(0.0, float(age))
+    amp = 0.0
+    if t < 0.36:
+        # Sharp impact recoil on killing blow + scepter release
+        amp = 4.5 * ((1.0 - t / 0.36) ** 1.5)
+    elif 0.40 <= t < 0.56:
+        # Subtle micro-jolt when the iron scepter strikes the flagstones
+        amp = 1.6 * (1.0 - (t - 0.40) / 0.16)
+    elif 1.40 <= t < 2.65:
+        # Low, creeping subterranean tremor as the Queen's power unravels
+        amp = 1.3 * ((t - 1.40) / 1.25)
+    elif 2.65 <= t < 3.40:
+        # Heavy dead-weight seismic slam right on the 2.65s boom!
+        amp = 6.5 * ((1.0 - (t - 2.65) / 0.75) ** 1.6)
+    if amp <= 0.25:
+        return (0, 0)
+    dx = int(round(math.sin(t * 78.0) * amp))
+    dy = int(round(math.cos(t * 63.0 + 0.9) * amp * 0.72))
+    return (dx, dy)
+
+
+def _draw_queen_scepter(
+    surface: pygame.Surface,
+    *,
+    cx: float,
+    cy: float,
+    angle_deg: float,
+    ember_strength: float,
+    alpha: int = 255,
+) -> None:
+    """Paint Queen Jannbrielle's blackened-iron scepter with spiked bronze sunburst finial at `(cx, cy)`."""
+    if alpha <= 4:
+        return
+    # Local vertical staff canvas (length ~34px, finial at top y=8, pommel tip at y=40)
+    sw, sh = 24, 46
+    staff = pygame.Surface((sw, sh), pygame.SRCALPHA)
+    mx = sw // 2
+    # Blackened-iron shaft with subtle metallic edge highlight
+    pygame.draw.line(staff, (34, 30, 38, 255), (mx, 11), (mx, 42), 3)
+    pygame.draw.line(staff, (92, 86, 98, 235), (mx - 1, 12), (mx - 1, 40), 1)
+    # Forged grip collars
+    for cy_band in (16, 26, 36):
+        pygame.draw.line(staff, (132, 110, 74, 240), (mx - 2, cy_band), (mx + 2, cy_band), 1)
+    # Spiked dark-bronze sunburst finial matching her painted token
+    fy = 9
+    for ang_i in range(6):
+        a = ang_i * (math.tau / 6.0) - math.pi * 0.5
+        sx = mx + int(round(math.cos(a) * 6.0))
+        sy = fy + int(round(math.sin(a) * 6.0))
+        pygame.draw.line(staff, (152, 130, 88, 245), (mx, fy), (sx, sy), 1)
+    pygame.draw.circle(staff, (64, 52, 42, 255), (mx, fy), 4)
+    pygame.draw.circle(staff, (164, 138, 92, 245), (mx, fy), 4, 1)
+    # Dying ember core inside the scepter sunburst (subtle warm-violet glint, zero purple blob!)
+    if ember_strength > 0.06:
+        ea = int(round(195 * max(0.0, min(1.0, ember_strength))))
+        pygame.draw.circle(staff, (158, 118, 178, int(ea * 0.34)), (mx, fy), 4)
+        pygame.draw.circle(staff, (238, 198, 134, ea), (mx, fy), 1)
+
+    rot = pygame.transform.rotozoom(staff, angle_deg, 1.0)
+    if alpha < 255:
+        rot.set_alpha(max(0, min(255, alpha)))
+    surface.blit(rot, (int(round(cx - rot.get_width() * 0.5)), int(round(cy - rot.get_height() * 0.5))))
+
+
+def _strip_queen_painted_scepter(clean_tok: pygame.Surface, *, flip_x: bool) -> pygame.Surface:
+    """Erase the protruding painted scepter finial & upper shaft from Queen Jannbrielle's sprite once she drops it.
+
+    Leaves her outstretched hand, crown, hair, and crimson cloak 100% intact so there is never a duplicate scepter.
+    """
+    out = clean_tok.copy()
+    w, h = out.get_size()
+    x_cut = int(round(w * 0.59))
+    y_cut = int(round(h * 0.37))
+    if flip_x:
+        rect = pygame.Rect(x_cut, 0, max(1, w - x_cut), max(1, y_cut))
+    else:
+        rect = pygame.Rect(0, 0, max(1, w - x_cut), max(1, y_cut))
+    out.fill((0, 0, 0, 0), rect)
+    return out
+
+
+def render_queen_demise_sequence(
+    surface: pygame.Surface,
+    base_tok: pygame.Surface,
+    *,
+    age: float,
+    tile_x: int,
+    tile_y: int,
+    ts: int,
+    flip_x: bool = False,
+    death_seed: int = 138,
+) -> None:
+    """Render Wicked Queen Jannbrielle's 4-act grimdark demise right on the Depth 20 Long Hallway floor.
+
+    Matches `assets/sfx/queen_demise.ogg` (Take 2 — Hollow Dread & Stone Collapse) and `text/end_game.txt`:
+    - Act I  (0.00..0.90s): Lethal impact recoil; her blackened-iron scepter slips from her hand, drops,
+                            strikes the flagstones at 0.42s with sparks/dust, hops once, & rests on the stone.
+    - Act II (0.85..2.65s): Knees weaken under hollow dread; dark Wyrd hairline fractures pulse briefly while
+                            charcoal ash & crimson-violet wisps peel off her cloak into the dimming hall.
+    - Act III(2.65..3.90s): Dead-heavy articulated collapse slams her visible ash-cloaked body onto the stone
+                            floor on the 2.65s seismic boom, raising settling ash & stone-dust clouds.
+    - Act IV (3.85..7.60s): Her collapsed body and fallen scepter remain visible on the flagstones as a dim,
+                            steady, pulsing gold-violet glow (the Wyrd Sword) emerges from beneath her remains!
+    """
+    t = max(0.0, float(age))
+    w, h = base_tok.get_size()
+    if w < 4 or h < 4:
+        return
+
+    clean_tok = strip_baked_ground_shadow(base_tok)
+    if t >= 0.06:
+        clean_tok = _strip_queen_painted_scepter(clean_tok, flip_x=flip_x)
+    bb_raw = clean_tok.get_bounding_rect(min_alpha=24)
+    vis_h = max(16, bb_raw.height if bb_raw.height > 0 else h)
+    bottom_pad = max(0, h - (bb_raw.bottom if bb_raw.height > 0 else h))
+
+    # Tip consistently away from the attacking hero (flip_x=True => hero is left, Queen falls right)
+    fall_dir = 1.0 if flip_x else -1.0
+    anchor_cx = tile_x + ts // 2
+    anchor_bot = tile_y + ts
+    ground_y = float(anchor_bot - 2)
+    base_sh_rx = max(12, int(round(w * 0.28)))
+    base_sh_ry = max(5, int(round(ts * 0.095)))
+    base_sh_y = anchor_bot - 5
+
+    # 1. Pre-compute Queen's falling scepter trajectory (starts right at her painted scepter hand!)
+    # When flip_x=True her scepter is on viewer-right (+12px); when flip_x=False it is on viewer-left (-12px).
+    s_side = 1.0 if flip_x else -1.0
+    hand_x = float(anchor_cx) + s_side * 12.0
+    hand_y = float(anchor_bot) - vis_h * 0.62
+    rest_x = float(anchor_cx) + s_side * 25.0
+    rest_y = ground_y - 2.0
+    scep_ember = max(0.0, 1.0 - t / 3.2)
+
+    if t < 0.06:
+        scep_x, scep_y = hand_x, hand_y
+        scep_ang = -s_side * 22.0
+    elif t < 0.42:
+        # Gravity drop straight onto the stone flagstones coinciding with Take 2's opening metallic clatter!
+        ft = (t - 0.06) / 0.36
+        scep_x = hand_x + s_side * (9.5 * ft)
+        scep_y = hand_y + (rest_y - hand_y) * (ft ** 2.15)
+        scep_ang = -s_side * (22.0 + 66.0 * (ft ** 1.35))
+    elif t < 0.64:
+        # Crisp single metallic clatter-hop & slight rock on the stone floor
+        bt = (t - 0.42) / 0.22
+        scep_x = hand_x + s_side * (9.5 + 3.5 * bt)
+        scep_y = rest_y - math.sin(bt * math.pi) * 5.0
+        scep_ang = -s_side * (88.0 + math.sin(bt * math.pi) * 9.0)
+    else:
+        # Rests flat and motionless beside her on the flagstones
+        scep_x, scep_y = rest_x, rest_y
+        scep_ang = -s_side * 88.0
+
+    # Ground shadow beneath the fallen scepter once it leaves her hand
+    if t >= 0.16:
+        sh_t = min(1.0, (t - 0.16) / 0.35)
+        _draw_dynamic_ground_shadow(
+            surface,
+            int(round(scep_x)),
+            int(round(ground_y)),
+            int(round(6 + 10 * sh_t)),
+            3,
+            int(round(125 * sh_t)),
+        )
+
+    # 2. Act IV Underneath Glow: Dim, pulsing otherworldly Wyrd Sword glow emerging BENEATH her fallen remains!
+    if t >= 3.65:
+        glow_in = _smoothstep(3.65, 4.75, t)
+        # Slow, solemn breathing pulse matching "a dim, pulsing glow beneath the remains of the fallen queen"
+        pulse = 0.74 + 0.26 * math.sin((t - 3.65) * 3.1)
+        ga = glow_in * pulse
+        glow_cx = int(round(anchor_cx + fall_dir * 16.0))
+        glow_cy = int(round(ground_y - 4.0))
+        ov_g = pygame.Surface((180, 140), pygame.SRCALPHA)
+        gcx, gcy = 90, 88
+        # Outer arcane violet-gold halo softly washing over the flagstones beneath her cloak
+        for rx, ry, col, mult in (
+            (40, 16, (124, 78, 178), 0.24),
+            (28, 11, (206, 164, 96), 0.32),
+            (16, 7, (248, 224, 156), 0.46),
+        ):
+            pygame.draw.ellipse(
+                ov_g,
+                (*col, int(round(255 * mult * ga))),
+                (gcx - rx, gcy - ry, rx * 2, ry * 2),
+            )
+        surface.blit(ov_g, (glow_cx - gcx, glow_cy - gcy))
+
+    # 3. Queen Body Rendering across Acts I -> IV
+    if t < 2.65:
+        # Acts I & II: Standing -> impact recoil -> hollow dread buckle & ash-desaturation before final slam!
+        recoil = 0.0
+        if t < 0.32:
+            recoil = fall_dir * math.sin((t / 0.32) * math.pi) * 5.5
+        tremor = 0.0
+        if 0.65 <= t < 2.65:
+            trem_amp = 1.6 * ((t - 0.65) / 2.0)
+            tremor = math.sin(t * 48.0) * trem_amp
+
+        dread_t = _smoothstep(0.75, 2.65, t)
+        # Knees gradually sag downward (14% vertical crouch) & lean subtly away as her strength drains
+        sy = 1.0 - 0.14 * dread_t
+        sx = 1.0 + 0.05 * dread_t
+        lean_deg = -fall_dir * (9.5 * dread_t)
+
+        # Gently tint toward charred ashen pallor as her dark vitality drains
+        tok = clean_tok.copy()
+        if t < 0.18:
+            tok.fill((255, 195, 195, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        elif dread_t > 0.0:
+            ash_r = int(round(255 - 52 * dread_t))
+            ash_g = int(round(255 - 66 * dread_t))
+            ash_b = int(round(255 - 48 * dread_t))
+            tok.fill((ash_r, ash_g, ash_b, 255), special_flags=pygame.BLEND_RGBA_MULT)
+
+        nw = max(8, int(round(w * sx)))
+        nh = max(8, int(round(h * sy)))
+        scaled = pygame.transform.smoothscale(tok, (nw, nh))
+        rot = pygame.transform.rotozoom(scaled, lean_deg, 1.0)
+        rbb = rot.get_bounding_rect(min_alpha=24)
+        body_x = int(round(anchor_cx - rot.get_width() * 0.5 + recoil + tremor + fall_dir * 3.0 * dread_t))
+        foot_y = float(anchor_bot - bottom_pad) * (1.0 - dread_t) + ground_y * dread_t
+        body_y = int(round(foot_y - (rbb.bottom if rbb.height > 0 else rot.get_height())))
+
+        _draw_dynamic_ground_shadow(
+            surface,
+            int(round(anchor_cx + recoil + fall_dir * 3.0 * dread_t)),
+            base_sh_y,
+            int(round(base_sh_rx * (1.0 + 0.10 * dread_t))),
+            base_sh_ry,
+            158,
+        )
+        surface.blit(rot, (body_x, body_y))
+
+        # Subtle dark-violet/crimson hairline Wyrd fractures & peeling ash wisps during Act II (0.85..2.65s)
+        if t >= 0.85:
+            au = (t - 0.85) / 1.80
+            ov_a = pygame.Surface((220, 220), pygame.SRCALPHA)
+            ocx, ocy = 110, 152
+            # 4 brief jagged Wyrd fracture cracks across her mantle (dark, grimdark — never neon laser!)
+            if 0.12 <= au <= 0.96:
+                f_env = math.sin(((au - 0.12) / 0.84) * math.pi)
+                fa = int(round(195 * f_env))
+                for k in range(4):
+                    ang = -math.pi * 0.72 + k * 0.48 + math.sin(t * 4.0 + k) * 0.12
+                    r0 = 6.0
+                    r1 = 14.0 + au * 14.0
+                    cy0 = ocy - int(vis_h * (0.36 + (k % 2) * 0.22))
+                    p0 = (ocx + int(math.cos(ang) * r0), cy0 + int(math.sin(ang) * r0))
+                    pm = (ocx + int(math.cos(ang + 0.18) * ((r0 + r1) * 0.52)), cy0 + int(math.sin(ang - 0.15) * ((r0 + r1) * 0.52)))
+                    p1 = (ocx + int(math.cos(ang) * r1), cy0 + int(math.sin(ang) * r1))
+                    pygame.draw.lines(ov_a, (148, 72, 178, int(fa * 0.65)), False, [p0, pm, p1], 2)
+                    pygame.draw.lines(ov_a, (222, 186, 232, fa), False, [p0, pm, p1], 1)
+
+            # 12 slow peeling charcoal ash flakes & tattered dark-crimson wisps lifting off her shoulders
+            for k in range(12):
+                seed_x = ((k * 37) % 29) - 14
+                phase = (au * 1.45 + (k / 12.0)) % 1.0
+                wa = int(round(185 * math.sin(phase * math.pi) * min(1.0, au * 2.2)))
+                if wa <= 8:
+                    continue
+                wx = ocx + seed_x + int(round(math.sin(phase * 5.0 + k) * 7.0))
+                wy = ocy - int(round(vis_h * (0.20 + (k % 4) * 0.18) + phase * 34.0))
+                col = (58, 52, 62) if k % 3 != 0 else (112, 34, 46)
+                pygame.draw.circle(ov_a, (*col, wa), (wx, wy), 2 if k % 2 == 0 else 1)
+                if k % 4 == 0:
+                    pygame.draw.circle(ov_a, (186, 134, 172, int(wa * 0.7)), (wx, wy), 1)
+            surface.blit(ov_a, (anchor_cx - ocx, anchor_bot - ocy))
+    else:
+        # Acts III & IV (2.65..7.60s): Dead-heavy articulated collapse leaving VISIBLE ash-cloaked remains!
+        # Map 2.65..3.38s onto active collapse u = 0.22..0.80 so knees buckle -> waist folds -> slams hard at ~3.20s!
+        col_t = max(0.0, min(1.0, (t - 2.65) / 0.78))
+        u_col = 0.18 + 0.62 * col_t
+        ash_tok = clean_tok.copy()
+        # Charred grimdark ashen mantle tint on the fallen Queen's remains (still unmistakably Queen Jannbrielle!)
+        ash_fade = min(1.0, 0.45 + 0.55 * col_t)
+        ash_tok.fill(
+            (
+                int(round(255 - 82 * ash_fade)),
+                int(round(255 - 92 * ash_fade)),
+                int(round(255 - 78 * ash_fade)),
+                255,
+            ),
+            special_flags=pygame.BLEND_RGBA_MULT,
+        )
+        # Force consistent fall away from hero (`death_seed=0` locks fall_dir cleanly to flip_x)
+        _render_biped_collapse(
+            surface,
+            ash_tok,
+            u=u_col,
+            anchor_cx=anchor_cx,
+            anchor_bot=anchor_bot,
+            base_sh_rx=base_sh_rx,
+            base_sh_ry=base_sh_ry,
+            base_sh_y=base_sh_y,
+            flip_x=flip_x,
+            heavy=True,
+            death_seed=0,
+            keep_fallen=True,
+        )
+
+    # 4. Draw the detached iron scepter once it slips from her grip at t >= 0.06s (zero duplicate overlap!)
+    if t >= 0.06:
+        _draw_queen_scepter(
+            surface,
+            cx=scep_x,
+            cy=scep_y,
+            angle_deg=scep_ang,
+            ember_strength=scep_ember,
+            alpha=255,
+        )
+
+    # Scepter stone-strike sparks & tiny grit puff right at 0.42s!
+    if 0.40 <= t <= 0.76:
+        su = (t - 0.40) / 0.36
+        sa = int(round(220 * (1.0 - su)))
+        if sa > 6:
+            sp = pygame.Surface((80, 60), pygame.SRCALPHA)
+            scx, scy = 40, 44
+            for k in range(5):
+                ang = -math.pi * 0.85 + (k / 4.0) * (math.pi * 0.70)
+                dist = 4.0 + su * (14.0 + (k % 2) * 6.0)
+                sx_p = scx + int(round(math.cos(ang) * dist))
+                sy_p = scy + int(round(math.sin(ang) * dist * 0.7 + 12.0 * su * su))
+                col = (232, 196, 128) if k % 2 == 0 else (174, 162, 146)
+                pygame.draw.circle(sp, (*col, sa), (sx_p, sy_p), 2 if k % 2 == 0 else 1)
+            surface.blit(sp, (int(round(scep_x)) - scx, int(round(ground_y)) - scy))
+
+    # 5. Act III Rolling Dark-Ash Shockwave & Settling Stone Dust (2.65..4.25s, synced to boom + gravel whisper!)
+    if 2.65 <= t <= 4.30:
+        wu = (t - 2.65) / 1.65
+        ov_w = pygame.Surface((260, 220), pygame.SRCALPHA)
+        wcx, wcy = 130, 152
+        # Rolling dark-violet & ash floor shockwave ring (2.65..3.55s)
+        if wu < 0.58:
+            ru = wu / 0.58
+            ra = int(round(170 * ((1.0 - ru) ** 1.3)))
+            rx = int(round(16 + ru * 76))
+            ry = int(round(6 + ru * 28))
+            pygame.draw.ellipse(ov_w, (132, 82, 162, int(ra * 0.65)), (wcx - rx, wcy - ry, rx * 2, ry * 2), 2)
+            pygame.draw.ellipse(ov_w, (186, 168, 148, int(ra * 0.35)), (wcx - int(rx * 0.85), wcy - int(ry * 0.85), int(rx * 1.7), int(ry * 1.7)), 1)
+        # Billowing stone-dust & dark ash settling across the flagstones (synced to 2.88..4.15s grit whisper)
+        da = int(round(165 * math.sin(min(1.0, wu) * math.pi) * (1.0 - wu * 0.35)))
+        if da > 6:
+            imp_x = wcx + int(round(fall_dir * 14.0))
+            for k in range(10):
+                spread = (k - 4.5) / 4.5
+                px = imp_x + int(round(spread * (14.0 + wu * 34.0)))
+                py = wcy - int(round(3.0 + wu * (18.0 + (k % 3) * 6.0)))
+                col = (128, 118, 112) if k % 2 == 0 else (86, 78, 84)
+                pygame.draw.circle(ov_w, (*col, max(0, int(da * 0.36))), (px, py), int(5 + wu * 7))
+        surface.blit(ov_w, (anchor_cx - wcx, anchor_bot - wcy))
+
+    # 6. Act IV Foreground Gleam: Tiny skull-pommel glint & slow golden-violet Wyrd motes drifting up from the fallen Queen!
+    if t >= 3.90:
+        mu = min(1.0, (t - 3.90) / 1.15)
+        pulse = 0.72 + 0.28 * math.sin((t - 3.90) * 3.4)
+        gx = int(round(anchor_cx + fall_dir * 15.0))
+        gy = int(round(ground_y - 6.0))
+        ov_m = pygame.Surface((120, 120), pygame.SRCALPHA)
+        mcx, mcy = 60, 88
+        # Subtle star-glint peeking out from beneath her cloak (hinting at the Wyrd Sword hilt!)
+        glint_a = int(round(215 * mu * pulse))
+        if glint_a > 10:
+            pygame.draw.line(ov_m, (252, 232, 168, glint_a), (mcx - 5, mcy), (mcx + 5, mcy), 1)
+            pygame.draw.line(ov_m, (252, 232, 168, glint_a), (mcx, mcy - 5), (mcx, mcy + 5), 1)
+            pygame.draw.circle(ov_m, (255, 246, 206, glint_a), (mcx, mcy), 2)
+        # 6 slow, solemn rising gold-violet motes drifting up into the gloom
+        for k in range(6):
+            ph = ((t - 3.90) * 0.42 + k / 6.0) % 1.0
+            ma = int(round(190 * mu * math.sin(ph * math.pi)))
+            if ma <= 8:
+                continue
+            mx_p = mcx + int(round(math.sin(ph * 4.5 + k * 1.4) * 14.0 + (k - 2.5) * 3.0))
+            my_p = mcy - int(round(ph * 42.0))
+            col = (244, 212, 128) if k % 2 == 0 else (186, 138, 236)
+            pygame.draw.circle(ov_m, (*col, int(ma * 0.45)), (mx_p, my_p), 3)
+            pygame.draw.circle(ov_m, (255, 244, 210, ma), (mx_p, my_p), 1)
+        surface.blit(ov_m, (gx - mcx, gy - mcy))
+
+
+def render_queen_demise_atmosphere(
+    surface: pygame.Surface,
+    viewport: pygame.Rect,
+    *,
+    age: float,
+    total_duration: float = QUEEN_DEMISE_TOTAL_DURATION,
+) -> None:
+    """Render full-viewport grimdark lighting shifts & velvet end-fade for Queen Jannbrielle's demise."""
+    t = max(0.0, float(age))
+    vw, vh = viewport.width, viewport.height
+    if vw <= 0 or vh <= 0:
+        return
+
+    # 1. Act II oppressive torch-dimming dread (0.85..3.50s), lifting cleanly as the curse breaks
+    dim_alpha = 0
+    if 0.65 <= t < 2.65:
+        dim_alpha = int(round(78 * _smoothstep(0.65, 2.55, t)))
+    elif 2.65 <= t < 4.10:
+        dim_alpha = int(round(78 * (1.0 - _smoothstep(2.75, 4.10, t))))
+    if dim_alpha > 4:
+        veil = pygame.Surface((vw, vh), pygame.SRCALPHA)
+        veil.fill((6, 4, 12, dim_alpha))
+        surface.blit(veil, viewport.topleft)
+
+    # 2. Brief muted bone-violet flash right on the 2.65s seismic slam (restrained, grimdark — never blinding!)
+    if 2.65 <= t <= 3.05:
+        fu = (t - 2.65) / 0.40
+        fa = int(round(72 * ((1.0 - fu) ** 2.0)))
+        if fa > 4:
+            fl = pygame.Surface((vw, vh), pygame.SRCALPHA)
+            fl.fill((176, 148, 198, fa))
+            surface.blit(fl, viewport.topleft)
+
+    # 3. Warm, subtle golden relief wash during Act IV Companion Rally & final_victory.ogg (5.25..7.00s)
+    if 5.20 <= t <= 7.10:
+        ru = (t - 5.20) / 1.90
+        ra = int(round(28 * math.sin(min(1.0, ru) * math.pi)))
+        if ra > 2:
+            warm = pygame.Surface((vw, vh), pygame.SRCALPHA)
+            warm.fill((224, 186, 108, ra))
+            surface.blit(warm, viewport.topleft)
+
+    # 4. Dignified velvet fade-to-black into the `end_game` chronicle plate (final 0.65s)
+    fade_start = max(0.5, total_duration - 0.65)
+    if t >= fade_start:
+        fu = min(1.0, (t - fade_start) / max(0.05, total_duration - fade_start))
+        fa = int(round(255 * (fu * fu)))
+        black = pygame.Surface((vw, vh), pygame.SRCALPHA)
+        black.fill((4, 3, 7, fa))
+        surface.blit(black, viewport.topleft)
+
 
 
 

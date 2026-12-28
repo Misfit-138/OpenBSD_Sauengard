@@ -183,6 +183,7 @@ class GameEngine:
         self.pending_town_bell_ring: bool = False
         self.pending_town_celebration: bool = False
         self.pending_crimson_vanish_fx: dict[str, Any] | None = None
+        self.pending_queen_demise: dict[str, Any] | None = None
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
         self._bounty_board_nonce: int = 0
@@ -813,6 +814,7 @@ class GameEngine:
         self.pending_town_bell_ring = False
         self.pending_town_celebration = False
         self.pending_crimson_vanish_fx = None
+        self.pending_queen_demise = None
         self._cube_resonance.clear()
         self._cube_studied.clear()
         self._bounty_board_nonce = 0
@@ -9027,7 +9029,18 @@ class GameEngine:
             )
 
         if is_queen:
-            # Final Act I Victory! Keep companions together, stow old weapon safely, award Wyrd Sword,
+            # Final Act I Victory! Capture the live Depth 20 Hallway defeat scene BEFORE moving state to Town
+            # so the graphical client can play the full 4-act Queen Demise + Scepter Drop + Companion Rally!
+            queen_tile = self.last_combat_tile
+            if queen_tile is None or queen_tile == (p.x, p.y):
+                queen_tile = self._pick_combat_tile(None)
+            self.pending_queen_demise = {
+                "monster": m,
+                "tile": queen_tile,
+                "hero_tile": (p.x, p.y),
+                "flip_x": (p.x < queen_tile[0]),
+            }
+            # Keep companions together, stow old weapon safely, award Wyrd Sword,
             # and launch the live Fieldenberg Victory Celebration after the end_game plate!
             if p.wielded_weapon.id not in ("BareFists", "WeirdSword"):
                 p.pack.setdefault("Weapons", []).append(p.wielded_weapon)
@@ -9726,6 +9739,64 @@ class GameEngine:
             events.append(AudioEvent("sfx", "victory_boss", loop=False))
             events.append(AudioEvent("music", "town", loop=True))
             events.append(LogEvent("Fieldenberg erupts in jubilant celebration! Townsfolk, Jenna, bar patrons, Barnaby, and the ravens rush to greet you!", "victory"))
+            return self._finish(events)
+
+        if action == "trigger_queen_demise":
+            # Stage the full Depth 20 Long Hallway Queen Demise climax -> Companion Rally -> end_game -> Town Celebration!
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.pursuer = None
+            self.current_prompt = None
+            self._prompt_handler = None
+            p.in_town = False
+            p.in_a_pit = False
+            p.first_descent_done = True
+            p.dungeon_level = 20
+            fl = self._load_current_floor(update_fov=False)
+            sx, sy = fl.landmarks.get("staircase", (fl.width // 2, fl.height // 2))
+            # Step into the middle of the Long Hallway so all 4 companions stand behind the Hero with clear sightlines!
+            hx, hy = sx, sy
+            for step in range(1, 8):
+                if fl.is_walkable(sx + step, sy) and fl.is_walkable(sx + step + 1, sy):
+                    hx, hy = sx + step, sy
+            p.x, p.y = hx, hy
+            # Ensure the full iconic party stands beside the Hero for the Act IV Victory Rally if none recruited yet
+            if not p.active_allies():
+                p.torbron_ally = p.magnus_ally = p.vozzbozz_ally = p.sikira_ally = True
+                for ally in p.allies.values():
+                    ally.recruited = True
+                    ally.alive = True
+                    ally.retreating = False
+                    ally.hit_points = ally.maximum_hit_points
+            self._update_fov()
+            q_tile = (p.x + 1, p.y) if fl.is_walkable(p.x + 1, p.y) else self._pick_combat_tile(None)
+            queen = spawn_monster_for_encounter(self.data, p, "queen", self.rng, monster_id="WickedQueenJannbrielle")
+            queen.hit_points = 0
+            self.pending_queen_demise = {
+                "monster": queen,
+                "tile": q_tile,
+                "hero_tile": (p.x, p.y),
+                "flip_x": (p.x < q_tile[0]),
+            }
+            if p.wielded_weapon.id not in ("BareFists", "WeirdSword"):
+                p.pack.setdefault("Weapons", []).append(p.wielded_weapon)
+            p.wielded_weapon = Item.from_catalog(self.data, "WeirdSword")
+            p.queen_slain = True
+            p.celebration_pending = True
+            p.last_slain_boss = "Queen Jannbrielle the Wicked"
+            p.max_depth_reached = max(int(p.max_depth_reached), 20)
+            p.dungeon_level = 21
+            p.in_town = True
+            p.town_portal_exists = False
+            p.town_x, p.town_y = self.town.spawn_tile
+            events.append(
+                LogEvent(
+                    "Playtest Climax: Wicked Queen Jannbrielle falls in the Long Hallway! Watch her scepter drop, ash-cloaked collapse, Wyrd Sword gleam, and companion rally!",
+                    "quantum",
+                )
+            )
+            events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_post_queen_town_celebration()))
             return self._finish(events)
 
         return self._finish(events)

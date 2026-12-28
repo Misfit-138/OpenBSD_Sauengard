@@ -129,6 +129,7 @@ class SauengardApp:
         self._chest_open_fx: dict[str, Any] | None = None
         self._exit_unseal_fx: dict[str, Any] | None = None
         self._crimson_vanish_fx: dict[str, Any] | None = None
+        self._queen_demise_fx: dict[str, Any] | None = None
         self._hero_aura_fx: dict[str, Any] | None = None
         self._last_seen_hero_level: tuple[str, int] | None = None
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
@@ -349,6 +350,7 @@ class SauengardApp:
         self._chest_open_fx = None
         self._exit_unseal_fx = None
         self._crimson_vanish_fx = None
+        self._queen_demise_fx = None
         self._hero_aura_fx = None
         self._last_seen_hero_level = None
         self.engine.pending_teleporter_fx = None
@@ -356,6 +358,7 @@ class SauengardApp:
         self.engine.pending_chest_open_fx = None
         self.engine.pending_exit_unseal_fx = None
         self.engine.pending_crimson_vanish_fx = None
+        self.engine.pending_queen_demise = None
         self.engine.pending_hero_aura_fx = None
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
@@ -554,6 +557,26 @@ class SauengardApp:
             self.engine.pending_town_bell_ring = False
             self.town_renderer.trigger_bell_ring(self.engine.town)
 
+        if getattr(self.engine, "pending_queen_demise", None) is not None:
+            from sauengard.gfx.monster_motion import QUEEN_DEMISE_TOTAL_DURATION
+
+            qd = dict(self.engine.pending_queen_demise)
+            self.engine.pending_queen_demise = None
+            qd["age"] = 0.0
+            qd["duration"] = QUEEN_DEMISE_TOTAL_DURATION
+            qd["victory_music_started"] = False
+            qd["deferred_music"] = AudioEvent("music", "final_victory", loop=True)
+            self._queen_demise_fx = qd
+            self._dying_monster_ghost = None
+            self._defer_prompt_timer = 0.0
+            self._pending_town_music = None
+            self._clear_held_movement()
+            self.path_queue.clear()
+            # Silence boss combat track immediately and fire Take 2 (4.90s Hollow Dread & Stone Collapse)!
+            self.audio.stop_music()
+            self.audio.play_sfx("queen_demise")
+            self.renderer.snap_to_player(self.engine)
+
         if getattr(self.engine, "pending_town_celebration", False):
             self.engine.pending_town_celebration = False
             self.town_renderer.snap_to_player(self.engine)
@@ -571,6 +594,10 @@ class SauengardApp:
         for ev in res.events:
             if isinstance(ev, AudioEvent):
                 if ev.channel == "music":
+                    if self._queen_demise_fx is not None and ev.track_id == "final_victory":
+                        # Hold final_victory.ogg until Act IV Companion Rally after the 4.90s demise SFX + stillness!
+                        self._queen_demise_fx["deferred_music"] = ev
+                        continue
                     if ev.track_id == "town" and is_portal_to_town:
                         # Stop dungeon music while the portal warp SFX plays; start Fieldenberg music 1.5s after arriving in town
                         self.audio.stop_music()
@@ -727,13 +754,36 @@ class SauengardApp:
         if any(isinstance(ev, LogEvent) for ev in res.events):
             self.hud.notify_log_activity()
 
+    def _finish_queen_demise_fx(self) -> None:
+        """Complete the 4-act Queen Demise floor climax and hand off seamlessly into end_game with final_victory.ogg."""
+        qd = self._queen_demise_fx
+        self._queen_demise_fx = None
+        if isinstance(qd, dict) and not qd.get("victory_music_started"):
+            mus = qd.get("deferred_music") or AudioEvent("music", "final_victory", loop=True)
+            self.audio.handle_event(mus)
+        if self.engine.mode == GameMode.CUTSCENE:
+            # Ensure the end_game chronicle scroll begins cleanly at line 1 once the velvet fade completes
+            self.modals.cutscene_scroll_y = 0.0
+            self.modals._cutscene_crawl_id = None
+
     def update(self, dt: float) -> None:
         """Advance constant-velocity glide, combat animations, Chronicle scroll, held/mouse/gamepad/A* movement, and VFX."""
         if self.splash_active and self.engine.mode == GameMode.TITLE:
             self.splash.update(dt)
             return
 
-        if self.engine.mode == GameMode.CUTSCENE:
+        if self._queen_demise_fx is not None:
+            from sauengard.gfx.monster_motion import QUEEN_DEMISE_VICTORY_MUSIC_AT
+
+            self._queen_demise_fx["age"] = float(self._queen_demise_fx.get("age", 0.0)) + dt
+            age_q = self._queen_demise_fx["age"]
+            if age_q >= QUEEN_DEMISE_VICTORY_MUSIC_AT and not self._queen_demise_fx.get("victory_music_started"):
+                self._queen_demise_fx["victory_music_started"] = True
+                mus = self._queen_demise_fx.get("deferred_music") or AudioEvent("music", "final_victory", loop=True)
+                self.audio.handle_event(mus)
+            if age_q >= float(self._queen_demise_fx.get("duration", 7.60)):
+                self._finish_queen_demise_fx()
+        elif self.engine.mode == GameMode.CUTSCENE:
             self.modals.update_cutscene_crawl(dt)
 
         if self._wall_bump_sfx_cd > 0.0:
@@ -1014,7 +1064,7 @@ class SauengardApp:
             pygame.display.flip()
             return
 
-        if self.engine.mode == GameMode.CUTSCENE and self.engine.current_cutscene is not None:
+        if self.engine.mode == GameMode.CUTSCENE and self.engine.current_cutscene is not None and self._queen_demise_fx is None:
             self.modals.draw_cutscene(self.screen, self.engine.current_cutscene, mouse_pos)
             pygame.display.flip()
             return
@@ -1024,7 +1074,10 @@ class SauengardApp:
             pygame.display.flip()
             return
 
-        # Standard HUD layout (Town, Exploring, Combat, Prompt)
+        # Standard HUD layout (Town, Exploring, Combat, Prompt, or live Queen Demise Climax)
+        loc_override: str | None = None
+        if self._queen_demise_fx is not None and self.engine.floor is not None and self.engine.player is not None:
+            loc_override = f"{self.engine.floor.name}  ({self.engine.player.x}, {self.engine.player.y})"
         self.viewport = self.hud.draw(
             self.screen,
             w,
@@ -1036,9 +1089,13 @@ class SauengardApp:
             menu_open=self.modals.system_menu_open,
             quest_log_open=self.modals.quest_log_open,
             mouse_pos=mouse_pos,
+            location_override=loc_override,
         )
 
-        if self.engine.mode == GameMode.TOWN or (self.engine.player and self.engine.player.in_town and self.engine.mode == GameMode.PROMPT):
+        if self._queen_demise_fx is None and (
+            self.engine.mode == GameMode.TOWN
+            or (self.engine.player and self.engine.player.in_town and self.engine.mode == GameMode.PROMPT)
+        ):
             self.modals.buttons.clear()
             town_overlay_open = (
                 self.engine.mode == GameMode.PROMPT
@@ -1081,7 +1138,7 @@ class SauengardApp:
                 or bool(self.path_queue)
                 or bool(self._held_move_keys)
             )
-            if not hover_is_monster and (lmb_held or is_moving):
+            if self._queen_demise_fx is not None or (not hover_is_monster and (lmb_held or is_moving)):
                 hover_tile = None
             self.renderer.draw(
                 self.screen,
@@ -1098,6 +1155,7 @@ class SauengardApp:
                 exit_unseal_fx=self._exit_unseal_fx,
                 hero_aura_fx=self._hero_aura_fx,
                 crimson_vanish_fx=self._crimson_vanish_fx,
+                queen_demise_fx=self._queen_demise_fx,
             )
             prompt_overlay_visible = (
                 self.engine.mode == GameMode.PROMPT
@@ -1109,7 +1167,7 @@ class SauengardApp:
                 and not self.modals.system_menu_open
                 and not self.modals.grimoire_open
             )
-            if not prompt_overlay_visible and not self.modals.quest_log_open:
+            if not prompt_overlay_visible and not self.modals.quest_log_open and self._queen_demise_fx is None:
                 self.hud.draw_location_banner(self.screen, self.viewport, self.engine)
 
         # Gameplay overlays anchor cleanly inside self.viewport so the Hero Sheet & Chronicle Log stay visible!
@@ -1797,6 +1855,9 @@ class SauengardApp:
             self.splash_active = False
             return
 
+        if self._queen_demise_fx is not None:
+            return
+
         if self._stairs_transition is not None:
             st = self._stairs_transition
             u = float(st.get("age", 0.0)) / max(0.25, float(st.get("duration", 1.35)))
@@ -2139,7 +2200,7 @@ class SauengardApp:
             p_arg = parts[2] if len(parts) > 2 else ""
             res = self.engine.playtest_action(p_act, p_arg)
             self._consume_result(res)
-            if p_act in ("warp_depth", "warp_town", "spawn_monster"):
+            if p_act in ("warp_depth", "warp_town", "spawn_monster", "trigger_celebration", "trigger_queen_demise"):
                 self.modals.sandbox_open = False
                 self.renderer.snap_to_player(self.engine)
         elif action_id == "open_grimoire":
@@ -2199,6 +2260,12 @@ class SauengardApp:
         mods = getattr(ev, "mod", 0)
         if ev.key == pygame.K_F11 or (ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and (mods & pygame.KMOD_ALT)):
             self.toggle_fullscreen()
+            return
+
+        if self._queen_demise_fx is not None:
+            if ev.key == pygame.K_ESCAPE and float(self._queen_demise_fx.get("age", 0.0)) >= 3.8:
+                self.audio.stop_sfx("queen_demise")
+                self._finish_queen_demise_fx()
             return
 
         # Classic "PRESS ANY KEY TO START" transition from SSI Gold Box splash screen into the main menu

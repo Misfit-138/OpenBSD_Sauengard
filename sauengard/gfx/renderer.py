@@ -926,6 +926,7 @@ class DungeonRenderer:
         exit_unseal_fx: dict[str, Any] | None = None,
         hero_aura_fx: dict[str, Any] | None = None,
         crimson_vanish_fx: dict[str, Any] | None = None,
+        queen_demise_fx: dict[str, Any] | None = None,
     ) -> None:
         """Render the complete 2.5D claustrophobic dungeon into `viewport`."""
         if engine.player is None or engine.floor is None:
@@ -953,6 +954,12 @@ class DungeonRenderer:
             bsx, bsy = combat_anim.blast_shake_offset()
             self.cam_x += bsx
             self.cam_y += bsy
+        if queen_demise_fx is not None:
+            from sauengard.gfx.monster_motion import queen_demise_camera_shake
+
+            qsx, qsy = queen_demise_camera_shake(float(queen_demise_fx.get("age", 0.0)))
+            self.cam_x += qsx
+            self.cam_y += qsy
         backdrop = self.assets.get_backdrop(active_biome_id, viewport.width, viewport.height)
         if backdrop is not None:
             surface.blit(backdrop, viewport.topleft)
@@ -1459,7 +1466,11 @@ class DungeonRenderer:
 
         # Resolve combat monster tile first so player & companions face the foe cleanly in battle
         m_tile: tuple[int, int] | None = None
-        if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
+        if queen_demise_fx is not None and queen_demise_fx.get("tile") is not None:
+            qtile = tuple(queen_demise_fx["tile"])
+            m_tile = qtile
+            self._set_facing(self._delta_to_dir8(qtile[0] - p.x, qtile[1] - p.y))
+        elif engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
             m_tile = self._resolve_combat_monster_tile(engine)
             self._set_facing(self._delta_to_dir8(m_tile[0] - p.x, m_tile[1] - p.y))
         elif dying_monster is not None and dying_monster.get("tile") is not None:
@@ -1471,7 +1482,14 @@ class DungeonRenderer:
         if active_allies:
             ally_targets = self._compute_ally_targets(engine, m_tile)
             for ally in active_allies:
-                if ally.id not in self._ally_visual_pos:
+                cur_ap = self._ally_visual_pos.get(ally.id)
+                on_queen_tile = (
+                    queen_demise_fx is not None
+                    and m_tile is not None
+                    and cur_ap is not None
+                    and (int(round(cur_ap[0])), int(round(cur_ap[1]))) == m_tile
+                )
+                if cur_ap is None or on_queen_tile:
                     tx, ty = ally_targets.get(ally.id, (p.x, p.y))
                     self._ally_visual_pos[ally.id] = [float(tx), float(ty)]
                     self._ally_facing_left[ally.id] = self.facing_left
@@ -1511,7 +1529,13 @@ class DungeonRenderer:
                 draw_queue.append((float(ay_c), 12, ("opening_chest", chest_open_fx, ax_c, ay_c)))
 
         monster_screen_pos: tuple[int, int] | None = None
-        if m_tile is not None and engine.active_monster is not None:
+        if queen_demise_fx is not None and queen_demise_fx.get("monster") is not None and queen_demise_fx.get("tile") is not None:
+            qm = queen_demise_fx["monster"]
+            qtile = queen_demise_fx["tile"]
+            mx, my = self.tile_to_screen(viewport, qtile[0], qtile[1])
+            monster_screen_pos = (mx, my)
+            draw_queue.append((float(qtile[1]), 20, ("queen_demise", qm, qtile[0], qtile[1])))
+        elif m_tile is not None and engine.active_monster is not None:
             mx, my = self.tile_to_screen(viewport, m_tile[0], m_tile[1])
             monster_screen_pos = (mx, my)
             draw_queue.append((float(m_tile[1]), 20, ("monster", engine.active_monster, m_tile[0], m_tile[1])))
@@ -1531,6 +1555,14 @@ class DungeonRenderer:
         if combat_anim is not None:
             c_pose, lunge_x, lunge_y = combat_anim.player_pose_and_offset()
 
+        # Act IV Queen Demise Victory Rally timing (staggered celebratory lift & golden rally glint!)
+        q_rally_age = 0.0
+        if queen_demise_fx is not None:
+            from sauengard.gfx.monster_motion import QUEEN_DEMISE_RALLY_START
+
+            q_rally_age = max(0.0, float(queen_demise_fx.get("age", 0.0)) - QUEEN_DEMISE_RALLY_START)
+        ally_rally_order = {"torbron": 0, "magnus": 1, "vozzbozz": 2, "sikira": 3}
+
         for _, _, entry in draw_queue:
             kind, obj, ex, ey = entry
             if kind == "ally":
@@ -1539,6 +1571,24 @@ class DungeonRenderer:
                 a_pose, a_dx, a_dy = ally_anim_map.get(ally.id, ("", 0, 0))
                 if not a_pose and ally.retreating:
                     a_pose = "recovering"
+                rally_glint_a = 0
+                if q_rally_age > 0.0:
+                    r_idx = ally_rally_order.get(ally.id, 0)
+                    rt = q_rally_age - r_idx * 0.14
+                    if rt > 0.0:
+                        # Subtle step inward toward the Hero + jubilant rally hop & weapon/staff raise!
+                        step_ease = min(1.0, rt / 0.45)
+                        dx_to_hero = float(p.x - ex)
+                        dy_to_hero = float(p.y - ey)
+                        dist_h = max(1.0, math.hypot(dx_to_hero, dy_to_hero))
+                        a_dx += int(round((dx_to_hero / dist_h) * 6.5 * step_ease))
+                        a_dy += int(round((dy_to_hero / dist_h) * 4.0 * step_ease))
+                        hop_decay = math.exp(-rt * 0.85)
+                        hop_y = -int(round(abs(math.sin(rt * 6.2)) * 8.0 * hop_decay))
+                        a_dy += hop_y
+                        if 0.08 <= rt <= 0.62:
+                            a_pose = "cast_channel" if ally.id == "vozzbozz" else "strike"
+                        rally_glint_a = int(round(220 * math.sin(min(1.0, rt / 1.55) * math.pi)))
                 a_walk_f = 0 if a_pose else self.current_ally_walk_frame(ally.id)
                 a_flip = self._ally_facing_left.get(ally.id, self.facing_left)
                 a_dir = self._ally_facing_dir.get(ally.id, self.facing_dir)
@@ -1553,7 +1603,7 @@ class DungeonRenderer:
                 sh_scale = 0.66 if ally.id in ("magnus", "torbron") else 0.56
                 sh = pygame.Surface((int(ts * sh_scale), int(ts * 0.19)), pygame.SRCALPHA)
                 pygame.draw.ellipse(sh, (6, 4, 10, 128), (0, 0, sh.get_width(), sh.get_height()))
-                shadow_y = asy + ts - sh.get_height() - 3 + (0 if a_pose == "cast_channel" else a_dy)
+                shadow_y = asy + ts - sh.get_height() - 3 + (0 if a_pose == "cast_channel" else (0 if q_rally_age > 0.0 else a_dy))
                 surface.blit(sh, (asx + (ts - sh.get_width()) // 2 + a_dx, shadow_y))
 
                 # Anchor boots flush with floor contact shadow (compensates for 16/224 rotation padding)
@@ -1561,6 +1611,14 @@ class DungeonRenderer:
                 draw_x = asx + (ts - spr.get_width()) // 2 + a_dx
                 draw_y = asy + ts - spr.get_height() + foot_pad - 2 + a_dy
                 surface.blit(spr, (draw_x, draw_y))
+                if rally_glint_a > 12:
+                    gx_a = asx + ts // 2 + a_dx
+                    gy_a = draw_y + 6
+                    gs = pygame.Surface((24, 24), pygame.SRCALPHA)
+                    pygame.draw.circle(gs, (244, 208, 120, int(rally_glint_a * 0.35)), (12, 12), 9)
+                    pygame.draw.line(gs, (255, 238, 176, rally_glint_a), (7, 12), (17, 12), 1)
+                    pygame.draw.line(gs, (255, 238, 176, rally_glint_a), (12, 7), (12, 17), 1)
+                    surface.blit(gs, (gx_a - 12, gy_a - 12))
 
                 # When recovering (retreating=True), stay 100% SOLID/OPAQUE and show a compact single-tile badge
                 if ally.retreating:
@@ -1577,14 +1635,26 @@ class DungeonRenderer:
                     surface.blit(pill, (bx_pill, by_pill))
                     surface.blit(lbl, (bx_pill + 4, by_pill + 1))
             elif kind == "player":
+                hero_rally_dy = 0
+                hero_glint_a = 0
+                if q_rally_age > 0.22:
+                    hrt = q_rally_age - 0.22
+                    hero_rally_dy = -int(round(abs(math.sin(hrt * 5.2)) * 5.0 * math.exp(-hrt * 1.1)))
+                    hero_glint_a = int(round(210 * math.sin(min(1.0, hrt / 1.45) * math.pi)))
                 p_tok = self.assets.get_player_sprite(
                     p, direction=self.facing_dir, walk_frame=walk_f, combat_pose=c_pose
                 )
                 pshift_x = int(round(self._hero_prop_shift_px[0]))
                 pshift_y = int(round(self._hero_prop_shift_px[1]))
                 p_draw_x = psx + (ts - p_tok.get_width()) // 2 + bx + lunge_x + pshift_x
-                p_draw_y = psy + ts - p_tok.get_height() + by + lunge_y + pshift_y
+                p_draw_y = psy + ts - p_tok.get_height() + by + lunge_y + pshift_y + hero_rally_dy
                 surface.blit(p_tok, (p_draw_x, p_draw_y))
+                if hero_glint_a > 12:
+                    gh = pygame.Surface((28, 28), pygame.SRCALPHA)
+                    pygame.draw.circle(gh, (248, 214, 130, int(hero_glint_a * 0.35)), (14, 14), 10)
+                    pygame.draw.line(gh, (255, 242, 188, hero_glint_a), (8, 14), (20, 14), 1)
+                    pygame.draw.line(gh, (255, 242, 188, hero_glint_a), (14, 8), (14, 20), 1)
+                    surface.blit(gh, (psx + ts // 2 - 14, p_draw_y - 4))
                 if hero_aura_fx is not None:
                     draw_hero_aura_fx(
                         surface,
@@ -1755,6 +1825,23 @@ class DungeonRenderer:
                     is_biped=is_biped_monster(dm),
                     death_seed=d_seed,
                 )
+            elif kind == "queen_demise" and queen_demise_fx is not None:
+                qm = obj
+                mx, my = self.tile_to_screen(viewport, ex, ey)
+                q_flip = bool(queen_demise_fx.get("flip_x", p.x < ex))
+                q_age = float(queen_demise_fx.get("age", 0.0))
+                from sauengard.gfx.monster_motion import render_queen_demise_sequence
+
+                base_tok = self.assets.get_monster_sprite(qm, flip_x=q_flip)
+                render_queen_demise_sequence(
+                    surface,
+                    base_tok,
+                    age=q_age,
+                    tile_x=mx,
+                    tile_y=my,
+                    ts=ts,
+                    flip_x=q_flip,
+                )
 
         # 5b. Active Player Weapon Slash Arcs, Shield Block Sparks, and All 29 Quantum Spell VFX
         if combat_anim is not None:
@@ -1795,6 +1882,17 @@ class DungeonRenderer:
                 surface,
                 viewport,
                 p.hit_points / float(max(1, p.maximum_hit_points)),
+            )
+
+        # 7b. Grand Act I Climax Atmosphere (dimming torch dread -> seismic flash -> golden relief -> velvet fade)
+        if queen_demise_fx is not None:
+            from sauengard.gfx.monster_motion import QUEEN_DEMISE_TOTAL_DURATION, render_queen_demise_atmosphere
+
+            render_queen_demise_atmosphere(
+                surface,
+                viewport,
+                age=float(queen_demise_fx.get("age", 0.0)),
+                total_duration=float(queen_demise_fx.get("duration", QUEEN_DEMISE_TOTAL_DURATION)),
             )
 
         # 8. Optional Tab Automap Overlay + Telengard-Style Crimson Pursuit Ring!

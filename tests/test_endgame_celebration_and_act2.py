@@ -242,3 +242,76 @@ def test_enchanted_and_wyrd_weapons_protected_from_thief_disarm() -> None:
     ended2, _ = check_pre_combat_reaction(data, p, gnoll, _ScriptedRoller(d20_rolls=[5, 20, 20, 1, 20]))
     assert ended2 is True
     assert p.wielded_weapon.name == bs.name, "Enchanted +2 weapon must never be stolen by thieves!"
+
+
+def test_queen_grand_demise_scepter_drop_companion_rally_and_handoff() -> None:
+    """Verify Take 2 queen_demise.ogg asset, 4-act scepter drop & visible remains, companion rally, and seamless final_victory.ogg handoff."""
+    import os
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.core.events import GameMode
+    from sauengard.gfx.app import SauengardApp
+    from sauengard.gfx.monster_motion import (
+        QUEEN_DEMISE_TOTAL_DURATION,
+        QUEEN_DEMISE_VICTORY_MUSIC_AT,
+        queen_demise_camera_shake,
+        render_queen_demise_sequence,
+    )
+
+    app = SauengardApp(width=1280, height=760)
+    app.splash_active = False
+    # 1. Take 2 protracted demise SFX is registered and present on disk
+    assert app.data.rules["audio_tracks"].get("queen_demise") == "assets/sfx/queen_demise.ogg"
+    assert (app.data.root / "assets" / "sfx" / "queen_demise.ogg").is_file()
+    assert (app.data.root / "assets" / "audio" / "final_victory.ogg").is_file()
+
+    # 2. 4-act Queen Demise renders non-empty frames across Acts I..IV and keeps her collapsed remains visible
+    tok = app.assets.get_monster_sprite("WickedQueenJannbrielle", flip_x=True)
+    for t in (0.04, 0.24, 0.44, 1.55, 2.78, 3.30, 4.60, 6.10):
+        surf = pygame.Surface((240, 220), pygame.SRCALPHA)
+        render_queen_demise_sequence(surf, tok, age=t, tile_x=80, tile_y=110, ts=64, flip_x=True)
+        bb = surf.get_bounding_rect(min_alpha=24)
+        assert bb.width > 12 and bb.height > 10, f"Queen demise frame unexpectedly empty at t={t}"
+    assert queen_demise_camera_shake(2.70) != (0, 0)
+
+    # 3. Playtest Sandbox trigger stages Depth 20 Long Hallway, silences battle music, defers final_victory until Act IV,
+    #    renders companion rally without overlapping Queen's tile, and hands off cleanly to end_game cutscene!
+    res = app.engine.new_game("Valerius")
+    app._consume_result(res)
+    assert app.engine.player is not None
+    app.engine.player.is_playtest = True
+
+    res_qd = app.engine.playtest_action("trigger_queen_demise", "")
+    app._consume_result(res_qd)
+    assert app._queen_demise_fx is not None
+    assert app.audio._current_music_id is None, "Battle music must silence while queen_demise.ogg plays"
+    assert app._queen_demise_fx["victory_music_started"] is False
+
+    # Act I scepter drop frame renders live Depth 20 scene and keeps companions off Queen's tile
+    app._queen_demise_fx["age"] = 0.44
+    app.update(0.01)
+    app.render_frame()
+    q_tile = tuple(app._queen_demise_fx["tile"])
+    for ally in app.engine.player.active_allies():
+        apos = app.renderer._ally_visual_pos.get(ally.id)
+        if apos is not None:
+            assert (int(round(apos[0])), int(round(apos[1]))) != q_tile
+
+    # Act IV Companion Rally triggers final_victory.ogg cleanly at QUEEN_DEMISE_VICTORY_MUSIC_AT
+    app._queen_demise_fx["age"] = QUEEN_DEMISE_VICTORY_MUSIC_AT + 0.15
+    app.update(0.02)
+    app.render_frame()
+    assert app._queen_demise_fx is not None
+    assert app._queen_demise_fx["victory_music_started"] is True
+    assert app.audio._current_music_id == "final_victory"
+
+    # Completing QUEEN_DEMISE_TOTAL_DURATION clears FX and reveals end_game cutscene with final_victory uninterrupted
+    app._queen_demise_fx["age"] = QUEEN_DEMISE_TOTAL_DURATION - 0.02
+    app.update(0.08)
+    assert app._queen_demise_fx is None
+    assert app.engine.mode == GameMode.CUTSCENE
+    assert app.engine.current_cutscene is not None
+    assert app.audio._current_music_id == "final_victory"
+    app.render_frame()
+

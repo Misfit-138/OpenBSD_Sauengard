@@ -8,7 +8,7 @@ Design principles:
   and smooth 3.6 tiles/sec glide speed so moving between dungeon and town feels unified.
 - Grimdark alpine atmosphere: damp cobblestones, pine-needle moss, flickering street
   lanterns, warm forge & tavern light pools, violet apothecary glow, chimney smoke,
-  drifting mountain mist, live swirling Town Portal in the square, and ornate hover
+  fine alpine snow flurries, live swirling Town Portal in the square, and ornate hover
   nameplates.
 """
 
@@ -2523,7 +2523,7 @@ class TownRenderer:
                 pygame.draw.circle(edot, ecol, (4, 4), 2)
                 surface.blit(edot, (esx - 4, esy - 4))
 
-        # 6. Depth-reactive Fieldenberg twilight mood veil + drifting alpine mist & cold flurries
+        # 6. Depth-reactive Fieldenberg twilight mood veil + fine alpine snow flurries
         depth = p.dungeon_level
         if depth >= 5:
             mood_veil = pygame.Surface(viewport.size, pygame.SRCALPHA)
@@ -2532,16 +2532,6 @@ class TownRenderer:
             else:
                 mood_veil.fill((14, 18, 30, 20))
             surface.blit(mood_veil, viewport.topleft)
-
-        mist_count = 7 if depth >= 10 else (6 if depth >= 5 else 5)
-        mist_col = (144, 178, 172, 22) if depth >= 10 else (165, 185, 196, 16)
-        for idx in range(mist_count):
-            mx = viewport.x + int(((self._time * (9 + idx * 3) + idx * 240) % (viewport.width + 260)) - 130)
-            my = viewport.y + 34 + idx * int(viewport.height / max(1, mist_count))
-            mw, mh = 220 + idx * 24, 36
-            mist = pygame.Surface((mw, mh), pygame.SRCALPHA)
-            pygame.draw.ellipse(mist, mist_col, (0, 0, mw, mh))
-            surface.blit(mist, (mx, my))
 
         # Fine drifting alpine snow flurries / cold mountain dust motes
         snow_surf = pygame.Surface(viewport.size, pygame.SRCALPHA)

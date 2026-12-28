@@ -26,6 +26,8 @@ from sauengard.gfx.paperdoll import render_player_paperdoll
 def test_ring_drops_are_rarer_than_uniform_category_share() -> None:
     data = load_game_data()
     assert 0.15 <= float(data.rules["loot"]["ring_keep_chance"]) <= 0.50
+    assert 0.03 <= float(data.rules["loot"]["regen_ring_keep_chance"]) <= 0.15
+    assert int(data.items["RingOfRegeneration"]["minimum_level"]) >= 3
 
     p = PlayerState.create_new(
         data,
@@ -33,22 +35,35 @@ def test_ring_drops_are_rarer_than_uniform_category_share() -> None:
         {"strength": 12, "dexterity": 12, "constitution": 12, "intelligence": 12, "wisdom": 12, "charisma": 12},
         world_seed=1,
     )
+    # Level 1 regular loot cannot drop a Ring of Regeneration (requires Lv 3 or Quantum Chest level bonus)
+    p.level = 1
+    rng_l1 = DiceRoller(seed=9000)
+    for _ in range(500):
+        for it in roll_loot_drops(data, p, rng_l1, loot_dc=10):
+            assert it.item_type != "Rings of Regeneration"
+
     p.level = 10
     rng = DiceRoller(seed=9001)
 
     total = 0
-    rings = 0
-    for _ in range(1500):
+    regen_rings = 0
+    prot_rings = 0
+    for _ in range(2500):
         drops = roll_loot_drops(data, p, rng, loot_dc=10)
         for it in drops:
             total += 1
-            if it.item_type in ("Rings of Regeneration", "Rings of Protection"):
-                rings += 1
+            if it.item_type == "Rings of Regeneration":
+                regen_rings += 1
+            elif it.item_type == "Rings of Protection":
+                prot_rings += 1
 
-    assert total > 500
-    ring_rate = rings / total
-    # Old uniform 2/12 rate was ~16.7%; gated at 0.35 it should sit near ~5-6% (strictly < 10%, > 2%)
-    assert 0.02 < ring_rate < 0.10, f"Unexpected ring drop rate: {ring_rate:.3f} ({rings}/{total})"
+    assert total > 1000
+    ring_rate = (regen_rings + prot_rings) / total
+    regen_rate = regen_rings / total
+    prot_rate = prot_rings / total
+    assert 0.02 < ring_rate < 0.08, f"Unexpected combined ring drop rate: {ring_rate:.3f}"
+    assert 0.002 <= regen_rate < 0.018, f"Expected rare Ring of Regeneration (<1.8%), got {regen_rate:.3f} ({regen_rings}/{total})"
+    assert regen_rate < prot_rate, f"Expected Ring of Regeneration ({regen_rate:.3f}) rarer than Ring of Protection ({prot_rate:.3f})"
 
 
 def test_buff_duration_clamps_and_no_equip_choice_next_text() -> None:

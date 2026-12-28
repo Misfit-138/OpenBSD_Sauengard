@@ -72,6 +72,7 @@
     "quantum_chest_unlock_dc": 10,
     "quantum_chest_level_bonus": 2,
     "ring_keep_chance": 0.35,
+    "regen_ring_keep_chance": 0.10,
     "tiered_gear": {
       "tier1_min_depth": 2,
       "tier2_min_depth": 6,

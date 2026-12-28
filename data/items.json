@@ -494,7 +494,7 @@
       "regenerate": 1,
       "sell_price": 10000,
       "buy_price": 10000,
-      "minimum_level": 1,
+      "minimum_level": 3,
       "a_an": "a"
     },
     "DefaultRingOfProtection": {

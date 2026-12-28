@@ -1546,12 +1546,21 @@ def roll_loot_drops(
     cat_keys = list(cats.keys())
     ring_cats = {"Rings of Regeneration", "Rings of Protection"}
     non_ring_keys = [k for k in cat_keys if k not in ring_cats] or cat_keys
-    ring_keep_pct = int(round(float(data.rules.get("loot", {}).get("ring_keep_chance", 0.35)) * 100))
+    loot_rules = data.rules.get("loot", {})
+    ring_keep_pct = int(round(float(loot_rules.get("ring_keep_chance", 0.35)) * 100))
+    regen_keep_base = float(loot_rules.get("regen_ring_keep_chance", 0.10))
+    # Stacking additional fused Rings of Regeneration is extra rare so passive healing stays earned
+    if player.ring_of_reg.regenerate > 0:
+        regen_keep_base *= 0.5
+    regen_keep_pct = max(1, int(round(regen_keep_base * 100)))
     found: list[Item] = []
 
     while rng.d20() >= loot_dc:
         cat = rng.choice(cat_keys)
-        if cat in ring_cats and rng.randint(1, 100) > ring_keep_pct:
+        if cat == "Rings of Regeneration":
+            if rng.randint(1, 100) > regen_keep_pct:
+                cat = rng.choice(non_ring_keys)
+        elif cat in ring_cats and rng.randint(1, 100) > ring_keep_pct:
             cat = rng.choice(non_ring_keys)
         item_id = rng.choice(cats[cat])
         item = Item.from_catalog(data, item_id)

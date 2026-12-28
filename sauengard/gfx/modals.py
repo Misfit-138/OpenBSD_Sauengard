@@ -750,10 +750,11 @@ class ModalRenderer:
         is_encounter = (prompt.kind == "encounter_intro")
         is_boss_enc = is_encounter and bool(ctx.get("is_boss"))
         is_theft = prompt.kind in ("theft_spotted", "theft_vanished")
-        is_combat_danger = (prompt.kind == "combat_beat") and bool(ctx.get("danger"))
+        is_combat_beat = (prompt.kind == "combat_beat")
+        is_combat_danger = is_combat_beat and bool(ctx.get("danger"))
         is_scrollable = bool(ctx.get("scrollable"))
         is_pointer_menu = bool(ctx.get("pointer_menu"))
-        is_crimson = is_death or is_encounter or is_theft or is_combat_danger
+        is_crimson = is_death or is_encounter or is_theft or is_combat_beat
         frame_rim = 14 if is_bottom_dock else 22
         box_w = (viewport.width - (frame_rim * 2 + 16)) if is_bottom_dock else min(706 if has_scene_bg else 656, viewport.width - (frame_rim * 2 + 16))
 

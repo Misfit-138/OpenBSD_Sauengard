@@ -591,7 +591,7 @@ def _apply_weapon_hit_affixes(
     # 2. of Venom: chance to inject +3..6 venom damage into non-undead, non-immune foes
     v_chance = float(mods.get("venom_chance", 0.0))
     if v_chance > 0.0 and not monster.undead and "Poison" not in monster.immunities:
-        if rng.random() < v_chance:
+        if rng.chance(v_chance):
             vmin = max(1, int(mods.get("venom_min", 3)))
             vmax = max(vmin, int(mods.get("venom_max", 6)))
             vdmg = rng.randint(vmin, vmax)
@@ -603,7 +603,7 @@ def _apply_weapon_hit_affixes(
     tap_chance = float(mods.get("wyrd_tap_chance", 0.0))
     if tap_chance > 0.0 and player.quantum_units < player.maximum_quantum_units:
         is_kill = (monster.hit_points - (base_dmg + extra_dmg)) <= 0
-        if (is_crit or is_kill) and rng.random() < tap_chance:
+        if (is_crit or is_kill) and rng.chance(tap_chance):
             player.quantum_units = min(player.maximum_quantum_units, player.quantum_units + 1)
             evs.append(LogEvent(f"Wyrd-Tap drinks the impact — +1 Quantum Unit restored!", "quantum"))
             evs.append(CombatFxEvent("heal", "player", 1, (188, 128, 252), "+1 WYRD", source="player"))

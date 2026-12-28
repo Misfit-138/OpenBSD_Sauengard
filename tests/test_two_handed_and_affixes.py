@@ -219,3 +219,43 @@ def test_3d_hero_hides_shield_on_2h_weapon_and_renders_war_mauls() -> None:
         p.wielded_weapon = Item.from_catalog(app.data, "ObsidianMaul")
         s = assets.get_player_sprite(p, size=96, direction="se")
         assert s.get_width() > 0 and s.get_height() > 0
+
+
+def test_venom_and_wyrd_tap_suffixes_proc_without_dice_roller_crash() -> None:
+    """'of Venom' and 'of Wyrd-Tap' weapon hit affixes must use DiceRoller.chance() and proc cleanly in combat."""
+    from sauengard.core.combat import _apply_weapon_hit_affixes, spawn_monster_for_encounter
+
+    data = load_game_data()
+    eng = GameEngine(data=data, rng=DiceRoller(seed=17))
+    eng.new_game("AffixTester", world_seed=17, skip_intro=True)
+    p = eng.player
+    assert p is not None
+    p.quantum_units = 0
+    p.maximum_quantum_units = 10
+
+    # 1. 'of Venom' vs living (non-undead) monster must proc extra venom damage cleanly
+    venom_wpn = Item.from_catalog(data, "BroadSword")
+    apply_weapon_affixes(data, p, venom_wpn, DiceRoller(seed=1), forced_suffix="venom")
+    orc = spawn_monster_for_encounter(data, p, "regular", DiceRoller(seed=2), monster_id="OrcWarrior")
+    venom_procced = False
+    for s in range(1, 50):
+        extra, evs = _apply_weapon_hit_affixes(p, orc, venom_wpn, DiceRoller(seed=s), is_crit=False, base_dmg=8)
+        if extra > 0:
+            venom_procced = True
+            assert any("venom" in getattr(e, "text", "").lower() for e in evs)
+            break
+    assert venom_procced, "'of Venom' suffix failed to proc across 50 seeds"
+
+    # 2. 'of Wyrd-Tap' on crit/kill must restore +1 Quantum Unit cleanly
+    tap_wpn = Item.from_catalog(data, "BroadSword")
+    apply_weapon_affixes(data, p, tap_wpn, DiceRoller(seed=3), forced_suffix="wyrd_tap")
+    tap_procced = False
+    for s in range(1, 50):
+        p.quantum_units = 0
+        _, evs = _apply_weapon_hit_affixes(p, orc, tap_wpn, DiceRoller(seed=s), is_crit=True, base_dmg=orc.hit_points + 5)
+        if p.quantum_units > 0:
+            tap_procced = True
+            assert any("wyrd-tap" in getattr(e, "text", "").lower() for e in evs)
+            break
+    assert tap_procced, "'of Wyrd-Tap' suffix failed to proc across 50 seeds"
+

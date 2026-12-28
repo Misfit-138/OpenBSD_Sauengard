@@ -6569,34 +6569,50 @@ class GameEngine:
                 self._record_combat_ticker(evs)
                 return evs
 
-            m_events = monster_turn_vs_player(monster, p, self.rng, data=self.data)
-            if p.invulnerable and p.hit_points <= 0:
-                p.hit_points = 1
-                m_events.append(LogEvent("Playtest Invulnerability catches you at 1 HP!", "system"))
-            player_died = (p.hit_points <= 0)
-            ally_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
-            if not player_died:
-                ally_events = monster_turn_vs_allies(monster, p, self.rng)
-
-            beats = self._build_dramatic_turn_beats(
-                monster,
-                m_events,
-                ally_events=ally_events,
-                is_opening=True,
-                init_log=init_log,
-                player_died=player_died,
+            # Monster won initiative: show a crimson Continue prompt first, then resolve & display its attack cleanly
+            self.last_combat_summary.clear()
+            init_prompt = PendingPrompt(
+                kind="combat_beat",
+                title=f"{monster.display_name} Seizes Initiative!",
+                body=init_log.text,
+                options=[PromptOption("enter", "Continue")],
+                allow_cancel=False,
+                context={"dock": "bottom", "danger": True},
             )
-            if beats:
-                return self._present_combat_beats(
-                    beats,
-                    after=(self._begin_death_saves if player_died else None),
-                )
 
-            evs = [init_log] + m_events + ally_events
-            if player_died:
-                evs.extend(self._begin_death_saves())
-            self._record_combat_ticker(evs)
-            return evs
+            def _resolve_monster_opening(_c2: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                self._clear_prompt(GameMode.COMBAT)
+                m_events = monster_turn_vs_player(monster, p, self.rng, data=self.data)
+                if p.invulnerable and p.hit_points <= 0:
+                    p.hit_points = 1
+                    m_events.append(LogEvent("Playtest Invulnerability catches you at 1 HP!", "system"))
+                player_died = (p.hit_points <= 0)
+                ally_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+                if not player_died:
+                    ally_events = monster_turn_vs_allies(monster, p, self.rng)
+
+                beats = self._build_dramatic_turn_beats(
+                    monster,
+                    m_events,
+                    ally_events=ally_events,
+                    is_opening=True,
+                    init_log=None,
+                    player_died=player_died,
+                )
+                if beats:
+                    return self._present_combat_beats(
+                        beats,
+                        after=(self._begin_death_saves if player_died else None),
+                    )
+
+                evs = m_events + ally_events
+                if player_died:
+                    evs.extend(self._begin_death_saves())
+                self._record_combat_ticker(evs)
+                return evs
+
+            self._set_prompt(init_prompt, _resolve_monster_opening, return_mode=GameMode.COMBAT)
+            return [init_log]
 
         self._set_prompt(prompt, _engage, return_mode=GameMode.COMBAT)
 

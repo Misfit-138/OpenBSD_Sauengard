@@ -47,7 +47,7 @@ def test_vozzbozz_queen_kill_never_freezes_in_combat() -> None:
     # Direct poison-tick-at-1HP regression: lethal end-of-turn tick during victory must not strand COMBAT
     eng = _new_playtest_engine(seed=5)
     eng.playtest_action("spawn_monster", "Goblin")
-    if eng.mode == GameMode.PROMPT:
+    while eng.mode == GameMode.PROMPT:
         eng.respond("enter")
     assert eng.player is not None and eng.active_monster is not None
     eng.player.hit_points = 1

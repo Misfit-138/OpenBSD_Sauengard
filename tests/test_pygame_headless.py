@@ -152,6 +152,8 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         for btn in app.modals.buttons:
             assert app.viewport.contains(btn.rect), "Encounter Intro button overflowed viewport!"
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, unicode=" "))
+        while engine.mode == GameMode.PROMPT and engine.current_prompt is not None and engine.current_prompt.kind == "combat_beat":
+            app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, unicode=" "))
         assert engine.mode == GameMode.COMBAT
         assert engine.last_combat_summary, "Combat ticker should display opening initiative/turn"
         m_tile = app.renderer._resolve_combat_monster_tile(engine)
@@ -493,8 +495,8 @@ def test_slain_monster_hoarding_chest_displays_until_looted(monkeypatch, tmp_pat
         # Start an encounter with a monster hoarding a chest (bonus_chest=True)
         enc_evs = engine._start_encounter("regular", monster_id="Goblin", bonus_chest=True)
         assert engine.active_monster is not None
-        # Dismiss encounter intro if present so we are in active combat
-        if engine.current_prompt is not None and engine.current_prompt.kind == "encounter_intro":
+        # Dismiss encounter intro and any monster-initiative beat so we are in active combat
+        while engine.current_prompt is not None and engine.current_prompt.kind in ("encounter_intro", "combat_beat"):
             app._dispatch_button("prompt:enter")
         slain_tile = engine.last_combat_tile
         assert slain_tile is not None
@@ -827,6 +829,70 @@ def test_bounty_spawn_certainty_and_toggleable_quest_journal_hud(monkeypatch, tm
         assert b_btn_done.label == "BOUNTY DONE!"
     finally:
         pygame.quit()
+
+
+def test_monster_initiative_requires_continue_before_attack_result(monkeypatch, tmp_path: Path) -> None:
+    """When the monster wins initiative, show a crimson Continue prompt first, then clear it and run/show its attack."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    import sauengard.core.engine as engine_mod
+    from sauengard.core.events import LogEvent
+
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=19), save_dir=tmp_path)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+    try:
+        engine.new_game("InitHero", skip_intro=True)
+        p = engine.player
+        assert p is not None
+        p.in_town = False
+        p.dungeon_level = 1
+        engine._load_current_floor()
+        hp_before = p.hit_points
+
+        # Force monster to win initiative deterministically
+        monkeypatch.setattr(
+            engine_mod,
+            "roll_initiative",
+            lambda _pl, mon, _rng, stealth_bonus=0: (
+                False,
+                LogEvent(f"Initiative: You 6 vs {mon.display_name} 17 — the {mon.display_name} strikes first!", "combat"),
+            ),
+        )
+
+        engine._start_encounter("regular", monster_id="Goblin")
+        assert engine.current_prompt is not None and engine.current_prompt.kind == "encounter_intro"
+
+        # Continue past encounter intro -> MUST land on crimson Monster Initiative prompt BEFORE any attack happens!
+        app._dispatch_button("prompt:enter")
+        assert engine.mode == GameMode.PROMPT
+        assert engine.current_prompt is not None
+        assert engine.current_prompt.kind == "combat_beat"
+        assert engine.current_prompt.context.get("danger") is True
+        assert engine.current_prompt.context.get("dock") == "bottom"
+        assert "Seizes Initiative" in engine.current_prompt.title
+        assert "Initiative:" in engine.current_prompt.body
+        assert [o.label for o in engine.current_prompt.options] == ["Continue"]
+        assert p.hit_points == hp_before, "Monster must NOT deal damage before Continue is clicked!"
+        assert engine.last_combat_summary == []
+
+        # Render frame: Continue button visible, combat action buttons (Melee/Quantum) NOT active yet
+        app.render_frame()
+        cont_btn = next(b for b in app.modals.buttons if b.action_id == "prompt:enter")
+        assert not any(b.action_id == "combat_attack" for b in app.hud.buttons)
+
+        # Clicking Continue clears the initiative prompt, executes the monster's opening attack, and shows ONLY the attack result!
+        app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=cont_btn.rect.center))
+        assert engine.mode == GameMode.COMBAT
+        assert engine.current_prompt is None
+        assert engine.last_combat_summary, "Monster opening attack result should appear on the combat ticker!"
+        assert all("Initiative:" not in txt for _cat, txt in engine.last_combat_summary), (
+            f"Initiative message should be cleared after Continue, got {engine.last_combat_summary}"
+        )
+    finally:
+        pygame.quit()
+
 
 
 

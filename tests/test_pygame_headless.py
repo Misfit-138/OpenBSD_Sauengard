@@ -545,13 +545,21 @@ def test_slain_monster_hoarding_chest_displays_until_looted(monkeypatch, tmp_pat
         app._consume_result(engine.move(step_dir))
         assert engine.current_prompt is not None and engine.current_prompt.kind == "chest_outcome"
         assert engine.current_prompt.context.get("hoard_chest") is True
+        # Synchronized chest-opening animation plays to match chest_open.ogg before the content screen opens!
+        assert app._chest_open_fx is not None and app._chest_open_fx["tile"] == slain_tile
+        assert app._defer_prompt_timer >= 0.75
+        app.render_frame()
+        # Advance past chest-opening animation -> content screen appears with ZERO camera jump!
+        app.update(1.0)
         assert app._defer_prompt_timer <= 0.0
+        assert app._chest_open_fx is not None, "Opened chest stays gleaming visibly while reading its contents"
         app.render_frame()
         assert app.renderer._target_dock_offset_px == 0.0, "Looting chest must keep dungeon camera completely steady!"
 
-        # 4. Dismiss spoils (and re-interact if two stacked chests dropped) until fully looted
+        # 4. Dismiss spoils & any follow-up equip prompts (and re-interact if stacked chests dropped) until fully looted
         guard = 0
-        while engine.hoard_chest_tile is not None and guard < 6:
+        while (engine.hoard_chest_tile is not None or engine.current_prompt is not None) and guard < 8:
+            app.update(1.0)
             if engine.current_prompt is not None:
                 app._dispatch_button(f"prompt:{engine.current_prompt.options[0].key}")
             else:
@@ -559,10 +567,26 @@ def test_slain_monster_hoarding_chest_displays_until_looted(monkeypatch, tmp_pat
                 app._consume_result(engine._finish(evs))
             guard += 1
 
-        # Once all contents are looted, the chest disappears cleanly from the dungeon floor!
+        # Once all contents are looted, both the chest and its open-animation clear cleanly from the floor!
+        app.update(0.1)
         assert engine.hoard_chest_tile is None
         assert engine.dropped_chests_on_floor() == {}
+        assert app._chest_open_fx is None
         app.render_frame()
+
+        # 5. Also verify regular & Quantum floor chests trigger synchronized opening animations before their content screens!
+        for is_q in (False, True):
+            res_c = engine._finish(engine._open_treasure_chest(quantum=is_q))
+            app._consume_result(res_c)
+            assert app._chest_open_fx is not None and app._chest_open_fx["quantum"] is is_q
+            assert app._defer_prompt_timer >= 0.75
+            app.render_frame()
+            app.update(1.0)
+            assert app._defer_prompt_timer <= 0.0
+            while engine.current_prompt is not None:
+                app._dispatch_button(f"prompt:{engine.current_prompt.options[0].key}")
+            app.update(0.1)
+            assert app._chest_open_fx is None
     finally:
         pygame.quit()
 

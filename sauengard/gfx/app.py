@@ -125,6 +125,7 @@ class SauengardApp:
         self._stairs_transition: dict[str, Any] | None = None
         self._teleporter_fx: dict[str, Any] | None = None
         self._town_portal_fx: dict[str, Any] | None = None
+        self._chest_open_fx: dict[str, Any] | None = None
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
         self._wall_bump_sfx_cd: float = 0.0  # Smooth rate-limit so rapid wall taps never machine-gun thuds
         # Diablo 1 style point-and-hold Left Mouse Button steering state
@@ -339,8 +340,10 @@ class SauengardApp:
         self._stairs_transition = None
         self._teleporter_fx = None
         self._town_portal_fx = None
+        self._chest_open_fx = None
         self.engine.pending_teleporter_fx = None
         self.engine.pending_town_portal_fx = None
+        self.engine.pending_chest_open_fx = None
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
@@ -462,6 +465,19 @@ class SauengardApp:
             self._clear_held_movement()
             self.path_queue.clear()
 
+        chest_fx_dur = 0.0
+        if self.engine.pending_chest_open_fx is not None:
+            ch_fx = dict(self.engine.pending_chest_open_fx)
+            self.engine.pending_chest_open_fx = None
+            dur = max(0.86, min(1.04, self.audio.sfx_duration("chest_open", default=0.94)))
+            ch_fx["age"] = 0.0
+            ch_fx["duration"] = dur
+            self._chest_open_fx = ch_fx
+            chest_fx_dur = dur
+            self._defer_prompt_timer = max(self._defer_prompt_timer, dur * 0.94)
+            self._clear_held_movement()
+            self.path_queue.clear()
+
         if self.engine.pending_town_bell_ring:
             self.engine.pending_town_bell_ring = False
             self.town_renderer.trigger_bell_ring(self.engine.town)
@@ -543,6 +559,10 @@ class SauengardApp:
                             self._delayed_audio.append([0.10, AudioEvent("sfx", alt_step, loop=False), 0.20])
                             if ally_count >= 3:
                                 self._delayed_audio.append([0.18, AudioEvent("sfx", ev.track_id, loop=False), 0.14])
+                    continue
+                if ev.channel == "sfx" and ev.track_id == "gold_coins" and chest_fx_dur > 0.0:
+                    self._delayed_audio.append([chest_fx_dur * 0.56, ev])
+                    sfx_index += 1
                     continue
                 if ev.channel == "sfx" and sfx_index > 0:
                     # Stagger subsequent combat SFX (e.g. enemy counterattack / victory stinger) cleanly
@@ -637,6 +657,21 @@ class SauengardApp:
             self._town_portal_fx["age"] += dt
             if self._town_portal_fx["age"] >= self._town_portal_fx["duration"]:
                 self._town_portal_fx = None
+        if self._chest_open_fx is not None:
+            self._chest_open_fx["age"] += dt
+            same_floor = (
+                self.engine.floor is not None
+                and self.engine.floor.floor_key == self._chest_open_fx.get("floor_key")
+            )
+            loot_prompt_active = (
+                self.engine.mode == GameMode.PROMPT
+                and self.engine.current_prompt is not None
+                and self.engine.current_prompt.kind in ("chest_outcome", "equip_sub")
+            )
+            if (not same_floor) or (
+                self._chest_open_fx["age"] >= self._chest_open_fx["duration"] and not loot_prompt_active
+            ):
+                self._chest_open_fx = None
         self.combat_anim.update(dt)
         in_town_view = (
             self.engine.mode == GameMode.TOWN
@@ -911,6 +946,7 @@ class SauengardApp:
                 floating_fx=self.floating_fx,
                 combat_anim=self.combat_anim,
                 dying_monster=self._dying_monster_ghost,
+                chest_open_fx=self._chest_open_fx,
             )
             prompt_overlay_visible = (
                 self.engine.mode == GameMode.PROMPT
@@ -1644,6 +1680,7 @@ class SauengardApp:
             and self._defer_prompt_timer > 0.0
             and self._dying_monster_ghost is None
             and self._teleporter_fx is None
+            and self._chest_open_fx is None
             and self.viewport.collidepoint(pos)
         ):
             self._defer_prompt_timer = 0.0

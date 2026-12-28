@@ -173,6 +173,7 @@ class GameEngine:
         # 2-phase Teleporter & Town Portal animation payloads + Multicolored Cube per-floor resonance/study memory
         self.pending_teleporter_fx: dict[str, Any] | None = None
         self.pending_town_portal_fx: dict[str, Any] | None = None
+        self.pending_chest_open_fx: dict[str, Any] | None = None
         self.pending_town_bell_ring: bool = False
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
@@ -401,6 +402,7 @@ class GameEngine:
                 quantum=False,
                 header_note=note,
                 hoard_chest=True,
+                chest_tile=tile,
                 on_dismiss=_on_dismiss,
             )
         )
@@ -750,6 +752,7 @@ class GameEngine:
         self._last_bar_line.clear()
         self.pending_teleporter_fx = None
         self.pending_town_portal_fx = None
+        self.pending_chest_open_fx = None
         self.pending_town_bell_ring = False
         self._cube_resonance.clear()
         self._cube_studied.clear()
@@ -4203,11 +4206,18 @@ class GameEngine:
         quantum: bool,
         header_note: str = "",
         hoard_chest: bool = False,
+        chest_tile: tuple[int, int] | None = None,
         on_dismiss: Callable[[], None] | None = None,
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         assert self.player is not None
         p = self.player
         in_pit = bool(self.floor is not None and self.floor.is_pit)
+        fx_tile = chest_tile if chest_tile is not None else (p.x, p.y)
+        self.pending_chest_open_fx = {
+            "tile": fx_tile,
+            "quantum": bool(quantum),
+            "floor_key": (self.floor.floor_key if self.floor is not None else ""),
+        }
         gold = self.rng.d20() * p.dungeon_level + 1
         if in_pit:
             gold = max(gold + 15, int(round(gold * 1.75)))

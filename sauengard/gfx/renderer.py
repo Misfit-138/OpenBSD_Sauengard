@@ -620,6 +620,8 @@ class DungeonRenderer:
         pos = (p.x, p.y)
         if pos in engine.dropped_chests_on_floor():
             return True
+        if getattr(self, "_active_chest_open_tile", None) == pos:
+            return True
         hit = floor.landmark_at(pos[0], pos[1])
         if not hit:
             return False
@@ -753,6 +755,7 @@ class DungeonRenderer:
         floating_fx: list[dict[str, Any]] | None = None,
         combat_anim: Any = None,
         dying_monster: dict[str, Any] | None = None,
+        chest_open_fx: dict[str, Any] | None = None,
     ) -> None:
         """Render the complete 2.5D claustrophobic dungeon into `viewport`."""
         if engine.player is None or engine.floor is None:
@@ -760,6 +763,14 @@ class DungeonRenderer:
 
         floor = engine.floor
         p = engine.player
+        anim_chest_tile: tuple[int, int] | None = None
+        if (
+            chest_open_fx is not None
+            and chest_open_fx.get("floor_key") == floor.floor_key
+            and chest_open_fx.get("tile") is not None
+        ):
+            anim_chest_tile = tuple(chest_open_fx["tile"])
+        self._active_chest_open_tile = anim_chest_tile
         in_pit = floor.is_pit or p.in_a_pit
         active_biome_id, bcfg = engine.data.biome_for_floor(floor.level, in_pit=in_pit)
         pal = bcfg["palette"]
@@ -941,7 +952,9 @@ class DungeonRenderer:
                 continue
             if (lx, ly) not in (visible | explored):
                 continue
-            # Hide already-opened chests / demolished altars / consumed cubes / undiscovered hidden teleporters
+            # Hide already-opened chests / actively animating chest / demolished altars / consumed cubes
+            if lkey in ("treasure_chest", "quantum_treasure_chest") and anim_chest_tile == (lx, ly):
+                continue
             if lkey == "treasure_chest" and f"level {floor.level} {pit_pfx}treasure chest" in discovered:
                 continue
             if lkey == "quantum_treasure_chest" and f"level {floor.level} {pit_pfx}quantum treasure chest" in discovered:
@@ -1261,8 +1274,15 @@ class DungeonRenderer:
         draw_queue.append((self.visual_y, 10, ("player", None, self.visual_x, self.visual_y)))
 
         for (hx_c, hy_c) in engine.dropped_chests_on_floor():
+            if (hx_c, hy_c) == anim_chest_tile:
+                continue
             if (hx_c, hy_c) in (visible | explored) and (m_tile is None or (hx_c, hy_c) != m_tile):
                 draw_queue.append((float(hy_c), 12, ("hoard_chest", None, hx_c, hy_c)))
+
+        if anim_chest_tile is not None and chest_open_fx is not None:
+            ax_c, ay_c = anim_chest_tile
+            if (ax_c, ay_c) in (visible | explored):
+                draw_queue.append((float(ay_c), 12, ("opening_chest", chest_open_fx, ax_c, ay_c)))
 
         monster_screen_pos: tuple[int, int] | None = None
         if m_tile is not None and engine.active_monster is not None:
@@ -1461,6 +1481,8 @@ class DungeonRenderer:
                         chest_spr = chest_spr.copy()
                         chest_spr.set_alpha(int(round(255 * reveal)))
                     surface.blit(chest_spr, (cx_t, cy_t))
+            elif kind == "opening_chest":
+                self._draw_opening_chest(surface, viewport, obj)
             elif kind == "dying_monster":
                 dm = obj
                 mx, my = self.tile_to_screen(viewport, ex, ey)
@@ -1534,6 +1556,180 @@ class DungeonRenderer:
 
         self.cam_x, self.cam_y = saved_cam_x, saved_cam_y
         surface.set_clip(old_clip)
+
+    def _draw_opening_chest(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        fx: dict[str, Any],
+    ) -> None:
+        """Animate a dungeon chest unlocking, swinging its heavy hinged lid open, and radiating treasure light.
+
+        Synced directly to `chest_open.ogg` (~0.94s):
+        - 0.00..0.18: padlock/clasp unlock rattle + metallic glint flash
+        - 0.18..0.76: heavy wooden/obsidian lid hinges upward & back, revealing glowing gold/Quantum interior + rising motes
+        - 0.76..1.00+: open chest holds a warm shimmering treasure glow while the loot content screen displays
+        """
+        tile = fx.get("tile")
+        if tile is None:
+            return
+        tx, ty = int(tile[0]), int(tile[1])
+        cx_t, cy_t = self.tile_to_screen(viewport, tx, ty)
+        ts = self.ts
+        is_quantum = bool(fx.get("quantum"))
+        age = max(0.0, float(fx.get("age", 0.0)))
+        dur = max(0.40, float(fx.get("duration", 0.94)))
+        u = min(1.0, age / dur)
+
+        prop_key = "quantum_treasure_chest" if is_quantum else "treasure_chest"
+        chest_spr = self.assets.get_prop(prop_key)
+        cw, ch = chest_spr.get_size()
+        split_y = int(round(ch * (0.60 if is_quantum else 0.585)))
+
+        # Phase 1 (0.00..0.18): crisp padlock/gem-clasp unlock rattle
+        shake_x = 0
+        if u < 0.18:
+            p1 = u / 0.18
+            shake_x = int(round(math.sin(p1 * math.pi * 5.0) * 2.2 * (1.0 - p1 * 0.4)))
+
+        # Phase 2 (0.18..0.76): smooth cubic ease-out hinged lid opening
+        if u <= 0.18:
+            open_u = 0.0
+        elif u < 0.76:
+            raw_o = (u - 0.18) / 0.58
+            open_u = 1.0 - ((1.0 - raw_o) ** 2.35)
+        else:
+            open_u = 1.0
+
+        # Grounded drop shadow beneath the chest base
+        sh_w = max(24, int(ts * 0.72))
+        sh_h = max(8, int(ts * 0.22))
+        sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+        pygame.draw.ellipse(sh, (5, 3, 9, 145), (0, 0, sh_w, sh_h))
+        surface.blit(sh, (cx_t + (ts - sh_w) // 2 + shake_x, cy_t + ts - sh_h - 3))
+
+        # Soft, painterly feathered treasure glow blooming upward as the lid swings open (zero hard edges!)
+        pulse = 0.84 + 0.16 * math.sin(self._time * 6.0 + tx)
+        glow_c1 = (178, 92, 255) if is_quantum else (252, 204, 88)
+        glow_c2 = (128, 232, 255) if is_quantum else (255, 240, 176)
+        if open_u > 0.02:
+            gcx = cx_t + ts // 2 + shake_x
+            gcy = cy_t + split_y - int(round(open_u * 6.0))
+            max_rx = int(round((14 + ts * 0.44) * (0.45 + 0.55 * open_u)))
+            max_ry = int(round((12 + ts * 0.48) * (0.45 + 0.55 * open_u)))
+            # Blit soft stacked elliptical rings (separate alpha blits so inner layers brighten cleanly!)
+            for step_i in range(7, 0, -1):
+                rf = step_i / 7.0
+                rx_i = max(4, int(round(max_rx * rf)))
+                ry_i = max(4, int(round(max_ry * rf)))
+                col_i = glow_c2 if step_i <= 2 else glow_c1
+                a_i = int(round((22.0 * ((1.0 - rf) ** 1.15) + 6.0) * open_u * pulse))
+                if a_i > 1:
+                    ring_s = pygame.Surface((rx_i * 2, ry_i * 2), pygame.SRCALPHA)
+                    pygame.draw.ellipse(ring_s, (*col_i, a_i), (0, 0, rx_i * 2, ry_i * 2))
+                    # Bias center gently upward so the radiance blooms out of the open chest mouth
+                    lift = int(round((1.0 - rf) * 6.0 * open_u))
+                    surface.blit(ring_s, (gcx - rx_i, gcy - ry_i - lift))
+
+        # Split painted chest cleanly along its horizontal lid seam
+        lid_src = chest_spr.subsurface((0, 0, cw, split_y))
+        base_src = chest_spr.subsurface((0, split_y, cw, ch - split_y))
+
+        # Hinged lid tilts up & back behind the open interior cavity
+        lid_bb = lid_src.get_bounding_rect(min_alpha=20)
+        if open_u <= 0.01:
+            surface.blit(lid_src, (cx_t + shake_x, cy_t))
+        else:
+            # Foreshorten lid smoothly as it swings past vertical on its rear hinges
+            lid_scale_y = max(0.38, 1.0 - open_u * 0.56)
+            lid_scale_x = 1.0 - open_u * 0.06
+            new_lw = max(8, int(round(cw * lid_scale_x)))
+            new_lh = max(6, int(round(split_y * lid_scale_y)))
+            tilted_lid = pygame.transform.smoothscale(lid_src, (new_lw, new_lh))
+            # Slightly darken the receding lid so the glowing treasure mouth in front pops dramatically
+            shade = int(round(255 - open_u * 52))
+            tilted_lid.fill((shade, shade, shade, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            # Anchor the bottom of the tilted lid cleanly along the rising rear hinge line
+            hinge_lift = int(round(open_u * ts * 0.19))
+            lid_x = cx_t + (cw - new_lw) // 2 + shake_x
+            lid_y = cy_t + split_y - new_lh - hinge_lift
+            surface.blit(tilted_lid, (lid_x, lid_y))
+
+            # Draw the recessed open chest interior cavity & glittering coins / Quantum energy between lid and base!
+            cav_w = max(16, int(round((lid_bb.width if lid_bb.width > 8 else int(ts * 0.78)) * 0.86)))
+            cav_h = max(6, int(round((ts * 0.22) * open_u)))
+            cav_x = cx_t + (cw - cav_w) // 2 + shake_x
+            cav_y = cy_t + split_y - cav_h + 2
+            cav_rect = pygame.Rect(cav_x, cav_y, cav_w, cav_h + 4)
+            cav_bg = (22, 11, 34) if is_quantum else (28, 18, 10)
+            cav_rim = (146, 86, 214) if is_quantum else (112, 82, 42)
+            pygame.draw.rect(surface, cav_bg, cav_rect, border_radius=3)
+            pygame.draw.rect(surface, cav_rim, cav_rect, 1, border_radius=3)
+
+            # Shimmering treasure mound inside the open cavity
+            if is_quantum:
+                core_r = max(3, int(round(cav_h * 0.72)))
+                pygame.draw.ellipse(
+                    surface,
+                    (172, 92, 255),
+                    (cav_x + 4, cav_y + 2, max(6, cav_w - 8), max(4, cav_h)),
+                )
+                pygame.draw.ellipse(
+                    surface,
+                    (218, 242, 255),
+                    (cav_x + cav_w // 4, cav_y + max(1, cav_h // 4), max(4, cav_w // 2), max(3, core_r)),
+                )
+            else:
+                # Piled warm-gold coins gleaming right along the open oak chest rim
+                for ci in range(7):
+                    gx = cav_x + 4 + int((ci / 6.0) * max(4, cav_w - 10))
+                    gy = cav_y + cav_h - 2 - (ci % 3) * 2
+                    col = (255, 224, 108) if ci % 2 == 0 else (228, 172, 54)
+                    pygame.draw.ellipse(surface, col, (gx - 3, gy - 2, 7, 4))
+                pygame.draw.line(
+                    surface,
+                    (255, 244, 184),
+                    (cav_x + 5, cav_y + cav_h - 1),
+                    (cav_x + cav_w - 5, cav_y + cav_h - 1),
+                    1,
+                )
+
+        # Draw sturdy lower chest base cleanly in front of the cavity rim
+        surface.blit(base_src, (cx_t + shake_x, cy_t + split_y))
+
+        # Phase 1 padlock/clasp unlock glint spark
+        if u < 0.26:
+            glint_a = int(round(240 * math.sin((u / 0.26) * math.pi)))
+            if glint_a > 8:
+                gx = cx_t + cw // 2 + shake_x
+                gy = cy_t + split_y + 4
+                gl = pygame.Surface((26, 26), pygame.SRCALPHA)
+                pygame.draw.line(gl, (*glow_c2, glint_a), (3, 13), (23, 13), 2)
+                pygame.draw.line(gl, (*glow_c2, glint_a), (13, 3), (13, 23), 2)
+                pygame.draw.circle(gl, (255, 255, 244, glint_a), (13, 13), 3)
+                surface.blit(gl, (gx - 13, gy - 13))
+
+        # Phase 2 & 3 rising treasure sparkles / Quantum motes drifting upward out of the open chest
+        if open_u > 0.10:
+            motes = pygame.Surface((ts + 36, ts + 44), pygame.SRCALPHA)
+            mcx = (ts + 36) // 2
+            m_base_y = (ts + 44) - (ts - split_y)
+            t_mote = max(0.0, age - dur * 0.18)
+            for k in range(10):
+                cyc = (t_mote * (1.05 + (k % 3) * 0.22) + k * 0.13) % 1.0
+                if age < dur and cyc > min(1.0, (age - dur * 0.18) / max(0.2, dur * 0.72)):
+                    continue
+                spread = ((k - 4.5) / 4.5) * (ts * 0.34)
+                mx = mcx + spread + math.sin(cyc * 5.2 + k) * 3.5
+                my = m_base_y - cyc * (ts * 0.78)
+                ma = int(round(230 * math.sin(cyc * math.pi) * open_u))
+                if ma > 6:
+                    col = glow_c2 if k % 2 == 0 else glow_c1
+                    r = 2 if k % 3 != 0 else 3
+                    pygame.draw.circle(motes, (*col, ma), (int(mx), int(my)), r)
+                    if r >= 3:
+                        pygame.draw.circle(motes, (255, 255, 248, ma), (int(mx), int(my)), 1)
+            surface.blit(motes, (cx_t + ts // 2 - mcx + shake_x, cy_t + ts - (ts + 44)))
 
     def _get_web_pattern(self, w: int, h: int) -> pygame.Surface:
         """Build a reusable white-grey spiderwebbing shroud pattern sized to `(w, h)`."""

@@ -414,3 +414,46 @@ def test_potion_names_restored_and_continue_gated_poison_necrotic_paralyze_beats
     eng.respond("enter")
     assert eng.mode == GameMode.COMBAT
     assert any("regain your faculties" in t.lower() for _, t in eng.last_combat_summary)
+
+
+def test_one_turn_shadow_necrosis_survives_to_player_turn_for_quantum_purify() -> None:
+    """A 1-turn affliction (e.g. Depth 2 Shadow rolling 1 on 1d8) must not self-expire on the monster's own turn."""
+    from sauengard.core.combat import spawn_monster_for_encounter
+    from sauengard.core.spells import cast_player_spell
+
+    data = load_game_data()
+    eng = GameEngine(data=data, rng=DiceRoller(seed=2))
+    eng.new_game("ShadowTester", world_seed=2, skip_intro=True)
+    p = eng.player
+    assert p is not None
+    p.level = 3
+    p.maximum_hit_points = 36
+    p.hit_points = 26
+    p.quantum_level = 3
+    p.maximum_quantum_units = 20
+    p.quantum_units = 20
+
+    shadow = spawn_monster_for_encounter(data, p, "regular", DiceRoller(seed=2), monster_id="Shadow")
+    shadow.dot_turns = 1
+    shadow.dot_multiplier = 1
+    shadow.quantum_attacks = []  # force necrotic special pick
+    shadow.can_paralyze = False
+
+    afflicted = False
+    for s in range(1, 200):
+        p.clear_afflictions()
+        p.hit_points = 26
+        evs = monster_turn_vs_player(shadow, p, DiceRoller(seed=s))
+        if any(getattr(e, "effect_id", "") == "mon_necrotic" for e in evs):
+            afflicted = True
+            # Must STILL be necrotic with 1 turn remaining when control returns to the player!
+            assert p.necrotic is True
+            assert p.effective_necrotic_remaining() == 1
+            # Casting Quantum Purify immediately must cleanse it rather than saying "neither poisoned nor necrotic"
+            res = cast_player_spell(data, p, shadow, "quantum_purify", DiceRoller(seed=9))
+            assert res.consumed_turn is True
+            assert p.necrotic is False
+            assert any("scours every trace" in getattr(e, "text", "").lower() for e in res.events)
+            break
+    assert afflicted, "Failed to reproduce Shadow necrotic hit in seed sweep"
+

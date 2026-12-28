@@ -1082,6 +1082,8 @@ def monster_turn_vs_player(
     #   (Mummy, Wyvern, Wraith, Green Dragons, Morbid Assassin, Bone Behemoth) actually afflict!
     # - Dual-affliction foes (Wicked Queen, Morbid Assassin) can layer Poison AND Necrosis independently.
     # - Bosses with both afflictions and Quantum spells can weave both instead of dead-coding Quantum attacks.
+    was_poisoned = player.poisoned
+    was_necrotic = player.necrotic
     specials: list[str] = []
     if monster.can_poison and not player.poisoned:
         specials.append("poison")
@@ -1101,8 +1103,13 @@ def monster_turn_vs_player(
     else:
         events.extend(_monster_melee_attack(monster, player, rng, data=data))
 
-    # End-of-turn ticks (regen -> buffs -> poison -> necrotic)
-    for cat, msg in player.apply_end_of_turn_ticks():
+    # End-of-turn ticks (regen -> buffs -> poison -> necrotic).
+    # Do not tick or expire a freshly applied affliction on the exact same monster turn;
+    # the hero must get their turn to react with Quantum Purify, Antidote, or Elixir first.
+    for cat, msg in player.apply_end_of_turn_ticks(
+        skip_poison=(not was_poisoned and player.poisoned),
+        skip_necrotic=(not was_necrotic and player.necrotic),
+    ):
         events.append(LogEvent(msg, cat))
 
     # Paralyze follow-up if player is still standing

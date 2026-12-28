@@ -1232,7 +1232,12 @@ class PlayerState:
         self.clear_poison()
         self.clear_necrosis()
 
-    def apply_end_of_turn_ticks(self) -> list[tuple[str, str]]:
+    def apply_end_of_turn_ticks(
+        self,
+        *,
+        skip_poison: bool = False,
+        skip_necrotic: bool = False,
+    ) -> list[tuple[str, str]]:
         """Execute Sauengard's exact end-of-turn status order.
 
         Strict order:
@@ -1240,8 +1245,8 @@ class PlayerState:
         2. Potion of Strength duration
         3. Quantum Strength duration
         4. Protection from Evil duration
-        5. Poison DoT (independent intensity & duration)
-        6. Necrotic DoT (independent intensity & duration)
+        5. Poison DoT (independent intensity & duration; skipped on the turn freshly inflicted)
+        6. Necrotic DoT (independent intensity & duration; skipped on the turn freshly inflicted)
 
         Returns a list of (category, message) log tuples.
         """
@@ -1289,7 +1294,7 @@ class PlayerState:
                     self.protection_effect_value = 10
 
         # 5. Poison DoT (independent intensity & duration; expires cleanly after its final tick)
-        if self.poisoned:
+        if self.poisoned and not skip_poison:
             p_max = self.effective_poison_max_turns()
             if self.poisoned_turns >= p_max:
                 self.clear_poison()
@@ -1304,7 +1309,7 @@ class PlayerState:
                     logs.append(("status", "The poison finally clears from your veins."))
 
         # 6. Necrotic DoT (independent intensity & duration; expires cleanly after its final tick)
-        if self.necrotic:
+        if self.necrotic and not skip_necrotic:
             n_max = self.effective_necrotic_max_turns()
             if self.necrotic_turns >= n_max:
                 self.clear_necrosis()

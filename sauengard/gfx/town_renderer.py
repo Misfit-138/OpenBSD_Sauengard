@@ -1391,7 +1391,7 @@ class TownRenderer:
         t_surf = title_font.render(title, True, TEXT_BONE if prominent else (228, 214, 184))
 
         sub_surfs: list[pygame.Surface] = []
-        if prominent and subtitle:
+        if subtitle:
             # Wrap long hover subtitles to <= 225px so no sign ever balloons across neighboring characters/critters
             max_sub_w = max(210, t_surf.get_width() + 24)
             words = subtitle.split()
@@ -1406,8 +1406,9 @@ class TownRenderer:
                     cur = cand
             if cur:
                 lines.append(cur)
+            sub_col = TEXT_MUTED if prominent else (196, 180, 146)
             for ln in lines[:2]:
-                sub_surfs.append(tiny.render(ln, True, TEXT_MUTED))
+                sub_surfs.append(tiny.render(ln, True, sub_col))
 
         pad_x = 8 if prominent else 7
         pad_y = 4 if prominent else 2
@@ -2013,19 +2014,33 @@ class TownRenderer:
                 is_expansion_bldg = (b.id == "curio_cart") or (
                     b.id == "forge_annex" and b.is_under_construction(st)
                 )
-                if is_hov or ((b.w >= 3 or is_expansion_bldg) and tag_visible) or (cairn_bounty_ready and tag_visible):
+                is_side_stairway = b.action.startswith("side_stairway:")
+                if (
+                    is_hov
+                    or ((b.w >= 3 or is_expansion_bldg or is_side_stairway) and tag_visible)
+                    or (cairn_bounty_ready and tag_visible)
+                ):
                     active_title = b.active_name(st)
                     active_sub = b.active_subtitle(st)
-                    lbl_title = (
-                        f"{active_title} — Bounty Ready!"
-                        if cairn_bounty_ready
-                        else active_title
-                    )
-                    lbl_sub = (
-                        "Click to claim your bounty reward"
-                        if (cairn_bounty_ready and is_hov)
-                        else (active_sub if is_hov else "")
-                    )
+                    if is_side_stairway:
+                        lvl_num = b.action.split(":", 1)[1]
+                        lbl_title = "Cliffside Stairs"
+                        lbl_sub = (
+                            f"Down to Level {lvl_num} — Click to descend"
+                            if is_hov
+                            else f"Down to Level {lvl_num}"
+                        )
+                    else:
+                        lbl_title = (
+                            f"{active_title} — Bounty Ready!"
+                            if cairn_bounty_ready
+                            else active_title
+                        )
+                        lbl_sub = (
+                            "Click to claim your bounty reward"
+                            if (cairn_bounty_ready and is_hov)
+                            else (active_sub if is_hov else "")
+                        )
                     lbl_acc = (92, 224, 138) if cairn_bounty_ready else b.accent_rgb
                     nameplate_queue.append((
                         foot_cx,

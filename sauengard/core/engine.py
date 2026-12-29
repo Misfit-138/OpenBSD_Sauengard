@@ -239,7 +239,7 @@ class GameEngine:
         """Record log events, advance any queued cutscene/prompt, and return StepResult."""
         if self.player is not None and self.player.invulnerable and self.player.hit_points <= 0:
             self.player.hit_points = 1
-        # Universal level-up choir invariant: ANY XP source (combat, torn journal, spirit's gratitude,
+        # Universal level-up choir invariant: ANY XP source (combat, torn journal, field salvage,
         # cube epiphany, black mirror, bounty, Crimson Ghost) that raises the hero's level emits the
         # "Ahhhhhh!" choir (victory_stinger) once, synchronized with the golden level-up light column.
         if self.player is not None:
@@ -7513,7 +7513,7 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
     def _prompt_fallen_adventurer(self, tag: str, *, journal_note: str = "") -> None:
-        """Grimdark Fallen Adventurer's Remains: read torn journal clue, search pack, or lay to rest."""
+        """Grimdark Fallen Adventurer's Remains: read torn journal clue, search pack, or salvage field kit."""
         assert self.player is not None and self.floor is not None
         p = self.player
         floor = self.floor
@@ -7534,7 +7534,7 @@ class GameEngine:
             options=[
                 PromptOption("search", "Search the Pack & Pockets"),
                 PromptOption("read", "Read the Torn Journal", enabled=(read_already is None)),
-                PromptOption("bury", "Lay the Remains to Rest"),
+                PromptOption("salvage", "Salvage Field Kit & Patch Up"),
                 PromptOption("leave", "Leave in silence"),
             ],
             allow_cancel=True,
@@ -7628,15 +7628,18 @@ class GameEngine:
                 self._queue_outcome_prompt("Rotted Remnants", [msg], kind="outcome")
                 return [LogEvent(msg, "info")]
 
-            if choice == "bury":
+            if choice == "salvage":
                 self._clear_prompt(GameMode.EXPLORING)
                 if tag not in p.discovered_interactives:
                     p.discovered_interactives.append(tag)
-                heal_amt = max(4, round(p.maximum_hit_points * 0.35))
+                heal_amt = max(4, round(p.maximum_hit_points * 0.30))
                 qu_amt = max(1, round(p.maximum_quantum_units * 0.25))
                 p.hit_points = min(p.maximum_hit_points, p.hit_points + heal_amt)
                 p.quantum_units = min(p.maximum_quantum_units, p.quantum_units + qu_amt)
-                p.clear_afflictions()
+                cured_poison = bool(p.poisoned)
+                if p.poisoned:
+                    p.poisoned = False
+                    p.poison_turns = 0
                 p.protection_effect = True
                 p.protection_effect_value = max(p.protection_effect_value, 1)
                 p.protection_effect_uses = max(p.protection_effect_uses, 6)
@@ -7644,12 +7647,14 @@ class GameEngine:
                 aug_pts, lvl_logs = apply_xp_and_level_up(self.data, p, xp_gain, 0, self.rng)
                 if aug_pts > 0:
                     self._queue_augmentation(aug_pts)
+                pois_txt = "poison poulticed & CURED, " if cured_poison else ""
                 msg = (
-                    f"You fold the delver's arms in quiet respect. A faint, grateful warmth settles over you — "
-                    f"+{heal_amt} HP, +{qu_amt} QU, afflictions CURED, +1 AC Ward (6 turns), and +{xp_gain} XP."
+                    "Working carefully around the bones, you strip clean linen bandages, strap a spare leather "
+                    "vambrace over your guard arm, and siphon residual Wyrd charge from the cracked brass lantern — "
+                    f"+{heal_amt} HP, +{qu_amt} QU, {pois_txt}+1 AC Bracing (6 turns), and +{xp_gain} XP."
                 )
-                self._queue_outcome_prompt("Spirit's Gratitude", [msg], kind="outcome")
-                return [AudioEvent("sfx", "spell_heal", loop=False), LogEvent(msg, "heal")] + lvl_logs
+                self._queue_outcome_prompt("Field Kit Salvaged", [msg], kind="outcome")
+                return [AudioEvent("sfx", "equip_gear", loop=False), LogEvent(msg, "heal")] + lvl_logs
 
             self._clear_prompt(GameMode.EXPLORING)
             return [LogEvent("You leave the fallen delver to rest in the dark.", "info")]

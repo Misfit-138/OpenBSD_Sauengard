@@ -1786,7 +1786,7 @@ def test_telengard_curiosity_budget_depth_gating_all_7_interactives_and_jenna_hi
     assert all(b.hotkey == "" for b in app.modals.buttons)
     eng.respond("leave")
 
-    # Fallen Adventurer: read journal clue + lay to rest
+    # Fallen Adventurer: read journal clue + salvage field kit (grounded secular recovery, no Spirit's Gratitude)
     eng.floor.landmarks["fallen_adventurer"] = spot
     app.render_frame()
     eng._prompt_fallen_adventurer("level 6 fallen adventurer")
@@ -1794,8 +1794,11 @@ def test_telengard_curiosity_budget_depth_gating_all_7_interactives_and_jenna_hi
     assert all(b.hotkey == "" for b in app.modals.buttons)
     eng.respond("read")
     assert eng.current_prompt is not None and eng.current_prompt.kind == "fallen_adventurer"
-    eng.respond("bury")
+    p.poisoned = True
+    eng.respond("salvage")
     assert "level 6 fallen adventurer" in p.discovered_interactives
+    assert p.poisoned is False
+    assert eng.current_prompt is not None and eng.current_prompt.title == "Field Kit Salvaged"
     eng.respond("enter")
 
     # Scrying Obelisk: channel 2 QU reveals hidden teleporter & maps chambers!

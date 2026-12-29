@@ -60,6 +60,12 @@ class GameHUD:
         self.log_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
         # Cached peripheral viewport vignette overlays keyed by (w, h, mode)
         self._vignette_cache: dict[tuple[int, int, str], pygame.Surface] = {}
+        # Pre-cached zero-allocation HUD/viewport affliction glow, venom drip, & grave-mist assets
+        self._badge_glow_cache: dict[tuple[str, int, int], pygame.Surface] = {}
+        self._portrait_tint_scratch: pygame.Surface | None = None
+        self._venom_bead_surf: pygame.Surface | None = None
+        self._venom_trail_surf: pygame.Surface | None = None
+        self._necro_mist_surf: pygame.Surface | None = None
 
     def update(self, dt: float) -> None:
         """Advance the eerie smooth Chronicle crawl toward the target scroll position."""
@@ -213,32 +219,256 @@ class GameHUD:
         self._vignette_cache[key] = surf
         return surf
 
+    @staticmethod
+    def _lub_dub_wave(t_sec: float, hz: float) -> float:
+        """Return an organic double-beat heartbeat pulse in [0.0, 1.0] (synced with low-HP crimson dread)."""
+        phase = (t_sec * hz) % 1.0
+        thump1 = math.exp(-((phase - 0.14) / 0.075) ** 2)
+        thump2 = 0.68 * math.exp(-((phase - 0.34) / 0.085) ** 2)
+        return min(1.0, thump1 + thump2)
+
+    @staticmethod
+    def _spectral_swell(t_sec: float, hz: float) -> float:
+        """Return a slower, deeper eerie grave-rot swell in [0.0, 1.0] for Necrosis."""
+        w = 0.5 - 0.5 * math.cos(t_sec * math.tau * hz)
+        return w ** 1.35
+
+    def _affliction_pulses(self, p: object) -> tuple[float, float, float, float, bool]:
+        """Compute `(t_sec, hp_pulse, poison_pulse, necro_pulse, low_hp_active)` with low-HP acceleration."""
+        t_sec = pygame.time.get_ticks() / 1000.0
+        hp = int(getattr(p, "hit_points", 1))
+        max_hp = max(1, int(getattr(p, "maximum_hit_points", 1)))
+        hp_ratio = max(0.0, min(1.0, hp / float(max_hp)))
+        low_hp_active = 0 < hp <= max(1, int(math.ceil(max_hp * 0.35)))
+        low_sev = max(0.0, min(1.0, (0.35 - hp_ratio) / 0.35)) if low_hp_active else 0.0
+        # Heartbeat accelerates smoothly under 35% HP so critical danger feels urgent
+        hp_pulse = self._lub_dub_wave(t_sec, 0.85 + 0.55 * low_sev)
+        poison_pulse = self._lub_dub_wave(t_sec, 0.80 + 0.52 * low_sev)
+        necro_pulse = self._spectral_swell(t_sec, 0.54 + 0.36 * low_sev)
+        return t_sec, hp_pulse, poison_pulse, necro_pulse, low_hp_active
+
+    def _get_badge_glow_surface(self, kind: str, w: int, h: int) -> pygame.Surface:
+        """Build ONCE and cache a soft 3-ring rounded outer glow halo for HUD badges / HP bar (0 allocs/frame)."""
+        key = (kind, int(w), int(h))
+        cached = self._badge_glow_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._badge_glow_cache) > 24:
+            self._badge_glow_cache.clear()
+        pad = 6
+        surf = pygame.Surface((w + pad * 2, h + pad * 2), pygame.SRCALPHA)
+        if kind == "poison":
+            rgb = (54, 224, 92)
+        elif kind == "necrotic":
+            rgb = (176, 84, 242)
+        else:
+            rgb = (232, 42, 54)
+        for ring, (inflate_px, alpha) in enumerate(((5, 34), (3, 72), (1, 128))):
+            rr = pygame.Rect(
+                pad - inflate_px,
+                pad - inflate_px,
+                w + inflate_px * 2,
+                h + inflate_px * 2,
+            )
+            pygame.draw.rect(surf, (*rgb, alpha), rr, 2, border_radius=4 + inflate_px // 2)
+        self._badge_glow_cache[key] = surf
+        return surf
+
+    def _get_venom_drip_sprites(self) -> tuple[pygame.Surface, pygame.Surface]:
+        """Build ONCE and cache a tiny glistening emerald venom teardrop bead + tapered vertical streak."""
+        if self._venom_bead_surf is not None and self._venom_trail_surf is not None:
+            return self._venom_bead_surf, self._venom_trail_surf
+
+        # 10x18 viscous teardrop with translucent emerald body, bright bottom meniscus, & tiny specular glint
+        bead = pygame.Surface((10, 18), pygame.SRCALPHA)
+        # Soft outer toxic aura
+        pygame.draw.ellipse(bead, (36, 152, 54, 58), pygame.Rect(0, 4, 10, 14))
+        # Tapered droplet silhouette
+        pts = [(5, 0), (8, 8), (9, 12), (7, 16), (5, 17), (3, 16), (1, 12), (2, 8)]
+        pygame.draw.polygon(bead, (46, 184, 68, 168), pts)
+        # Richer emerald bulbous core & bright pale-chartreuse bottom meniscus
+        pygame.draw.ellipse(bead, (82, 226, 98, 195), pygame.Rect(2, 7, 6, 9))
+        pygame.draw.ellipse(bead, (176, 255, 164, 220), pygame.Rect(3, 11, 4, 4))
+        # Tiny wet specular highlight
+        pygame.draw.circle(bead, (232, 255, 224, 235), (4, 10), 1)
+        self._venom_bead_surf = bead
+
+        # 6x72 alpha-tapered vertical viscous streak (drawn via clipped `area=` rect -> 0 scaling/frame!)
+        trail_h = 72
+        trail = pygame.Surface((6, trail_h), pygame.SRCALPHA)
+        for yy in range(trail_h):
+            u = yy / float(trail_h - 1)  # 0 at top root, 1 right behind the bead
+            a_outer = int(round((14 + 54 * (u ** 1.3)) * (0.45 + 0.55 * math.sin(u * math.pi * 0.85 + 0.15))))
+            a_core = int(round(28 + 115 * (u ** 1.5)))
+            pygame.draw.line(trail, (34, 148, 52, a_outer), (1, yy), (4, yy))
+            pygame.draw.line(trail, (96, 232, 108, a_core), (2, yy), (3, yy))
+        self._venom_trail_surf = trail
+        return bead, trail
+
+    def _get_necro_mist_sprite(self) -> pygame.Surface:
+        """Build ONCE and cache a soft radial pale-violet / grave-ash corner mist wisp (0 allocs/frame)."""
+        if self._necro_mist_surf is not None:
+            return self._necro_mist_surf
+        mw, mh = 84, 52
+        mist = pygame.Surface((mw, mh), pygame.SRCALPHA)
+        cx, cy = mw // 2, mh // 2
+        for ring in range(8):
+            frac = 1.0 - (ring / 8.0)
+            rx = max(6, int(round((mw * 0.48) * frac)))
+            ry = max(4, int(round((mh * 0.46) * frac)))
+            # Restrained dark-bruise violet fading toward cold pale lavender core
+            r = int(116 + 52 * (1.0 - frac))
+            g = int(46 + 44 * (1.0 - frac))
+            b = int(166 + 48 * (1.0 - frac))
+            a = int(round(24 * ((1.0 - frac) ** 0.7 + 0.28)))
+            pygame.draw.ellipse(mist, (r, g, b, a), pygame.Rect(cx - rx, cy - ry, rx * 2, ry * 2))
+        self._necro_mist_surf = mist
+        return mist
+
+    def _draw_poison_frame_drips(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        t_sec: float,
+        poison_pulse: float,
+    ) -> None:
+        """Draw slow viscous emerald venom rivulets seeping down the top viewport frame (center 80% stays clear)."""
+        bead, trail = self._get_venom_drip_sprites()
+        bw, bh = bead.get_size()
+        tw, th = trail.get_size()
+        # Deterministic streams strictly hugging the top iron border & flanks (staying clear of center & automap!)
+        # Tuple: (x_frac, period_s, phase_offset, max_drop_px)
+        streams = (
+            (0.030, 5.4, 0.12, 92),
+            (0.095, 6.8, 0.58, 68),
+            (0.185, 5.9, 0.34, 80),
+            (0.305, 7.2, 0.79, 54),
+            (0.455, 6.5, 0.21, 50),
+            (0.605, 6.1, 0.67, 64),
+            (0.725, 5.6, 0.44, 78),
+            (0.985, 4.9, 0.88, 96),
+        )
+        max_reach = min(108, max(44, int(viewport.height * 0.19)))
+        prev_clip = surface.get_clip()
+        surface.set_clip(viewport)
+        try:
+            pulse_boost = 0.78 + 0.22 * poison_pulse
+            for x_frac, period, off, drop_px in streams:
+                u = ((t_sec / period) + off) % 1.0
+                sx = viewport.left + int(round(viewport.width * x_frac))
+                reach = min(max_reach, drop_px)
+                if u < 0.22:
+                    # Bead swelling along the top frame lip before breaking loose
+                    su = u / 0.22
+                    drop_y = int(round(su * 7.0))
+                    trail_len = 0
+                    alpha = int(round((70 + 145 * su) * pulse_boost))
+                elif u < 0.84:
+                    # Viscous gravity crawl down the glass/iron frame with glistening trailing thread
+                    cu = (u - 0.22) / 0.62
+                    drop_y = 7 + int(round((cu ** 1.55) * reach))
+                    trail_len = min(th, max(6, int(round(drop_y * 0.82))))
+                    alpha = int(round((215 - 35 * cu) * pulse_boost))
+                else:
+                    # Thins and fades cleanly before ever reaching the center dungeon floor
+                    fu = (u - 0.84) / 0.16
+                    drop_y = 7 + reach + int(round(fu * 14.0))
+                    trail_len = min(th, max(4, int(round((1.0 - fu) * 32.0))))
+                    alpha = int(round((180 * (1.0 - fu)) * pulse_boost))
+
+                alpha = max(0, min(245, alpha))
+                if alpha <= 6:
+                    continue
+                if trail_len >= 4:
+                    trail_a = max(6, int(round(alpha * 0.78)))
+                    trail.set_alpha(trail_a)
+                    # Slice the bottom `trail_len` pixels of `trail` so the bright meniscus meets the bead cleanly
+                    area = pygame.Rect(0, th - trail_len, tw, trail_len)
+                    surface.blit(trail, (sx - tw // 2, viewport.top + max(0, drop_y - trail_len + 4)), area=area)
+                bead.set_alpha(alpha)
+                surface.blit(bead, (sx - bw // 2, viewport.top + drop_y - 4))
+            bead.set_alpha(255)
+            trail.set_alpha(255)
+        finally:
+            surface.set_clip(prev_clip)
+
+    def _draw_necrotic_corner_mist(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        t_sec: float,
+        necro_pulse: float,
+    ) -> None:
+        """Draw slow creeping violet-ash grave-mist tendrils along the bottom edge & lower corners."""
+        mist = self._get_necro_mist_sprite()
+        mw, mh = mist.get_size()
+        # Deterministic wisps hugging the bottom frame & lower corners (0 center obstruction)
+        # Tuple: (x_frac, period_s, phase_offset, drift_dir)
+        wisps = (
+            (0.04, 6.4, 0.05, 1.0),
+            (0.14, 7.8, 0.42, 1.0),
+            (0.28, 8.6, 0.71, 0.6),
+            (0.72, 8.2, 0.28, -0.6),
+            (0.86, 7.4, 0.63, -1.0),
+            (0.96, 6.0, 0.89, -1.0),
+        )
+        prev_clip = surface.get_clip()
+        surface.set_clip(viewport)
+        try:
+            swell_k = 0.52 + 0.48 * necro_pulse
+            for x_frac, period, off, drift_dir in wisps:
+                u = ((t_sec / period) + off) % 1.0
+                env = math.sin(u * math.pi)
+                a = max(0, min(175, int(round(135 * env * swell_k))))
+                if a <= 6:
+                    continue
+                bx = viewport.left + int(round(viewport.width * x_frac + drift_dir * (u - 0.5) * 28.0))
+                by = viewport.bottom - int(round(6 + u * 30.0))
+                mist.set_alpha(a)
+                surface.blit(mist, (bx - mw // 2, by - mh // 2))
+            mist.set_alpha(255)
+        finally:
+            surface.set_clip(prev_clip)
+
     def draw_affliction_vignette(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> None:
-        """Render a pulsing peripheral toxic-emerald / necrotic-violet vignette around the viewport when afflicted."""
+        """Render synced pulsing peripheral vignette + top-frame venom drips (Poison) & corner grave-mist (Necrosis)."""
         p = engine.player
         if p is None or not (p.poisoned or p.necrotic):
             return
         if viewport.width <= 8 or viewport.height <= 8:
             return
+        t_sec, _hp_pulse, poison_pulse, necro_pulse, _low_hp = self._affliction_pulses(p)
         mode = "both" if (p.poisoned and p.necrotic) else ("poison" if p.poisoned else "necrotic")
         vig = self._get_affliction_vignette_surface(viewport.width, viewport.height, mode)
-        pulse = 0.62 + 0.38 * (0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 340.0))
-        vig.set_alpha(int(round(255 * pulse)))
+        if mode == "poison":
+            vig_pulse = 0.52 + 0.48 * poison_pulse
+        elif mode == "necrotic":
+            vig_pulse = 0.48 + 0.52 * necro_pulse
+        else:
+            vig_pulse = 0.52 + 0.48 * max(poison_pulse, necro_pulse)
+        vig.set_alpha(int(round(255 * vig_pulse)))
         surface.blit(vig, viewport.topleft)
+        vig.set_alpha(255)
 
-        # Crisp pulsing 2px edge hairline so affliction dread reads immediately
+        # Top-frame viscous emerald venom drips when Poisoned + creeping bottom/corner violet grave-mist when Necrotic
+        if p.poisoned:
+            self._draw_poison_frame_drips(surface, viewport, t_sec, poison_pulse)
+        if p.necrotic:
+            self._draw_necrotic_corner_mist(surface, viewport, t_sec, necro_pulse)
+
+        # Crisp pulsing 2px edge hairline synced to each affliction's organic rhythm
         if mode == "both":
-            p_col = (int(78 + 44 * pulse), int(196 + 44 * pulse), int(92 + 30 * pulse))
-            n_col = (int(156 + 44 * pulse), int(76 + 34 * pulse), int(214 + 34 * pulse))
+            p_col = (int(66 + 68 * poison_pulse), int(186 + 62 * poison_pulse), int(78 + 44 * poison_pulse))
+            n_col = (int(142 + 68 * necro_pulse), int(64 + 52 * necro_pulse), int(202 + 50 * necro_pulse))
             pygame.draw.line(surface, p_col, viewport.topleft, (viewport.right - 1, viewport.top), 2)
             pygame.draw.line(surface, p_col, viewport.topleft, (viewport.left, viewport.bottom - 1), 2)
             pygame.draw.line(surface, n_col, (viewport.left, viewport.bottom - 1), (viewport.right - 1, viewport.bottom - 1), 2)
             pygame.draw.line(surface, n_col, (viewport.right - 1, viewport.top), (viewport.right - 1, viewport.bottom - 1), 2)
         elif mode == "poison":
-            edge = (int(74 + 44 * pulse), int(188 + 48 * pulse), int(88 + 32 * pulse))
+            edge = (int(64 + 70 * poison_pulse), int(182 + 66 * poison_pulse), int(76 + 46 * poison_pulse))
             pygame.draw.rect(surface, edge, viewport, 2)
         else:
-            edge = (int(148 + 46 * pulse), int(72 + 34 * pulse), int(206 + 38 * pulse))
+            edge = (int(138 + 72 * necro_pulse), int(62 + 54 * necro_pulse), int(198 + 54 * necro_pulse))
             pygame.draw.rect(surface, edge, viewport, 2)
 
     def draw_location_banner(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> None:
@@ -451,7 +681,7 @@ class GameHUD:
         y = rect.y + 10
 
         # Hero Identity Header (Oil-painted grimdark Hero portrait + Misfits name + Gothica subtitle)
-        aff_pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 320.0)
+        _t_sec, hp_pulse, poison_pulse, necro_pulse, low_hp_active = self._affliction_pulses(p)
         p_box = pygame.Rect(x, y, 48, 48)
         pygame.draw.rect(surface, PANEL_INNER, p_box, border_radius=4)
         hero_port = self.assets.get_hero_portrait(p, 44, 44, square_crop=True)
@@ -460,23 +690,29 @@ class GameHUD:
         else:
             surface.blit(self.assets.get_player_sprite(p, size=44), (p_box.x + 2, p_box.y + 2))
         if p.poisoned or p.necrotic:
-            # Subtle pulsing toxic-emerald / necrotic-violet tint & glowing border on portrait
-            tint_surf = pygame.Surface((44, 44), pygame.SRCALPHA)
+            # Reused 44x44 scratch surface (0 per-frame allocations!) synced to Poison/Necrotic rhythm
+            tint_surf = self._portrait_tint_scratch
+            if tint_surf is None:
+                tint_surf = pygame.Surface((44, 44), pygame.SRCALPHA)
+                self._portrait_tint_scratch = tint_surf
             if p.poisoned and p.necrotic:
-                use_p = (math.sin(pygame.time.get_ticks() / 480.0) >= 0.0)
-                t_rgb = (68, 212, 92) if use_p else (178, 86, 236)
+                use_p = poison_pulse >= necro_pulse
+                dom_p = poison_pulse if use_p else necro_pulse
+                t_rgb = (64, 214, 88) if use_p else (178, 86, 236)
                 bdr_col = (
-                    int(78 + (178 - 78) * (1.0 - aff_pulse)),
-                    int(218 + (88 - 218) * (1.0 - aff_pulse)),
-                    int(96 + (236 - 96) * (1.0 - aff_pulse)),
+                    int(74 + (182 - 74) * (1.0 - poison_pulse * 0.65)),
+                    int(224 + (86 - 224) * (1.0 - poison_pulse * 0.65)),
+                    int(94 + (242 - 94) * (1.0 - poison_pulse * 0.65)),
                 )
             elif p.poisoned:
-                t_rgb = (68, 212, 92)
-                bdr_col = (int(66 + 46 * aff_pulse), int(186 + 52 * aff_pulse), int(78 + 38 * aff_pulse))
+                dom_p = poison_pulse
+                t_rgb = (64, 214, 88)
+                bdr_col = (int(58 + 72 * dom_p), int(176 + 74 * dom_p), int(72 + 54 * dom_p))
             else:
+                dom_p = necro_pulse
                 t_rgb = (178, 86, 236)
-                bdr_col = (int(146 + 52 * aff_pulse), int(68 + 36 * aff_pulse), int(196 + 44 * aff_pulse))
-            tint_surf.fill((*t_rgb, int(20 + 22 * aff_pulse)))
+                bdr_col = (int(134 + 78 * dom_p), int(62 + 56 * dom_p), int(192 + 58 * dom_p))
+            tint_surf.fill((*t_rgb, int(18 + 34 * dom_p)))
             surface.blit(tint_surf, (p_box.x + 2, p_box.y + 2))
             pygame.draw.rect(surface, bdr_col, p_box, 2, border_radius=4)
         else:
@@ -488,24 +724,46 @@ class GameHUD:
         surface.blit(self.fonts.small.render(lvl_txt, True, TEXT_SOFT), (hdr_x, y + 28))
         y += 54
 
-        # Glossy Beveled HP & Quantum Resource Bars
+        # Glossy Beveled HP & Quantum Resource Bars (with synced crimson heartbeat pulse at <= 35% HP!)
         hp_rect = pygame.Rect(x, y, w, 24)
-        hp_fill = OVERAGE_GLOW if p.hit_points > p.maximum_hit_points else BLOOD_RED
+        if low_hp_active:
+            # Outer arterial crimson halo pulsing on the lub-dub heartbeat
+            hp_halo = self._get_badge_glow_surface("low_hp", hp_rect.width, hp_rect.height)
+            hp_halo.set_alpha(int(round(58 + 182 * hp_pulse)))
+            surface.blit(hp_halo, (hp_rect.x - 6, hp_rect.y - 6))
+            hp_halo.set_alpha(255)
+            # Subtle 1px in-place bar pump on peak heartbeat
+            hp_draw_rect = hp_rect.inflate(2, 2) if hp_pulse > 0.60 else hp_rect
+            hp_fill = (
+                min(255, int(BLOOD_RED[0] + (248 - BLOOD_RED[0]) * hp_pulse)),
+                min(255, int(BLOOD_RED[1] + (64 - BLOOD_RED[1]) * hp_pulse)),
+                min(255, int(BLOOD_RED[2] + (68 - BLOOD_RED[2]) * hp_pulse)),
+            )
+            hp_bg = (
+                min(255, int(BLOOD_DARK[0] + 38 * hp_pulse)),
+                BLOOD_DARK[1],
+                BLOOD_DARK[2],
+            )
+        else:
+            hp_draw_rect = hp_rect
+            hp_fill = OVERAGE_GLOW if p.hit_points > p.maximum_hit_points else BLOOD_RED
+            hp_bg = BLOOD_DARK
+
         draw_resource_bar(
             surface,
-            hp_rect,
+            hp_draw_rect,
             p.hit_points,
             p.maximum_hit_points,
-            bg_color=BLOOD_DARK,
+            bg_color=hp_bg,
             fill_color=hp_fill,
             label=f"HP   {p.hit_points} / {p.maximum_hit_points}",
             font=self.fonts.small_bold,
         )
         if p.poisoned or p.necrotic:
-            glow_r = hp_rect.inflate(2, 2)
+            glow_r = hp_draw_rect.inflate(2, 2)
             if p.poisoned and p.necrotic:
-                p_bdr = (int(76 + 42 * aff_pulse), int(196 + 46 * aff_pulse), int(86 + 32 * aff_pulse))
-                n_bdr = (int(154 + 46 * aff_pulse), int(76 + 36 * aff_pulse), int(212 + 34 * aff_pulse))
+                p_bdr = (int(66 + 70 * poison_pulse), int(186 + 66 * poison_pulse), int(78 + 48 * poison_pulse))
+                n_bdr = (int(142 + 72 * necro_pulse), int(64 + 54 * necro_pulse), int(202 + 50 * necro_pulse))
                 pygame.draw.line(surface, p_bdr, (glow_r.left + 2, glow_r.top), (glow_r.right - 2, glow_r.top), 2)
                 pygame.draw.line(surface, n_bdr, (glow_r.left + 2, glow_r.bottom - 1), (glow_r.right - 2, glow_r.bottom - 1), 2)
                 pygame.draw.line(surface, p_bdr, (glow_r.left, glow_r.top + 2), (glow_r.left, glow_r.centery), 2)
@@ -513,19 +771,25 @@ class GameHUD:
                 pygame.draw.line(surface, p_bdr, (glow_r.right - 1, glow_r.top + 2), (glow_r.right - 1, glow_r.centery), 2)
                 pygame.draw.line(surface, n_bdr, (glow_r.right - 1, glow_r.centery), (glow_r.right - 1, glow_r.bottom - 2), 2)
             elif p.poisoned:
-                p_bdr = (int(74 + 44 * aff_pulse), int(194 + 48 * aff_pulse), int(86 + 34 * aff_pulse))
+                p_bdr = (int(64 + 74 * poison_pulse), int(184 + 68 * poison_pulse), int(76 + 50 * poison_pulse))
                 pygame.draw.rect(surface, p_bdr, glow_r, 2, border_radius=4)
             else:
-                n_bdr = (int(152 + 48 * aff_pulse), int(74 + 36 * aff_pulse), int(208 + 38 * aff_pulse))
+                n_bdr = (int(138 + 76 * necro_pulse), int(62 + 56 * necro_pulse), int(198 + 54 * necro_pulse))
                 pygame.draw.rect(surface, n_bdr, glow_r, 2, border_radius=4)
+        elif low_hp_active:
+            c_bdr = (min(255, int(172 + 82 * hp_pulse)), int(32 + 42 * hp_pulse), int(38 + 38 * hp_pulse))
+            pygame.draw.rect(surface, c_bdr, hp_draw_rect.inflate(2, 2), 2, border_radius=4)
         y += 28
 
-        # Prominent Pulsing Affliction Alert Banner(s) directly beneath the HP bar!
+        # Prominent Throbbing Affliction Alert Banner(s) directly beneath the HP bar!
+        # Poison rides an urgent lub-dub heartbeat; Necrotic rides a deeper eerie spectral swell.
         if p.poisoned or p.necrotic:
             from sauengard.core.inventory import total_consumable_count
 
             can_click_cure = engine.mode in (GameMode.EXPLORING, GameMode.COMBAT)
-            affliction_rows: list[tuple[str, str, str, str, str, int, tuple[int, int, int], tuple[int, int, int]]] = []
+            affliction_rows: list[
+                tuple[str, str, str, str, str, int, tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], float]
+            ] = []
             if p.poisoned:
                 p_dmg = p.effective_poison_dmg()
                 p_rem = max(1, p.effective_poison_remaining())
@@ -538,8 +802,10 @@ class GameHUD:
                         "use_v",
                         "V",
                         v_cnt,
-                        (20, 44, 24),
+                        (16, 36, 20),
                         POISON_GREEN,
+                        (164, 255, 148),
+                        poison_pulse,
                     )
                 )
             if p.necrotic:
@@ -554,67 +820,105 @@ class GameHUD:
                         "use_c",
                         "C",
                         c_cnt,
-                        (38, 18, 48),
+                        (32, 14, 42),
                         NECRO_PURPLE,
+                        (234, 178, 255),
+                        necro_pulse,
                     )
                 )
 
             banner_h = 23
-            for kind, title_txt, detail_txt, act_id, hotkey, cnt, base_bg, accent in affliction_rows:
-                br = pygame.Rect(x, y, w, banner_h)
+            for kind, title_txt, detail_txt, act_id, hotkey, cnt, base_bg, accent, peak_hi, b_pulse in affliction_rows:
+                base_br = pygame.Rect(x, y, w, banner_h)
+                # 1. Pre-cached soft 3-ring outer glow halo breathing around the badge (0 allocs/frame!)
+                halo = self._get_badge_glow_surface(kind, w, banner_h)
+                halo.set_alpha(int(round(46 + 196 * b_pulse)))
+                surface.blit(halo, (base_br.x - 6, base_br.y - 6))
+                halo.set_alpha(255)
+
+                # 2. Subtle centered 1-2px in-place pump on beat peak (layout y stays 100% locked!)
+                pump_px = 2 if b_pulse > 0.78 else (1 if b_pulse > 0.42 else 0)
+                br = base_br.inflate(pump_px * 2, pump_px * 2) if pump_px > 0 else base_br
+
                 bg_col = (
-                    min(255, int(base_bg[0] + accent[0] * (0.10 + 0.14 * aff_pulse))),
-                    min(255, int(base_bg[1] + accent[1] * (0.10 + 0.14 * aff_pulse))),
-                    min(255, int(base_bg[2] + accent[2] * (0.10 + 0.14 * aff_pulse))),
+                    min(255, int(base_bg[0] + accent[0] * (0.08 + 0.34 * b_pulse))),
+                    min(255, int(base_bg[1] + accent[1] * (0.08 + 0.34 * b_pulse))),
+                    min(255, int(base_bg[2] + accent[2] * (0.08 + 0.34 * b_pulse))),
                 )
                 bdr_c = (
-                    min(255, int(accent[0] * (0.72 + 0.28 * aff_pulse))),
-                    min(255, int(accent[1] * (0.72 + 0.28 * aff_pulse))),
-                    min(255, int(accent[2] * (0.72 + 0.28 * aff_pulse))),
+                    min(255, int(accent[0] * 0.62 + peak_hi[0] * (0.38 * b_pulse))),
+                    min(255, int(accent[1] * 0.62 + peak_hi[1] * (0.38 * b_pulse))),
+                    min(255, int(accent[2] * 0.62 + peak_hi[2] * (0.38 * b_pulse))),
+                )
+                title_c = (
+                    min(255, int(accent[0] * (0.82 - 0.12 * b_pulse) + peak_hi[0] * (0.18 + 0.42 * b_pulse))),
+                    min(255, int(accent[1] * (0.82 - 0.12 * b_pulse) + peak_hi[1] * (0.18 + 0.42 * b_pulse))),
+                    min(255, int(accent[2] * (0.82 - 0.12 * b_pulse) + peak_hi[2] * (0.18 + 0.42 * b_pulse))),
                 )
                 pygame.draw.rect(surface, bg_col, br, border_radius=3)
-                # Left pulsing urgency bar
-                pygame.draw.rect(surface, bdr_c, pygame.Rect(br.x, br.y, 4, br.height), border_radius=2)
-                pygame.draw.rect(surface, bdr_c, br, 1, border_radius=3)
+                # Left pulsing urgency bar (thickens slightly on peak beat)
+                bar_w = 5 if b_pulse > 0.55 else 4
+                pygame.draw.rect(surface, bdr_c, pygame.Rect(br.x, br.y, bar_w, br.height), border_radius=2)
+                pygame.draw.rect(surface, bdr_c, br, 2 if b_pulse > 0.45 else 1, border_radius=3)
 
-                # Compact crisp icon (venom drop for Poison, skull-orb for Necrosis)
-                icx = br.x + 13
-                icy = br.centery
+                # Compact crisp icon pulsing with the beat (swelling venom drop / flaring skull-orb)
+                icx = base_br.x + 13
+                icy = base_br.centery
+                ir_grow = 1 if b_pulse > 0.52 else 0
                 if kind == "poison":
-                    pts = [(icx, icy - 6), (icx + 4, icy + 1), (icx, icy + 6), (icx - 4, icy + 1)]
-                    pygame.draw.polygon(surface, bdr_c, pts)
-                    pygame.draw.circle(surface, (220, 255, 224), (icx - 1, icy), 1)
+                    pts = [
+                        (icx, icy - 6 - ir_grow),
+                        (icx + 4 + ir_grow, icy + 1),
+                        (icx, icy + 6 + ir_grow),
+                        (icx - 4 - ir_grow, icy + 1),
+                    ]
+                    pygame.draw.polygon(surface, title_c, pts)
+                    pygame.draw.circle(surface, (232, 255, 226), (icx - 1, icy), 1 + (1 if b_pulse > 0.72 else 0))
                 else:
-                    pygame.draw.circle(surface, bdr_c, (icx, icy - 1), 5)
-                    pygame.draw.rect(surface, bdr_c, pygame.Rect(icx - 3, icy + 2, 6, 3))
-                    pygame.draw.circle(surface, (24, 12, 32), (icx - 2, icy - 1), 1)
-                    pygame.draw.circle(surface, (24, 12, 32), (icx + 2, icy - 1), 1)
+                    pygame.draw.circle(surface, title_c, (icx, icy - 1), 5 + ir_grow)
+                    pygame.draw.rect(surface, title_c, pygame.Rect(icx - 3, icy + 2, 6, 3))
+                    eye_col = (242, 212, 255) if b_pulse > 0.65 else (24, 12, 32)
+                    pygame.draw.circle(surface, eye_col, (icx - 2, icy - 1), 1)
+                    pygame.draw.circle(surface, eye_col, (icx + 2, icy - 1), 1)
 
-                # Right cure hotkey pill ([V] xN or [C] xN)
+                # Right cure hotkey pill ([V] xN or [C] xN) — pulses warmly when you have a cure ready!
                 cure_lbl = f"[{hotkey}] x{cnt}" if cnt > 0 else f"[{hotkey}] 0"
-                cure_col = TEXT_GOLD if cnt > 0 else TEXT_MUTED
+                if cnt > 0:
+                    cure_col = (
+                        min(255, int(TEXT_GOLD[0] + (255 - TEXT_GOLD[0]) * 0.45 * b_pulse)),
+                        min(255, int(TEXT_GOLD[1] + (255 - TEXT_GOLD[1]) * 0.45 * b_pulse)),
+                        min(255, int(TEXT_GOLD[2] + (235 - TEXT_GOLD[2]) * 0.45 * b_pulse)),
+                    )
+                    pill_bg = (
+                        min(255, int(24 + accent[0] * 0.24 * b_pulse)),
+                        min(255, int(20 + accent[1] * 0.24 * b_pulse)),
+                        min(255, int(28 + accent[2] * 0.24 * b_pulse)),
+                    )
+                else:
+                    cure_col = TEXT_MUTED
+                    pill_bg = (28, 26, 32)
                 cure_surf = self.fonts.micro.render(cure_lbl, True, cure_col)
                 pill_w = cure_surf.get_width() + 10
-                pill_r = pygame.Rect(br.right - pill_w - 5, br.y + 3, pill_w, br.height - 6)
-                pygame.draw.rect(surface, (24, 20, 28) if cnt > 0 else (28, 26, 32), pill_r, border_radius=3)
-                pygame.draw.rect(surface, bdr_c if cnt > 0 else (72, 66, 78), pill_r, 1, border_radius=3)
+                pill_r = pygame.Rect(base_br.right - pill_w - 5, base_br.y + 3, pill_w, base_br.height - 6)
+                pygame.draw.rect(surface, pill_bg, pill_r, border_radius=3)
+                pygame.draw.rect(surface, title_c if cnt > 0 else (72, 66, 78), pill_r, 1, border_radius=3)
                 surface.blit(cure_surf, (pill_r.x + 5, pill_r.y + 1))
 
                 # Left title + middle tactical breakdown
-                t_surf = self.fonts.small_bold.render(title_txt, True, bdr_c)
-                surface.blit(t_surf, (br.x + 23, br.y + 4))
-                det_x = br.x + 23 + t_surf.get_width() + 7
+                t_surf = self.fonts.small_bold.render(title_txt, True, title_c)
+                surface.blit(t_surf, (base_br.x + 23, base_br.y + 4))
+                det_x = base_br.x + 23 + t_surf.get_width() + 7
                 max_det_w = max(40, pill_r.left - det_x - 6)
                 d_txt = detail_txt
                 if self.fonts.micro.size(d_txt)[0] > max_det_w:
                     # Graceful compact fallback on narrow screens
                     d_txt = d_txt.replace(" HP/t", "/t").replace(" • ", " ")
                 d_surf = self.fonts.micro.render(d_txt, True, TEXT_BONE)
-                surface.blit(d_surf, (det_x, br.y + 5))
+                surface.blit(d_surf, (det_x, base_br.y + 5))
 
                 # Allow clicking the danger banner directly to drink the cure vial/elixir
                 if can_click_cure and cnt > 0:
-                    self.buttons.append(UIButton(br, act_id, title_txt, enabled=True))
+                    self.buttons.append(UIButton(base_br, act_id, title_txt, enabled=True))
 
                 y += banner_h + 4
             y += 1

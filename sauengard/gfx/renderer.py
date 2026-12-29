@@ -3876,14 +3876,17 @@ class DungeonRenderer:
 
     def _get_radial_punch(self, radius: int, strength: int = 255) -> pygame.Surface:
         """Build and cache a continuous per-pixel physical light-attenuation punch (zero concentric rings!)."""
-        r = max(6, int(round(radius)))
-        s = max(20, min(255, int(round(strength))))
+        r = max(6, ((int(round(radius)) + 1) // 2) * 2)
+        s = max(20, min(255, ((int(round(strength)) + 3) // 4) * 4))
         key = (r, s)
         cached = self._radial_punch_cache.get(key)
         if cached is not None:
             return cached
-        if len(self._radial_punch_cache) > 96:
-            self._radial_punch_cache.clear()
+        if len(self._radial_punch_cache) > 192:
+            for k_old in list(self._radial_punch_cache.keys()):
+                self._radial_punch_cache.pop(k_old, None)
+                if len(self._radial_punch_cache) <= 144:
+                    break
 
         # Build ONE continuous 96x96 master attenuation kernel via exact per-pixel inverse-square + smooth tail
         master = getattr(self, "_radial_punch_master", None)
@@ -3928,50 +3931,82 @@ class DungeonRenderer:
         peak_alpha: int,
     ) -> pygame.Surface:
         """Build and cache a continuous per-pixel 3-zone blackbody firelight (or Wyrd) glow for BLEND_RGB_ADD."""
-        r = max(8, int(round(radius)))
-        pa = max(4, min(72, int(round(peak_alpha))))
-        qrgb = (rgb[0] & 0xFC, rgb[1] & 0xFC, rgb[2] & 0xFC)
-        key = (r, qrgb, pa)
+        r = max(8, ((int(round(radius)) + 2) // 4) * 4)
+        pa = max(4, min(72, ((int(round(peak_alpha)) + 2) // 4) * 4))
+        qrgb = (rgb[0] & 0xF8, rgb[1] & 0xF8, rgb[2] & 0xF8)
+        is_warm_fire = (qrgb[0] >= qrgb[1] + 18) and (qrgb[0] >= qrgb[2] + 35)
+        key = (r, (255, 180, 96) if is_warm_fire else qrgb, pa)
         cached = self._radial_glow_cache.get(key)
         if cached is not None:
             return cached
-        if len(self._radial_glow_cache) > 72:
-            self._radial_glow_cache.clear()
+        if len(self._radial_glow_cache) > 256:
+            for k_old in list(self._radial_glow_cache.keys()):
+                self._radial_glow_cache.pop(k_old, None)
+                if len(self._radial_glow_cache) <= 192:
+                    break
 
-        is_warm_fire = (qrgb[0] >= qrgb[1] + 18) and (qrgb[0] >= qrgb[2] + 35)
-        m_sz = 84
-        master = pygame.Surface((m_sz, m_sz), pygame.SRCALPHA)
-        half = (m_sz - 1) * 0.5
-        scale_f = pa / 255.0
-        px_arr = pygame.PixelArray(master)
-        for y in range(m_sz):
-            dy = (y - half) / half
-            dy2 = dy * dy
-            for x in range(m_sz):
-                dx = (x - half) / half
-                d2 = dx * dx + dy2
-                if d2 >= 1.0:
-                    continue
-                d = math.sqrt(d2)
-                # Smooth natural firelight intensity curve
-                fall = ((0.5 + 0.5 * math.cos(math.pi * d)) ** 1.45) * (1.0 / (1.0 + 1.8 * d2))
-                if is_warm_fire:
-                    # True 3-zone blackbody torch color shift:
-                    # incandescent amber core -> rich burnt-sienna smoke penumbra -> deep ember fade
-                    t_cool = min(1.0, d * 1.25)
-                    cr = 255.0 * (1.0 - 0.14 * t_cool)
-                    cg = 206.0 * ((1.0 - t_cool) ** 1.35) + 78.0 * t_cool * (1.0 - 0.55 * t_cool)
-                    cb = 124.0 * ((1.0 - t_cool) ** 2.4)
-                else:
-                    cr, cg, cb = float(qrgb[0]), float(qrgb[1]), float(qrgb[2])
-                pr = max(0, min(255, int(round(cr * scale_f * fall))))
-                pg = max(0, min(255, int(round(cg * scale_f * fall))))
-                pb = max(0, min(255, int(round(cb * scale_f * fall))))
-                if pr > 0 or pg > 0 or pb > 0:
-                    px_arr[x, y] = (pr, pg, pb, 255)
-        del px_arr
-        diam = r * 2 + 2
-        surf = pygame.transform.smoothscale(master, (diam, diam))
+        # Build ONE-TIME 84x84 warm-blackbody and white-monochrome radial masters (0 per-miss Python loops!)
+        if is_warm_fire:
+            master = getattr(self, "_warm_glow_master", None)
+            if master is None:
+                m_sz = 84
+                master = pygame.Surface((m_sz, m_sz), pygame.SRCALPHA)
+                half = (m_sz - 1) * 0.5
+                px_arr = pygame.PixelArray(master)
+                for y in range(m_sz):
+                    dy = (y - half) / half
+                    dy2 = dy * dy
+                    for x in range(m_sz):
+                        dx = (x - half) / half
+                        d2 = dx * dx + dy2
+                        if d2 >= 1.0:
+                            continue
+                        d = math.sqrt(d2)
+                        fall = ((0.5 + 0.5 * math.cos(math.pi * d)) ** 1.45) * (1.0 / (1.0 + 1.8 * d2))
+                        t_cool = min(1.0, d * 1.25)
+                        cr = 255.0 * (1.0 - 0.14 * t_cool)
+                        cg = 206.0 * ((1.0 - t_cool) ** 1.35) + 78.0 * t_cool * (1.0 - 0.55 * t_cool)
+                        cb = 124.0 * ((1.0 - t_cool) ** 2.4)
+                        pr = max(0, min(255, int(round(cr * fall))))
+                        pg = max(0, min(255, int(round(cg * fall))))
+                        pb = max(0, min(255, int(round(cb * fall))))
+                        if pr > 0 or pg > 0 or pb > 0:
+                            px_arr[x, y] = (pr, pg, pb, 255)
+                del px_arr
+                self._warm_glow_master = master
+            diam = r * 2 + 2
+            surf = pygame.transform.smoothscale(master, (diam, diam))
+            surf.fill((pa, pa, pa, 255), special_flags=pygame.BLEND_RGB_MULT)
+        else:
+            master = getattr(self, "_mono_glow_master", None)
+            if master is None:
+                m_sz = 84
+                master = pygame.Surface((m_sz, m_sz), pygame.SRCALPHA)
+                half = (m_sz - 1) * 0.5
+                px_arr = pygame.PixelArray(master)
+                for y in range(m_sz):
+                    dy = (y - half) / half
+                    dy2 = dy * dy
+                    for x in range(m_sz):
+                        dx = (x - half) / half
+                        d2 = dx * dx + dy2
+                        if d2 >= 1.0:
+                            continue
+                        d = math.sqrt(d2)
+                        fall = ((0.5 + 0.5 * math.cos(math.pi * d)) ** 1.45) * (1.0 / (1.0 + 1.8 * d2))
+                        v = max(0, min(255, int(round(255.0 * fall))))
+                        if v > 0:
+                            px_arr[x, y] = (v, v, v, 255)
+                del px_arr
+                self._mono_glow_master = master
+            diam = r * 2 + 2
+            surf = pygame.transform.smoothscale(master, (diam, diam))
+            scale_f = pa / 255.0
+            mr = max(0, min(255, int(round(qrgb[0] * scale_f))))
+            mg = max(0, min(255, int(round(qrgb[1] * scale_f))))
+            mb = max(0, min(255, int(round(qrgb[2] * scale_f))))
+            surf.fill((mr, mg, mb, 255), special_flags=pygame.BLEND_RGB_MULT)
+
         self._radial_glow_cache[key] = surf
         return surf
 
@@ -4413,7 +4448,10 @@ class DungeonRenderer:
         lh = max(32, (vh + scale - 1) // scale)
 
         # 1. Deep cold midnight-indigo darkness field (~94% ink-black outside torchlight, zero square tile steps!)
-        dark = pygame.Surface((lw, lh), pygame.SRCALPHA)
+        dark = getattr(self, "_dark_lm_scratch", None)
+        if dark is None or dark.get_size() != (lw, lh):
+            dark = pygame.Surface((lw, lh), pygame.SRCALPHA)
+            self._dark_lm_scratch = dark
         dark.fill((4, 5, 11, 240))
 
         # 2. Subtle organic Lissajous flame dance so the pool of torchlight breathes like a live pitch torch
@@ -4446,8 +4484,12 @@ class DungeonRenderer:
                     special_flags=pygame.BLEND_RGBA_SUB,
                 )
 
-        # 4. Smoothly upscale the 1/4-res darkness mask to viewport size (silky zero-banding continuous gradient!)
-        full_dark = pygame.transform.smoothscale(dark, (vw, vh))
+        # 4. Smoothly upscale the 1/4-res darkness mask to viewport size (reused scratch -> 0 per-frame heap allocs!)
+        full_dark = getattr(self, "_dark_lm_scaled_scratch", None)
+        if full_dark is None or full_dark.get_size() != (vw, vh):
+            full_dark = pygame.Surface((vw, vh), pygame.SRCALPHA)
+            self._dark_lm_scaled_scratch = full_dark
+        pygame.transform.smoothscale(dark, (vw, vh), full_dark)
         surface.blit(full_dark, viewport.topleft)
 
         # 5. Premultiplied 3-zone blackbody firelight wash (amber core -> burnt sienna penumbra -> ember rim)

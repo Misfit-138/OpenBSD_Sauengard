@@ -1097,5 +1097,53 @@ def test_accelerated_24h_world_clock_town_and_menu_lighting(monkeypatch: pytest.
         pygame.quit()
 
 
+def test_town_hero_and_ally_full_8frame_bipedal_walk_cycle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regression test: hero and companions in Town must cycle all 8 bipedal walk frames (1..8, both legs)."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    from sauengard.gfx.ally_anim import ALLY_WALK_FRAMES
+    from sauengard.gfx.paperdoll import WALK_CYCLE_FRAMES
 
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app._consume_result(app.engine.new_game("StrideHero"))
+        p = app.engine.player
+        assert p is not None
+        tr = app.town_renderer
+        tr.snap_to_player(app.engine)
+        assert tr.current_walk_frame(app.engine) == 0
 
+        # Walk hero continuously 4 tiles east across the plaza and record all walk frames
+        seen_hero: set[int] = set()
+        for step in range(4):
+            p.town_x += 1
+            for _ in range(15):
+                tr.update(app.engine, 1.0 / 60.0)
+                seen_hero.add(tr.current_walk_frame(app.engine))
+        assert 0 not in seen_hero, "Hero must not flash back to idle (frame 0) mid-stride"
+        assert seen_hero == set(range(1, WALK_CYCLE_FRAMES + 1)), (
+            f"Expected all {WALK_CYCLE_FRAMES} left+right walk frames in Town, got {sorted(seen_hero)}"
+        )
+
+        # Once settled past grace window, hero returns cleanly to idle frame 0
+        for _ in range(12):
+            tr.update(app.engine, 1.0 / 60.0)
+        assert tr.current_walk_frame(app.engine) == 0
+
+        # Also verify recruited companion cycles all 8 frames (1..8) when walking in Town
+        p.magnus_ally = True
+        tr.snap_to_player(app.engine)
+        mag_spot = app.engine.town.ally_spot("magnus")
+        assert mag_spot is not None
+        tr._ally_visual_pos["magnus"] = [float(mag_spot.x - 4), float(mag_spot.y)]
+        seen_ally: set[int] = set()
+        for _ in range(70):
+            tr.update(app.engine, 1.0 / 60.0)
+            wf = tr.current_ally_walk_frame("magnus")
+            if wf > 0:
+                seen_ally.add(wf)
+        assert seen_ally == set(range(1, ALLY_WALK_FRAMES + 1)), (
+            f"Expected all {ALLY_WALK_FRAMES} ally walk frames in Town, got {sorted(seen_ally)}"
+        )
+    finally:
+        pygame.quit()

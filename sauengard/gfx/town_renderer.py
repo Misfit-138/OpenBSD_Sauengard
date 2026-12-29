@@ -42,6 +42,7 @@ class TownRenderer:
     """Renders any navigable data-driven TownMap with 2.5D Y-sorted buildings, NPCs, wildlife, weather, & barks."""
 
     GLIDE_SPEED: float = 4.35  # Tiles/sec (+20% brisk village stride across expanded Fieldenberg)
+    WALK_CYCLES_PER_SEC: float = 1.75  # Full left+right 8-frame bipedal stride cycles/sec
 
     def __init__(self, assets: AssetManager, fonts: FontSet) -> None:
         self.assets = assets
@@ -72,6 +73,7 @@ class TownRenderer:
         self._ally_facing_dir: dict[str, str] = {}
         self._ally_facing_left: dict[str, bool] = {}
         self._ally_walk_phase: dict[str, float] = {}
+        self._ally_walk_grace: dict[str, float] = {}
 
         # Cached screen hit-boxes from the last rendered frame for pixel-accurate clicking/hovering
         self._building_rects: list[tuple[pygame.Rect, TownBuilding]] = []
@@ -183,6 +185,7 @@ class TownRenderer:
         self._ally_facing_dir.clear()
         self._ally_facing_left.clear()
         self._ally_walk_phase.clear()
+        self._ally_walk_grace.clear()
         self._step_hold = 0.0
         self._bump_timer = 0.0
 
@@ -202,9 +205,21 @@ class TownRenderer:
         )
 
     def current_walk_frame(self, engine: GameEngine) -> int:
+        """Return 0 when standing idle, or 1..WALK_CYCLE_FRAMES while actively walking."""
         if self.is_gliding(engine) or self._step_hold > 0.0:
-            return int(self._walk_phase) % 4
+            from sauengard.gfx.paperdoll import WALK_CYCLE_FRAMES
+
+            return 1 + (int(self._walk_phase * WALK_CYCLE_FRAMES) % WALK_CYCLE_FRAMES)
         return 0
+
+    def current_ally_walk_frame(self, ally_id: str) -> int:
+        """Return 0 when standing idle, or 1..ALLY_WALK_FRAMES while the companion is walking."""
+        if self._ally_walk_grace.get(ally_id, 0.0) <= 0.0:
+            return 0
+        from sauengard.gfx.ally_anim import ALLY_WALK_FRAMES
+
+        phase = self._ally_walk_phase.get(ally_id, 0.0)
+        return 1 + (int(phase * ALLY_WALK_FRAMES) % ALLY_WALK_FRAMES)
 
     def _wall_bump_offset_px(self) -> tuple[int, int]:
         if self._bump_timer <= 0.0:
@@ -328,18 +343,16 @@ class TownRenderer:
                 leftover_dt = max(0.0, dt - used_dt)
                 self.visual_x = float(p.town_x)
                 self.visual_y = float(p.town_y)
-                self._walk_phase = (self._walk_phase + used_dt * 11.5) % 4.0
+                self._walk_phase = (self._walk_phase + used_dt * self.WALK_CYCLES_PER_SEC) % 1.0
                 self._step_hold = 0.09
             else:
                 self.visual_x += (dx / dist) * step
                 self.visual_y += (dy / dist) * step
-                self._walk_phase = (self._walk_phase + dt * 11.5) % 4.0
+                self._walk_phase = (self._walk_phase + dt * self.WALK_CYCLES_PER_SEC) % 1.0
                 self._step_hold = 0.09
         else:
             if self._step_hold > 0.0:
                 self._step_hold = max(0.0, self._step_hold - dt)
-                if self._step_hold <= 0.0:
-                    self._walk_phase = 0.0
 
         # Smooth camera centered on hero
         target_cx = self.visual_x * self.ts + self.ts * 0.5
@@ -358,6 +371,7 @@ class TownRenderer:
                 self._ally_facing_dir[ally.id] = spot.facing_dir if spot is not None else self.facing_dir
                 self._ally_facing_left[ally.id] = spot.facing_left if spot is not None else self.facing_left
                 self._ally_walk_phase[ally.id] = 0.0
+                self._ally_walk_grace[ally.id] = 0.0
                 continue
             adx = float(tx) - pos[0]
             ady = float(ty) - pos[1]
@@ -373,9 +387,12 @@ class TownRenderer:
                 astep = min(adist, self.GLIDE_SPEED * 1.12 * dt)
                 pos[0] += (adx / adist) * astep
                 pos[1] += (ady / adist) * astep
-                self._ally_walk_phase[ally.id] = (self._ally_walk_phase.get(ally.id, 0.0) + dt * 11.0) % 4.0
+                self._ally_walk_phase[ally.id] = (
+                    self._ally_walk_phase.get(ally.id, 0.0) + dt * self.WALK_CYCLES_PER_SEC
+                ) % 1.0
+                self._ally_walk_grace[ally.id] = 0.09
             else:
-                self._ally_walk_phase[ally.id] = 0.0
+                self._ally_walk_grace[ally.id] = max(0.0, self._ally_walk_grace.get(ally.id, 0.0) - dt)
                 if spot is not None:
                     # Turn politely toward the hero when standing nearby, else relax in default direction
                     hdx = self.visual_x - pos[0]
@@ -2829,7 +2846,7 @@ class TownRenderer:
                 is_hov = (hover_kind == "ally" and hover_obj is ally)
                 a_dir = self._ally_facing_dir.get(ally.id, spot.facing_dir if spot is not None else self.facing_dir)
                 a_flip = self._ally_facing_left.get(ally.id, spot.facing_left if spot is not None else self.facing_left)
-                a_wf = int(self._ally_walk_phase.get(ally.id, 0.0)) % 4
+                a_wf = self.current_ally_walk_frame(ally.id)
                 spr = self.assets.get_ally_sprite(ally.id, flip_x=a_flip, direction=a_dir, walk_frame=a_wf)
                 sh_scale = 0.72 if ally.id in ("magnus", "torbron") else 0.62
                 sh = self._get_contact_shadow(int(ts * sh_scale), int(ts * 0.22), peak_alpha=152)

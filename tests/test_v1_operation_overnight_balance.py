@@ -448,3 +448,29 @@ def test_act2_retires_fellowship_for_solo_delve(game_data: GameData, tmp_path: P
     assert "solo" in events[0].text.lower()
     assert p.act1_companions_retired is True
     assert not p.has_allies()
+
+
+def test_crimson_ghost_solo_duel_balance_invariants(game_data: GameData) -> None:
+    """Crimson Ghost Duel #1 & #2 stay tuned for tense ~75-85% Solo Shattered Depths duels without 12d20 1-round wipes."""
+    p = PlayerState.create_new(
+        game_data,
+        "Vex",
+        {"strength": 18, "dexterity": 16, "constitution": 18, "intelligence": 14, "wisdom": 14, "charisma": 10},
+        1946,
+    )
+    p.level = 28
+    p.dungeon_level = 26
+    d1 = spawn_monster_for_encounter(game_data, p, "crimson_ghost_duel1", DiceRoller(1))
+    assert d1.max_hit_points == 1950 and d1.armor_class == 23
+    assert d1.hit_dice == 16 and d1.number_of_hd == 11
+    assert d1.dexterity == 27
+    assert d1.to_hit_bonus == 8 and d1.weapon_bonus == 3
+    assert "All" in d1.immunities
+
+    p.dungeon_level = 28
+    d2 = spawn_monster_for_encounter(game_data, p, "crimson_ghost_duel2", DiceRoller(2))
+    assert d2.max_hit_points == 2450 and d2.armor_class == 24
+    assert d2.hit_dice == 16 and d2.number_of_hd == 11
+    assert d2.to_hit_bonus == 10 and d2.weapon_bonus == 14
+    assert d2.weapon_bonus > d1.weapon_bonus and d2.to_hit_bonus > d1.to_hit_bonus
+

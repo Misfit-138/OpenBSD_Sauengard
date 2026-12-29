@@ -7748,12 +7748,12 @@
           195
         ]
       },
-      "weapon_bonus": 0,
+      "weapon_bonus": 4,
       "to_hit_bonus": 8,
       "armor_class": 25,
       "armor_name": "Wyrd Armor",
       "strength": 30,
-      "dexterity": 30,
+      "dexterity": 27,
       "constitution": 30,
       "intelligence": 30,
       "wisdom": 30,
@@ -7772,29 +7772,29 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 20,
-      "number_of_hd": 12,
+      "hit_dice": 16,
+      "number_of_hd": 11,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 14,
+          "bonus": 15,
           "phrase": "He strikes with a bony hand.."
         },
         {
-          "bonus": 15,
+          "bonus": 16,
           "phrase": "He strikes a heavy blow with his bony hand!"
         },
         {
-          "bonus": 16,
+          "bonus": 18,
           "phrase": "He strikes in a combination of bony fists!"
         },
         {
-          "bonus": 17,
+          "bonus": 20,
           "phrase": "He pounds a bony fist into your jaw, leaving you dazed, and follows up with a terrible blow to the chest!"
         },
         {
-          "bonus": 65,
+          "bonus": 56,
           "phrase": "He uses the Cyclotrode X!!"
         }
       ],

@@ -177,10 +177,11 @@ def spawn_monster_for_encounter(
             m.gold = floor_gp
 
     if kind == "crimson_ghost_duel1":
-        # Shattered Depths Secret Duel #1: balanced around ~5 tense rounds against a post-Deaf-One Wyrd-Sword hero
+        # Shattered Depths Secret Duel #1: balanced around ~10-14 tense solo rounds against a post-Deaf-One Wyrd-Sword hero
         m.hit_points = m.max_hit_points = 1950
         m.armor_class = 23
-        m.to_hit_bonus = max(m.to_hit_bonus, 6)
+        m.to_hit_bonus = 8
+        m.weapon_bonus = 3
         m.level = max(26, depth)
         m.is_boss = True
         m.boss_kind = "crimson_ghost_duel1"
@@ -189,11 +190,11 @@ def spawn_monster_for_encounter(
             "\"Well, well... you survived the Queen AND the quiet fool on twenty-five. Step into the light, hero — let's see what you're really made of!\""
         )
     elif kind == "crimson_ghost_duel2":
-        # Shattered Depths Secret Duel #2: fiercer, testing whether Duel #1 was true grit or luck
+        # Shattered Depths Secret Duel #2: fiercer rematch (~12-15 tense solo rounds) testing grit before the 100% Full-Might Reveal
         m.hit_points = m.max_hit_points = 2450
         m.armor_class = 24
-        m.to_hit_bonus = max(m.to_hit_bonus, 7)
-        m.weapon_bonus = max(m.weapon_bonus, 8)
+        m.to_hit_bonus = 10
+        m.weapon_bonus = 14
         m.level = max(28, depth)
         m.is_boss = True
         m.boss_kind = "crimson_ghost_duel2"

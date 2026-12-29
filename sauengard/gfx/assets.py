@@ -272,6 +272,61 @@ class AssetManager:
     # 3/4 Top-Down 2.5D Tiles (Floors + Tall Extruded Masonry Walls)
     # -----------------------------------------------------------------------
 
+    # Per-biome floor stage calibration: (brightness_gain, contrast_keep).
+    # Gently pulls noisy floor speculars back into the disciplined Diablo-I foreground-supporting
+    # stage (~39-44 luminance) so standing characters, monsters, loot, and walls read with crisp depth.
+    FLOOR_STAGE_CALIBRATION: dict[str, tuple[float, float]] = {
+        "catacombs": (0.78, 0.84),
+        "dwarf_tunnels": (0.88, 0.90),
+        "deep_realms": (0.74, 0.68),
+        "granite_sanctums": (0.84, 0.88),
+        "long_hallway": (0.85, 0.88),
+        "deaf_one_sanctum": (0.84, 0.86),
+        "shattered_depths": (0.84, 0.86),
+        "pit": (0.78, 0.76),
+    }
+
+    def _calibrate_floor_stage(self, png: pygame.Surface, biome_id: str) -> pygame.Surface:
+        """Calibrate a full floor tile sheet once per biome (zero quadrant seams) for figure-ground pop."""
+        sheet_key = f"tile_sheet:{biome_id}:floor_cal"
+        cached = self._surface_cache.get(sheet_key)
+        if cached is not None:
+            return cached
+
+        gain, contrast = self.FLOOR_STAGE_CALIBRATION.get(biome_id, (0.84, 0.86))
+        # Downscale first to 2x tile_size so calibration operates on a compact sheet (e.g. 112x112) in <3ms
+        sheet_sz = max(32, self.tile_size * 2)
+        cal = pygame.transform.smoothscale(png, (sheet_sz, sheet_sz)).convert()
+        w, h = cal.get_size()
+
+        # Sample full-sheet mean RGB so all four 2x2 quadrants share the exact same anchor (zero tile seams)
+        sr = sg = sb = cnt = 0
+        for y in range(0, h, 2):
+            for x in range(0, w, 2):
+                c = cal.get_at((x, y))
+                sr += c.r
+                sg += c.g
+                sb += c.b
+                cnt += 1
+        mr = sr / max(1, cnt)
+        mg = sg / max(1, cnt)
+        mb = sb / max(1, cnt)
+
+        # Precompute 256-entry LUTs per channel for fast exact pixel mapping
+        lut_r = [max(0, min(255, int(round((mr + (v - mr) * contrast) * gain)))) for v in range(256)]
+        lut_g = [max(0, min(255, int(round((mg + (v - mg) * contrast) * gain)))) for v in range(256)]
+        lut_b = [max(0, min(255, int(round((mb + (v - mb) * contrast) * gain)))) for v in range(256)]
+
+        px_arr = pygame.PixelArray(cal)
+        for y in range(h):
+            for x in range(w):
+                r, g, b, _ = cal.unmap_rgb(px_arr[x, y])
+                px_arr[x, y] = (lut_r[r], lut_g[g], lut_b[b])
+        del px_arr
+
+        self._surface_cache[sheet_key] = cal
+        return cal
+
     def get_floor_tile(
         self,
         biome_id: str,
@@ -280,7 +335,7 @@ class AssetManager:
         tx: int | None = None,
         ty: int | None = None,
     ) -> pygame.Surface:
-        """Return a seamless floor tile surface (PNG sheet quadrant or procedural stone)."""
+        """Return a seamless floor tile surface (calibrated PNG sheet quadrant or procedural stone)."""
         qx = (tx % 2) if tx is not None else (variant % 2)
         qy = (ty % 2) if ty is not None else ((variant // 2) % 2)
         key = f"tile:{biome_id}:floor:{qx}:{qy}"
@@ -290,7 +345,8 @@ class AssetManager:
         ts = self.tile_size
         png = self._try_load_png(self.manifest.get("tiles", {}).get(f"{biome_id}.floor"))
         if png is not None:
-            surf = self._slice_tile_quadrant(png, qx, qy, ts)
+            cal_sheet = self._calibrate_floor_stage(png, biome_id)
+            surf = self._slice_tile_quadrant(cal_sheet, qx, qy, ts)
             self._surface_cache[key] = surf
             return surf
 

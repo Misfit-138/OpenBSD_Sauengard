@@ -225,6 +225,8 @@ class DungeonRenderer:
         self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._radial_punch_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._radial_glow_cache: dict[tuple[int, tuple[int, int, int], int], pygame.Surface] = {}
+        self._contact_shadow_cache: dict[tuple[int, int, int], pygame.Surface] = {}
+        self._entity_pop_cache: dict[tuple[int, int, int], tuple[pygame.Surface, pygame.Surface]] = {}
         self._floor_decal_cache: dict[tuple[str, int, int], pygame.Surface] = {}
         self._wall_detail_cache: dict[tuple[str, int], pygame.Surface] = {}
         self._automap_folio_cache: dict[tuple[Any, ...], pygame.Surface] = {}
@@ -1336,13 +1338,12 @@ class DungeonRenderer:
                         pygame.draw.circle(glow, (168, 92, 246, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
                     surface.blit(glow, (sx - 10, sy - 10))
                 elif lkey == "quantum_cube":
-                    # Hovering Telengard Multicolored Cube: anchored floor shadow + shifting prismatic halo + gentle levitation!
+                    # Hovering Telengard Multicolored Cube: feathered floor shadow + shifting prismatic halo + levitation!
                     bob = int(round(math.sin(self._time * 2.9 + lx * 0.7) * 4.0))
-                    sh_w = max(18, int(ts * 0.54) - max(0, -bob))
-                    sh_h = max(7, int(ts * 0.19))
-                    sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
-                    pygame.draw.ellipse(sh, (5, 3, 9, 138), (0, 0, sh_w, sh_h))
-                    surface.blit(sh, (sx + (ts - sh_w) // 2, sy + ts - sh_h - 4))
+                    sh_w = max(20, int(ts * 0.62) - max(0, -bob))
+                    sh_h = max(8, int(ts * 0.22))
+                    sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=156)
+                    surface.blit(sh, (sx + (ts - sh.get_width()) // 2, sy + ts - sh.get_height() - 3))
                     prism_cols = (
                         (218, 66, 86),
                         (62, 206, 132),
@@ -1367,18 +1368,18 @@ class DungeonRenderer:
                         a = int(round(14.0 * ((1.0 - rf) ** 1.4) + 5.0))
                         pygame.draw.circle(glow, (*pr_col, a), (gc, gc), max(4, int(round((gc - 4) * rf))))
                     surface.blit(glow, (sx - 9, sy - 11 + bob))
-                    surface.blit(self.assets.get_prop("quantum_cube"), (sx, sy - 3 + bob))
+                    cube_pop = self._enhance_entity_pop(self.assets.get_prop("quantum_cube"), lift=1.15, ao_alpha=54)
+                    surface.blit(cube_pop, (sx - 2, sy - 5 + bob))
                     if (lx, ly) not in visible:
                         surface.blit(dim_overlay, (sx, sy))
                     continue
                 elif lkey == "grey_misty_cube":
-                    # Hovering Telengard Grey Misty Cube: ghostly levitation + pale silver fog halo
+                    # Hovering Telengard Grey Misty Cube: feathered floor shadow + ghostly levitation + pale fog halo
                     bob = int(round(math.sin(self._time * 2.2 + ly * 0.9) * 4.0))
-                    sh_w = max(18, int(ts * 0.56) - max(0, -bob))
-                    sh_h = max(7, int(ts * 0.19))
-                    sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
-                    pygame.draw.ellipse(sh, (8, 10, 14, 118), (0, 0, sh_w, sh_h))
-                    surface.blit(sh, (sx + (ts - sh_w) // 2, sy + ts - sh_h - 4))
+                    sh_w = max(20, int(ts * 0.62) - max(0, -bob))
+                    sh_h = max(8, int(ts * 0.22))
+                    sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=136)
+                    surface.blit(sh, (sx + (ts - sh.get_width()) // 2, sy + ts - sh.get_height() - 3))
                     glow_s = ts + 20
                     glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
                     gc = glow_s // 2
@@ -1388,7 +1389,8 @@ class DungeonRenderer:
                         a = int(round((12.0 * ((1.0 - rf) ** 1.4) + 3.0) * pulse))
                         pygame.draw.circle(glow, (176, 194, 206, a), (gc, gc), max(4, int(round((gc - 3) * rf))))
                     surface.blit(glow, (sx - 10, sy - 10 + bob))
-                    surface.blit(self.assets.get_prop("grey_misty_cube"), (sx, sy - 3 + bob))
+                    gcube_pop = self._enhance_entity_pop(self.assets.get_prop("grey_misty_cube"), lift=1.12, ao_alpha=46)
+                    surface.blit(gcube_pop, (sx - 2, sy - 5 + bob))
                     if (lx, ly) not in visible:
                         surface.blit(dim_overlay, (sx, sy))
                     continue
@@ -1411,10 +1413,29 @@ class DungeonRenderer:
                 prop_key = "staircase_barred" if is_barred_stairs else ("staircase" if is_town_stairs else lkey)
                 prop_surf = self.assets.get_prop(prop_key)
                 is_dry_fountain = (lkey == "fountain" and f"level {floor.level} {pit_pfx}fountain" in discovered)
+                is_freestanding_relic = lkey in (
+                    "treasure_chest",
+                    "quantum_chest",
+                    "fountain",
+                    "altar",
+                    "iron_safe",
+                    "fallen_adventurer",
+                    "wishing_well",
+                    "runic_forge",
+                    "scrying_obelisk",
+                    "black_mirror",
+                    "throne",
+                )
+                if is_freestanding_relic:
+                    sh = self._get_contact_shadow(int(ts * 0.74), int(ts * 0.24), peak_alpha=144)
+                    surface.blit(sh, (sx + (ts - sh.get_width()) // 2, sy + ts - sh.get_height() - 2))
                 if is_dry_fountain:
                     dry_surf = prop_surf.copy()
                     dry_surf.fill((126, 120, 114, 255), special_flags=pygame.BLEND_RGBA_MULT)
                     surface.blit(dry_surf, (sx, sy))
+                elif is_freestanding_relic:
+                    prop_pop = self._enhance_entity_pop(prop_surf, lift=1.11, ao_alpha=46)
+                    surface.blit(prop_pop, (sx - 2, sy - 2))
                 else:
                     surface.blit(prop_surf, (sx, sy))
                 if lkey == "fountain":
@@ -1715,18 +1736,18 @@ class DungeonRenderer:
                     walk_frame=a_walk_f,
                     combat_pose=a_pose,
                 )
-                # Subtle grounded shadow disc beneath companion (scales slightly wider for thick Magnus/Tor'Bron)
-                sh_scale = 0.66 if ally.id in ("magnus", "torbron") else 0.56
-                sh = pygame.Surface((int(ts * sh_scale), int(ts * 0.19)), pygame.SRCALPHA)
-                pygame.draw.ellipse(sh, (6, 4, 10, 128), (0, 0, sh.get_width(), sh.get_height()))
-                shadow_y = asy + ts - sh.get_height() - 3 + (0 if a_pose == "cast_channel" else (0 if q_rally_age > 0.0 else a_dy))
+                # Feathered grounded contact shadow beneath companion (wider for Magnus/Tor'Bron)
+                sh_scale = 0.72 if ally.id in ("magnus", "torbron") else 0.62
+                sh = self._get_contact_shadow(int(ts * sh_scale), int(ts * 0.22), peak_alpha=154)
+                shadow_y = asy + ts - sh.get_height() - 2 + (0 if a_pose == "cast_channel" else (0 if q_rally_age > 0.0 else a_dy))
                 surface.blit(sh, (asx + (ts - sh.get_width()) // 2 + a_dx, shadow_y))
 
                 # Anchor boots flush with floor contact shadow (compensates for 16/224 rotation padding)
                 foot_pad = int(round(spr.get_height() * (16.0 / 224.0)))
                 draw_x = asx + (ts - spr.get_width()) // 2 + a_dx
                 draw_y = asy + ts - spr.get_height() + foot_pad - 2 + a_dy
-                surface.blit(spr, (draw_x, draw_y))
+                spr_pop = self._enhance_entity_pop(spr, lift=1.14, ao_alpha=54)
+                surface.blit(spr_pop, (draw_x - 2, draw_y - 2))
                 if rally_glint_a > 12:
                     gx_a = asx + ts // 2 + a_dx
                     gy_a = draw_y + 6
@@ -1762,9 +1783,19 @@ class DungeonRenderer:
                 )
                 pshift_x = int(round(self._hero_prop_shift_px[0]))
                 pshift_y = int(round(self._hero_prop_shift_px[1]))
+                # Feathered grounded contact shadow directly beneath the hero's boots
+                p_sh = self._get_contact_shadow(int(ts * 0.68), int(ts * 0.22), peak_alpha=162)
+                surface.blit(
+                    p_sh,
+                    (
+                        psx + (ts - p_sh.get_width()) // 2 + bx + lunge_x + pshift_x,
+                        psy + ts - p_sh.get_height() - 2 + by + lunge_y + pshift_y,
+                    ),
+                )
                 p_draw_x = psx + (ts - p_tok.get_width()) // 2 + bx + lunge_x + pshift_x
                 p_draw_y = psy + ts - p_tok.get_height() + by + lunge_y + pshift_y + hero_rally_dy
-                surface.blit(p_tok, (p_draw_x, p_draw_y))
+                p_pop = self._enhance_entity_pop(p_tok, lift=1.15, ao_alpha=56)
+                surface.blit(p_pop, (p_draw_x - 2, p_draw_y - 2))
                 if hero_glint_a > 12:
                     gh = pygame.Surface((28, 28), pygame.SRCALPHA)
                     pygame.draw.circle(gh, (248, 214, 130, int(hero_glint_a * 0.35)), (14, 14), 10)
@@ -1893,17 +1924,16 @@ class DungeonRenderer:
                         if a > 0:
                             pygame.draw.circle(glow, (246, 196, 78, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
                     surface.blit(glow, (cx_t - 10, cy_t - 8))
-                    # Grounded drop shadow beneath the ironbound chest
-                    sh_w = max(24, int(ts * 0.68))
-                    sh_h = max(8, int(ts * 0.22))
-                    sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
-                    pygame.draw.ellipse(sh, (5, 3, 9, int(round(135 * reveal))), (0, 0, sh_w, sh_h))
-                    surface.blit(sh, (cx_t + (ts - sh_w) // 2, cy_t + ts - sh_h - 3))
-                    chest_spr = self.assets.get_prop("treasure_chest")
+                    # Feathered grounded contact shadow beneath the ironbound chest
+                    sh_w = max(26, int(ts * 0.72))
+                    sh_h = max(9, int(ts * 0.24))
+                    sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=int(round(152 * reveal)))
+                    surface.blit(sh, (cx_t + (ts - sh.get_width()) // 2, cy_t + ts - sh.get_height() - 2))
+                    chest_spr = self._enhance_entity_pop(self.assets.get_prop("treasure_chest"), lift=1.13, ao_alpha=50)
                     if reveal < 0.99:
                         chest_spr = chest_spr.copy()
-                        chest_spr.set_alpha(int(round(255 * reveal)))
-                    surface.blit(chest_spr, (cx_t, cy_t))
+                        chest_spr.fill((255, 255, 255, int(round(255 * reveal))), special_flags=pygame.BLEND_RGBA_MULT)
+                    surface.blit(chest_spr, (cx_t - 2, cy_t - 2))
             elif kind == "abandoned_satchel":
                 cx_t, cy_t = self.tile_to_screen(viewport, ex, ey)
                 pulse = 0.70 + 0.30 * math.sin(self._time * 3.8 + ex * 1.7 + ey)
@@ -1917,15 +1947,15 @@ class DungeonRenderer:
                     if a > 0:
                         pygame.draw.circle(glow, (218, 172, 92, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
                 surface.blit(glow, (cx_t - 6, cy_t - 4))
-                sh_w = max(22, int(ts * 0.62))
-                sh_h = max(7, int(ts * 0.20))
-                sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
-                pygame.draw.ellipse(sh, (5, 3, 9, 130), (0, 0, sh_w, sh_h))
-                surface.blit(sh, (cx_t + (ts - sh_w) // 2, cy_t + ts - sh_h - 4))
+                sh_w = max(24, int(ts * 0.66))
+                sh_h = max(8, int(ts * 0.22))
+                sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=148)
+                surface.blit(sh, (cx_t + (ts - sh.get_width()) // 2, cy_t + ts - sh.get_height() - 3))
                 sat_spr = self.assets.get_prop("abandoned_satchel")
                 sat_sz = max(32, int(round(ts * 0.84)))
                 sat_draw = pygame.transform.smoothscale(sat_spr, (sat_sz, sat_sz))
-                surface.blit(sat_draw, (cx_t + (ts - sat_sz) // 2, cy_t + ts - sat_sz - 4))
+                sat_pop = self._enhance_entity_pop(sat_draw, lift=1.14, ao_alpha=50)
+                surface.blit(sat_pop, (cx_t + (ts - sat_sz) // 2 - 2, cy_t + ts - sat_sz - 6))
             elif kind == "opening_chest":
                 self._draw_opening_chest(surface, viewport, obj)
             elif kind == "dying_monster":
@@ -2655,14 +2685,27 @@ class DungeonRenderer:
             sprite_h=base_tok.get_height(),
         )
 
-        # True spectral floaters & winged hoverers cast an anchored stone shadow underneath as they lift
+        # Feathered grounded contact shadow beneath EVERY monster (hovering shadow shrinks subtly as floaters lift)
         if pose.hover_shadow_scale > 0.0 and pose.hover_shadow_alpha > 0:
-            sh_w = max(14, int(round(ts * 0.62 * pose.hover_shadow_scale)))
-            sh_h = max(6, int(round(ts * 0.19 * pose.hover_shadow_scale)))
-            sh_surf = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+            sh_w = max(16, int(round(ts * 0.68 * pose.hover_shadow_scale)))
+            sh_h = max(7, int(round(ts * 0.22 * pose.hover_shadow_scale)))
             sh_a = int(round(pose.hover_shadow_alpha * (alpha / 255.0)))
-            pygame.draw.ellipse(sh_surf, (6, 4, 10, sh_a), (0, 0, sh_w, sh_h))
-            surface.blit(sh_surf, (sx + (ts - sh_w) // 2 + anim_dx, sy + ts - sh_h - 4 + anim_dy))
+            if sh_a >= 12:
+                sh_surf = self._get_contact_shadow(sh_w, sh_h, peak_alpha=sh_a)
+                surface.blit(
+                    sh_surf,
+                    (sx + (ts - sh_surf.get_width()) // 2 + anim_dx, sy + ts - sh_surf.get_height() - 3 + anim_dy),
+                )
+        else:
+            sh_w = max(int(ts * 0.52), min(int(ts * 1.04), int(round(base_tok.get_width() * 0.68))))
+            sh_h = max(9, int(round(ts * 0.23)))
+            sh_a = int(round(166 * (alpha / 255.0)))
+            if sh_a >= 12:
+                sh_surf = self._get_contact_shadow(sh_w, sh_h, peak_alpha=sh_a)
+                surface.blit(
+                    sh_surf,
+                    (sx + (ts - sh_surf.get_width()) // 2 + anim_dx, sy + ts - sh_surf.get_height() - 2 + anim_dy),
+                )
 
         tok = (
             self.assets.get_monster_sprite(monster_or_key, flip_x=flip_x, breath_px=pose.breath_px)
@@ -2692,14 +2735,15 @@ class DungeonRenderer:
         is_webbed = bool(webbed_override) if webbed_override is not None else bool(getattr(monster_or_key, "webbed_turns", 0) > 0)
         if is_webbed:
             tok = self._apply_webbed_overlay(tok)
+        tok_pop = self._enhance_entity_pop(tok, lift=1.15, ao_alpha=56)
         if alpha < 255:
-            tok = tok.copy()
-            tok.set_alpha(max(0, min(255, alpha)))
+            tok_pop = tok_pop.copy()
+            tok_pop.fill((255, 255, 255, max(0, min(255, alpha))), special_flags=pygame.BLEND_RGBA_MULT)
         surface.blit(
-            tok,
+            tok_pop,
             (
-                sx + (ts - tok.get_width()) // 2 + anim_dx + pose_dx,
-                sy + ts - tok.get_height() + pose.offset_y + anim_dy + pose_dy,
+                sx + (ts - tok.get_width()) // 2 + anim_dx + pose_dx - 2,
+                sy + ts - tok.get_height() + pose.offset_y + anim_dy + pose_dy - 2,
             ),
         )
 
@@ -3764,6 +3808,120 @@ class DungeonRenderer:
         surf = pygame.transform.smoothscale(master, (diam, diam))
         self._radial_glow_cache[key] = surf
         return surf
+
+    def _get_contact_shadow(self, w: int, h: int, peak_alpha: int = 160) -> pygame.Surface:
+        """Build and cache a continuous per-pixel feathered elliptical ground contact shadow.
+
+        Anchors standing heroes, companions, monsters, and relics physically to the dungeon
+        flagstones with zero harsh plastic oval edges.
+        """
+        qw = max(12, int(round(w)) & ~1)
+        qh = max(6, int(round(h)) & ~1)
+        qa = max(16, min(230, int(round(peak_alpha / 8.0)) * 8))
+        key = (qw, qh, qa)
+        cached = self._contact_shadow_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._contact_shadow_cache) > 96:
+            self._contact_shadow_cache.clear()
+
+        master = getattr(self, "_contact_shadow_master", None)
+        if master is None:
+            mw, mh = 64, 24
+            master = pygame.Surface((mw, mh), pygame.SRCALPHA)
+            hx = (mw - 1) * 0.5
+            hy = (mh - 1) * 0.5
+            px_arr = pygame.PixelArray(master)
+            for y in range(mh):
+                dy = (y - hy) / hy
+                dy2 = dy * dy
+                for x in range(mw):
+                    dx = (x - hx) / hx
+                    d2 = dx * dx + dy2
+                    if d2 >= 1.0:
+                        continue
+                    d = math.sqrt(d2)
+                    # Dense umber-black contact core fading smoothly to transparent rim
+                    fall = (0.5 + 0.5 * math.cos(math.pi * d)) ** 1.45
+                    a = max(0, min(255, int(round(255.0 * fall))))
+                    if a > 0:
+                        px_arr[x, y] = (4, 3, 7, a)
+            del px_arr
+            self._contact_shadow_master = master
+
+        surf = pygame.transform.smoothscale(master, (qw, qh))
+        if qa < 255:
+            surf.fill((255, 255, 255, qa), special_flags=pygame.BLEND_RGBA_MULT)
+        self._contact_shadow_cache[key] = surf
+        return surf
+
+    def _enhance_entity_pop(
+        self,
+        tok: pygame.Surface,
+        *,
+        lift: float = 1.14,
+        ao_alpha: int = 54,
+    ) -> pygame.Surface:
+        """Apply painterly figure-ground separation to a dungeon character, monster, or relic.
+
+        Returns a cached surface padded by 2px on each side (draw at x-2, y-2) combining:
+        1. Whisper-soft dark silhouette ambient occlusion behind the sprite so dark armor and
+           creatures never dissolve into textured stone mortar.
+        2. Subtle top-down warm firelight key-lift across upper torso/head planes, tapering
+           naturally toward the boots so figures feel physically lit and planted in 3D space.
+        """
+        lift_q = int(round(lift * 100))
+        ao_q = int(round(ao_alpha))
+        key = (id(tok), lift_q, ao_q)
+        cached = self._entity_pop_cache.get(key)
+        if cached is not None and cached[0] is tok:
+            return cached[1]
+        if len(self._entity_pop_cache) > 256:
+            self._entity_pop_cache.clear()
+
+        w, h = tok.get_size()
+        out = pygame.Surface((w + 4, h + 4), pygame.SRCALPHA)
+
+        # 1. Whisper-soft silhouette ambient occlusion fringe (zero hard cartoon outlines)
+        if ao_q > 0 and w > 0 and h > 0:
+            mask = pygame.mask.from_surface(tok, 48)
+            sil = mask.to_surface(setcolor=(4, 3, 8, ao_q), unsetcolor=(0, 0, 0, 0))
+            out.blit(sil, (1, 2))
+            out.blit(sil, (3, 2))
+            out.blit(sil, (2, 1))
+            out.blit(sil, (2, 3))
+            # Soft 2px downward grounding shadow behind silhouette base
+            sil_soft = mask.to_surface(setcolor=(4, 3, 8, max(12, ao_q // 2)), unsetcolor=(0, 0, 0, 0))
+            out.blit(sil_soft, (2, 4))
+
+        # 2. Directional warm torchlight key-lift on opaque pixels (stronger on upper/mid body, grounded at boots)
+        lit = tok.copy()
+        if lift > 1.005 and w > 0 and h > 0:
+            inv_h = 1.0 / max(1, h - 1)
+            extra = lift - 1.0
+            px_arr = pygame.PixelArray(lit)
+            for y in range(h):
+                # Upper body & face catch warm firelight most strongly; boots stay naturally grounded
+                yf = y * inv_h
+                top_weight = max(0.28, 1.0 - max(0.0, (yf - 0.15) * 0.85))
+                gr = 1.0 + extra * (1.14 * top_weight)
+                gg = 1.0 + extra * (1.02 * top_weight)
+                gb = 1.0 + extra * (0.82 * top_weight)
+                add_r = int(round(5.0 * top_weight * (extra / 0.14)))
+                add_g = int(round(2.5 * top_weight * (extra / 0.14)))
+                for x in range(w):
+                    r, g, b, a = lit.unmap_rgb(px_arr[x, y])
+                    if a < 20:
+                        continue
+                    nr = min(255, int(r * gr) + add_r)
+                    ng = min(255, int(g * gg) + add_g)
+                    nb = min(255, int(b * gb))
+                    px_arr[x, y] = (nr, ng, nb, a)
+            del px_arr
+
+        out.blit(lit, (2, 2))
+        self._entity_pop_cache[key] = (tok, out)
+        return out
 
     def _wall_sconce_kind(self, floor: DungeonFloor, tx: int, ty: int) -> int:
         """Return 0 (none), 1 (burnt-out cold iron sconce), or 2 (lit flickering torch sconce) for south walls."""

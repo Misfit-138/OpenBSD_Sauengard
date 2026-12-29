@@ -253,7 +253,9 @@
     "prop_cottage_slate": "assets/town/prop_cottage_slate.png",
     "prop_cottage_woodcutter": "assets/town/prop_cottage_woodcutter.png",
     "prop_signpost": "assets/town/prop_signpost.png",
-    "prop_stone_fence_barrels": "assets/town/prop_stone_fence_barrels.png"
+    "prop_stone_fence_barrels": "assets/town/prop_stone_fence_barrels.png",
+    "prop_portal_dais": "assets/town/prop_portal_dais.png",
+    "portal_vortex_core": "assets/town/portal_vortex_core.png"
   },
   "ui": {
     "cursor_skeleton_hand": "assets/ui/cursor_skeleton_hand.png"

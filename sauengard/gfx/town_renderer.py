@@ -1233,60 +1233,55 @@ class TownRenderer:
         cy: int,
         hovered: bool,
     ) -> pygame.Rect:
-        """Render the swirling sapphire-cyan Diablo-style Town Portal hovering above the plaza ring."""
+        """Render the swirling Diablo-style painted Wyrd-rift Town Portal hovering above Fieldenberg's rune dais."""
+        from sauengard.gfx.portal_vfx import draw_soft_ember, draw_volumetric_portal_rift
+
         t = self._time
         ts = self.ts
-        pulse = 0.88 + 0.12 * math.sin(t * 4.8)
-        rx = int(ts * 0.48 * pulse)
-        ry = int(ts * 0.78 * pulse)
-        py = cy - int(ts * 0.42)
+        breath = 0.94 + 0.06 * math.sin(t * 3.9)
+        hover_bob = math.sin(t * 2.4) * 2.5
+        rx = max(24, int(round(ts * 0.56 * breath)))
+        ry = max(38, int(round(ts * 0.90 * breath)))
+        py = int(round(cy - ts * 0.54 + hover_bob))
 
-        # Additive floor light bloom on cobblestones
-        light = self._get_radial_light((72, 185, 255), int(ts * 2.15))
+        # Cool sapphire-cyan ambient light spill across surrounding plaza cobblestones
+        light = self._get_radial_light((64, 178, 255), int(ts * 2.65))
         surface.blit(light, (cx - light.get_width() // 2, cy - light.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
 
-        # Volumetric swirling ellipse portal core
-        pw, ph = rx * 2 + 24, ry * 2 + 24
-        psurf = pygame.Surface((pw, ph), pygame.SRCALPHA)
-        pcx, pcy = pw // 2, ph // 2
-        for layer, (col, scale) in enumerate((
-            ((24, 92, 210, 95), 1.18),
-            ((48, 152, 245, 145), 1.02),
-            ((118, 214, 255, 195), 0.80),
-            ((210, 246, 255, 225), 0.50),
-        )):
-            lrx = max(4, int(rx * scale))
-            lry = max(6, int(ry * scale))
-            pygame.draw.ellipse(psurf, col, (pcx - lrx, pcy - lry, lrx * 2, lry * 2))
+        # Delicate rising Wyrd-light filaments lifting off the carved granite dais into the base of the hovering rift
+        tether_h = max(24, cy - (py + ry) + 28)
+        tether_w = rx * 2 + 24
+        tsurf = pygame.Surface((tether_w, tether_h), pygame.SRCALPHA)
+        tcx = tether_w // 2
+        for wi in range(5):
+            ph = (t * 0.62 + wi * 0.20) % 1.0
+            a_w = int(round(math.sin(ph * math.pi) * 145))
+            if a_w <= 8:
+                continue
+            ang = wi * 1.26 + t * 1.1
+            wx0 = tcx + int(round(math.cos(ang) * rx * 0.85))
+            wx1 = tcx + int(round(math.cos(ang + 0.55) * rx * 0.35))
+            wy_cur = int(round((1.0 - ph) * (tether_h - 6)))
+            rgb_w = (255, 224, 146) if wi % 2 == 0 else (142, 228, 255)
+            pygame.draw.line(tsurf, (*rgb_w, a_w), (wx0, min(tether_h - 1, wy_cur + 7)), (wx1, max(0, wy_cur - 3)), 1)
+            draw_soft_ember(surface, cx - tcx + wx1, cy - tether_h + 6 + max(1, wy_cur - 2), rgb_w, 3, a_w)
+        surface.blit(tsurf, (cx - tcx, cy - tether_h + 6), special_flags=pygame.BLEND_RGBA_ADD)
 
-        # Spiraling vortex ribbons
-        for arm in range(5):
-            base_a = t * 3.4 + arm * (2.0 * math.pi / 5.0)
-            pts: list[tuple[int, int]] = []
-            for seg in range(10):
-                u = seg / 9.0
-                ang = base_a + u * 2.8
-                rad = (1.0 - u * 0.78)
-                px_p = pcx + int(math.cos(ang) * rx * rad * 0.92)
-                py_p = pcy + int(math.sin(ang) * ry * rad * 0.92)
-                pts.append((px_p, py_p))
-            if len(pts) >= 2:
-                pygame.draw.lines(psurf, (220, 248, 255, 185), False, pts, 2)
-
-        # Orbiting scroll-gold & cyan sparks
-        for i in range(10):
-            ang = t * 2.6 + i * 0.628
-            rad = 0.72 + 0.30 * math.sin(t * 3.1 + i)
-            sx = pcx + int(math.cos(ang) * rx * rad)
-            sy = pcy + int(math.sin(ang) * ry * rad)
-            scol = (255, 232, 168, 230) if i % 3 == 0 else (175, 236, 255, 220)
-            pygame.draw.circle(psurf, scol, (sx, sy), 2)
-
-        if hovered:
-            pygame.draw.ellipse(psurf, (255, 236, 178, 220), (pcx - rx - 3, pcy - ry - 3, (rx + 3) * 2, (ry + 3) * 2), 2)
-
-        surface.blit(psurf, (cx - pcx, py - pcy))
-        return pygame.Rect(cx - rx - 8, py - ry - 6, (rx + 8) * 2, (ry + 6) * 2 + 12)
+        # Layered painterly volumetric Wyrd-rift gateway (dual counter-rotating vortices + blurred blue-fire rim + arcs)
+        return draw_volumetric_portal_rift(
+            surface,
+            self.assets,
+            cx,
+            py,
+            rx,
+            ry,
+            t,
+            intensity=1.0,
+            palette="sapphire",
+            hovered=hovered,
+            flame_scale=1.08,
+            spin_mult=1.0,
+        )
 
     def _draw_street_lantern(self, surface: pygame.Surface, sx: int, sy: int) -> None:
         """Render a grimdark wrought-iron Fieldenberg street lantern with flickering flame."""
@@ -1666,6 +1661,7 @@ class TownRenderer:
         hover_info: tuple[tuple[int, int] | None, str, Any] | None = None,
         hero_aura_fx: dict[str, Any] | None = None,
         show_automap: bool = False,
+        suppress_live_portal: bool = False,
     ) -> None:
         """Render the complete 2.5D navigable Town of Fieldenberg inside `viewport`."""
         if engine.player is None:
@@ -1710,23 +1706,22 @@ class TownRenderer:
                 pygame.draw.ellipse(bs, (16, 22, 26, alpha), (11 + ox_b - pw // 2, 9 + oy_b - ph // 2, pw, ph))
             surface.blit(bs, (bcx - 11, bcy - 9))
 
-        # 2. Carved granite plaza portal circle around town.portal_tile
+        # 2. Hand-painted carved granite plaza rune dais around town.portal_tile (ignites when portal is open!)
+        from sauengard.gfx.portal_vfx import draw_portal_dais
+
         ptx, pty = town.portal_tile
         psx, psy = self.tile_to_screen(viewport, town, ptx, pty)
         pcx, pcy = psx + ts // 2, psy + ts // 2
-        ring_r = int(ts * 0.72)
-        pygame.draw.ellipse(
+        draw_portal_dais(
             surface,
-            (86, 84, 78),
-            (pcx - ring_r, pcy - int(ring_r * 0.62), ring_r * 2, int(ring_r * 1.24)),
-            3,
-        )
-        inner_col = (94, 196, 255) if p.town_portal_exists else (68, 76, 86)
-        pygame.draw.ellipse(
-            surface,
-            inner_col,
-            (pcx - ring_r + 7, pcy - int(ring_r * 0.62) + 5, (ring_r - 7) * 2, int(ring_r * 1.24) - 10),
-            2,
+            self.assets,
+            pcx,
+            pcy,
+            ts,
+            self._time,
+            active=bool(p.town_portal_exists),
+            intensity=1.0,
+            palette="sapphire",
         )
 
         # 3. A* walk path breadcrumbs (soft additive building & lantern light pools handle doorway glow cleanly)
@@ -2155,12 +2150,14 @@ class TownRenderer:
                         surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
 
             elif kind == "portal":
+                if suppress_live_portal:
+                    continue
                 is_hov = (hover_kind == "portal")
                 self._portal_rect = self._draw_live_town_portal(surface, pcx, pcy, hovered=is_hov)
                 if self._portal_rect.colliderect(viewport):
                     nameplate_queue.append((
                         pcx,
-                        self._portal_rect.y - 2,
+                        self._portal_rect.y - 10,
                         f"Town Portal  →  Depth {p.dungeon_level}",
                         "Walk through or click to return to the dungeon" if is_hov else "",
                         (118, 214, 255),

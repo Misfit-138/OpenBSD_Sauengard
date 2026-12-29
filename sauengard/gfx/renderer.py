@@ -221,8 +221,12 @@ class DungeonRenderer:
         self._bump_duration: float = 0.22
         self._bump_amplitude_px: float = 6.5
 
-        # Pre-built dark vignette, low-HP crimson edge vignette cache, ambient occlusion shadows, & webbed overlay cache
+        # Pre-built dark vignette, radial lightmap punch/glow caches, architectural/decal caches, & low-HP vignette
         self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self._radial_punch_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self._radial_glow_cache: dict[tuple[int, tuple[int, int, int], int], pygame.Surface] = {}
+        self._floor_decal_cache: dict[tuple[str, int, int], pygame.Surface] = {}
+        self._wall_detail_cache: dict[tuple[str, int], pygame.Surface] = {}
         self._automap_folio_cache: dict[tuple[Any, ...], pygame.Surface] = {}
         self._automap_title_font: pygame.font.Font | None = None
         self._automap_micro_font: pygame.font.Font | None = None
@@ -243,8 +247,9 @@ class DungeonRenderer:
         ]
         self._font_small: pygame.font.Font | None = None
         self._font_tiny: pygame.font.Font | None = None
+        # Deep charcoal-indigo fog-of-war silhouette for remembered (out-of-FOV) tiles (~88% dark)
         self._dim_overlay = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
-        self._dim_overlay.fill((6, 6, 12, 165))
+        self._dim_overlay.fill((5, 4, 8, 224))
         self._shade_scratch = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
 
         # Directional wall-to-floor ambient occlusion shadows (soft multi-step gradient)
@@ -982,14 +987,18 @@ class DungeonRenderer:
         min_ty = max(0, int((self.cam_y - half_h) // ts))
         max_ty = min(floor.height - 1, int((self.cam_y + half_h) // ts) + 1)
 
-        # Wyrd-Sight torchlight radius + natural organic flame flicker
-        base_sight = engine.effective_wyrd_sight(floor)
-        torch_radius = base_sight + 0.11 * math.sin(self._time * 7.3) + 0.07 * math.cos(self._time * 13.1)
+        # Tight Diablo-1 physical torch pool + organic flame flicker (Wyrd-Sight threat fringe lives beyond this!)
+        base_torch = engine.effective_torch_radius(floor)
+        torch_radius = base_torch + 0.08 * math.sin(self._time * 7.3) + 0.05 * math.cos(self._time * 13.1)
         dim_overlay = self._dim_overlay
         trim_col = tuple(pal["wall_trim"])
         dark_edge = (8, 7, 10)
+        local_lights: list[tuple[int, int, float, tuple[int, int, int], int]] = []
+        fringe_threats: list[tuple[int, int, str, bool, float]] = []
+        landmark_positions = set(floor.landmarks.values())
+        guardian_room_ids = {rm.room_id for rm in floor.rooms if rm.has_guardian}
 
-        # 1. Draw Floor & 2.5D Masonry Walls (top-to-bottom painter's order)
+        # 1. Draw Floor, Wave 2 Storytelling Decals, & 2.5D Masonry Walls + Wall Sconces/Architecture
         for ty in range(min_ty, max_ty + 1):
             for tx in range(min_tx, max_tx + 1):
                 in_vis = (tx, ty) in visible
@@ -1008,6 +1017,23 @@ class DungeonRenderer:
                         surface.blit(self._sh_west, (sx, sy))
                     if tx + 1 < floor.width and not floor.is_walkable(tx + 1, ty):
                         surface.blit(self._sh_east, (sx + ts - 8, sy))
+                    rm_here = floor.room_at(tx, ty)
+                    in_g_room = (rm_here is not None) and (rm_here.room_id in guardian_room_ids)
+                    dist_hero = math.hypot(tx - self.visual_x, ty - self.visual_y)
+                    self._draw_floor_decals(
+                        surface,
+                        active_biome_id,
+                        floor,
+                        tx,
+                        ty,
+                        sx,
+                        sy,
+                        has_landmark=((tx, ty) in landmark_positions),
+                        in_guardian_room=in_g_room,
+                        dist_to_hero=dist_hero,
+                        torch_radius=torch_radius,
+                        in_vis=in_vis,
+                    )
                 else:
                     has_floor_below = (ty + 1 < floor.height) and floor.is_walkable(tx, ty + 1)
                     wall_surf = self.assets.get_wall_tile(
@@ -1025,16 +1051,23 @@ class DungeonRenderer:
                     if tx + 1 < floor.width and floor.is_walkable(tx + 1, ty):
                         pygame.draw.line(surface, dark_edge, (sx + ts - 1, sy), (sx + ts - 1, sy + ts - 1), 1)
                         pygame.draw.line(surface, trim_col, (sx + ts - 2, sy), (sx + ts - 2, sy + cap_h - 1), 1)
+                    self._draw_wall_architecture(
+                        surface,
+                        active_biome_id,
+                        floor,
+                        tx,
+                        ty,
+                        sx,
+                        sy,
+                        has_floor_below,
+                        local_lights,
+                        in_vis,
+                    )
 
-                # Distance-based torchlight darkening for claustrophobic dread
+                # Deep charcoal-indigo fog-of-war on remembered (out-of-FOV) tiles; visible tiles are
+                # shaded smoothly pixel-by-pixel by `_draw_claustrophobic_lightmap` (zero square edges!).
                 if not in_vis:
                     surface.blit(dim_overlay, (sx, sy))
-                else:
-                    dist = math.hypot(tx - self.visual_x, ty - self.visual_y)
-                    shade_ratio = max(0.0, min(0.76, (dist / max(1.0, torch_radius)) ** 1.65 * 0.78))
-                    if shade_ratio > 0.04:
-                        self._shade_scratch.fill((8, 6, 10, int(255 * shade_ratio)))
-                        surface.blit(self._shade_scratch, (sx, sy))
 
         # 2. Track every visible interactive/occupant tile so mouse hover only shows a gold selection square
         #    when something besides bare dungeon floor (monster, fountain, chest, stairs, satchel, shadow) sits beneath it!
@@ -1063,6 +1096,8 @@ class DungeonRenderer:
                     shaft = pygame.Surface((ts, ts), pygame.SRCALPHA)
                     pygame.draw.ellipse(shaft, (185, 196, 212, 34), (ts // 6, ts // 6, (ts * 2) // 3, (ts * 2) // 3))
                     surface.blit(shaft, (sx, sy))
+                    if (lx, ly) in visible:
+                        local_lights.append((cx_p, cy_p - ts // 3, ts * 1.20, (164, 178, 196), 20))
                     rope_used = f"level {floor.level} pit rope used" in discovered
                     rappelled = f"level {floor.level} pit rappelled" in discovered
                     if not rope_used:
@@ -1414,21 +1449,39 @@ class DungeonRenderer:
                     and tuple(exit_unseal_fx.get("tile") or ()) == (lx, ly)
                 ):
                     self._draw_exit_unseal_fx(surface, sx, sy, exit_unseal_fx)
+                # Subtle localized ambient light pools for glowing dungeon landmarks (when inside FOV)
+                if (lx, ly) in visible:
+                    lcx, lcy = sx + ts // 2, sy + ts // 2
+                    if lkey == "runic_forge":
+                        local_lights.append((lcx, lcy, ts * 1.45, (236, 138, 62), 34))
+                    elif lkey == "quantum_cube":
+                        local_lights.append((lcx, lcy, ts * 1.35, (154, 108, 228), 32))
+                    elif lkey in ("grey_misty_cube", "scrying_obelisk"):
+                        local_lights.append((lcx, lcy, ts * 1.20, (112, 186, 206), 26))
+                    elif lkey == "altar" and f"level {floor.level} {pit_pfx}altar" not in discovered:
+                        local_lights.append((lcx, lcy, ts * 1.15, (196, 56, 68), 24))
+                    elif lkey == "exit" and is_open_exit:
+                        local_lights.append((lcx, lcy, ts * 1.30, (108, 204, 224), 26))
+                    elif lkey in ("town_staircase", "staircase") and not is_barred_stairs:
+                        local_lights.append((lcx, lcy, ts * 1.35, (238, 152, 74), 28))
             else:
                 shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
             if (lx, ly) not in visible:
                 surface.blit(dim_overlay, (sx, sy))
 
-        # 4. Draw Visible OSR Stocked Room Guardians (100% exact monster_id when identified; dark silhouette when far!)
+        # 4. Draw Visible OSR Stocked Room Guardians (crisp inside torch pool; 2A Wyrd-Sight glinting eyes in dark fringe!)
         active_gpos = engine.active_guardian_pos if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) else None
         for (gx, gy), ginfo in floor.guardians.items():
             if (gx, gy) not in visible or (gx, gy) == active_gpos:
                 continue
             selectable_tiles.add((gx, gy))
             sx, sy = self.tile_to_screen(viewport, gx, gy)
-            if engine.is_tile_identified(gx, gy):
-                g_mid = ginfo.get("monster_id") or "orc_warrior"
+            g_mid = ginfo.get("monster_id") or "orc_warrior"
+            g_dist = math.hypot(gx - self.visual_x, gy - self.visual_y)
+            in_fringe = g_dist > (torch_radius + 0.30)
+            g_ident = engine.is_tile_identified(gx, gy)
+            if g_ident:
                 g_flip = (p.x < gx)
                 if ginfo.get("kind") == "bounty":
                     bpulse = 0.55 + 0.45 * math.sin(self._time * 5.2 + gx)
@@ -1446,24 +1499,38 @@ class DungeonRenderer:
                 self._draw_monster_token(
                     surface, sx, sy, g_mid, flip_x=g_flip, phase_seed=(gx * 1.3 + gy * 0.7), in_combat=False
                 )
+                if in_fringe:
+                    fringe_threats.append((sx, sy, g_mid, True, gx * 1.3 + gy * 0.7))
             else:
-                shimmer = int(round(math.sin(self._time * 2.4 + gx) * 1))
-                surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
+                if in_fringe:
+                    fringe_threats.append((sx, sy, g_mid, False, gx * 1.3 + gy * 0.7))
+                else:
+                    shimmer = int(round(math.sin(self._time * 2.4 + gx) * 1))
+                    surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
 
-        # 4b. Draw Active Pursuing Monster if within visible torchlight
+        # 4b. Draw Active Pursuing Monster if within visible torchlight or Wyrd-Sight fringe
         if engine.pursuer is not None and engine.mode != GameMode.COMBAT:
             px_m, py_m = engine.pursuer["pos"]
             if (px_m, py_m) in visible:
                 selectable_tiles.add((px_m, py_m))
                 sx, sy = self.tile_to_screen(viewport, px_m, py_m)
+                p_mon = engine.pursuer["monster"]
+                p_mid = getattr(p_mon, "id", str(p_mon))
+                p_dist = math.hypot(px_m - self.visual_x, py_m - self.visual_y)
+                in_fringe = p_dist > (torch_radius + 0.30)
                 if engine.is_tile_identified(px_m, py_m):
                     p_flip = (p.x < px_m)
                     self._draw_monster_token(
-                        surface, sx, sy, engine.pursuer["monster"], flip_x=p_flip, phase_seed=1.1, in_combat=True
+                        surface, sx, sy, p_mon, flip_x=p_flip, phase_seed=1.1, in_combat=True
                     )
+                    if in_fringe:
+                        fringe_threats.append((sx, sy, p_mid, True, 1.1))
                 else:
-                    shimmer = int(round(math.sin(self._time * 2.4 + px_m) * 1))
-                    surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
+                    if in_fringe:
+                        fringe_threats.append((sx, sy, p_mid, False, 1.1))
+                    else:
+                        shimmer = int(round(math.sin(self._time * 2.4 + px_m) * 1))
+                        surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
 
         # 4b-ii. Crimson Ghost 1946 Cyclotrode Static Dematerialization Animation
         if crimson_vanish_fx is not None and crimson_vanish_fx.get("tile") is not None:
@@ -1507,16 +1574,7 @@ class DungeonRenderer:
 
         # 5. Draw Player & Active Allies & Single Active Combat Monster
         psx, psy = self.tile_to_screen(viewport, self.visual_x, self.visual_y)
-        # Smooth radial torch halo around player (14 soft concentric falloff steps)
         torch_col = tuple(pal["torch"])
-        halo_r = int(ts * 2.1)
-        halo = pygame.Surface((halo_r * 2, halo_r * 2), pygame.SRCALPHA)
-        for step in range(14, 0, -1):
-            frac = step / 14.0
-            r = int(halo_r * frac)
-            alpha = int(5 * (1.0 - frac * 0.72) + 2)
-            pygame.draw.circle(halo, (*torch_col, alpha), (halo_r, halo_r), r)
-        surface.blit(halo, (psx + ts // 2 - halo_r, psy + ts // 2 - halo_r))
 
         # Resolve combat monster tile first so player & companions face the foe cleanly in battle
         m_tile: tuple[int, int] | None = None
@@ -1923,6 +1981,28 @@ class DungeonRenderer:
                     flip_x=q_flip,
                 )
 
+        # 5a-ii. Smooth Pixel-Radial Claustrophobic Darkness Lightmap + Warm Torch & Sconce Pools
+        self._draw_claustrophobic_lightmap(
+            surface,
+            viewport,
+            psx + ts // 2,
+            psy + ts // 2,
+            torch_radius * ts,
+            torch_col,
+            local_lights,
+        )
+
+        # 5a-iii. 2A Wyrd-Sight Threat Fringe: shifting shadows & glinting eyes peering from the pitch-black outer rim
+        for fsx, fsy, fmid, fident, fseed in fringe_threats:
+            self._draw_wyrd_fringe_threat(
+                surface,
+                fsx,
+                fsy,
+                fmid,
+                identified=fident,
+                phase_seed=fseed,
+            )
+
         # 5b. Active Player Weapon Slash Arcs, Shield Block Sparks, and All 29 Quantum Spell VFX
         if combat_anim is not None:
             combat_anim.draw_world_vfx(surface, lambda tx, ty: self.tile_to_screen(viewport, tx, ty), ts)
@@ -1981,6 +2061,18 @@ class DungeonRenderer:
             hud_top_y = self._draw_automap(surface, viewport, engine) + 10
         if engine.pursuer is not None:
             self._draw_pursuit_indicator(surface, viewport, engine, hud_top_y)
+
+        # 8b. Explicit hover tooltip when mousing over a dropped Abandoned Satchel on the dungeon floor
+        if engine.mode == GameMode.EXPLORING and hover_tile is not None:
+            sat_map = engine.floor_satchels_on_floor()
+            if hover_tile in sat_map and hover_tile in (visible | explored):
+                sat_sx, sat_sy = self.tile_to_screen(viewport, hover_tile[0], hover_tile[1])
+                self._draw_floor_satchel_tooltip(
+                    surface,
+                    viewport,
+                    (sat_sx + ts // 2, sat_sy + ts // 2),
+                    len(sat_map[hover_tile]),
+                )
 
         self.cam_x, self.cam_y = saved_cam_x, saved_cam_y
         surface.set_clip(old_clip)
@@ -3557,4 +3649,545 @@ class DungeonRenderer:
             edge_g = int(20 + 16 * pulse)
             edge_b = int(28 + 18 * pulse)
             pygame.draw.rect(surface, (edge_r, edge_g, edge_b), viewport, 2)
+
+    # -----------------------------------------------------------------------
+    # Wave 1 & Wave 2: Smooth Pixel-Radial Claustrophobic Torchlight,
+    # Wyrd-Sight Threat Fringe Eyes, Wall Sconces, & Biome Set-Dressing
+    # -----------------------------------------------------------------------
+
+    @staticmethod
+    def _tile_hash(seed_key: str, tx: int, ty: int) -> int:
+        """Fast deterministic integer hash per floor tile for stable architectural & floor details."""
+        h = (tx * 374761393 + ty * 668265263) ^ (len(seed_key) * 1442695041)
+        for ch in seed_key:
+            h = ((h ^ ord(ch)) * 16777619) & 0xFFFFFFFF
+        h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+        return (h ^ (h >> 16)) & 0xFFFFFFFF
+
+    def _get_radial_punch(self, radius: int, strength: int = 255) -> pygame.Surface:
+        """Build and cache a smooth quadratic-cubic alpha-subtraction circle for pixel-smooth torchlight."""
+        r = max(6, int(round(radius)))
+        s = max(20, min(255, int(round(strength))))
+        key = (r, s)
+        cached = self._radial_punch_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._radial_punch_cache) > 96:
+            self._radial_punch_cache.clear()
+        diam = r * 2 + 2
+        surf = pygame.Surface((diam, diam), pygame.SRCALPHA)
+        cx = cy = diam // 2
+        # Build smooth concentric rings from outer rim inward (organic Diablo-1 dying torch falloff, zero hard rim!)
+        steps = max(24, min(48, r))
+        for i in range(steps, 0, -1):
+            frac = i / float(steps)  # 1.0 at outer rim -> ~0 at center
+            # Clear warm core up to 0.30*r, then buttery cosine-power fade to 0 at 1.0*r
+            if frac <= 0.30:
+                val = 1.0
+            else:
+                u = min(1.0, (frac - 0.30) / 0.70)
+                val = (0.5 + 0.5 * math.cos(math.pi * u)) ** 1.35
+            alpha = int(round(s * val))
+            if alpha > 0:
+                pygame.draw.circle(surf, (0, 0, 0, alpha), (cx, cy), max(1, int(round(r * frac))))
+        blur_r = max(2, min(8, r // 7))
+        try:
+            surf = pygame.transform.box_blur(surf, blur_r)
+        except Exception:
+            pass
+        self._radial_punch_cache[key] = surf
+        return surf
+
+    def _get_radial_glow(
+        self,
+        radius: int,
+        rgb: tuple[int, int, int],
+        peak_alpha: int,
+    ) -> pygame.Surface:
+        """Build and cache a restrained premultiplied warm torch / Wyrd glow sprite for BLEND_RGB_ADD."""
+        r = max(8, int(round(radius)))
+        pa = max(4, min(64, int(round(peak_alpha))))
+        qrgb = (rgb[0] & 0xFC, rgb[1] & 0xFC, rgb[2] & 0xFC)
+        key = (r, qrgb, pa)
+        cached = self._radial_glow_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._radial_glow_cache) > 72:
+            self._radial_glow_cache.clear()
+        diam = r * 2 + 2
+        surf = pygame.Surface((diam, diam), pygame.SRCALPHA)
+        cx = cy = diam // 2
+        steps = 20
+        # Premultiply RGB directly by (pa / 255) * smooth_falloff so BLEND_RGB_ADD stays warm & subtle, never blown out!
+        scale_f = pa / 255.0
+        for i in range(steps, 0, -1):
+            frac = i / float(steps)
+            fall = (0.5 + 0.5 * math.cos(math.pi * frac)) ** 1.65
+            pr = int(round(qrgb[0] * scale_f * fall))
+            pg = int(round(qrgb[1] * scale_f * fall))
+            pb = int(round(qrgb[2] * scale_f * fall))
+            if pr > 0 or pg > 0 or pb > 0:
+                pygame.draw.circle(surf, (pr, pg, pb, 255), (cx, cy), max(1, int(round(r * frac))))
+        try:
+            surf = pygame.transform.box_blur(surf, max(2, min(7, r // 8)))
+        except Exception:
+            pass
+        self._radial_glow_cache[key] = surf
+        return surf
+
+    def _wall_sconce_kind(self, floor: DungeonFloor, tx: int, ty: int) -> int:
+        """Return 0 (none), 1 (burnt-out cold iron sconce), or 2 (lit flickering torch sconce) for south walls."""
+        # Space sconces on a clean 2-tile checkerboard lattice so two sconces never sit side-by-side
+        if (tx % 2) != 0:
+            return 0
+        h = self._tile_hash(floor.floor_key, tx, ty)
+        bucket = h % 100
+        if bucket < 6:
+            return 2  # ~6% of even-x south-facing walls (~3% overall) have a live guttering wall torch
+        if bucket < 13:
+            return 1  # ~7% of even-x south-facing walls have a cold burnt-out sconce & soot streak
+        return 0
+
+    def _get_wall_detail_surface(self, biome_id: str, variant: int) -> pygame.Surface:
+        """Build and cache a low-contrast biome-specific south-facing masonry fixture overlay."""
+        key = (biome_id, variant)
+        cached = self._wall_detail_cache.get(key)
+        if cached is not None:
+            return cached
+        ts = self.ts
+        wh = self.assets.wall_height
+        face_top = ts - wh  # Top of the vertical south-facing wall facade
+        surf = pygame.Surface((ts, ts), pygame.SRCALPHA)
+
+        if variant == 1:
+            # Cold burnt-out iron wall sconce + charred soot plume rising up the stone
+            cx = ts // 2
+            by = face_top + wh // 2 + 2
+            for sy_i in range(10):
+                a = int(68 * (1.0 - sy_i / 10.0))
+                w_s = 3 + sy_i // 2
+                pygame.draw.ellipse(surf, (8, 7, 10, a), (cx - w_s, by - 5 - sy_i * 2, w_s * 2, 4))
+            pygame.draw.rect(surf, (24, 21, 22, 220), (cx - 2, by, 4, 10))
+            pygame.draw.rect(surf, (58, 52, 48, 220), (cx - 4, by - 2, 8, 4), border_radius=1)
+            pygame.draw.line(surf, (108, 96, 84, 185), (cx - 3, by - 2), (cx + 2, by - 2), 1)
+        elif variant == 2:
+            # Catacombs / Sanctum recessed arched skull-ossuary niche
+            cx = ts // 2
+            ny = face_top + 4
+            nw, nh = 16, max(12, wh - 9)
+            pygame.draw.rect(surf, (8, 7, 10, 200), (cx - nw // 2, ny + 3, nw, nh - 3), border_radius=2)
+            pygame.draw.ellipse(surf, (8, 7, 10, 200), (cx - nw // 2, ny, nw, 9))
+            pygame.draw.arc(surf, (96, 86, 78, 130), (cx - nw // 2 - 1, ny - 1, nw + 2, 11), 0.1, 3.04, 1)
+            # Miniature aged bone skull resting inside the niche shadow
+            pygame.draw.circle(surf, (152, 140, 118, 185), (cx, ny + nh - 6), 4)
+            pygame.draw.rect(surf, (132, 120, 100, 175), (cx - 2, ny + nh - 3, 4, 2))
+            surf.set_at((cx - 1, ny + nh - 6), (18, 14, 16, 220))
+            surf.set_at((cx + 1, ny + nh - 6), (18, 14, 16, 220))
+        elif variant == 3:
+            # Rusted iron wall ring & hanging shackles/chains
+            cx = ts // 2 + 4
+            ry = face_top + 6
+            pygame.draw.circle(surf, (12, 10, 12, 180), (cx + 1, ry + 1), 4, 2)
+            pygame.draw.circle(surf, (76, 62, 52, 210), (cx, ry), 4, 2)
+            for li in range(3):
+                ly = ry + 4 + li * 4
+                pygame.draw.ellipse(surf, (64, 52, 44, 195), (cx - 2, ly, 4, 5), 1)
+            pygame.draw.circle(surf, (108, 86, 66, 175), (cx - 1, ry - 1), 1)
+        elif variant == 4:
+            # Damp mineral / water seepage streaks running down south-facing masonry
+            for ox, sw, sh in ((14, 3, wh - 2), (24, 2, wh - 6), (44, 4, wh - 3)):
+                for row in range(max(4, sh)):
+                    a = int(58 * (1.0 - (row / float(max(1, sh))) * 0.45))
+                    pygame.draw.line(surf, (10, 14, 18, a), (ox, face_top + row), (ox + sw, face_top + row), 1)
+                pygame.draw.line(surf, (78, 92, 98, 42), (ox + 1, face_top + 1), (ox + 1, face_top + sh // 2), 1)
+        elif variant == 5:
+            # Dwarven vertical iron-banded support timber & geometric stone relief
+            for bx in (8, ts - 13):
+                pygame.draw.rect(surf, (38, 28, 20, 215), (bx, face_top, 5, wh))
+                pygame.draw.line(surf, (68, 50, 36, 180), (bx + 1, face_top), (bx + 1, ts - 1), 1)
+                pygame.draw.rect(surf, (66, 62, 58, 220), (bx - 1, face_top + 5, 7, 3))
+                pygame.draw.rect(surf, (66, 62, 58, 220), (bx - 1, ts - 8, 7, 3))
+            # Faint carved dwarven diamond motif on stone between timbers
+            cx, cy = ts // 2, face_top + wh // 2
+            pts = [(cx, cy - 5), (cx + 7, cy), (cx, cy + 5), (cx - 7, cy)]
+            pygame.draw.polygon(surf, (18, 15, 18, 120), pts, 2)
+            pygame.draw.polygon(surf, (94, 84, 72, 105), pts, 1)
+        elif variant == 6:
+            # Cavern / Pit hanging root tendrils & dark damp moss patches
+            for rx in (12, 27, 46):
+                rlen = 8 + (rx % 9)
+                pygame.draw.line(surf, (34, 42, 26, 170), (rx, face_top), (rx - 2, face_top + rlen), 2)
+                pygame.draw.line(surf, (58, 72, 42, 130), (rx + 1, face_top), (rx, face_top + rlen - 3), 1)
+            pygame.draw.ellipse(surf, (36, 54, 32, 125), (16, ts - 8, 18, 7))
+            pygame.draw.ellipse(surf, (46, 66, 38, 95), (38, ts - 6, 14, 5))
+        elif variant == 7:
+            # Granite Sanctum / Deep Realms / Abyss obsidian crack + faint Wyrd hairline vein
+            pts = [(18, face_top + 2), (24, face_top + 9), (21, face_top + 16), (29, ts - 3)]
+            pygame.draw.lines(surf, (6, 5, 8, 210), False, pts, 2)
+            vcol = (118, 78, 168, 95) if biome_id in ("deep_realms", "abyssal_vault", "wyrd_sanctum") else (96, 86, 76, 85)
+            pygame.draw.lines(surf, vcol, False, [(x + 1, y) for x, y in pts], 1)
+
+        self._wall_detail_cache[key] = surf
+        return surf
+
+    def _draw_wall_architecture(
+        self,
+        surface: pygame.Surface,
+        biome_id: str,
+        floor: DungeonFloor,
+        tx: int,
+        ty: int,
+        sx: int,
+        sy: int,
+        has_floor_below: bool,
+        local_lights: list[tuple[int, int, float, tuple[int, int, int], int]],
+        in_vis: bool,
+    ) -> None:
+        """Render biome-appropriate south-facing wall fixtures, shackles, niches, and flickering sconces."""
+        if not has_floor_below:
+            return
+        ts = self.ts
+        wh = self.assets.wall_height
+        face_top = ts - wh
+
+        sconce = self._wall_sconce_kind(floor, tx, ty)
+        if sconce == 2:
+            # Live guttering iron wall torch sconce!
+            cx = sx + ts // 2
+            by = sy + face_top + wh // 2 + 2
+            # Soot smudge above torch
+            soot = pygame.Surface((16, 18), pygame.SRCALPHA)
+            pygame.draw.ellipse(soot, (8, 6, 8, 95), (2, 2, 12, 14))
+            surface.blit(soot, (cx - 8, by - 16))
+            # Forged iron bracket & cup
+            pygame.draw.rect(surface, (20, 18, 20), (cx - 2, by, 4, 10))
+            pygame.draw.rect(surface, (62, 54, 48), (cx - 4, by - 2, 8, 4), border_radius=1)
+            pygame.draw.line(surface, (124, 106, 86), (cx - 3, by - 2), (cx + 2, by - 2), 1)
+            # Animated flickering flame tongue (only visibly lit when inside FOV, dim ember when remembered)
+            flick = math.sin(self._time * 11.4 + tx * 2.1 + ty * 1.7)
+            flick2 = math.cos(self._time * 17.8 + tx * 0.9)
+            sway = int(round(flick * 1.6))
+            fh = 8 + int(round(flick2 * 1.5))
+            if in_vis:
+                pygame.draw.polygon(
+                    surface,
+                    (218, 92, 28),
+                    [(cx - 3, by - 2), (cx + sway, by - 2 - fh), (cx + 3, by - 2)],
+                )
+                pygame.draw.polygon(
+                    surface,
+                    (246, 182, 72),
+                    [(cx - 2, by - 2), (cx + sway, by - 1 - int(fh * 0.72)), (cx + 2, by - 2)],
+                )
+                surface.set_at((cx, by - 4), (255, 240, 198))
+                # Register this lit wall sconce so it punches a cozy warm pool through the darkness lightmap!
+                l_rad = ts * (1.28 + 0.08 * flick)
+                local_lights.append((cx, by - 3, l_rad, (242, 138, 54), 34))
+            return
+        if sconce == 1:
+            surface.blit(self._get_wall_detail_surface(biome_id, 1), (sx, sy))
+            return
+
+        # Deterministic low-frequency architectural fixture (~18% of south-facing walls)
+        h = self._tile_hash(floor.floor_key, tx + 7, ty + 13)
+        roll = h % 100
+        if roll >= 18:
+            return
+        if biome_id in ("dwarven_tunnels",):
+            variant = 5 if roll < 11 else (3 if roll < 15 else 4)
+        elif biome_id in ("caverns", "pit"):
+            variant = 6 if roll < 11 else 4
+        elif biome_id in ("granite_sanctums", "deep_realms", "abyssal_vault", "wyrd_sanctum"):
+            variant = 7 if roll < 10 else (3 if roll < 14 else 2)
+        else:
+            # Catacombs & default classic stone
+            variant = 2 if roll < 6 else (3 if roll < 12 else 4)
+        surface.blit(self._get_wall_detail_surface(biome_id, variant), (sx, sy))
+
+    def _get_floor_decal_surface(self, biome_id: str, decal_kind: int, variant: int) -> pygame.Surface:
+        """Build and cache a low-contrast floor storytelling decal (never loud enough to compete with props/foes)."""
+        key = (biome_id, decal_kind, variant)
+        cached = self._floor_decal_cache.get(key)
+        if cached is not None:
+            return cached
+        ts = self.ts
+        surf = pygame.Surface((ts, ts), pygame.SRCALPHA)
+        flip = 1 if (variant % 2 == 0) else -1
+        ox = ((variant * 13) % 15) - 7
+        oy = ((variant * 19) % 15) - 7
+        cx, cy = ts // 2 + ox, ts // 2 + oy
+
+        if decal_kind == 1:
+            # Hairline flagstone crack + subtle chipped rim highlight
+            pts = [
+                (cx - 12 * flip, cy - 6),
+                (cx - 3 * flip, cy - 1),
+                (cx + 4 * flip, cy + 5),
+                (cx + 13 * flip, cy + 2),
+            ]
+            pygame.draw.lines(surf, (10, 9, 12, 130), False, pts, 2)
+            pygame.draw.lines(surf, (118, 110, 102, 48), False, [(x, y - 1) for x, y in pts], 1)
+        elif decal_kind == 2:
+            # Scattered small masonry pebbles / rubble cluster
+            for dx, dy, rw, rh in ((-8, -4, 5, 3), (-2, 3, 6, 4), (7, -2, 4, 3), (3, 7, 3, 2)):
+                px, py = cx + dx * flip, cy + dy
+                pygame.draw.ellipse(surf, (12, 10, 14, 115), (px + 1, py + 1, rw, rh))
+                pygame.draw.ellipse(surf, (78, 72, 66, 155), (px, py, rw, rh))
+                surf.set_at((max(0, min(ts - 1, px + 1)), max(0, min(ts - 1, py))), (126, 118, 108, 120))
+        elif decal_kind == 3:
+            # Rusted iron drainage grate set flush into the flagstones
+            gr = pygame.Rect(ts // 2 - 11, ts // 2 - 11, 22, 22)
+            pygame.draw.rect(surf, (8, 7, 10, 175), gr, border_radius=2)
+            pygame.draw.rect(surf, (58, 48, 42, 195), gr, 2, border_radius=2)
+            for gx in range(gr.x + 5, gr.right - 3, 5):
+                pygame.draw.line(surf, (66, 56, 48, 185), (gx, gr.y + 2), (gx, gr.bottom - 3), 2)
+            pygame.draw.line(surf, (54, 46, 40, 170), (gr.x + 2, gr.centery), (gr.right - 3, gr.centery), 1)
+        elif decal_kind == 4:
+            # Small weathered bone chips / broken rib fragments (Catacombs & Ossuary Pits)
+            for dx, dy, ang_x, ang_y in ((-7, 2, 7, -3), (2, -5, 6, 4), (-2, 6, 5, 1)):
+                x0, y0 = cx + dx * flip, cy + dy
+                x1, y1 = x0 + ang_x * flip, y0 + ang_y
+                pygame.draw.line(surf, (14, 12, 14, 110), (x0 + 1, y0 + 1), (x1 + 1, y1 + 1), 2)
+                pygame.draw.line(surf, (148, 138, 118, 145), (x0, y0), (x1, y1), 2)
+        elif decal_kind == 5:
+            # Faint dark dried-blood smear / drag marks inside guardian rooms (environmental warning!)
+            pygame.draw.ellipse(surf, (56, 12, 16, 92), (cx - 10, cy - 5, 20, 10))
+            pygame.draw.ellipse(surf, (42, 8, 12, 78), (cx - 4 + 5 * flip, cy + 1, 13, 6))
+            pygame.draw.line(surf, (68, 16, 20, 74), (cx - 8 * flip, cy - 2), (cx + 11 * flip, cy + 4), 2)
+        elif decal_kind == 6:
+            # Subtle dark damp puddle (glint added live when inside hero torchlight)
+            pygame.draw.ellipse(surf, (12, 16, 22, 118), (cx - 13, cy - 6, 26, 12))
+            pygame.draw.ellipse(surf, (24, 32, 42, 74), (cx - 9, cy - 4, 18, 8))
+
+        self._floor_decal_cache[key] = surf
+        return surf
+
+    def _draw_floor_decals(
+        self,
+        surface: pygame.Surface,
+        biome_id: str,
+        floor: DungeonFloor,
+        tx: int,
+        ty: int,
+        sx: int,
+        sy: int,
+        *,
+        has_landmark: bool,
+        in_guardian_room: bool,
+        dist_to_hero: float,
+        torch_radius: float,
+        in_vis: bool,
+    ) -> None:
+        """Render deterministic low-contrast floor storytelling decals and corner cobwebs."""
+        ts = self.ts
+        h = self._tile_hash(floor.floor_key, tx + 101, ty + 211)
+        # 1. Delicate corner cobwebs tucked cleanly into north+west or north+east inner wall corners
+        north_wall = (ty > 0) and not floor.is_walkable(tx, ty - 1)
+        west_wall = (tx > 0) and not floor.is_walkable(tx - 1, ty)
+        east_wall = (tx + 1 < floor.width) and not floor.is_walkable(tx + 1, ty)
+        if north_wall and (west_wall or east_wall) and (h % 5 < 2):
+            web_col = (146, 142, 138, 62)
+            web_surf = pygame.Surface((18, 18), pygame.SRCALPHA)
+            if west_wall:
+                for ex, ey in ((16, 2), (14, 9), (9, 14), (2, 16)):
+                    pygame.draw.line(web_surf, web_col, (0, 0), (ex, ey), 1)
+                pygame.draw.arc(web_surf, web_col, (-10, -10, 20, 20), 4.7, 6.28, 1)
+                pygame.draw.arc(web_surf, web_col, (-15, -15, 30, 30), 4.7, 6.28, 1)
+                surface.blit(web_surf, (sx, sy))
+            elif east_wall:
+                for ex, ey in ((1, 2), (3, 9), (8, 14), (15, 16)):
+                    pygame.draw.line(web_surf, web_col, (17, 0), (ex, ey), 1)
+                pygame.draw.arc(web_surf, web_col, (7, -10, 20, 20), 3.14, 4.72, 1)
+                pygame.draw.arc(web_surf, web_col, (2, -15, 30, 30), 3.14, 4.72, 1)
+                surface.blit(web_surf, (sx + ts - 18, sy))
+
+        if has_landmark:
+            return
+
+        roll = (h >> 4) % 100
+        variant = (h >> 12) % 8
+        decal_kind = 0
+        if in_guardian_room and roll < 13:
+            decal_kind = 5  # Subtle dried blood warning smear inside monster rooms
+        elif roll < 14:
+            decal_kind = 1  # Flagstone hairline crack
+        elif roll < 22:
+            decal_kind = 2  # Masonry pebbles / rubble
+        elif roll < 25 and biome_id not in ("caverns", "pit"):
+            decal_kind = 3  # Rusted iron floor drain grate
+        elif roll < 29 and biome_id in ("catacombs", "pit"):
+            decal_kind = 4  # Scattered bone chips
+        elif roll < 33:
+            decal_kind = 6  # Dark damp puddle
+
+        if decal_kind == 0:
+            return
+        surface.blit(self._get_floor_decal_surface(biome_id, decal_kind, variant), (sx, sy))
+        # Live warm torchlight specular glint on damp puddles when inside the hero's torch pool!
+        if decal_kind == 6 and in_vis and dist_to_hero <= torch_radius * 0.95:
+            ox = ((variant * 13) % 15) - 7
+            oy = ((variant * 19) % 15) - 7
+            glint = 0.55 + 0.45 * math.sin(self._time * 6.2 + tx * 1.7 + ty * 0.9)
+            ga = int(round(78 * glint * max(0.0, 1.0 - dist_to_hero / max(1.0, torch_radius))))
+            if ga > 8:
+                gs = pygame.Surface((14, 6), pygame.SRCALPHA)
+                pygame.draw.ellipse(gs, (242, 194, 122, ga), (1, 1, 12, 4))
+                surface.blit(gs, (sx + ts // 2 + ox - 7, sy + ts // 2 + oy - 3))
+
+    def _draw_claustrophobic_lightmap(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        hero_cx: int,
+        hero_cy: int,
+        torch_px: float,
+        torch_rgb: tuple[int, int, int],
+        local_lights: list[tuple[int, int, float, tuple[int, int, int], int]],
+    ) -> None:
+        """Apply a buttery pixel-smooth 1/4-res radial darkness mask + warm flickering torch & sconce pools."""
+        vw, vh = viewport.width, viewport.height
+        if vw <= 8 or vh <= 8:
+            return
+        scale = 4
+        lw = max(32, (vw + scale - 1) // scale)
+        lh = max(32, (vh + scale - 1) // scale)
+
+        # 1. Deep claustrophobic darkness field (~90% ink-black outside torchlight, zero square tile steps!)
+        dark = pygame.Surface((lw, lh), pygame.SRCALPHA)
+        dark.fill((5, 4, 8, 232))
+
+        # 2. Punch out the tight flickering Warm Torch Pool around the hero
+        hx_s = int(round((hero_cx - viewport.left) / scale))
+        hy_s = int(round((hero_cy - viewport.top) / scale))
+        # 1.44x soft tail means crisp warm torch visibility fills ~2.1 tiles and melts organically into pitch black
+        hero_r_s = max(10, int(round((torch_px * 1.44) / scale)))
+        punch = self._get_radial_punch(hero_r_s, 236)
+        dark.blit(
+            punch,
+            (hx_s - punch.get_width() // 2, hy_s - punch.get_height() // 2),
+            special_flags=pygame.BLEND_RGBA_SUB,
+        )
+
+        # 3. Punch out smaller warm pools for lit wall sconces and glowing dungeon landmarks
+        for lx, ly, l_rad, _lcol, _la in local_lights:
+            lx_s = int(round((lx - viewport.left) / scale))
+            ly_s = int(round((ly - viewport.top) / scale))
+            lr_s = max(6, int(round((l_rad * 1.25) / scale)))
+            if -lr_s <= lx_s <= lw + lr_s and -lr_s <= ly_s <= lh + lr_s:
+                lp = self._get_radial_punch(lr_s, 186)
+                dark.blit(
+                    lp,
+                    (lx_s - lp.get_width() // 2, ly_s - lp.get_height() // 2),
+                    special_flags=pygame.BLEND_RGBA_SUB,
+                )
+
+        # 4. Smoothly upscale the 1/4-res darkness mask to viewport size (silky zero-banding gradient!)
+        full_dark = pygame.transform.smoothscale(dark, (vw, vh))
+        surface.blit(full_dark, viewport.topleft)
+
+        # 5. Subtle premultiplied warm firelight wash around the hero & lit sconces (grounded, zero washout!)
+        glow_r = max(24, int(round(torch_px * 1.10)))
+        hero_glow = self._get_radial_glow(glow_r, torch_rgb, 30)
+        surface.blit(
+            hero_glow,
+            (hero_cx - hero_glow.get_width() // 2, hero_cy - hero_glow.get_height() // 2),
+            special_flags=pygame.BLEND_RGB_ADD,
+        )
+        for lx, ly, l_rad, lcol, la in local_lights:
+            gr = max(16, int(round(l_rad * 0.86)))
+            lg = self._get_radial_glow(gr, lcol, min(36, la))
+            surface.blit(
+                lg,
+                (lx - lg.get_width() // 2, ly - lg.get_height() // 2),
+                special_flags=pygame.BLEND_RGB_ADD,
+            )
+
+    def _draw_wyrd_fringe_threat(
+        self,
+        surface: pygame.Surface,
+        sx: int,
+        sy: int,
+        monster_id: str,
+        *,
+        identified: bool,
+        phase_seed: float,
+    ) -> None:
+        """Render 2A Wyrd-Sight Threat Fringe cue (shifting shadow + subtle glinting eyes) above the darkness layer."""
+        ts = self.ts
+        m_low = str(monster_id or "").lower()
+        # Eye tint communicates broad menace without spoiling exact sprite when unidentified:
+        # Undead -> cold pale ice-blue, Spectral/Wyrd -> eerie violet, Crimson Ghost -> blood crimson, Living -> warm amber-red
+        if "crimson" in m_low and "ghost" in m_low:
+            eye_col = (255, 58, 66)
+        elif any(k in m_low for k in ("wraith", "specter", "shadow", "lich", "quantum", "wyrd", "void", "doppel", "deaf")):
+            eye_col = (188, 134, 248)
+        elif any(k in m_low for k in ("skeleton", "zombie", "ghoul", "mummy", "morbid", "necro", "bone", "corpse", "apocry")):
+            eye_col = (156, 214, 236)
+        else:
+            eye_col = (242, 146, 72)
+
+        pulse = 0.62 + 0.38 * math.sin(self._time * 3.4 + phase_seed)
+        shimmer_y = int(round(math.sin(self._time * 2.2 + phase_seed) * 1.4))
+        cx = sx + ts // 2
+        # Monster sprites rise above tile top; anchor glinting eyes cleanly at face/hood height!
+        cy = sy + int(ts * (0.16 if identified else 0.34)) + shimmer_y
+
+        if not identified:
+            # Subtle shifting hooded shadow silhouette emerging slightly through the ink-black darkness
+            sh = self.assets.get_prop("shadow_unknown").copy()
+            sh.set_alpha(int(round(142 + 46 * pulse)))
+            surface.blit(sh, (sx, sy + shimmer_y))
+
+        # Subtle blinking / glinting eyes peering out of the darkness fringe
+        blink_cycle = (self._time * 0.45 + phase_seed * 0.37) % 1.0
+        if blink_cycle > 0.94:
+            return  # Occasional natural blink!
+        eye_surf = pygame.Surface((26, 14), pygame.SRCALPHA)
+        glow_a = int(round((72 if identified else 115) * pulse))
+        core_a = int(round((175 if identified else 235) * pulse))
+        for ex in (9, 17):
+            pygame.draw.circle(eye_surf, (*eye_col, glow_a), (ex, 7), 4)
+            pygame.draw.circle(eye_surf, (*eye_col, core_a), (ex, 7), 2)
+            eye_surf.set_at((ex, 7), (255, 248, 240, min(255, core_a + 20)))
+        surface.blit(eye_surf, (cx - 13, cy - 7))
+
+    def _draw_floor_satchel_tooltip(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        mouse_pos: tuple[int, int],
+        item_count: int,
+    ) -> None:
+        """Draw an explicit, precise, succinct hover tooltip for a dropped Abandoned Satchel on the dungeon floor."""
+        from sauengard.gfx.ui_theme import BORDER_GOLD, TEXT_BONE, TEXT_GOLD, TEXT_MUTED, TEXT_SOFT
+
+        f_title = self._get_font()
+        f_body = self._get_tiny_font()
+        count_txt = f"{item_count} item{'s' if item_count != 1 else ''} inside"
+        rows: list[tuple[str, tuple[int, int, int], pygame.font.Font]] = [
+            (f"Abandoned Satchel  ({count_txt})", TEXT_GOLD, f_title),
+            ("Temporary floor drop holding overflow or discarded loot.", TEXT_BONE, f_body),
+            ("• Click or walk onto this tile to open and reclaim items.", TEXT_SOFT, f_body),
+            ("• Drag items out of your 10×4 Pack to drop them here.", TEXT_SOFT, f_body),
+            ("• Lost if you quit — stash keepers safely in Fieldenberg.", (216, 138, 96), f_body),
+        ]
+        max_w = max(f.size(txt)[0] for txt, _, f in rows)
+        box_w = min(viewport.width - 24, max(230, max_w + 22))
+        box_h = 16 + sum(f.get_height() + 4 for _, _, f in rows)
+        tx = mouse_pos[0] + 16
+        ty = mouse_pos[1] - box_h - 10
+        if tx + box_w > viewport.right - 8:
+            tx = max(viewport.left + 8, mouse_pos[0] - box_w - 14)
+        if ty < viewport.top + 8:
+            ty = min(viewport.bottom - box_h - 8, mouse_pos[1] + 18)
+        tr = pygame.Rect(tx, ty, box_w, box_h)
+        bg = pygame.Surface(tr.size, pygame.SRCALPHA)
+        bg.fill((12, 10, 16, 242))
+        surface.blit(bg, tr.topleft)
+        pygame.draw.rect(surface, BORDER_GOLD, tr, 2, border_radius=5)
+        cy = tr.y + 8
+        for txt, col, f in rows:
+            surface.blit(f.render(txt, True, col), (tr.x + 11, cy))
+            cy += f.get_height() + 4
+
 

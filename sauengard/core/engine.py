@@ -931,7 +931,7 @@ class GameEngine:
         return (True, say, evs)
 
     def effective_wyrd_sight(self, floor: DungeonFloor | None = None) -> float:
-        """Compute active Wyrd-Sight torchlight radius (tiles) after biome gloom modifiers."""
+        """Compute active Wyrd-Sight threat-perception radius (tiles) after biome gloom modifiers."""
         if self.player is None:
             return 2.75
         base_sight = self.player.wyrd_sight
@@ -946,23 +946,45 @@ class GameEngine:
             gloom = -0.45
         return round(max(2.15, min(6.25, base_sight + gloom)), 2)
 
+    def effective_torch_radius(self, floor: DungeonFloor | None = None) -> float:
+        """Compute active physical torchlight pool radius (tiles) after biome gloom modifiers."""
+        if self.player is None:
+            return 2.10
+        base_torch = self.player.torch_radius
+        fl = floor if floor is not None else self.floor
+        if fl is None:
+            return base_torch
+        biome_id, _ = self.data.biome_for_floor(fl.level, in_pit=fl.is_pit)
+        gloom = 0.0
+        if fl.is_pit or biome_id == "pit":
+            gloom = -0.38
+        elif biome_id in ("deep_realms", "granite_sanctums"):
+            gloom = -0.22
+        return round(max(1.65, min(3.20, base_torch + gloom)), 2)
+
     def _update_fov(self) -> None:
-        """Recompute shadowcast visibility, Wyrd-Sight radius, and persistent explored tiles on the current floor."""
+        """Recompute shadowcast visibility (Wyrd-Sight threat fringe) and torchlit explored tiles."""
         if self.player is None or self.floor is None:
             return
         p = self.player
         floor = self.floor
         sight = self.effective_wyrd_sight(floor)
-        # Keep the 3-tile dim shadow-fringe rim visible on regular dungeon floors so low-level
-        # heroes with compressed torchlight still catch eerie misty shadows lurking in the gloom.
-        fov_radius = sight if floor.is_pit else max(3.05, sight)
+        torch_r = self.effective_torch_radius(floor)
+        # Wyrd-Sight threat fringe reaches ~3.6+ tiles on dungeon floors (scaled by WIS/INT/Level/allies)
+        # so distant monsters glint with fair warning in the pitch-black beyond the tight torch pool.
+        fov_radius = max(sight, torch_r + 1.15) if floor.is_pit else max(3.65, sight + 0.65)
+        fov_radius = min(6.25, fov_radius)
         self.visible_tiles = compute_fov(floor, (p.x, p.y), fov_radius)
 
-        # Persist explored tiles (remembered fog-of-war) except in uncharted pits
+        # Persist explored tiles (remembered fog-of-war) strictly within what the hero's torch actually
+        # illuminated (+0.95 rim) so dark rooms stay genuinely claustrophobic until walked through!
         fkey = floor.floor_key
         if not floor.is_pit:
+            map_r_sq = (torch_r + 0.95) ** 2
             existing = {tuple(pt) for pt in p.explored_tiles.get(fkey, [])}
-            existing.update(self.visible_tiles)
+            for tx, ty in self.visible_tiles:
+                if (tx - p.x) ** 2 + (ty - p.y) ** 2 <= map_r_sq:
+                    existing.add((tx, ty))
             p.explored_tiles[fkey] = [[tx, ty] for tx, ty in sorted(existing)]
 
         # Fair OSR Distant Shadow Perception: objects at distance >= dim_distance get ONE

@@ -1068,11 +1068,10 @@ class PlayerState:
 
     @property
     def wyrd_sight(self) -> float:
-        """Derived Wyrd-Sight torchlight radius in tiles (Level + WIS/INT + active companions).
+        """Derived Wyrd-Sight perception radius in tiles (Level + WIS/INT + active companions).
 
-        Compresses early-level dungeon vision to a tight, tense ~2.5-3.0 tile pool and
-        steadily pushes back the darkness as the hero levels up, sharpens Wisdom/Intelligence,
-        and gathers companions (each ally adds +0.25, Vozzbozz adds +0.50).
+        Governs how far into the ink-black dungeon fringe the hero senses distant shadows,
+        glinting eyes, and lurking threats beyond the physical torch pool.
         """
         base = 2.75
         lvl_bonus = min(1.80, max(0, self.level - 1) * 0.16)
@@ -1083,6 +1082,22 @@ class PlayerState:
             if not ally.retreating:
                 ally_bonus += 0.50 if ally.id == "vozzbozz" else 0.25
         return round(max(2.35, min(6.25, base + lvl_bonus + wis_bonus + int_bonus + ally_bonus)), 2)
+
+    @property
+    def torch_radius(self) -> float:
+        """Tight Diablo-1 physical torchlight pool radius in tiles (claustrophobic core illumination).
+
+        Starts compact (~2.1 tiles at Lv 1) and widens only modestly with experience and
+        companions carrying extra lanterns (capped at 3.2 tiles) so deep floors stay oppressive
+        while Wyrd-Sight handles fair threat warning in the outer darkness fringe.
+        """
+        base = 2.08
+        lvl_bonus = min(0.68, max(0, self.level - 1) * 0.055)
+        ally_bonus = 0.0
+        for ally in self.active_allies():
+            if not ally.retreating:
+                ally_bonus += 0.20 if ally.id == "vozzbozz" else 0.12
+        return round(max(1.90, min(3.20, base + lvl_bonus + ally_bonus)), 2)
 
     @property
     def max_protection_effect_uses(self) -> int:

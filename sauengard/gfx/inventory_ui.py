@@ -142,6 +142,7 @@ class InventoryOverlay:
         self.equip_slot_rects: dict[str, pygame.Rect] = {}
         self.belt_slot_rects: dict[str, pygame.Rect] = {}
         self.satchel_item_rects: list[tuple[int, pygame.Rect]] = []
+        self.satchel_header_rect: pygame.Rect | None = None
         self.drop_zone_rect: pygame.Rect | None = None
         self.buttons: list[UIButton] = []
 
@@ -1531,6 +1532,15 @@ class InventoryOverlay:
             h_item, h_src, h_hint = self._hovered_item_info(engine, eff_pos)
             if h_item is not None:
                 self._draw_item_tooltip(surface, engine, h_item, h_src, h_hint, eff_pos)
+            elif (
+                (self.drop_zone_rect is not None and self.drop_zone_rect.collidepoint(eff_pos))
+                or (
+                    self.mode == "satchel"
+                    and self.satchel_header_rect is not None
+                    and self.satchel_header_rect.collidepoint(eff_pos)
+                )
+            ):
+                self._draw_satchel_tooltip(surface, eff_pos)
 
     def _draw_paper_doll(
         self,
@@ -1815,7 +1825,8 @@ class InventoryOverlay:
         pygame.draw.rect(surface, (14, 12, 17), tray_rect, border_radius=5)
         pygame.draw.rect(surface, BORDER_IRON, tray_rect, 1, border_radius=5)
 
-        # Header with miniature leather satchel prop
+        # Header with miniature leather satchel prop (hoverable for full Satchel rules tooltip)
+        self.satchel_header_rect = pygame.Rect(tray_rect.x + 2, tray_rect.y + 2, tray_rect.width - 4, 48)
         sat_prop = self.assets.get_prop("abandoned_satchel")
         if sat_prop is not None:
             mini = pygame.transform.smoothscale(sat_prop, (34, 34))
@@ -1967,6 +1978,43 @@ class InventoryOverlay:
         panel.fill((12, 10, 16, 242))
         surface.blit(panel, tr.topleft)
         pygame.draw.rect(surface, border_col, tr, 2, border_radius=5)
+
+        cy = tr.y + 10
+        for txt, col, font in lines:
+            s = font.render(txt, True, col)
+            surface.blit(s, (tr.x + 12, cy))
+            cy += font.get_height() + 4
+
+    def _draw_satchel_tooltip(
+        self,
+        surface: pygame.Surface,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        """Render an explicit, precise, succinct hover tooltip explaining how the Abandoned Satchel works."""
+        lines: list[tuple[str, tuple[int, int, int], pygame.font.Font]] = [
+            ("Abandoned Satchel (Floor Drop)", TEXT_GOLD, self.fonts.body_bold),
+            ("A temporary leather satchel left on the dungeon floor at your feet.", TEXT_BONE, self.fonts.small),
+            ("• Drop gear: Drag any item from your 10×4 Pack onto this satchel.", TEXT_SOFT, self.fonts.micro),
+            ("• Overflow: Loot found while your Pack is full drops into a Satchel.", TEXT_SOFT, self.fonts.micro),
+            ("• Reclaim: Click or walk onto the Satchel on this floor anytime.", TEXT_SOFT, self.fonts.micro),
+            ("• Temporary: Vanishes if you quit — use Fieldenberg's Stash to keep gear.", (218, 138, 96), self.fonts.micro),
+        ]
+        sw, sh = surface.get_size()
+        max_w = max(font.size(txt)[0] for txt, _, font in lines)
+        box_w = min(sw - 24, max(260, max_w + 26))
+        box_h = 18 + sum(font.get_height() + 4 for _, _, font in lines)
+        tx = mouse_pos[0] + 18
+        ty = mouse_pos[1] - box_h - 12
+        if tx + box_w > sw - 12:
+            tx = max(12, mouse_pos[0] - box_w - 14)
+        if ty < 12:
+            ty = min(sh - box_h - 12, mouse_pos[1] + 16)
+
+        tr = pygame.Rect(tx, ty, box_w, box_h)
+        panel = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+        panel.fill((12, 10, 16, 244))
+        surface.blit(panel, tr.topleft)
+        pygame.draw.rect(surface, BORDER_GOLD, tr, 2, border_radius=5)
 
         cy = tr.y + 10
         for txt, col, font in lines:

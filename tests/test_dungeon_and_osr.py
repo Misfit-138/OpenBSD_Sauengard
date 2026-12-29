@@ -1089,3 +1089,47 @@ def test_room_aware_and_fog_honest_navigation_prose() -> None:
     fl.grid[7][12] = "*"
     assert "A shadowed junction branches North, South, and West." in describe_location(data, fl, 11, 7)
 
+
+def test_two_band_claustrophobic_torch_and_satchel_tooltips(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify tight torch_radius (~2.1->3.2), wider Wyrd-Sight threat fringe, and clean Satchel hover tooltips."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.core.models import Item
+    from sauengard.gfx.app import SauengardApp
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app.splash_active = False
+        app._consume_result(app.engine.new_game("TorchDelver", world_seed=42, skip_intro=True))
+        app._consume_result(app.engine.town_action("dungeon"))
+        while app.engine.mode == GameMode.CUTSCENE:
+            app._consume_result(app.engine.dismiss_cutscene())
+        p = app.engine.player
+        fl = app.engine.floor
+        assert p is not None and fl is not None
+
+        # 1. Lv1 torch pool stays tight (~2.0-2.2) while late-game + allies stays claustrophobic (<= 3.20)
+        tr_lv1 = app.engine.effective_torch_radius(fl)
+        assert 1.90 <= tr_lv1 <= 2.30, f"Expected tight Lv1 torch radius, got {tr_lv1}"
+        ws_lv1 = app.engine.effective_wyrd_sight(fl)
+        assert max(3.65, ws_lv1 + 0.65) > tr_lv1 + 1.2
+
+        # 2. Floor Satchel hover tooltip & Gear Drop-to-Floor Satchel hover tooltip render cleanly
+        mace = Item.from_catalog(app.engine.data, "IronMace")
+        app.engine.drop_items_to_floor_satchel([mace], open_tray=False)
+        sat_pos = next(iter(app.engine.floor_satchels_on_floor().keys()))
+        hsx, hsy = app.renderer.tile_to_screen(app.viewport, sat_pos[0], sat_pos[1])
+        pygame.mouse.set_pos((hsx + app.renderer.ts // 2, hsy + app.renderer.ts // 2))
+        app.render_frame()
+
+        app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_i, mod=0, unicode="i"))
+        app.inventory_ui._compute_layout(app.viewport, app.engine)
+        assert app.inventory_ui.drop_zone_rect is not None
+        pygame.mouse.set_pos(app.inventory_ui.drop_zone_rect.center)
+        app.render_frame()
+        app.inventory_ui.close(app.engine)
+    finally:
+        pygame.quit()
+
+

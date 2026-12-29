@@ -8324,7 +8324,7 @@ class GameEngine:
             fall_line = (
                 f"The crumbling stonework gives way! You plummet hard into {pit_title} for {dmg} crushing damage!"
             )
-            events.append(AudioEvent("sfx", "chest_trap", loop=False))
+            events.append(AudioEvent("sfx", "pit_fall", loop=False))
             events.append(LogEvent(fall_line, "damage"))
             events.append(CombatFxEvent("damage", "player", dmg, (220, 60, 60), f"FALL -{dmg}"))
             if p.hit_points <= 0:
@@ -9326,7 +9326,7 @@ class GameEngine:
                     )
                     _build_and_set_prompt()
                     return [
-                        AudioEvent("sfx", "combat_hit", loop=False),
+                        AudioEvent("sfx", "camp_ambush", loop=False),
                         LogEvent(f"CAMP AMBUSH (Watch I: rolled {roll} <= {thresh}%) — {m_name} strikes!", "danger"),
                     ]
 
@@ -9376,7 +9376,7 @@ class GameEngine:
                     )
                     _build_and_set_prompt()
                     return [
-                        AudioEvent("sfx", "combat_hit", loop=False),
+                        AudioEvent("sfx", "camp_ambush", loop=False),
                         LogEvent(f"CAMP AMBUSH (Watch II: rolled {roll} <= {thresh}%) — {m_name} strikes!", "danger"),
                     ]
 
@@ -9410,7 +9410,7 @@ class GameEngine:
             return []
 
         _build_and_set_prompt()
-        return self._finish([AudioEvent("sfx", "scroll_read", loop=False)])
+        return self._finish([AudioEvent("sfx", "camp_ignite", loop=False)])
 
     # -----------------------------------------------------------------------
     # Turn-Based Combat Engine
@@ -11115,6 +11115,7 @@ class GameEngine:
         self._ds_last_roll = "Awaiting first Death Saving Throw..."
         self._show_death_save_prompt()
         return [
+            AudioEvent("sfx", "death_save_enter", loop=False),
             AudioEvent("music", "sad_cello", loop=True),
             LogEvent("You collapse to the cold stone! Roll Death Saving Throws to cling to life!", "warning"),
         ]
@@ -11139,11 +11140,16 @@ class GameEngine:
 
         def _handle(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             assert self.player is not None
+            prev_s = self._ds_successes
             status, self._ds_successes, self._ds_failures, log = roll_death_save(
                 self._ds_successes, self._ds_failures, self.rng
             )
             self._ds_last_roll = log.text
-            events: list[LogEvent | AudioEvent | CombatFxEvent] = [log]
+            passed = (status == "revived" or self._ds_successes > prev_s)
+            events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                AudioEvent("sfx", "death_save_pass" if passed else "death_save_fail", loop=False),
+                log,
+            ]
             if status == "revived":
                 self.player.hit_points = 1
                 self._clear_prompt()

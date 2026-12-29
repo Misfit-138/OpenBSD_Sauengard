@@ -954,6 +954,13 @@ class SauengardApp:
                     self.audio.play_sfx(sfx_id, volume_scale=vol_scale)
         else:
             leftover_dt = self.renderer.update(self.engine, dt)
+        camp_fire_on = (
+            self.engine.mode == GameMode.PROMPT
+            and self.engine.current_prompt is not None
+            and self.engine.current_prompt.kind == "camp_diorama"
+            and str(self.engine.current_prompt.context.get("phase", "")) != "ambush"
+        )
+        self.audio.set_looping_sfx("camp_fire" if camp_fire_on else None, volume_scale=0.65)
         self.hud.update(dt)
 
         # Fire staggered combat & trailing-companion SFX cleanly in sequence

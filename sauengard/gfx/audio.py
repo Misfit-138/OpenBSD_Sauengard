@@ -56,12 +56,16 @@ class AudioManager:
         self._ready: bool = False
         self._current_music_id: str | None = None
         self._sfx_cache: dict[str, pygame.mixer.Sound] = {}
+        self._loop_sfx_channel: pygame.mixer.Channel | None = None
+        self._loop_sfx_id: str | None = None
+        self._loop_sfx_scale: float = 1.0
         self._voice_channel: pygame.mixer.Channel | None = None
 
         try:
             if not pygame.mixer.get_init():
                 pygame.mixer.init()
             pygame.mixer.set_num_channels(8)
+            self._loop_sfx_channel = pygame.mixer.Channel(6)
             self._voice_channel = pygame.mixer.Channel(7)
             self._ready = True
         except pygame.error:
@@ -111,6 +115,11 @@ class AudioManager:
         for snd in self._sfx_cache.values():
             try:
                 snd.set_volume(self.sfx_volume)
+            except pygame.error:
+                pass
+        if self._ready and self._loop_sfx_channel is not None and self._loop_sfx_id and not self.muted:
+            try:
+                self._loop_sfx_channel.set_volume(max(0.0, min(1.0, self.sfx_volume * self._loop_sfx_scale)))
             except pygame.error:
                 pass
         if persist:
@@ -240,6 +249,60 @@ class AudioManager:
         if self._ready:
             pygame.mixer.music.stop()
 
+    def set_looping_sfx(self, track_id: str | None, *, volume_scale: float = 1.0) -> None:
+        """Start, update, or stop a gentle looping ambient SFX (e.g., dungeon campfire crackle)."""
+        if not track_id:
+            self._loop_sfx_id = None
+            if self._ready and self._loop_sfx_channel is not None:
+                try:
+                    self._loop_sfx_channel.stop()
+                except pygame.error:
+                    pass
+            return
+
+        scale = max(0.0, min(1.0, float(volume_scale)))
+        already_active = (
+            self._loop_sfx_id == track_id
+            and self._ready
+            and self._loop_sfx_channel is not None
+            and self._loop_sfx_channel.get_busy()
+        )
+        self._loop_sfx_id = track_id
+        self._loop_sfx_scale = scale
+
+        if not self._ready or self.muted or self._loop_sfx_channel is None or self.sfx_volume <= 0.0:
+            if self._ready and self._loop_sfx_channel is not None:
+                try:
+                    self._loop_sfx_channel.stop()
+                except pygame.error:
+                    pass
+            return
+
+        vol = max(0.0, min(1.0, self.sfx_volume * scale))
+        if already_active:
+            try:
+                self._loop_sfx_channel.set_volume(vol)
+            except pygame.error:
+                pass
+            return
+
+        path = self._resolve_track_path(track_id)
+        if not _is_valid_audio_file(path):
+            return
+        snd = self._sfx_cache.get(track_id)
+        if snd is None:
+            try:
+                snd = pygame.mixer.Sound(str(path))
+                self._sfx_cache[track_id] = snd
+            except pygame.error:
+                return
+        try:
+            self._loop_sfx_channel.stop()
+            self._loop_sfx_channel.set_volume(vol)
+            self._loop_sfx_channel.play(snd, loops=-1)
+        except pygame.error:
+            pass
+
     def toggle_mute(self) -> bool:
         """Instantly toggle global audio mute across music, SFX, and voice."""
         self.muted = not self.muted
@@ -248,9 +311,15 @@ class AudioManager:
         if self.muted:
             pygame.mixer.music.stop()
             pygame.mixer.stop()
-        elif self._current_music_id:
-            # Restart current music track immediately when unmuted
-            track = self._current_music_id
-            self._current_music_id = None
-            self.play_music(track, loop=True)
+        else:
+            if self._current_music_id:
+                # Restart current music track immediately when unmuted
+                track = self._current_music_id
+                self._current_music_id = None
+                self.play_music(track, loop=True)
+            if self._loop_sfx_id:
+                loop_id = self._loop_sfx_id
+                loop_scale = self._loop_sfx_scale
+                self._loop_sfx_id = None
+                self.set_looping_sfx(loop_id, volume_scale=loop_scale)
         return self.muted

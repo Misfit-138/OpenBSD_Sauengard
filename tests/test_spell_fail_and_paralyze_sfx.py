@@ -48,14 +48,24 @@ def _make_caster_engine(d20_values: list[int]) -> GameEngine:
 
 
 def test_paralyze_and_spell_fail_ogg_assets_registered_and_valid() -> None:
-    """Verify status_paralyze.ogg (P1-C), status_necrotic.ogg (N3), and spell_fail.ogg (F1) are valid OGGs."""
+    """Verify all newly upgraded/added SFX tracks are registered in rules.json and valid OggS files."""
     data = load_game_data()
     tracks = data.rules.get("audio_tracks", {})
-    assert tracks.get("status_paralyze") == "assets/sfx/status_paralyze.ogg"
-    assert tracks.get("status_necrotic") == "assets/sfx/status_necrotic.ogg"
-    assert tracks.get("spell_fail") == "assets/sfx/spell_fail.ogg"
-
-    for key in ("status_paralyze", "status_necrotic", "spell_fail"):
+    expected = (
+        "status_paralyze",
+        "status_necrotic",
+        "status_poison",
+        "spell_fail",
+        "camp_ignite",
+        "camp_fire",
+        "camp_ambush",
+        "death_save_enter",
+        "death_save_pass",
+        "death_save_fail",
+        "pit_fall",
+    )
+    for key in expected:
+        assert tracks.get(key) == f"assets/sfx/{key}.ogg"
         path = data.root / tracks[key]
         assert _is_valid_audio_file(path), f"Invalid audio file: {path}"
         assert path.read_bytes()[:4] == b"OggS", f"Expected OggS header in {path}"
@@ -209,3 +219,57 @@ def test_engine_option_a_explore_fizzle_and_headless_modal_render() -> None:
     eng.respond("enter")
     assert eng.mode == GameMode.EXPLORING
     assert eng.current_prompt is None
+
+
+def test_camp_death_saves_and_pit_fall_sfx_wiring() -> None:
+    """Verify engine emits camp_ignite/camp_ambush, death_save_enter/pass/fail, and pit_fall SFX cleanly."""
+    from sauengard.core.models import Item
+    from sauengard.gfx.audio import AudioManager
+
+    # 1. Pit-fall emits pit_fall (not chest_trap)
+    eng = _make_caster_engine([10, 10])
+    assert eng.player is not None
+    eng.player.in_town = False
+    eng.mode = GameMode.EXPLORING
+    pit_evs = eng._enter_pit_now(fell=True)
+    pit_sfx = [e.track_id for e in pit_evs if isinstance(e, AudioEvent) and e.channel == "sfx"]
+    assert "pit_fall" in pit_sfx
+    assert "chest_trap" not in pit_sfx
+
+    # 2. Death saves emit death_save_enter, then death_save_pass on 15 and death_save_fail on 4
+    eng_ds = _make_caster_engine([15, 4])
+    assert eng_ds.player is not None
+    eng_ds.player.hit_points = 0
+    enter_evs = eng_ds._begin_death_saves()
+    assert any(isinstance(e, AudioEvent) and e.track_id == "death_save_enter" for e in enter_evs)
+    pass_step = eng_ds.respond("r")
+    assert any(isinstance(e, AudioEvent) and e.track_id == "death_save_pass" for e in pass_step.events)
+    fail_step = eng_ds.respond("r")
+    assert any(isinstance(e, AudioEvent) and e.track_id == "death_save_fail" for e in fail_step.events)
+
+    # 3. Camp open emits camp_ignite; guaranteed ambush (randint=1) emits camp_ambush
+    class _AmbushRng(DiceRoller):
+        def randint(self, a: int, b: int) -> int:
+            return a
+
+    data = load_game_data()
+    eng_c = GameEngine(data=data, rng=_AmbushRng(seed=1))
+    eng_c.new_game("Aris", skip_intro=True)
+    assert eng_c.player is not None
+    eng_c.player.in_town = False
+    eng_c.mode = GameMode.EXPLORING
+    eng_c._load_current_floor(update_fov=True)
+    open_step = eng_c.open_camp_prompt()
+    assert any(isinstance(e, AudioEvent) and e.track_id == "camp_ignite" for e in open_step.events)
+    amb_step = eng_c.respond("rest1")
+    assert any(isinstance(e, AudioEvent) and e.track_id == "camp_ambush" for e in amb_step.events)
+
+    # 4. AudioManager.set_looping_sfx handles start/stop/mute cleanly in headless mode
+    audio = AudioManager(data)
+    audio.set_looping_sfx("camp_fire", volume_scale=0.65)
+    assert audio._loop_sfx_id == "camp_fire"
+    audio.toggle_mute()
+    audio.toggle_mute()
+    audio.set_looping_sfx(None)
+    assert audio._loop_sfx_id is None
+

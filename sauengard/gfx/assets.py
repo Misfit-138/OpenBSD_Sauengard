@@ -789,6 +789,7 @@ class AssetManager:
         "skeleton": 1.25,
         "skeleton_mage": 1.25,
         "skeleton_king": 1.36,
+        "shadow": 1.24,
         "dark_dwarf": 0.94,
         "gnoll": 0.84,
     }

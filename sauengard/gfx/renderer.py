@@ -1097,7 +1097,7 @@ class DungeonRenderer:
                     pygame.draw.ellipse(shaft, (185, 196, 212, 34), (ts // 6, ts // 6, (ts * 2) // 3, (ts * 2) // 3))
                     surface.blit(shaft, (sx, sy))
                     if (lx, ly) in visible:
-                        local_lights.append((cx_p, cy_p - ts // 3, ts * 1.20, (164, 178, 196), 20))
+                        local_lights.append((cx_p, cy_p - ts // 2, ts * 1.02, (132, 158, 196), 14))
                     rope_used = f"level {floor.level} pit rope used" in discovered
                     rappelled = f"level {floor.level} pit rappelled" in discovered
                     if not rope_used:
@@ -3665,7 +3665,7 @@ class DungeonRenderer:
         return (h ^ (h >> 16)) & 0xFFFFFFFF
 
     def _get_radial_punch(self, radius: int, strength: int = 255) -> pygame.Surface:
-        """Build and cache a smooth quadratic-cubic alpha-subtraction circle for pixel-smooth torchlight."""
+        """Build and cache a continuous per-pixel physical light-attenuation punch (zero concentric rings!)."""
         r = max(6, int(round(radius)))
         s = max(20, min(255, int(round(strength))))
         key = (r, s)
@@ -3674,27 +3674,40 @@ class DungeonRenderer:
             return cached
         if len(self._radial_punch_cache) > 96:
             self._radial_punch_cache.clear()
+
+        # Build ONE continuous 96x96 master attenuation kernel via exact per-pixel inverse-square + smooth tail
+        master = getattr(self, "_radial_punch_master", None)
+        if master is None:
+            m_sz = 96
+            master = pygame.Surface((m_sz, m_sz), pygame.SRCALPHA)
+            half = (m_sz - 1) * 0.5
+            inv_max = 1.0 / (1.0 - 1.0 / 6.2)
+            px_arr = pygame.PixelArray(master)
+            bayer = ((0.0, 0.5), (0.75, 0.25))
+            for y in range(m_sz):
+                dy = (y - half) / half
+                dy2 = dy * dy
+                brow = bayer[y & 1]
+                for x in range(m_sz):
+                    dx = (x - half) / half
+                    d2 = dx * dx + dy2
+                    if d2 >= 1.0:
+                        continue
+                    d = math.sqrt(d2)
+                    # Physical inverse-square falloff blended with cosine taper -> zero harsh edge, zero rings
+                    inv_sq = max(0.0, (1.0 / (1.0 + 5.2 * d2) - 1.0 / 6.2) * inv_max)
+                    cos_taper = 0.5 + 0.5 * math.cos(math.pi * d)
+                    val = min(1.0, (inv_sq * 0.62 + (cos_taper ** 1.35) * 0.52))
+                    a = max(0, min(255, int(val * 255.0 + brow[x & 1] - 0.35)))
+                    if a > 0:
+                        px_arr[x, y] = (0, 0, 0, a)
+            del px_arr
+            self._radial_punch_master = master
+
         diam = r * 2 + 2
-        surf = pygame.Surface((diam, diam), pygame.SRCALPHA)
-        cx = cy = diam // 2
-        # Build smooth concentric rings from outer rim inward (organic Diablo-1 dying torch falloff, zero hard rim!)
-        steps = max(24, min(48, r))
-        for i in range(steps, 0, -1):
-            frac = i / float(steps)  # 1.0 at outer rim -> ~0 at center
-            # Clear warm core up to 0.30*r, then buttery cosine-power fade to 0 at 1.0*r
-            if frac <= 0.30:
-                val = 1.0
-            else:
-                u = min(1.0, (frac - 0.30) / 0.70)
-                val = (0.5 + 0.5 * math.cos(math.pi * u)) ** 1.35
-            alpha = int(round(s * val))
-            if alpha > 0:
-                pygame.draw.circle(surf, (0, 0, 0, alpha), (cx, cy), max(1, int(round(r * frac))))
-        blur_r = max(2, min(8, r // 7))
-        try:
-            surf = pygame.transform.box_blur(surf, blur_r)
-        except Exception:
-            pass
+        surf = pygame.transform.smoothscale(master, (diam, diam))
+        if s < 255:
+            surf.fill((255, 255, 255, s), special_flags=pygame.BLEND_RGBA_MULT)
         self._radial_punch_cache[key] = surf
         return surf
 
@@ -3704,9 +3717,9 @@ class DungeonRenderer:
         rgb: tuple[int, int, int],
         peak_alpha: int,
     ) -> pygame.Surface:
-        """Build and cache a restrained premultiplied warm torch / Wyrd glow sprite for BLEND_RGB_ADD."""
+        """Build and cache a continuous per-pixel 3-zone blackbody firelight (or Wyrd) glow for BLEND_RGB_ADD."""
         r = max(8, int(round(radius)))
-        pa = max(4, min(64, int(round(peak_alpha))))
+        pa = max(4, min(72, int(round(peak_alpha))))
         qrgb = (rgb[0] & 0xFC, rgb[1] & 0xFC, rgb[2] & 0xFC)
         key = (r, qrgb, pa)
         cached = self._radial_glow_cache.get(key)
@@ -3714,24 +3727,41 @@ class DungeonRenderer:
             return cached
         if len(self._radial_glow_cache) > 72:
             self._radial_glow_cache.clear()
-        diam = r * 2 + 2
-        surf = pygame.Surface((diam, diam), pygame.SRCALPHA)
-        cx = cy = diam // 2
-        steps = 20
-        # Premultiply RGB directly by (pa / 255) * smooth_falloff so BLEND_RGB_ADD stays warm & subtle, never blown out!
+
+        is_warm_fire = (qrgb[0] >= qrgb[1] + 18) and (qrgb[0] >= qrgb[2] + 35)
+        m_sz = 84
+        master = pygame.Surface((m_sz, m_sz), pygame.SRCALPHA)
+        half = (m_sz - 1) * 0.5
         scale_f = pa / 255.0
-        for i in range(steps, 0, -1):
-            frac = i / float(steps)
-            fall = (0.5 + 0.5 * math.cos(math.pi * frac)) ** 1.65
-            pr = int(round(qrgb[0] * scale_f * fall))
-            pg = int(round(qrgb[1] * scale_f * fall))
-            pb = int(round(qrgb[2] * scale_f * fall))
-            if pr > 0 or pg > 0 or pb > 0:
-                pygame.draw.circle(surf, (pr, pg, pb, 255), (cx, cy), max(1, int(round(r * frac))))
-        try:
-            surf = pygame.transform.box_blur(surf, max(2, min(7, r // 8)))
-        except Exception:
-            pass
+        px_arr = pygame.PixelArray(master)
+        for y in range(m_sz):
+            dy = (y - half) / half
+            dy2 = dy * dy
+            for x in range(m_sz):
+                dx = (x - half) / half
+                d2 = dx * dx + dy2
+                if d2 >= 1.0:
+                    continue
+                d = math.sqrt(d2)
+                # Smooth natural firelight intensity curve
+                fall = ((0.5 + 0.5 * math.cos(math.pi * d)) ** 1.45) * (1.0 / (1.0 + 1.8 * d2))
+                if is_warm_fire:
+                    # True 3-zone blackbody torch color shift:
+                    # incandescent amber core -> rich burnt-sienna smoke penumbra -> deep ember fade
+                    t_cool = min(1.0, d * 1.25)
+                    cr = 255.0 * (1.0 - 0.14 * t_cool)
+                    cg = 206.0 * ((1.0 - t_cool) ** 1.35) + 78.0 * t_cool * (1.0 - 0.55 * t_cool)
+                    cb = 124.0 * ((1.0 - t_cool) ** 2.4)
+                else:
+                    cr, cg, cb = float(qrgb[0]), float(qrgb[1]), float(qrgb[2])
+                pr = max(0, min(255, int(round(cr * scale_f * fall))))
+                pg = max(0, min(255, int(round(cg * scale_f * fall))))
+                pb = max(0, min(255, int(round(cb * scale_f * fall))))
+                if pr > 0 or pg > 0 or pb > 0:
+                    px_arr[x, y] = (pr, pg, pb, 255)
+        del px_arr
+        diam = r * 2 + 2
+        surf = pygame.transform.smoothscale(master, (diam, diam))
         self._radial_glow_cache[key] = surf
         return surf
 
@@ -4052,16 +4082,21 @@ class DungeonRenderer:
         lw = max(32, (vw + scale - 1) // scale)
         lh = max(32, (vh + scale - 1) // scale)
 
-        # 1. Deep claustrophobic darkness field (~90% ink-black outside torchlight, zero square tile steps!)
+        # 1. Deep cold midnight-indigo darkness field (~94% ink-black outside torchlight, zero square tile steps!)
         dark = pygame.Surface((lw, lh), pygame.SRCALPHA)
-        dark.fill((5, 4, 8, 232))
+        dark.fill((4, 5, 11, 240))
 
-        # 2. Punch out the tight flickering Warm Torch Pool around the hero
-        hx_s = int(round((hero_cx - viewport.left) / scale))
-        hy_s = int(round((hero_cy - viewport.top) / scale))
-        # 1.44x soft tail means crisp warm torch visibility fills ~2.1 tiles and melts organically into pitch black
-        hero_r_s = max(10, int(round((torch_px * 1.44) / scale)))
-        punch = self._get_radial_punch(hero_r_s, 236)
+        # 2. Subtle organic Lissajous flame dance so the pool of torchlight breathes like a live pitch torch
+        wob_x = 2.4 * math.sin(self._time * 5.7) + 1.2 * math.cos(self._time * 11.3)
+        wob_y = 1.9 * math.cos(self._time * 6.9) + 1.0 * math.sin(self._time * 13.7)
+        flame_cx = int(round(hero_cx + wob_x))
+        flame_cy = int(round(hero_cy + wob_y))
+
+        hx_s = int(round((flame_cx - viewport.left) / scale))
+        hy_s = int(round((flame_cy - viewport.top) / scale))
+        # 1.50x inverse-square tail: crisp warm illumination in the inner ~2.1 tiles, seamlessly melting to ink-black
+        hero_r_s = max(10, int(round((torch_px * 1.50) / scale)))
+        punch = self._get_radial_punch(hero_r_s, 242)
         dark.blit(
             punch,
             (hx_s - punch.get_width() // 2, hy_s - punch.get_height() // 2),
@@ -4072,30 +4107,31 @@ class DungeonRenderer:
         for lx, ly, l_rad, _lcol, _la in local_lights:
             lx_s = int(round((lx - viewport.left) / scale))
             ly_s = int(round((ly - viewport.top) / scale))
-            lr_s = max(6, int(round((l_rad * 1.25) / scale)))
+            lr_s = max(6, int(round((l_rad * 1.32) / scale)))
             if -lr_s <= lx_s <= lw + lr_s and -lr_s <= ly_s <= lh + lr_s:
-                lp = self._get_radial_punch(lr_s, 186)
+                lp = self._get_radial_punch(lr_s, 198)
                 dark.blit(
                     lp,
                     (lx_s - lp.get_width() // 2, ly_s - lp.get_height() // 2),
                     special_flags=pygame.BLEND_RGBA_SUB,
                 )
 
-        # 4. Smoothly upscale the 1/4-res darkness mask to viewport size (silky zero-banding gradient!)
+        # 4. Smoothly upscale the 1/4-res darkness mask to viewport size (silky zero-banding continuous gradient!)
         full_dark = pygame.transform.smoothscale(dark, (vw, vh))
         surface.blit(full_dark, viewport.topleft)
 
-        # 5. Subtle premultiplied warm firelight wash around the hero & lit sconces (grounded, zero washout!)
-        glow_r = max(24, int(round(torch_px * 1.10)))
-        hero_glow = self._get_radial_glow(glow_r, torch_rgb, 30)
+        # 5. Premultiplied 3-zone blackbody firelight wash (amber core -> burnt sienna penumbra -> ember rim)
+        breath = 1.0 + 0.09 * math.sin(self._time * 8.4) + 0.05 * math.cos(self._time * 15.2)
+        glow_r = max(24, int(round(torch_px * 1.18)))
+        hero_glow = self._get_radial_glow(glow_r, torch_rgb, int(round(40 * breath)))
         surface.blit(
             hero_glow,
-            (hero_cx - hero_glow.get_width() // 2, hero_cy - hero_glow.get_height() // 2),
+            (flame_cx - hero_glow.get_width() // 2, flame_cy - hero_glow.get_height() // 2),
             special_flags=pygame.BLEND_RGB_ADD,
         )
         for lx, ly, l_rad, lcol, la in local_lights:
-            gr = max(16, int(round(l_rad * 0.86)))
-            lg = self._get_radial_glow(gr, lcol, min(36, la))
+            gr = max(16, int(round(l_rad * 0.96)))
+            lg = self._get_radial_glow(gr, lcol, min(48, int(round(la * 1.25))))
             surface.blit(
                 lg,
                 (lx - lg.get_width() // 2, ly - lg.get_height() // 2),

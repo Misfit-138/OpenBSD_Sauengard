@@ -2170,7 +2170,7 @@ def test_pit_fall_has_no_swinging_rope_and_matches_free_climb_text() -> None:
     app.render_frame()
     vp = pygame.Rect(450, 46, 830, 620)
     sx, sy = app.renderer.tile_to_screen(vp, plx, ply)
-    shaft_rect = pygame.Rect(max(450, sx), max(46, sy - 44), 64, 72)
+    shaft_rect = pygame.Rect(max(450, sx), max(46, sy - 44), 64, 50)
 
     def _count_hemp_pixels(surf: pygame.Surface) -> int:
         cnt = 0

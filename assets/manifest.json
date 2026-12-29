@@ -166,7 +166,9 @@
     "pit": "assets/backdrops/pit.png",
     "tavern": "assets/backdrops/tavern.png",
     "blacksmith": "assets/backdrops/blacksmith.png",
-    "chemist": "assets/backdrops/chemist.png"
+    "chemist": "assets/backdrops/chemist.png",
+    "camp_ironstone": "assets/backdrops/camp_ironstone.png",
+    "camp_catacombs": "assets/backdrops/camp_catacombs.png"
   },
   "voice_dir": "assets/voice",
   "monster_attacks": {

@@ -960,6 +960,16 @@ class PlayerState:
     # Accelerated 24-hour surface world clock (total elapsed minutes; starts Day 1 at 9:00 AM alpine morning)
     world_minutes: float = 540.0
 
+    # Small-batch Fieldenberg merchant stock (refreshes each new in-game day or after a dungeon delve)
+    merchant_stock: dict[str, int] = field(default_factory=dict)
+    merchant_restock_day: int = 0
+    delve_turns_since_restock: int = 0
+
+    # Dungeon Camp tracking: prior fires lit per floor key (drives woodsmoke ambush escalation; clears in town)
+    floor_camps_used: dict[str, int] = field(default_factory=dict)
+    # Transient Round-1 `-2 AC` penalty when caught unawares during a dungeon camp ambush
+    caught_unawares_turns: int = 0
+
     # Derived properties (always in sync — prevents stale DEX->AC bugs!)
     @property
     def strength_modifier(self) -> int:
@@ -1051,6 +1061,7 @@ class PlayerState:
             self.armor.wear_penalty + shield_wear + self.boots.wear_penalty,
         )
         prot_ac = int(self.protection_ac_bonus) if self.protection_effect else 0
+        ambush_ac = -2 if int(self.caught_unawares_turns) > 0 else 0
         return (
             self.armor.ac
             + self.armor.armor_bonus
@@ -1062,6 +1073,7 @@ class PlayerState:
             + self.forge_ac_bonus
             + prot_ac
             + wear_ac
+            + ambush_ac
         )
 
     @property
@@ -1400,6 +1412,8 @@ class PlayerState:
         # 7. Accelerated 24-hour world clock: each dungeon turn/round advances surface time ~4.5 in-game minutes
         #    so emerging after a delve genuinely greets you with late afternoon, dusk, night, or fresh dawn.
         self.advance_world_time(4.5)
+        if not self.in_town:
+            self.delve_turns_since_restock += 1
 
         return logs
 
@@ -1484,7 +1498,7 @@ class PlayerState:
         if appearance:
             app_cfg.update({k: str(v) for k, v in appearance.items()})
 
-        return cls(
+        player = cls(
             name=name,
             strength=int(stats["strength"]),
             dexterity=int(stats["dexterity"]),
@@ -1517,6 +1531,18 @@ class PlayerState:
             allies=create_default_allies(data),
             appearance=app_cfg,
         )
+        if "CampKit" in data.items:
+            from sauengard.core.inventory import sync_legacy_views
+
+            starter_kit = Item.from_catalog(data, "CampKit")
+            corner_x = max(0, player.pack_grid.cols - 2)
+            corner_y = max(0, player.pack_grid.rows - 1)
+            if player.pack_grid.can_place(starter_kit, corner_x, corner_y):
+                player.pack_grid.place_at(starter_kit, corner_x, corner_y)
+            else:
+                player.pack_grid.add_auto(starter_kit)
+            sync_legacy_views(player)
+        return player
 
     def __post_init__(self) -> None:
         """Ensure 10x4 pack_grid and 10x8 stash_grid are always initialized and synced with legacy pack/stash."""
@@ -1658,6 +1684,10 @@ class PlayerState:
             "is_playtest": self.is_playtest,
             "invulnerable": self.invulnerable,
             "world_minutes": float(self.world_minutes),
+            "merchant_stock": {str(k): int(v) for k, v in self.merchant_stock.items()},
+            "merchant_restock_day": int(self.merchant_restock_day),
+            "delve_turns_since_restock": int(self.delve_turns_since_restock),
+            "floor_camps_used": {str(k): int(v) for k, v in self.floor_camps_used.items()},
         }
 
     @classmethod
@@ -1678,6 +1708,21 @@ class PlayerState:
         d.setdefault("is_playtest", False)
         d.setdefault("invulnerable", False)
         d["world_minutes"] = float(d.get("world_minutes", 540.0))
+        raw_mstock = d.get("merchant_stock")
+        d["merchant_stock"] = (
+            {str(k): int(v) for k, v in raw_mstock.items()}
+            if isinstance(raw_mstock, dict)
+            else {}
+        )
+        d["merchant_restock_day"] = int(d.get("merchant_restock_day", 0))
+        d["delve_turns_since_restock"] = int(d.get("delve_turns_since_restock", 0))
+        raw_fcamps = d.get("floor_camps_used")
+        d["floor_camps_used"] = (
+            {str(k): int(v) for k, v in raw_fcamps.items()}
+            if isinstance(raw_fcamps, dict)
+            else {}
+        )
+        d["caught_unawares_turns"] = 0
         d["poison_dmg"] = int(d.get("poison_dmg", 0))
         d["poison_max_turns"] = int(d.get("poison_max_turns", 0))
         d["necrotic_dmg"] = int(d.get("necrotic_dmg", 0))

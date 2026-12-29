@@ -193,6 +193,30 @@ class AssetManager:
         self._image_cache[cache_key] = surf
         return surf
 
+    def get_scene_backdrop(self, scene_id: str, width: int, height: int) -> pygame.Surface | None:
+        """Load and aspect-cover a full-richness painted scene backdrop (e.g. Campfire Diorama) without dark veil."""
+        w, h = max(1, int(width)), max(1, int(height))
+        cache_key = (f"scene_backdrop:{scene_id}", w, h)
+        if cache_key in self._image_cache:
+            return self._image_cache[cache_key]
+
+        rel = self.manifest.get("backdrops", {}).get(scene_id)
+        raw = self._try_load_png(rel)
+        if raw is None:
+            self._image_cache[cache_key] = None
+            return None
+
+        rw, rh = raw.get_size()
+        scale = max(w / max(1, rw), h / max(1, rh))
+        sw, sh = max(w, int(math.ceil(rw * scale))), max(h, int(math.ceil(rh * scale)))
+        scaled = pygame.transform.smoothscale(raw, (sw, sh))
+        crop_x = (sw - w) // 2
+        crop_y = (sh - h) // 2
+        surf = pygame.Surface((w, h))
+        surf.blit(scaled, (0, 0), (crop_x, crop_y, w, h))
+        self._image_cache[cache_key] = surf
+        return surf
+
     # -----------------------------------------------------------------------
     # Navigable Town Assets (Extensible via manifest["town"])
     # -----------------------------------------------------------------------

@@ -1069,16 +1069,21 @@ class GameHUD:
                 ("use_c", _belt_lbl("Elix", "elixirs"), "C", total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 96),
             ]
         elif engine.mode == GameMode.EXPLORING or (in_gear_menu and not p.in_town):
+            from sauengard.core.inventory import camp_kit_count as _hud_camp_kits
+
+            kits_n = _hud_camp_kits(p)
+            can_camp, _camp_reason = engine.can_camp_here()
             specs = [
-                ("open_grimoire", "Quantum", "Q", (not in_gear_menu) and p.quantum_units > 0, QUANTUM_BRIGHT, 108),
-                ("open_equip", "Gear", "I", True, BORDER_GOLD, 84),
-                ("swap_weapon", "Swap", "X", (not in_gear_menu) and engine.can_quick_swap_weapon(), (198, 172, 118), 84),
-                ("wait_turn", "Wait", "Spc", not in_gear_menu, BORDER_IRON, 86),
-                ("use_h", _belt_lbl("Heal", "potions_of_healing"), "H", (not in_gear_menu) and total_consumable_count(p, "potions_of_healing") > 0, EMERALD_OK, 106),
-                ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", (not in_gear_menu) and total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 92),
-                ("use_v", _belt_lbl("Anti", "antidotes"), "V", (not in_gear_menu) and total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 92),
-                ("use_c", _belt_lbl("Elix", "elixirs"), "C", (not in_gear_menu) and total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 90),
-                ("use_p", _belt_lbl("Reprieve", "town_portals"), "P", (not in_gear_menu) and total_consumable_count(p, "town_portals") > 0, (118, 206, 238), 116),
+                ("open_grimoire", "Quantum", "Q", (not in_gear_menu) and p.quantum_units > 0, QUANTUM_BRIGHT, 98),
+                ("open_equip", "Gear", "I", True, BORDER_GOLD, 76),
+                ("open_camp", f"Camp ({kits_n})", "R", (not in_gear_menu) and can_camp, (226, 146, 72), 98),
+                ("swap_weapon", "Swap", "X", (not in_gear_menu) and engine.can_quick_swap_weapon(), (198, 172, 118), 76),
+                ("wait_turn", "Wait", "Spc", not in_gear_menu, BORDER_IRON, 78),
+                ("use_h", _belt_lbl("Heal", "potions_of_healing"), "H", (not in_gear_menu) and total_consumable_count(p, "potions_of_healing") > 0, EMERALD_OK, 98),
+                ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", (not in_gear_menu) and total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 86),
+                ("use_v", _belt_lbl("Anti", "antidotes"), "V", (not in_gear_menu) and total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 86),
+                ("use_c", _belt_lbl("Elix", "elixirs"), "C", (not in_gear_menu) and total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 84),
+                ("use_p", _belt_lbl("Reprieve", "town_portals"), "P", (not in_gear_menu) and total_consumable_count(p, "town_portals") > 0, (118, 206, 238), 108),
             ]
         elif engine.mode == GameMode.TOWN or (in_gear_menu and p.in_town):
             specs = [

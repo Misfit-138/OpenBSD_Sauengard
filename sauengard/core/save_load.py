@@ -15,10 +15,18 @@ from sauengard.core.data_loader import get_save_directory
 from sauengard.core.models import PlayerState
 
 
+SUSPEND_SUFFIX = ".suspend.json"
+
+
 def sanitize_save_name(name: str) -> str:
     """Convert a character name into a safe cross-platform filename stem."""
     cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", name.strip()).strip("_")
     return cleaned or "hero"
+
+
+def is_suspend_path(path: Path) -> bool:
+    """Return True if `path` is a single-use dungeon suspend file (`*.suspend.json`)."""
+    return path.name.endswith(SUSPEND_SUFFIX)
 
 
 def save_path_for(name: str, save_dir: Path | None = None) -> Path:
@@ -27,43 +35,95 @@ def save_path_for(name: str, save_dir: Path | None = None) -> Path:
     return directory / f"{sanitize_save_name(name)}.json"
 
 
+def suspend_path_for(name: str, save_dir: Path | None = None) -> Path:
+    directory = save_dir or get_save_directory()
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / f"{sanitize_save_name(name)}{SUSPEND_SUFFIX}"
+
+
 def save_game(player: PlayerState, save_dir: Path | None = None) -> Path:
-    """Write player and campaign state atomically to a JSON save file."""
+    """Write permanent player + campaign state atomically to JSON and clear any stale suspend file."""
     target = save_path_for(player.name, save_dir=save_dir)
     tmp = target.with_suffix(".json.tmp")
+    payload = json.dumps(player.to_dict(), indent=2) + "\n"
+    tmp.write_text(payload, encoding="utf-8")
+    tmp.replace(target)
+    # A permanent Fieldenberg save supersedes any prior mid-delve suspend snapshot
+    susp = suspend_path_for(player.name, save_dir=save_dir)
+    if susp.exists():
+        try:
+            susp.unlink()
+        except OSError:
+            pass
+    return target
+
+
+def save_suspend_game(player: PlayerState, save_dir: Path | None = None) -> Path:
+    """Write a single-use dungeon suspend snapshot that auto-deletes the moment it is resumed."""
+    target = suspend_path_for(player.name, save_dir=save_dir)
+    tmp = target.with_name(target.name + ".tmp")
     payload = json.dumps(player.to_dict(), indent=2) + "\n"
     tmp.write_text(payload, encoding="utf-8")
     tmp.replace(target)
     return target
 
 
-def load_game(path: Path) -> PlayerState:
-    """Load and validate a PlayerState from a JSON save file."""
+def load_game(path: Path, *, consume_suspend: bool = True) -> PlayerState:
+    """Load and validate a PlayerState from a JSON save or one-shot suspend file.
+
+    When loading a `.suspend.json` file with `consume_suspend=True` (the default), the file is
+    atomically deleted once parsed so mid-dungeon suspends respect real life without allowing
+    save-scumming.
+    """
     raw = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or "name" not in raw:
         raise ValueError(f"Invalid Sauengard save file: {path.name}")
-    return PlayerState.from_dict(raw)
+    player = PlayerState.from_dict(raw)
+    if consume_suspend and is_suspend_path(path):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    return player
 
 
-def list_saves(save_dir: Path | None = None) -> list[dict[str, str | int]]:
-    """Return metadata summaries for all valid JSON saves found on disk."""
+def list_saves(save_dir: Path | None = None) -> list[dict[str, str | int | bool]]:
+    """Return metadata summaries for all valid saves, prioritizing active one-shot suspend files per hero."""
     directory = save_dir or get_save_directory()
     if not directory.exists():
         return []
-    entries: list[dict[str, str | int]] = []
-    for path in sorted(directory.glob("*.json")):
+
+    by_stem: dict[str, dict[str, str | int | bool]] = {}
+
+    def _read_entry(path: Path, *, suspended: bool) -> dict[str, str | int | bool] | None:
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-            entries.append(
-                {
-                    "path": str(path),
-                    "filename": path.name,
-                    "name": str(raw["name"]),
-                    "level": int(raw.get("level", 1)),
-                    "dungeon_level": int(raw.get("dungeon_level", 1)),
-                    "gold": int(raw.get("gold", 0)),
-                }
-            )
+            return {
+                "path": str(path),
+                "filename": path.name,
+                "name": str(raw["name"]),
+                "level": int(raw.get("level", 1)),
+                "dungeon_level": int(raw.get("dungeon_level", 1)),
+                "gold": int(raw.get("gold", 0)),
+                "in_town": bool(raw.get("in_town", True)),
+                "suspended": suspended,
+            }
         except (OSError, ValueError, KeyError):
+            return None
+
+    # First index permanent town saves (`*.json` excluding `*.suspend.json`)
+    for path in sorted(directory.glob("*.json")):
+        if is_suspend_path(path):
             continue
-    return entries
+        entry = _read_entry(path, suspended=False)
+        if entry is not None:
+            by_stem[path.stem] = entry
+
+    # Overlay active one-shot suspend snapshots (takes precedence until resumed & consumed)
+    for path in sorted(directory.glob(f"*{SUSPEND_SUFFIX}")):
+        stem = path.name[: -len(SUSPEND_SUFFIX)]
+        entry = _read_entry(path, suspended=True)
+        if entry is not None:
+            by_stem[stem] = entry
+
+    return [by_stem[k] for k in sorted(by_stem.keys())]

@@ -630,8 +630,19 @@
       "name": "Scroll of Wyrd Reprieve",
       "item_type": "Town Portal Implements",
       "protect": 1,
-      "sell_price": 22,
-      "buy_price": 55,
+      "sell_price": 65,
+      "buy_price": 165,
+      "minimum_level": 1,
+      "uses": 1,
+      "a_an": "a"
+    },
+    "CampKit": {
+      "id": "CampKit",
+      "base": "CampKit",
+      "name": "Camp Kit",
+      "item_type": "Camp Supplies",
+      "buy_price": 45,
+      "sell_price": 18,
       "minimum_level": 1,
       "uses": 1,
       "a_an": "a"

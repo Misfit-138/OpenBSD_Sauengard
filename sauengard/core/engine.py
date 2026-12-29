@@ -80,7 +80,7 @@ from sauengard.core.inventory import (
     unequip_slot_to_pack,
 )
 from sauengard.core.models import Item, MonsterInstance, PACK_CATEGORIES, PlayerState
-from sauengard.core.save_load import load_game, save_game
+from sauengard.core.save_load import is_suspend_path, load_game, save_game, save_suspend_game
 from sauengard.core.spells import cast_player_spell
 from sauengard.core.town import TownMap, find_town_path_8way
 
@@ -865,6 +865,108 @@ class GameEngine:
             log = LogEvent(f"Sold {it.name} to Jahns for {it.sell_price} GP.", "loot")
         return (True, say, [AudioEvent("sfx", "gold_coins", loop=False), log])
 
+    # Small-batch Fieldenberg merchant stock caps (restocks on a new in-game day or after >= 12 delve turns).
+    # Prevents 30-potion / 15-scroll hoarding so Potions, Dungeon Camp, and Fieldenberg Town remain a real triad!
+    MERCHANT_BATCH_CAPS: dict[str, int] = {
+        "jahns:potions_of_healing": 4,
+        "jahns:potions_of_strength": 2,
+        "jahns:antidotes": 3,
+        "jahns:elixirs": 2,
+        "jahns:town_portals": 2,
+        "oswin:town_portals": 1,
+        "oswin:potions_of_healing": 2,
+        "fieldenberg:camp_kits": 3,
+    }
+
+    def ensure_merchant_stock(self) -> bool:
+        """Initialize or refresh Fieldenberg merchant small-batch stock on a new day or after a dungeon delve.
+
+        Returns True if a fresh restock just occurred.
+        """
+        if self.player is None:
+            return False
+        p = self.player
+        needs_refresh = (
+            p.merchant_restock_day <= 0
+            or not p.merchant_stock
+            or p.world_day > p.merchant_restock_day
+            or p.delve_turns_since_restock >= 12
+        )
+        if needs_refresh:
+            p.merchant_stock = dict(self.MERCHANT_BATCH_CAPS)
+            p.merchant_restock_day = p.world_day
+            p.delve_turns_since_restock = 0
+            return True
+        # Backfill any newly added stock keys cleanly for older saves
+        for k, cap in self.MERCHANT_BATCH_CAPS.items():
+            if k not in p.merchant_stock:
+                p.merchant_stock[k] = cap
+        return False
+
+    def merchant_stock_cap(self, stock_key: str) -> int:
+        return int(self.MERCHANT_BATCH_CAPS.get(stock_key, 0))
+
+    def merchant_stock_left(self, stock_key: str) -> int:
+        if self.player is None:
+            return 0
+        self.ensure_merchant_stock()
+        return max(0, int(self.player.merchant_stock.get(stock_key, 0)))
+
+    def _consume_merchant_stock(self, stock_key: str) -> bool:
+        if self.player is None:
+            return False
+        self.ensure_merchant_stock()
+        cur = int(self.player.merchant_stock.get(stock_key, 0))
+        if cur <= 0:
+            return False
+        self.player.merchant_stock[stock_key] = cur - 1
+        return True
+
+    def merchant_buy_camp_kit(
+        self,
+        *,
+        target_xy: tuple[int, int] | None = None,
+        merchant: str = "oswin",
+    ) -> tuple[bool, str, list[LogEvent | AudioEvent]]:
+        """Purchase one `2x1` Camp Kit (dry kindling, oilcloth bedroll & striker) from Oswin or the Tavern."""
+        if self.player is None:
+            return (False, "No active hero.", [])
+        p = self.player
+        stock_key = "fieldenberg:camp_kits"
+        if self.merchant_stock_left(stock_key) <= 0:
+            return (
+                False,
+                "Out of dry kindling & oilcloth for now—check back tomorrow or after your next delve.",
+                [],
+            )
+        it = Item.from_catalog(self.data, "CampKit")
+        cost = int(it.buy_price)
+        if p.gold < cost:
+            return (False, f"Short on coin—a Camp Kit costs {cost} GP.", [])
+
+        if target_xy is not None:
+            if not p.pack_grid.can_place(it, target_xy[0], target_xy[1]):
+                return (False, "Need an open 2×1 space in your pack for a Camp Kit.", [])
+            p.pack_grid.place_at(it, target_xy[0], target_xy[1])
+        else:
+            if p.pack_grid.add_auto(it) is None:
+                return (False, "Pack needs a free 2×1 horizontal space for a Camp Kit!", [])
+
+        sync_legacy_views(p)
+        self._consume_merchant_stock(stock_key)
+        p.gold -= cost
+        who = "Jenna" if merchant == "tavern" else "Oswin"
+        say = (
+            "Dry split pine and waxed oilcloth—don't light it in an open hall if you want to wake up."
+            if merchant == "tavern"
+            else "Seasoned birch and flint—burns low and quiet, long as the dark doesn't smell the smoke!"
+        )
+        evs: list[LogEvent | AudioEvent] = [
+            AudioEvent("sfx", "gold_coins", loop=False),
+            LogEvent(f"Bought a Camp Kit from {who} for {cost} GP (packed 2×1).", "loot"),
+        ]
+        return (True, say, evs)
+
     def merchant_buy_consumable(
         self,
         attr: str,
@@ -873,10 +975,18 @@ class GameEngine:
         target_xy: tuple[int, int] | None = None,
         merchant: str = "jahns",
     ) -> tuple[bool, str, list[LogEvent | AudioEvent]]:
-        """Purchase 1 belt/pack consumable from Jahns or Oswin (honoring exact pack `target_xy` when dragged)."""
+        """Purchase 1 belt/pack consumable from Jahns or Oswin (enforcing realistic small-batch stock)."""
         if self.player is None or attr not in BELT_ITEM_ID_BY_ATTR:
             return (False, "Unknown consumable.", [])
         p = self.player
+        stock_key = f"{'oswin' if merchant == 'oswin' else 'jahns'}:{attr}"
+        if stock_key in self.MERCHANT_BATCH_CAPS and self.merchant_stock_left(stock_key) <= 0:
+            sold_quip = (
+                "Sold my whole batch for today, friend—come back tomorrow or after a delve!"
+                if merchant == "jahns"
+                else "Clean sold out of those until my next cart rolls in!"
+            )
+            return (False, sold_quip, [])
         iid = BELT_ITEM_ID_BY_ATTR[attr]
         it = Item.from_catalog(self.data, iid)
         cost = int(price) if price is not None else int(it.buy_price)
@@ -897,6 +1007,8 @@ class GameEngine:
                 return (False, "Belt and pack are both full! Clear a 1×1 cell first.", [])
             where = "belt" if to_belt else "pack reserve"
 
+        if stock_key in self.MERCHANT_BATCH_CAPS:
+            self._consume_merchant_stock(stock_key)
         p.gold -= cost
         if merchant == "jahns":
             say = self._merchant_quip("jahns", "buy", "Pleasure doing business with ya'!")
@@ -1412,8 +1524,9 @@ class GameEngine:
         return self._finish(events)
 
     def load_saved_game(self, path: Path) -> StepResult:
-        """Load a JSON save file and resume in Town or Dungeon."""
-        self.player = load_game(path)
+        """Load a permanent Fieldenberg save or consume a one-shot dungeon suspend file."""
+        was_suspend = is_suspend_path(path)
+        self.player = load_game(path, consume_suspend=True)
         self._reset_session_state()
         overflowed_gear = reconcile_grids_from_legacy(self.player)
         migrated_cons = migrate_legacy_consumables_to_pack(self.data, self.player)
@@ -1430,7 +1543,13 @@ class GameEngine:
                 self.player.town_x, self.player.town_y = self.town.spawn_tile
             self.mode = GameMode.EXPLORING
             music = "pit" if self.player.in_a_pit else "dungeon"
-            msg = f"Loaded {self.player.name} (Lv {self.player.level}) on Depth {self.player.dungeon_level}."
+            if was_suspend:
+                msg = (
+                    f"Resumed suspended delve for {self.player.name} (Lv {self.player.level}) on Depth {self.player.dungeon_level} "
+                    f"— one-shot suspend consumed. Return to Fieldenberg to forge a permanent save."
+                )
+            else:
+                msg = f"Loaded {self.player.name} (Lv {self.player.level}) on Depth {self.player.dungeon_level}."
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
             LogEvent(msg, "system"),
             AudioEvent("music", music, loop=True),
@@ -1444,12 +1563,35 @@ class GameEngine:
             )
         return self._finish(events)
 
-    def save_current_game(self) -> StepResult:
-        """Persist current player + world state cleanly to JSON."""
+    def save_current_game(self, *, allow_dungeon: bool = False) -> StepResult:
+        """Persist permanent player + world state to JSON (Fieldenberg Town only unless milestone-allowed)."""
         if self.player is None:
             return self._finish([LogEvent("No active character to save.", "warning")])
+        if (not self.player.in_town) and (not allow_dungeon):
+            return self._finish(
+                [
+                    LogEvent(
+                        "Permanent saves can only be forged in Fieldenberg (use Suspend & Quit to pause mid-delve).",
+                        "warning",
+                    )
+                ]
+            )
         save_game(self.player, save_dir=self.save_dir)
         return self._finish([LogEvent(f"{self.player.name} saved to disk.", "system")])
+
+    def suspend_current_game(self) -> StepResult:
+        """Write a single-use dungeon suspend snapshot that auto-deletes when resumed (prevents save-scumming)."""
+        if self.player is None:
+            return self._finish([LogEvent("No active character to suspend.", "warning")])
+        save_suspend_game(self.player, save_dir=self.save_dir)
+        return self._finish(
+            [
+                LogEvent(
+                    f"Suspended {self.player.name} on Depth {self.player.dungeon_level} (one-shot resume — deletes on load).",
+                    "system",
+                )
+            ]
+        )
 
     def dismiss_cutscene(self) -> StepResult:
         """Advance past the active cutscene plate."""
@@ -1508,6 +1650,9 @@ class GameEngine:
         """Load the hero's current town map and place them on a guaranteed walkable, reachable tile."""
         assert self.player is not None
         p = self.player
+        p.floor_camps_used.clear()
+        p.caught_unawares_turns = 0
+        self.ensure_merchant_stock()
         st = p.town_expansion_stage
         ust = p.unlocked_town_stairways
         self.town = self.data.town(p.town_id)
@@ -3571,6 +3716,18 @@ class GameEngine:
             room_label = f"Rent a Room ({cost} GP)"
             room_detail = "Full HP, QU & cure afflictions"
 
+        kit_stock = self.merchant_stock_left("fieldenberg:camp_kits")
+        kit_cap = self.merchant_stock_cap("fieldenberg:camp_kits")
+        from sauengard.core.inventory import camp_kit_count as _ck_cnt
+        kit_have = _ck_cnt(p)
+        kit_cost = int(Item.from_catalog(self.data, "CampKit").buy_price) if "CampKit" in self.data.items else 45
+        kit_lbl = (
+            f"Buy Camp Kit ({kit_cost} GP) [Stock: {kit_stock}/{kit_cap}]"
+            if kit_stock > 0
+            else f"Buy Camp Kit (Sold Out — Restocks Tomorrow)"
+        )
+        kit_detail = f"2×1 pack bundle for dungeon camping • Have: {kit_have}"
+
         prompt = PendingPrompt(
             kind="tavern",
             title="The Slumbering Bear Inn — Bar",
@@ -3582,6 +3739,7 @@ class GameEngine:
             context={"backdrop": "tavern"},
             options=[
                 PromptOption("r", room_label, enabled=needs_rest, detail=room_detail),
+                PromptOption("k", kit_lbl, enabled=(kit_stock > 0 and p.gold >= kit_cost), detail=kit_detail),
                 PromptOption("t", "Talk to Jenna", enabled=True),
                 PromptOption("b", "Sit at the Bar (Tor'Bron, Magnus, Vozzbozz, Si'Kira)", enabled=True),
                 PromptOption("s", "Save Character to Disk", enabled=True),
@@ -3591,6 +3749,10 @@ class GameEngine:
         )
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == "k":
+                ok, msg, evs = self.merchant_buy_camp_kit(merchant="tavern")
+                self._show_tavern_menu(status_note=msg)
+                return evs if ok else [LogEvent(msg, "warning")]
             if choice == "r":
                 if not needs_rest:
                     return [LogEvent("You and your companions are already rested and hale—keep your coin." if active_allies else "You are already rested and hale—keep your coin.", "info")]
@@ -3609,6 +3771,7 @@ class GameEngine:
                 p.quantum_strength_uses = 0
                 p.clear_protection_effect()
                 p.advance_to_dawn()
+                self.ensure_merchant_stock()
 
                 ally_names = self._format_ally_names(active_allies)
                 if paid_coin:
@@ -8726,6 +8889,454 @@ class GameEngine:
         return self._finish(events)
 
     # -----------------------------------------------------------------------
+    # Perilous Two-Watch OSR Dungeon Camp (4h = 50% -> optional 8h = 100%)
+    # -----------------------------------------------------------------------
+
+    _CAMP_WATCH_SPECS: dict[str, tuple[str, int, bool, int, str]] = {
+        # keeper_id -> (display_name, ambush_mod_pct, blocks_surprise_ac, bonus_qu, short_perk)
+        "solo": ("Solo Watch", 0, False, 0, "No bonus (-2 AC if ambushed)"),
+        "sikira": ("Si'Kira", -12, False, 0, "-12% ambush (darkvision scout)"),
+        "magnus": ("Magnus", -6, True, 0, "-6% ambush • blocks -2 AC surprise"),
+        "torbron": ("Tor'Bron", -6, True, 0, "-6% ambush • blocks -2 AC surprise"),
+        "vozzbozz": ("VozzBozz", -8, False, 1, "-8% ambush • +1 QU if watch safe"),
+    }
+
+    _CAMP_BANTER: dict[str, tuple[str, ...]] = {
+        "sikira": (
+            "\"Keep the flame low,\" Si'Kira whispers, peering past the archway. \"Light travels farther down wet stone than you think.\"",
+            "\"You sleep. My eyes were bred for tunnels blacker than this,\" Si'Kira murmurs, arrow nocked across her knee.",
+        ),
+        "magnus": (
+            "\"Keep your hand near the hilt, lad. Stone echoes funny this deep,\" Magnus grunts, honing his axe-edge by the coals.",
+            "\"Dwarven masonry holds the chill, but these hearthstones'll keep the frost off our bones,\" Magnus rumbles.",
+        ),
+        "torbron": (
+            "\"Let something step out of that dark,\" Tor'Bron growls, resting his greataxe across broad knees. \"I welcome the warmth.\"",
+            "\"Eat while the embers last. Nothing good walks these halls after midnight,\" Tor'Bron mutters.",
+        ),
+        "vozzbozz": (
+            "\"I have drawn a salt-and-ash sigil across the threshold,\" VozzBozz murmurs. \"If wyrd-things cross it, the sparks will hiss.\"",
+            "\"Breathe slow by the hearth, friend—the Wyrdness mends fastest when iron is still,\" VozzBozz says softly.",
+        ),
+        "solo": (
+            "The little fire snaps against the cold flagstones while shadows press tight around the archway behind your back.",
+            "Woodsmoke curls into the vaulted ceiling. Somewhere far down the black corridor, loose grit skitters across stone.",
+        ),
+    }
+
+    def can_camp_here(self) -> tuple[bool, str]:
+        """Return `(True, "")` if the hero may pitch a dungeon camp right now, else `(False, reason)`."""
+        from sauengard.core.inventory import camp_kit_count
+
+        if self.player is None:
+            return (False, "No active hero.")
+        p = self.player
+        if p.in_town or self.floor is None:
+            return (False, "You are safely in Fieldenberg—rest at The Slumbering Bear Inn instead.")
+        if self.mode != GameMode.EXPLORING or self.active_monster is not None:
+            return (False, "You cannot pitch camp during active combat or an encounter!")
+        if p.poisoned or p.necrotic:
+            aff = "venom and necrotic rot" if (p.poisoned and p.necrotic) else ("venom" if p.poisoned else "necrotic rot")
+            return (False, f"You cannot sleep off {aff}—purge the affliction before making camp.")
+        if camp_kit_count(p) <= 0:
+            return (
+                False,
+                "You have no Camp Kit (2×1 bedroll & dry kindling). Restock at Oswin's Cart or The Slumbering Bear in Fieldenberg.",
+            )
+        return (True, "")
+
+    def _eligible_watch_keepers(self) -> list[tuple[str, str, str]]:
+        """Return available watch-keeper choices `(keeper_id, label, short_perk)` for the current party."""
+        assert self.player is not None
+        p = self.player
+        opts: list[tuple[str, str, str]] = []
+        active_by_id = {a.id: a for a in p.active_allies() if a.hit_points > 0 and not a.retreating}
+        for aid in ("sikira", "magnus", "torbron", "vozzbozz"):
+            if aid in active_by_id:
+                disp, _mod, _blk, _bqu, perk = self._CAMP_WATCH_SPECS[aid]
+                opts.append((aid, disp, perk))
+        disp, _mod, _blk, _bqu, perk = self._CAMP_WATCH_SPECS["solo"]
+        opts.append(("solo", disp, perk))
+        return opts
+
+    def assess_camp_site(self, watch_keeper: str = "solo", *, watch_num: int = 1) -> dict[str, Any]:
+        """Compute exact OSR per-watch ambush odds & atmospheric context for the hero's current dungeon tile."""
+        assert self.player is not None and self.floor is not None
+        p = self.player
+        fl = self.floor
+
+        # Count open cardinal exits around the hero to reward scouting tucked-away alcoves!
+        exits = 0
+        for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+            if fl.is_walkable(p.x + dx, p.y + dy):
+                exits += 1
+        if exits <= 1:
+            site_label = "Sheltered Dead-End Alcove"
+            site_base = 22
+        elif exits == 2:
+            site_label = "Narrow Corridor / Corner"
+            site_base = 32
+        else:
+            site_label = "Exposed Open Chamber"
+            site_base = 44
+
+        depth_mod = min(25, int(round(max(0, p.dungeon_level - 1) * 1.5)))
+        prior_camps = int(p.floor_camps_used.get(fl.floor_key, 0))
+        # During Watch II of the SAME fire, `prior_camps` was already incremented when Watch I lit!
+        effective_prior = max(0, prior_camps - 1) if watch_num >= 2 else prior_camps
+        smoke_mod = effective_prior * 15
+        watch2_mod = 6 if watch_num >= 2 else 0
+
+        active_ids = {a.id for a in p.active_allies() if a.hit_points > 0 and not a.retreating}
+        keeper = watch_keeper if (watch_keeper == "solo" or watch_keeper in active_ids) else "solo"
+        k_name, watch_mod, blocks_surprise_ac, bonus_qu, k_perk = self._CAMP_WATCH_SPECS[keeper]
+
+        raw_pct = site_base + depth_mod + smoke_mod + watch2_mod + watch_mod
+        ambush_pct = max(15, min(85, raw_pct))
+
+        if ambush_pct <= 24:
+            risk_tier = "MODERATE"
+        elif ambush_pct <= 40:
+            risk_tier = "HIGH"
+        elif ambush_pct <= 58:
+            risk_tier = "PERILOUS"
+        else:
+            risk_tier = "EXTREME"
+
+        backdrop_key = "camp_ironstone" if (p.dungeon_level <= 4 and not p.in_a_pit) else "camp_catacombs"
+        banter_pool = self._CAMP_BANTER.get(keeper, self._CAMP_BANTER["solo"])
+        banter_idx = (p.x * 7 + p.y * 13 + p.dungeon_level + watch_num) % len(banter_pool)
+
+        return {
+            "site_label": site_label,
+            "exits": exits,
+            "site_base": site_base,
+            "depth_mod": depth_mod,
+            "prior_camps": effective_prior,
+            "smoke_mod": smoke_mod,
+            "watch2_mod": watch2_mod,
+            "watch_keeper": keeper,
+            "watch_name": k_name,
+            "watch_mod": watch_mod,
+            "watch_perk": k_perk,
+            "blocks_surprise_ac": blocks_surprise_ac,
+            "bonus_qu": bonus_qu,
+            "ambush_pct": ambush_pct,
+            "risk_tier": risk_tier,
+            "backdrop_key": backdrop_key,
+            "banter": banter_pool[banter_idx],
+            "watch_num": watch_num,
+        }
+
+    def _pick_camp_ambusher_id(self) -> str:
+        """Select a level-appropriate roaming predator drawn to the hero's campfire (never a fixed story boss)."""
+        assert self.player is not None
+        p = self.player
+        d = max(1, int(p.dungeon_level))
+        # Use standard roaming monster table for current depth (level-gated, never unique story bosses)
+        candidates: list[str] = []
+        for mid, raw in self.data.monsters.items():
+            if raw.get("is_boss") or raw.get("boss_kind"):
+                continue
+            if mid in {"QueenJannbrielle", "CrimsonGhost", "TheDeafOne", "SkeletonKing", "SpecterKing", "MorbidKing"}:
+                continue
+            min_lv = int(raw.get("minimum_level", raw.get("level", 1)))
+            max_lv = int(raw.get("maximum_level", min_lv + 4))
+            if min_lv <= d <= max(max_lv, min_lv + 3):
+                candidates.append(mid)
+        if not candidates:
+            # Fallback to any non-boss monster closest to current depth
+            pool = [
+                (abs(int(raw.get("level", 1)) - d), mid)
+                for mid, raw in self.data.monsters.items()
+                if not raw.get("is_boss") and not raw.get("boss_kind")
+            ]
+            pool.sort(key=lambda pair: pair[0])
+            candidates = [mid for _dist, mid in pool[:6]] or ["Goblin"]
+        return self.rng.choice(candidates)
+
+    def _apply_camp_recovery(self, fraction: float, *, bonus_qu: int = 0) -> tuple[int, int, int]:
+        """Restore `fraction` of Max HP, Max QU, and active companion Max HP (rallying retreating allies)."""
+        assert self.player is not None
+        p = self.player
+        hp_before = p.hit_points
+        qu_before = p.quantum_units
+        if fraction >= 0.99:
+            p.hit_points = p.maximum_hit_points
+            p.quantum_units = p.maximum_quantum_units
+        else:
+            hp_gain = max(1, int(round(p.maximum_hit_points * fraction)))
+            qu_gain = max(1, int(round(p.maximum_quantum_units * fraction))) if p.maximum_quantum_units > 0 else 0
+            p.hit_points = min(p.maximum_hit_points, p.hit_points + hp_gain)
+            p.quantum_units = min(p.maximum_quantum_units, p.quantum_units + qu_gain)
+        if bonus_qu > 0:
+            p.quantum_units = min(p.maximum_quantum_units, p.quantum_units + bonus_qu)
+
+        allies_healed = 0
+        for ally in p.active_allies():
+            if fraction >= 0.99:
+                ally.heal_full_and_rally()
+                allies_healed += 1
+            else:
+                ag = max(1, int(round(ally.maximum_hit_points * fraction)))
+                ally.hit_points = min(ally.maximum_hit_points, ally.hit_points + ag)
+                ally.retreating = False
+                allies_healed += 1
+        return (p.hit_points - hp_before, p.quantum_units - qu_before, allies_healed)
+
+    def open_camp_prompt(self, watch_keeper: str | None = None) -> StepResult:
+        """Open the large atmospheric Dungeon Camp Diorama for two-watch OSR resting (4h -> optional 8h)."""
+        from sauengard.core.inventory import camp_kit_count, consume_camp_kit
+
+        ok, reason = self.can_camp_here()
+        if not ok:
+            return self._finish([LogEvent(reason, "warning")])
+
+        assert self.player is not None and self.floor is not None
+        p = self.player
+        fl = self.floor
+        watch_opts = self._eligible_watch_keepers()
+        default_keeper = watch_opts[0][0] if watch_opts else "solo"
+        state: dict[str, Any] = {
+            "phase": "setup",  # "setup" | "watch1_safe" | "watch2_safe" | "ambush"
+            "watch_keeper": watch_keeper if watch_keeper in {w[0] for w in watch_opts} else default_keeper,
+            "watch_num": 1,
+            "watch1_roll": None,
+            "watch2_roll": None,
+            "ambush_monster_id": "",
+            "ambush_monster_name": "",
+            "ambush_watch_num": 0,
+            "ambush_caught_unawares": False,
+            "ambush_watch_note": "",
+            "status_note": "",
+        }
+
+        def _build_and_set_prompt() -> None:
+            phase = str(state["phase"])
+            w_num = 2 if phase == "watch1_safe" else int(state["watch_num"])
+            assess = self.assess_camp_site(str(state["watch_keeper"]), watch_num=w_num)
+            kits_left = camp_kit_count(p)
+
+            if phase == "setup":
+                title = f"MAKE CAMP — DEPTH {p.dungeon_level} ({assess['site_label'].upper()})"
+                body = (
+                    f"{assess['banter']}\n\n"
+                    f"1 Camp Kit lights your fire (Carry: {kits_left}). "
+                    f"Watch I (4h) restores 50% HP/QU & allies; if safe, you may risk Watch II (+4h) for 100%."
+                )
+                opts = [
+                    PromptOption(
+                        "rest1",
+                        f"Light Fire & Take Watch I (4h • {assess['ambush_pct']}% Risk)",
+                        enabled=kits_left > 0,
+                        detail="Consumes 1 Camp Kit • +50% HP, QU & Allies if safe",
+                    ),
+                    PromptOption("cancel", "Pack Up & Resume Delve", enabled=True),
+                ]
+                allow_cancel = True
+            elif phase == "watch1_safe":
+                title = f"WATCH I COMPLETE — {p.time_of_day_label().upper()} (DAY {p.world_day})"
+                body = (
+                    f"{state['status_note']}\n"
+                    f"Same Camp Kit still burns low: break camp safely now, or risk Watch II (+4h for 100% HP/QU & Allies, "
+                    f"{assess['ambush_pct']}% lingering-smoke risk)."
+                )
+                opts = [
+                    PromptOption(
+                        "rest2",
+                        f"Stoke Fire for Watch II (+4h • {assess['ambush_pct']}% Risk)",
+                        enabled=True,
+                        detail="Same Camp Kit • Full 100% HP, QU & Allies if safe",
+                    ),
+                    PromptOption("break_camp", "Break Camp Safely (Keep +50% Recovery)", enabled=True),
+                ]
+                allow_cancel = False
+            elif phase == "watch2_safe":
+                title = f"FULL REST COMPLETE — {p.time_of_day_label().upper()} (DAY {p.world_day})"
+                body = (
+                    f"{state['status_note']}\n\n"
+                    "Eight hours pass beneath the vaults undisturbed. You kick ash over the dying coals, "
+                    "shoulder your pack, and turn back toward the dark."
+                )
+                opts = [
+                    PromptOption("break_camp", "Break Camp & Resume Delve", enabled=True),
+                ]
+                allow_cancel = False
+            else:
+                # phase == "ambush"
+                m_name = str(state["ambush_monster_name"] or "Dungeon Prowler")
+                title = f"CAMP AMBUSH! — {m_name.upper()} EMERGES FROM THE DARK!"
+                body = str(state["status_note"])
+                opts = [
+                    PromptOption("engage_ambush", f"Draw Steel! (Confront {m_name})", enabled=True),
+                ]
+                allow_cancel = False
+
+            ctx = {
+                "phase": phase,
+                "assessment": assess,
+                "watch_options": watch_opts,
+                "watch_keeper": assess["watch_keeper"],
+                "kits_left": kits_left,
+                "watch1_roll": state["watch1_roll"],
+                "watch2_roll": state["watch2_roll"],
+                "ambush_monster_id": state["ambush_monster_id"],
+                "ambush_monster_name": state["ambush_monster_name"],
+                "backdrop": assess["backdrop_key"],
+            }
+            prompt = PendingPrompt(
+                kind="camp_diorama",
+                title=title,
+                body=body,
+                options=opts,
+                allow_cancel=allow_cancel,
+                context=ctx,
+            )
+            self._set_prompt(prompt, _handle_camp, return_mode=GameMode.EXPLORING)
+
+        def _handle_camp(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            phase = str(state["phase"])
+            if choice.startswith("watch:") and phase in ("setup", "watch1_safe"):
+                cand = choice.split(":", 1)[1].strip()
+                if cand in {w[0] for w in watch_opts}:
+                    state["watch_keeper"] = cand
+                    _build_and_set_prompt()
+                return [AudioEvent("sfx", "scroll_read", loop=False)]
+
+            if choice in ("cancel", "break_camp"):
+                if phase == "ambush":
+                    return []
+                self._clear_prompt(GameMode.EXPLORING)
+                return [
+                    LogEvent(
+                        "You scatter the ash and step back into the corridor."
+                        if phase != "setup"
+                        else "You stow your flint and press on without lighting a fire.",
+                        "info",
+                    )
+                ]
+
+            if choice == "rest1" and phase == "setup":
+                assess = self.assess_camp_site(str(state["watch_keeper"]), watch_num=1)
+                if not consume_camp_kit(p):
+                    self._clear_prompt(GameMode.EXPLORING)
+                    return [LogEvent("No Camp Kit available in your pack.", "warning")]
+                p.floor_camps_used[fl.floor_key] = int(p.floor_camps_used.get(fl.floor_key, 0)) + 1
+                p.advance_world_time(240.0)  # +4 hours on 24h world clock
+                roll = self.rng.randint(1, 100)
+                thresh = int(assess["ambush_pct"])
+                state["watch1_roll"] = (roll, thresh)
+                if roll <= thresh:
+                    # AMBUSH during Watch I!
+                    hp_g, qu_g, _ah = self._apply_camp_recovery(0.20)
+                    mid = self._pick_camp_ambusher_id()
+                    m_name = str(self.data.monsters.get(mid, {}).get("name", mid))
+                    caught = not bool(assess["blocks_surprise_ac"])
+                    w_note = (
+                        f"{assess['watch_name']} shouts the alarm and intercepts the lunge (no -2 AC surprise penalty!)."
+                        if not caught
+                        else "Caught unawares around the fire — -2 AC on the opening blow!"
+                    )
+                    state["phase"] = "ambush"
+                    state["ambush_monster_id"] = mid
+                    state["ambush_monster_name"] = m_name
+                    state["ambush_watch_num"] = 1
+                    state["ambush_caught_unawares"] = caught
+                    state["ambush_watch_note"] = w_note
+                    state["status_note"] = (
+                        f"OSR Watch I Check: rolled {roll} vs {thresh}% — AMBUSHED!\n"
+                        f"A {m_name} lunges out of the dark archway, kicking sparks across the stone! "
+                        f"Interrupted rest grants only +{hp_g} HP / +{qu_g} QU.\n{w_note}"
+                    )
+                    _build_and_set_prompt()
+                    return [
+                        AudioEvent("sfx", "combat_hit", loop=False),
+                        LogEvent(f"CAMP AMBUSH (Watch I: rolled {roll} <= {thresh}%) — {m_name} strikes!", "danger"),
+                    ]
+
+                # SAFE Watch I! (+50% HP/QU/Allies)
+                b_qu = int(assess["bonus_qu"])
+                hp_g, qu_g, _ah = self._apply_camp_recovery(0.50, bonus_qu=b_qu)
+                qu_note = f" (+{b_qu} VozzBozz ward)" if b_qu > 0 else ""
+                state["phase"] = "watch1_safe"
+                state["watch_num"] = 2
+                state["status_note"] = (
+                    f"OSR Watch I Check: rolled {roll} vs {thresh}% — SAFE! (+4 hours)\n"
+                    f"Restored +{hp_g} HP and +{qu_g} QU{qu_note} (companions rallied to half-rest)."
+                )
+                _build_and_set_prompt()
+                return [
+                    AudioEvent("sfx", "spell_heal", loop=False),
+                    LogEvent(f"Camp Watch I safe (rolled {roll} > {thresh}%): +{hp_g} HP, +{qu_g} QU (+4h).", "heal"),
+                ]
+
+            if choice == "rest2" and phase == "watch1_safe":
+                assess = self.assess_camp_site(str(state["watch_keeper"]), watch_num=2)
+                p.advance_world_time(240.0)  # +4 more hours (8 hours total!)
+                roll = self.rng.randint(1, 100)
+                thresh = int(assess["ambush_pct"])
+                state["watch2_roll"] = (roll, thresh)
+                if roll <= thresh:
+                    # AMBUSH during Watch II (keeps Watch I's 50% + 20% partial Watch II)
+                    hp_g, qu_g, _ah = self._apply_camp_recovery(0.20)
+                    mid = self._pick_camp_ambusher_id()
+                    m_name = str(self.data.monsters.get(mid, {}).get("name", mid))
+                    caught = not bool(assess["blocks_surprise_ac"])
+                    w_note = (
+                        f"{assess['watch_name']} slams steel forward and blocks the ambush rush (no -2 AC surprise penalty!)."
+                        if not caught
+                        else "Caught unawares during the late watch — -2 AC on the opening blow!"
+                    )
+                    state["phase"] = "ambush"
+                    state["ambush_monster_id"] = mid
+                    state["ambush_monster_name"] = m_name
+                    state["ambush_watch_num"] = 2
+                    state["ambush_caught_unawares"] = caught
+                    state["ambush_watch_note"] = w_note
+                    state["status_note"] = (
+                        f"OSR Watch II Check: rolled {roll} vs {thresh}% — AMBUSHED!\n"
+                        f"Drawn by lingering woodsmoke, a {m_name} charges through the archway! "
+                        f"Watch I recovery holds (+{hp_g} HP / +{qu_g} QU from Watch II).\n{w_note}"
+                    )
+                    _build_and_set_prompt()
+                    return [
+                        AudioEvent("sfx", "combat_hit", loop=False),
+                        LogEvent(f"CAMP AMBUSH (Watch II: rolled {roll} <= {thresh}%) — {m_name} strikes!", "danger"),
+                    ]
+
+                # SAFE Watch II -> Full 100% Restore!
+                hp_g, qu_g, _ah = self._apply_camp_recovery(1.0)
+                state["phase"] = "watch2_safe"
+                state["status_note"] = (
+                    f"OSR Watch II Check: rolled {roll} vs {thresh}% — SAFE! (+4 hours, 8h total)\n"
+                    f"Full rest complete: restored to 100% HP ({p.hit_points}/{p.maximum_hit_points}), "
+                    f"100% QU ({p.quantum_units}/{p.maximum_quantum_units}), and all companions fully rallied!"
+                )
+                _build_and_set_prompt()
+                return [
+                    AudioEvent("sfx", "spell_heal", loop=False),
+                    LogEvent(f"Camp Watch II safe (rolled {roll} > {thresh}%): Full 100% HP, QU & companions restored (+8h total).", "heal"),
+                ]
+
+            if choice == "engage_ambush" and phase == "ambush":
+                mid = str(state["ambush_monster_id"] or "Goblin")
+                caught = bool(state["ambush_caught_unawares"])
+                w_note = str(state["ambush_watch_note"] or "")
+                self._clear_prompt(GameMode.EXPLORING)
+                return self._start_encounter(
+                    "regular",
+                    monster_id=mid,
+                    camp_ambush=True,
+                    caught_unawares=caught,
+                    ambush_watch_note=w_note,
+                )
+
+            return []
+
+        _build_and_set_prompt()
+        return self._finish([AudioEvent("sfx", "scroll_read", loop=False)])
+
+    # -----------------------------------------------------------------------
     # Turn-Based Combat Engine
     # -----------------------------------------------------------------------
 
@@ -8736,8 +9347,11 @@ class GameEngine:
         stealth_bonus: int = 0,
         opening_note: str = "",
         intro_text: str | None = None,
+        camp_ambush: bool = False,
+        caught_unawares: bool = False,
+        ambush_watch_note: str = "",
     ) -> None:
-        """Show Option A's crimson Main-Screen Encounter Card before initiative rolls."""
+        """Show Option A's crimson Main-Screen Encounter Card before initiative rolls (or instant ambush strike)."""
         assert self.player is not None
         p = self.player
 
@@ -8824,7 +9438,21 @@ class GameEngine:
 
         def _engage(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             self._clear_prompt(GameMode.COMBAT)
-            player_first, init_log = roll_initiative(p, monster, self.rng, stealth_bonus=stealth_bonus)
+            if camp_ambush:
+                player_first = False
+                if caught_unawares:
+                    p.caught_unawares_turns = 1
+                note_txt = ambush_watch_note or (
+                    "Caught unawares around the fire (-2 AC on the opening blow)!"
+                    if caught_unawares
+                    else "Your watch-keeper breaks the surprise — normal AC!"
+                )
+                init_log = LogEvent(
+                    f"CAMP AMBUSH! {monster.display_name} surges out of the dark with guaranteed first strike! {note_txt}",
+                    "danger",
+                )
+            else:
+                player_first, init_log = roll_initiative(p, monster, self.rng, stealth_bonus=stealth_bonus)
             if player_first:
                 # Player won initiative: show a symmetric emerald-green Continue card matching the monster's crimson card
                 self.last_combat_summary.clear()
@@ -8848,7 +9476,11 @@ class GameEngine:
             self.last_combat_summary.clear()
             init_prompt = PendingPrompt(
                 kind="combat_beat",
-                title=f"{monster.display_name} Seizes Initiative!",
+                title=(
+                    f"CAMP AMBUSH: {monster.display_name} Strikes First!"
+                    if camp_ambush
+                    else f"{monster.display_name} Seizes Initiative!"
+                ),
                 body=init_log.text,
                 options=[PromptOption("enter", "Continue")],
                 allow_cancel=False,
@@ -8857,7 +9489,11 @@ class GameEngine:
 
             def _resolve_monster_opening(_c2: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
                 self._clear_prompt(GameMode.COMBAT)
+                was_unawares = p.caught_unawares_turns > 0
                 m_events = monster_turn_vs_player(monster, p, self.rng, data=self.data)
+                if was_unawares:
+                    p.caught_unawares_turns = 0
+                    m_events.append(LogEvent("You scramble back into full guard (AC restored for Round 2).", "status"))
                 if p.invulnerable and p.hit_points <= 0:
                     p.hit_points = 1
                     m_events.append(LogEvent("Playtest Invulnerability catches you at 1 HP!", "system"))
@@ -8888,6 +9524,11 @@ class GameEngine:
 
             self._set_prompt(init_prompt, _resolve_monster_opening, return_mode=GameMode.COMBAT)
             return [init_log]
+
+        if camp_ambush:
+            # Camp Diorama already revealed the ambusher — skip redundant intro card and fire the ambush beat immediately!
+            _engage("enter")
+            return
 
         self._set_prompt(prompt, _engage, return_mode=GameMode.COMBAT)
 
@@ -9290,6 +9931,9 @@ class GameEngine:
         stealth_bonus: int = 0,
         monster_id: str | None = None,
         bounty_contract: dict[str, Any] | None = None,
+        camp_ambush: bool = False,
+        caught_unawares: bool = False,
+        ambush_watch_note: str = "",
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Spawn an encounter monster (normal, boss, guardian, or unique bounty), run initiative, and enter combat."""
         assert self.player is not None
@@ -9427,10 +10071,10 @@ class GameEngine:
         self._combat_start_hp = p.hit_points
         self.last_combat_summary.clear()
 
-        # Pre-combat OSR reaction checks (friendly gift or pickpocket escape — never skip a marked bounty quarry!)
+        # Pre-combat OSR reaction checks (friendly gift or pickpocket escape — never skip a marked bounty quarry or camp ambush!)
         peaceful, react_logs = (
             (False, [])
-            if monster.bounty_id
+            if (monster.bounty_id or camp_ambush)
             else check_pre_combat_reaction(self.data, p, monster, self.rng)
         )
         if peaceful:
@@ -9468,8 +10112,15 @@ class GameEngine:
             self._set_prompt(prompt_peace, _clear_peaceful, return_mode=GameMode.EXPLORING)
             return events
 
-        # Standard hostile encounter: show the Main-Screen Encounter Card before initiative rolls
-        self._present_encounter_intro(monster, stealth_bonus=stealth_bonus, intro_text=intro_desc)
+        # Standard hostile encounter (or instant campfire ambush strike!)
+        self._present_encounter_intro(
+            monster,
+            stealth_bonus=stealth_bonus,
+            intro_text=intro_desc,
+            camp_ambush=camp_ambush,
+            caught_unawares=caught_unawares,
+            ambush_watch_note=ambush_watch_note,
+        )
         return events
 
     def _pick_combat_tile(self, guardian_pos: tuple[int, int] | None) -> tuple[int, int]:
@@ -10462,10 +11113,14 @@ class GameEngine:
         p.shield = Item.from_catalog(self.data, "KiteShield")
         p.boots = Item.from_catalog(self.data, "ElvenBoots")
         p.cloak = Item.from_catalog(self.data, "ElvenCloak")
+        p.pack_grid.entries.clear()
         self._stock_playtest_arsenal(p)
-        # Keep 2 tidy 1x1 reserves in the 10x4 pack (leaving 7 open cells for immediate drag/drop & buying!)
+        # Keep 2 tidy 1x1 reserves + 1 starter 2x1 CampKit in the 10x4 pack (leaving a clean 2x2 bay at (8,2) open!)
         add_consumable_to_player(self.data, p, "potions_of_healing", 1)
         add_consumable_to_player(self.data, p, "town_portals", 1)
+        if "CampKit" in self.data.items:
+            p.pack_grid.add_auto(Item.from_catalog(self.data, "CampKit"))
+        sync_legacy_views(p)
 
     def _stock_playtest_arsenal(self, p: PlayerState) -> None:
         """Place a diverse showcase in the Playtest hero's 10×4 pack and the rest in Fieldenberg's 10×8 Iron Coffer."""

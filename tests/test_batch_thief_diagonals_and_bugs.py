@@ -113,11 +113,11 @@ def test_depth2_descent_has_zero_disconnected_explored_blob() -> None:
     assert engine.player.dungeon_level == 2
     assert engine.floor is not None and engine.floor.level == 2
 
-    # Every explored tile on Depth 2 MUST lie strictly within initial FOV around the Depth 2 staircase!
+    # Every explored tile on Depth 2 MUST lie strictly within the torchlit core of initial FOV around the Depth 2 staircase!
     sx, sy = engine.floor.landmarks["staircase"]
     assert (engine.player.x, engine.player.y) == (sx, sy)
     explored = engine.explored_set()
-    assert explored == set(engine.visible_tiles)
+    assert explored and explored <= set(engine.visible_tiles)
     for tx, ty in explored:
         assert max(abs(tx - sx), abs(ty - sy)) <= 6, (
             f"Disconnected explored tile ({tx},{ty}) far from Depth 2 staircase ({sx},{sy})!"

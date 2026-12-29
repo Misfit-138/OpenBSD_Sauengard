@@ -108,6 +108,7 @@ def item_grid_size(item: Item) -> tuple[int, int]:
     - Tall two-handed & mythic blades/axes/mauls: `1x3` (3 cells)
     - One-handed swords, axes, maces & flails: `1x2` (2 cells)
     - Shields, Boots, Cloaks: `2x2` (4 cells)
+    - Camp Kits (rolled oilcloth bedroll & split kindling): `2x1` (2 cells)
     - Rings & Consumables (potions, scrolls): `1x1` (1 cell)
     """
     itype = item.item_type
@@ -120,7 +121,31 @@ def item_grid_size(item: Item) -> tuple[int, int]:
         return (1, 2)
     if itype in ("Shields", "Boots", "Cloaks"):
         return (2, 2)
+    if item.id == "CampKit" or itype == "Camp Supplies":
+        return (2, 1)
     return (1, 1)
+
+
+def is_camp_kit(item: Item | None) -> bool:
+    """Return True if `item` is a dungeon Camp Kit (`2x1` bedroll & kindling bundle)."""
+    if item is None:
+        return False
+    return item.id == "CampKit" or item.item_type == "Camp Supplies"
+
+
+def camp_kit_count(player: PlayerState) -> int:
+    """Count total Camp Kits currently carried in the hero's `10x4` pack grid."""
+    return sum(1 for entry in player.pack_grid.entries if is_camp_kit(entry.item))
+
+
+def consume_camp_kit(player: PlayerState) -> bool:
+    """Consume one `2x1` Camp Kit from the hero's pack grid and sync legacy views."""
+    for entry in list(player.pack_grid.entries):
+        if is_camp_kit(entry.item):
+            player.pack_grid.entries.remove(entry)
+            sync_legacy_views(player)
+            return True
+    return False
 
 
 def item_rarity_tier(item: Item) -> str:
@@ -128,7 +153,7 @@ def item_rarity_tier(item: Item) -> str:
 
     Returns one of: `"mythic"`, `"quantum"`, `"enhanced"`, `"consumable"`, `"mundane"`.
     """
-    if is_consumable_item(item):
+    if is_consumable_item(item) or is_camp_kit(item):
         return "consumable"
     low_name = item.name.lower()
     low_id = item.id.lower()

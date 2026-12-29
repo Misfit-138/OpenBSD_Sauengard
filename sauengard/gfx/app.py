@@ -344,7 +344,7 @@ class SauengardApp:
         self._apply_custom_cursor()
 
     def _can_save_now(self) -> bool:
-        """Return True when saving to JSON is safe (alive, outside combat and death saves)."""
+        """Return True when a permanent save is permitted (alive, in Fieldenberg Town, outside combat/death saves)."""
         in_death_save = (
             self.engine.mode == GameMode.PROMPT
             and self.engine.current_prompt is not None
@@ -352,15 +352,34 @@ class SauengardApp:
         )
         return (
             self.engine.player is not None
+            and bool(self.engine.player.in_town)
             and self.engine.player.hit_points > 0
             and self.engine.mode != GameMode.COMBAT
             and not in_death_save
         )
 
-    def _return_to_title(self, *, save_first: bool = False) -> None:
-        """Optionally save progress, reset to the Title Screen, and play the opening cello theme."""
+    def _can_suspend_now(self) -> bool:
+        """Return True when a one-shot dungeon suspend snapshot is permitted (in dungeon, outside combat/death saves)."""
+        in_death_save = (
+            self.engine.mode == GameMode.PROMPT
+            and self.engine.current_prompt is not None
+            and self.engine.current_prompt.kind == "death_save"
+        )
+        return (
+            self.engine.player is not None
+            and (not bool(self.engine.player.in_town))
+            and self.engine.player.hit_points > 0
+            and self.engine.mode != GameMode.COMBAT
+            and not in_death_save
+        )
+
+    def _return_to_title(self, *, save_first: bool = False, suspend_first: bool = False) -> None:
+        """Optionally save (in town) or write a one-shot suspend (in dungeon), then reset cleanly to Title."""
         if save_first and self._can_save_now():
             self.engine.save_current_game()
+        elif (suspend_first or save_first) and self._can_suspend_now():
+            # If called from dungeon via menu_suspend_title (or legacy menu_save_title), write a one-shot suspend!
+            self.engine.suspend_current_game()
         self.audio.stop_voice()
         self._delayed_audio.clear()
         self._clear_held_movement()
@@ -1430,7 +1449,13 @@ class SauengardApp:
                 )
             )
         ):
-            self.modals.draw_prompt(self.screen, self.viewport, self.engine.current_prompt, mouse_pos)
+            self.modals.draw_prompt(
+                self.screen,
+                self.viewport,
+                self.engine.current_prompt,
+                mouse_pos,
+                player=self.engine.player,
+            )
         elif self._town_portal_fx is not None:
             self._draw_town_portal_fx(self.viewport)
         elif self._teleporter_fx is not None:
@@ -2448,9 +2473,17 @@ class SauengardApp:
         elif action_id == "menu_save_quit":
             if self._can_save_now():
                 self.engine.save_current_game()
+            elif self._can_suspend_now():
+                self.engine.suspend_current_game()
+            self.running = False
+        elif action_id == "menu_suspend_quit":
+            if self._can_suspend_now():
+                self.engine.suspend_current_game()
             self.running = False
         elif action_id == "menu_save_title":
             self._return_to_title(save_first=True)
+        elif action_id == "menu_suspend_title":
+            self._return_to_title(suspend_first=True)
         elif action_id == "return_title":
             self._return_to_title(save_first=False)
         elif action_id == "random_name":
@@ -2543,6 +2576,10 @@ class SauengardApp:
             self._clear_held_movement()
             self.modals.open_bestiary(self.engine)
             self.audio.play_sfx("scroll_read")
+        elif action_id == "open_camp":
+            self.path_queue.clear()
+            self._clear_held_movement()
+            self._consume_result(self.engine.open_camp_prompt())
         elif action_id == "close_bestiary":
             self.modals.bestiary_open = False
         elif action_id.startswith("bestiary_filter:"):
@@ -3205,12 +3242,20 @@ class SauengardApp:
                 return
             if ev.unicode and ev.unicode.lower() == "b":
                 self._dispatch_button("open_bestiary")
-            elif ev.unicode and ev.unicode.lower() == "s" and self._can_save_now():
-                self._dispatch_button("menu_save_title")
+            elif ev.unicode and ev.unicode.lower() == "s":
+                if self._can_save_now():
+                    self._dispatch_button("menu_save_title")
+                elif self._can_suspend_now():
+                    self._dispatch_button("menu_suspend_title")
             elif ev.unicode and ev.unicode.lower() == "t":
                 self._dispatch_button("return_title")
             elif ev.unicode and ev.unicode.lower() == "q":
-                self._dispatch_button("menu_save_quit" if self._can_save_now() else "quit_app")
+                if self._can_save_now():
+                    self._dispatch_button("menu_save_quit")
+                elif self._can_suspend_now():
+                    self._dispatch_button("menu_suspend_quit")
+                else:
+                    self._dispatch_button("quit_app")
             return
 
         # Quest & Bounty Journal overlay (Tab/Arrows + Enter/Space + Esc/J)
@@ -3416,6 +3461,8 @@ class SauengardApp:
                 self._dispatch_button("open_grimoire")
             elif ev.key == pygame.K_i:
                 self._dispatch_button("open_equip")
+            elif ev.key == pygame.K_r:
+                self._dispatch_button("open_camp")
             elif ev.key == pygame.K_x:
                 self._dispatch_button("swap_weapon")
             elif ev.key == pygame.K_j:

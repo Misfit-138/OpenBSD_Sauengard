@@ -444,6 +444,10 @@ class MerchantOverlay:
         row_h = max(56, min(72, (cr.height - 40 - row_gap * 4) // 5))
         for i, (attr, iid, _itype, _short) in enumerate(BELT_SLOTS):
             it = Item.from_catalog(engine.data, iid)
+            stock_key = f"jahns:{attr}"
+            st_left = engine.merchant_stock_left(stock_key)
+            st_cap = engine.merchant_stock_cap(stock_key)
+            can_buy = (st_left > 0) and (p.gold >= it.buy_price)
             ry = cr.y + 4 + i * (row_h + row_gap)
             self.ware_slots.append(
                 (
@@ -451,14 +455,21 @@ class MerchantOverlay:
                     attr,
                     it,
                     it.buy_price,
-                    p.gold >= it.buy_price,
+                    can_buy,
                     pygame.Rect(cr.x, ry, cr.width, row_h),
-                    {"desc": CHEMIST_DESCS.get(attr, ""), "owned": total_consumable_count(p, attr)},
+                    {
+                        "desc": CHEMIST_DESCS.get(attr, ""),
+                        "owned": total_consumable_count(p, attr),
+                        "stock_left": st_left,
+                        "stock_cap": st_cap,
+                    },
                 )
             )
 
     def _layout_curio_counter(self, engine: GameEngine) -> None:
-        """Build Oswin's Curio Cart stock cards (lockpicks and rotating delve relics/scrolls)."""
+        """Build Oswin's Curio Cart stock cards (Camp Kits, lockpicks, mystery curio & limited road scrolls)."""
+        from sauengard.core.inventory import camp_kit_count
+
         p = engine.player
         assert p is not None
         cr = self.counter_rect
@@ -467,6 +478,14 @@ class MerchantOverlay:
         lockpick_price = 35
         portal_price = max(18, int(round(Item.from_catalog(engine.data, "TownPortalImplements").buy_price * 0.85)))
         potion_price = max(15, int(round(Item.from_catalog(engine.data, "HealingPotion").buy_price * 0.85)))
+        kit_item = Item.from_catalog(engine.data, "CampKit")
+        kit_price = int(kit_item.buy_price)
+        kit_left = engine.merchant_stock_left("fieldenberg:camp_kits")
+        kit_cap = engine.merchant_stock_cap("fieldenberg:camp_kits")
+        port_left = engine.merchant_stock_left("oswin:town_portals")
+        port_cap = engine.merchant_stock_cap("oswin:town_portals")
+        pot_left = engine.merchant_stock_left("oswin:potions_of_healing")
+        pot_cap = engine.merchant_stock_cap("oswin:potions_of_healing")
         curio_price = int(offer["price"])
         curio_bought = bool(offer.get("purchased"))
 
@@ -496,24 +515,47 @@ class MerchantOverlay:
                 },
             ),
             (
+                "ware_camp_kit",
+                "CampKit",
+                kit_item,
+                kit_price,
+                (kit_left > 0) and (p.gold >= kit_price),
+                {
+                    "desc": "2×1 bedroll & dry kindling (dungeon camp)",
+                    "owned": camp_kit_count(p),
+                    "stock_left": kit_left,
+                    "stock_cap": kit_cap,
+                },
+            ),
+            (
                 "ware_consumable",
                 "town_portals",
                 Item.from_catalog(engine.data, "TownPortalImplements"),
                 portal_price,
-                p.gold >= portal_price,
-                {"desc": "Discounted road scroll (15% off Jahns)", "owned": total_consumable_count(p, "town_portals")},
+                (port_left > 0) and (p.gold >= portal_price),
+                {
+                    "desc": "Discounted road scroll (15% off Jahns)",
+                    "owned": total_consumable_count(p, "town_portals"),
+                    "stock_left": port_left,
+                    "stock_cap": port_cap,
+                },
             ),
             (
                 "ware_consumable",
                 "potions_of_healing",
                 Item.from_catalog(engine.data, "HealingPotion"),
                 potion_price,
-                p.gold >= potion_price,
-                {"desc": "Road-brewed draught (15% off Jahns)", "owned": total_consumable_count(p, "potions_of_healing")},
+                (pot_left > 0) and (p.gold >= potion_price),
+                {
+                    "desc": "Road-brewed draught (15% off Jahns)",
+                    "owned": total_consumable_count(p, "potions_of_healing"),
+                    "stock_left": pot_left,
+                    "stock_cap": pot_cap,
+                },
             ),
         ]
-        gap = 8
-        card_h = max(62, min(78, (cr.height - 54 - gap * 3) // 4))
+        gap = 6
+        card_h = max(54, min(68, (cr.height - 50 - gap * (len(cards) - 1)) // len(cards)))
         for i, (kind, key, it, price, en, meta) in enumerate(cards):
             ry = cr.y + 4 + i * (card_h + gap)
             self.ware_slots.append((kind, key, it, price, en, pygame.Rect(cr.x, ry, cr.width, card_h), meta))
@@ -946,6 +988,10 @@ class MerchantOverlay:
                         )
                         self.quip = msg
                         self.set_status(msg, BLOOD_BRIGHT)
+                    elif kind == "ware_camp_kit":
+                        _ok, msg, _ = engine.merchant_buy_camp_kit(merchant="oswin")
+                        self.quip = msg
+                        self.set_status(msg, BLOOD_BRIGHT)
                     return (True, [])
                 self.held = MerchantHeldItem(
                     item=it,
@@ -982,7 +1028,7 @@ class MerchantOverlay:
             return (False, [])
         held = self.held
         # Single-click on a merchant ware (without dragging) -> instant auto-buy for effortless shopping!
-        if held.source in ("ware_gear", "ware_consumable") and not held.dragged:
+        if held.source in ("ware_gear", "ware_consumable", "ware_camp_kit") and not held.dragged:
             self.held = None
             return self._buy_ware_direct(held.source, held.ware_key, held.ware_price, engine)
         if held.dragged:
@@ -1054,6 +1100,14 @@ class MerchantOverlay:
                 EMERALD_OK if ok else BLOOD_BRIGHT,
             )
             return (True, self._emit_engine_events(engine, evs))
+        if kind == "ware_camp_kit":
+            ok, msg, evs = engine.merchant_buy_camp_kit(target_xy=target_xy, merchant="oswin")
+            self.quip = msg
+            self.set_status(
+                f"Bought Camp Kit (-{price} GP)." if ok else msg,
+                EMERALD_OK if ok else BLOOD_BRIGHT,
+            )
+            return (True, self._emit_engine_events(engine, evs))
         if kind == "ware_consumable":
             merch = "oswin" if self.merchant == "curio_cart" else "jahns"
             ok, msg, evs = engine.merchant_buy_consumable(key, price=price, target_xy=target_xy, merchant=merch)
@@ -1073,7 +1127,7 @@ class MerchantOverlay:
             return (False, [])
 
         # Case A: Dragging a merchant ware onto the hero's 10x4 Pack Grid (or Belt for consumables!)
-        if held.source in ("ware_gear", "ware_consumable"):
+        if held.source in ("ware_gear", "ware_consumable", "ware_camp_kit"):
             if self.pack_grid_rect.collidepoint(pos):
                 cell = self._pack_cell_for_pos(engine, pos, item=held.item)
                 self.held = None
@@ -1385,16 +1439,25 @@ class MerchantOverlay:
                 sub = self.fonts.micro.render(f"{hand_bit}  •  Lv {it.minimum_level}", True, (222, 184, 124) if it.two_handed else TEXT_MUTED)
                 surface.blit(sub, (tx, rect.bottom - sub.get_height() - 4))
 
-            elif kind == "ware_consumable" and it is not None:
-                price_s = self.fonts.small_bold.render(f"{price} GP", True, TEXT_GOLD if en else BLOOD_BRIGHT)
-                surface.blit(price_s, (rect.right - price_s.get_width() - 10, rect.y + 7))
+            elif kind in ("ware_consumable", "ware_camp_kit") and it is not None:
+                st_left = meta.get("stock_left")
+                st_cap = meta.get("stock_cap")
+                sold_out = (st_left is not None) and int(st_left) <= 0
+                price_txt = "SOLD OUT" if sold_out else f"{price} GP"
+                price_col = (156, 98, 92) if sold_out else (TEXT_GOLD if en else BLOOD_BRIGHT)
+                price_s = self.fonts.small_bold.render(price_txt, True, price_col)
+                surface.blit(price_s, (rect.right - price_s.get_width() - 10, rect.y + 6))
                 ns = self.fonts.small_bold.render(it.name, True, RARITY_COLORS[tier][1] if en else TEXT_MUTED)
-                surface.blit(ns, (tx, rect.y + 7))
+                surface.blit(ns, (tx, rect.y + 6))
                 desc = self.fonts.micro.render(str(meta.get("desc", "")), True, TEXT_MUTED)
-                surface.blit(desc, (tx, rect.y + 27))
+                surface.blit(desc, (tx, rect.y + 24))
                 owned = int(meta.get("owned", 0))
-                ow = self.fonts.micro.render(f"Have: {owned}", True, EMERALD_OK if owned > 0 else TEXT_MUTED)
-                surface.blit(ow, (tx, rect.bottom - ow.get_height() - 5))
+                if st_left is not None and st_cap:
+                    foot = f"Have: {owned}  •  Stock: {int(st_left)}/{int(st_cap)}"
+                else:
+                    foot = f"Have: {owned}"
+                ow = self.fonts.micro.render(foot, True, EMERALD_OK if (owned > 0 and not sold_out) else TEXT_MUTED)
+                surface.blit(ow, (tx, rect.bottom - ow.get_height() - 4))
 
             else:
                 badge_s = self.fonts.small_bold.render(str(meta.get("badge", "")), True, TEXT_GOLD if en else TEXT_MUTED)

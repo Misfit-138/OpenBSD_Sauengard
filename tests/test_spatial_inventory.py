@@ -330,8 +330,9 @@ def test_option_2_lite_abandoned_satchel_avoidance_reopen_and_pruning() -> None:
     assert eng.pending_spoils_tray is not None and eng.pending_spoils_tray["tile"] == satchel_tile
     assert any("Abandoned Satchel" in getattr(e, "text", "") for e in ev_step)
 
-    # Make room in pack and collect both items -> satchel vanishes automatically!
-    p.pack_grid.entries.pop(0)
+    # Make room in pack (remove a 2x3 FullPlate) and collect both items -> satchel vanishes automatically!
+    armor_entry = next(e for e in p.pack_grid.entries if e.item.id == "FullPlate")
+    p.pack_grid.remove_entry(armor_entry)
     sync_legacy_views(p)
     ok1, _ = eng.inventory_take_from_satchel(satchel_tile, 0)
     ok2, _ = eng.inventory_take_from_satchel(satchel_tile, 0)

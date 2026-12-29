@@ -1589,7 +1589,7 @@ def test_inventory_and_shops_mouse_clickable_zero_numbering_and_controller_focus
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_1, mod=0, unicode="1"))
     assert p.wielded_weapon.name == prev_weapon
     # Right-click the first weapon in the 10x4 pack grid to equip it directly
-    first_entry = p.pack_grid.entries[0]
+    first_entry = next(e for e in p.pack_grid.entries if e.item.item_type == "Weapons")
     inv = app.inventory_ui
     fx = inv.pack_grid_rect.x + first_entry.gx * inv.pack_cell_px + inv.pack_cell_px // 2
     fy = inv.pack_grid_rect.y + first_entry.gy * inv.pack_cell_px + inv.pack_cell_px // 2
@@ -1605,7 +1605,7 @@ def test_inventory_and_shops_mouse_clickable_zero_numbering_and_controller_focus
     assert app.merchant_ui.is_open and app.merchant_ui.merchant == "blacksmith"
     assert all(b.hotkey == "" for b in app.merchant_ui.buttons)
     gold_before = p.gold
-    pe = p.pack_grid.entries[0]
+    pe = next(e for e in p.pack_grid.entries if e.item.item_type == "Weapons")
     px = app.merchant_ui.pack_grid_rect.x + pe.gx * app.merchant_ui.pack_cell_px + app.merchant_ui.pack_cell_px // 2
     py = app.merchant_ui.pack_grid_rect.y + pe.gy * app.merchant_ui.pack_cell_px + app.merchant_ui.pack_cell_px // 2
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=(px, py)))

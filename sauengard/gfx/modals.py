@@ -519,8 +519,17 @@ class ModalRenderer:
                 if y + 34 > box.bottom - 12:
                     break
                 aid = f"load_save:{s['path']}"
-                lbl = f"{s['name']}  •  Level {s['level']}  •  Depth {s['dungeon_level']}  •  {s['gold']} GP"
-                b = UIButton(pygame.Rect(box.x + pad_x, y, inner_w, 34), aid, lbl, accent=BORDER_GOLD)
+                if s.get("suspended"):
+                    loc = f"SUSPENDED • Depth {s['dungeon_level']}"
+                    acc = (132, 190, 224)
+                elif s.get("in_town", True):
+                    loc = "Fieldenberg"
+                    acc = BORDER_GOLD
+                else:
+                    loc = f"Depth {s['dungeon_level']}"
+                    acc = BORDER_GOLD
+                lbl = f"{s['name']}  •  Lv {s['level']}  •  {loc}  •  {s['gold']} GP"
+                b = UIButton(pygame.Rect(box.x + pad_x, y, inner_w, 34), aid, lbl, accent=acc)
                 self.buttons.append(b)
                 draw_button(surface, b, self.fonts, mouse_pos, focused=(self.title_focus_id == aid))
                 focus_targets.append((aid, b.rect))
@@ -838,9 +847,15 @@ class ModalRenderer:
         viewport: pygame.Rect,
         prompt: PendingPrompt,
         mouse_pos: tuple[int, int],
+        *,
+        player: Any = None,
     ) -> None:
         """Render interactive prompts cleanly inside `viewport` (never obscuring Hero/Props or Chronicle Log!)."""
         self.buttons.clear()
+
+        if prompt.kind == "camp_diorama":
+            self._draw_camp_diorama(surface, viewport, prompt, mouse_pos, player=player)
+            return
 
         ctx = prompt.context or {}
         backdrop_id = ctx.get("backdrop")
@@ -1377,6 +1392,473 @@ class ModalRenderer:
             )
             opt_y += btn_h + gap
 
+    def _get_camp_radial_glow(self, radius: int, color: tuple[int, int, int], *, power: float = 2.1) -> pygame.Surface:
+        """Build and cache a continuous cosine-feathered premultiplied RGB radial glow for BLEND_RGB_ADD (zero rings!)."""
+        import math
+
+        r = max(16, int(radius))
+        key = (r, color, round(power, 2))
+        cache: dict[tuple[Any, ...], pygame.Surface] = getattr(self, "_camp_glow_cache", None)
+        if cache is None:
+            cache = {}
+            self._camp_glow_cache = cache
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        if len(cache) > 24:
+            cache.clear()
+
+        msz = 72
+        master = pygame.Surface((msz, msz))
+        master.fill((0, 0, 0))
+        half = (msz - 1) * 0.5
+        cr, cg, cb = color
+        px = pygame.PixelArray(master)
+        for y in range(msz):
+            dy = (y - half) / half
+            dy2 = dy * dy
+            for x in range(msz):
+                dx = (x - half) / half
+                d2 = dx * dx + dy2
+                if d2 >= 1.0:
+                    continue
+                fall = (0.5 + 0.5 * math.cos(math.pi * math.sqrt(d2))) ** power
+                rr = max(0, min(255, int(round(cr * fall))))
+                gg = max(0, min(255, int(round(cg * fall))))
+                bb = max(0, min(255, int(round(cb * fall))))
+                if rr or gg or bb:
+                    px[x, y] = (rr, gg, bb)
+        del px
+        surf = pygame.transform.smoothscale(master, (r * 2, r * 2))
+        cache[key] = surf
+        return surf
+
+    def _get_camp_contact_shadow(self, width: int, height: int, *, peak_alpha: int = 162) -> pygame.Surface:
+        """Build and cache a continuous feathered elliptical ground contact shadow for campfire figures."""
+        import math
+
+        w, h = max(16, int(width)), max(8, int(height))
+        key = (w, h, peak_alpha)
+        cache: dict[tuple[int, int, int], pygame.Surface] = getattr(self, "_camp_shadow_cache", None)
+        if cache is None:
+            cache = {}
+            self._camp_shadow_cache = cache
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        if len(cache) > 24:
+            cache.clear()
+
+        mw, mh = 56, 20
+        master = pygame.Surface((mw, mh), pygame.SRCALPHA)
+        hx = (mw - 1) * 0.5
+        hy = (mh - 1) * 0.5
+        px = pygame.PixelArray(master)
+        for y in range(mh):
+            dy = (y - hy) / hy
+            dy2 = dy * dy
+            for x in range(mw):
+                dx = (x - hx) / hx
+                d2 = dx * dx + dy2
+                if d2 >= 1.0:
+                    continue
+                fall = (0.5 + 0.5 * math.cos(math.pi * math.sqrt(d2))) ** 1.55
+                a = max(0, min(255, int(round(peak_alpha * fall))))
+                if a > 0:
+                    px[x, y] = (4, 3, 7, a)
+        del px
+        surf = pygame.transform.smoothscale(master, (w, h))
+        cache[key] = surf
+        return surf
+
+    def _draw_camp_diorama(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        prompt: PendingPrompt,
+        mouse_pos: tuple[int, int],
+        *,
+        player: Any = None,
+    ) -> None:
+        """Render the large live-animated grimdark Dungeon Camp Diorama with hero loadout, all active allies & firelight."""
+        import math
+
+        ctx = prompt.context or {}
+        phase = str(ctx.get("phase", "setup"))
+        assess = ctx.get("assessment") or {}
+        watch_opts = list(ctx.get("watch_options") or [])
+        watch_keeper = str(ctx.get("watch_keeper", "solo"))
+        kits_left = int(ctx.get("kits_left", 0))
+        ambush_mid = str(ctx.get("ambush_monster_id", ""))
+        backdrop_key = str(ctx.get("backdrop", "camp_ironstone"))
+        is_ambush = (phase == "ambush")
+
+        # Subtle dungeon backdrop dim so the warm torchlit camp frame commands the entire viewport
+        dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
+        dim.fill((0, 0, 0, 172))
+        surface.blit(dim, viewport.topleft)
+
+        frame_rim = 18
+        box_w = min(848, viewport.width - (frame_rim * 2 + 12))
+        box_h = min(668, viewport.height - (frame_rim * 2 + 8))
+        box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
+
+        if prompt.kind != self._last_prompt_kind or prompt.title != self._last_prompt_title:
+            self._last_prompt_kind = prompt.kind
+            self._last_prompt_title = prompt.title
+            self.prompt_focus_idx = -1
+
+        draw_ornate_medieval_frame(
+            surface,
+            box,
+            bg=(13, 11, 16),
+            alpha=238,
+            border_gold=BLOOD_BRIGHT if is_ambush else BORDER_GOLD,
+            rim=frame_rim,
+        )
+
+        # 1. Header Banner
+        title_col = (248, 128, 122) if is_ambush else TEXT_GOLD
+        accent_col = BLOOD_BRIGHT if is_ambush else BORDER_GOLD
+        title_h = draw_ornate_banner_title(
+            surface,
+            box.centerx,
+            box.y + 10,
+            prompt.title,
+            self.fonts.heading,
+            max_width=box.width - 40,
+            title_color=title_col,
+            accent_color=accent_col,
+        )
+
+        # 2. Compute vertical budget cleanly so nothing ever clips or overlaps at 1280x760!
+        show_watch_row = (phase in ("setup", "watch1_safe")) and len(watch_opts) > 1
+        risk_bar_h = 28
+        watch_row_h = 30 if show_watch_row else 0
+        btn_row_h = 40
+        prose_h = 74
+        fixed_below = risk_bar_h + watch_row_h + prose_h + btn_row_h + 32
+
+        diorama_x = box.x + 18
+        diorama_y = box.y + 12 + title_h
+        diorama_w = box.width - 36
+        diorama_h = max(210, min(352, box.bottom - 14 - fixed_below - diorama_y))
+        diorama_r = pygame.Rect(diorama_x, diorama_y, diorama_w, diorama_h)
+
+        # 3. Compose the Large Live-Animated Campfire Portrait Surface
+        t = pygame.time.get_ticks() / 1000.0
+        flicker = 0.88 + 0.12 * math.sin(t * 7.4) * math.cos(t * 3.1 + 0.7)
+        fire_power = 1.15 if is_ambush else (0.58 if phase in ("watch1_safe", "watch2_safe") else 1.0)
+        dw, dh = diorama_r.width, diorama_r.height
+        scene = pygame.Surface((dw, dh), pygame.SRCALPHA)
+
+        bg = self.assets.get_scene_backdrop(backdrop_key, dw, dh)
+        if bg is not None:
+            scene.blit(bg, (0, 0))
+        else:
+            scene.fill((18, 15, 21))
+
+        fx = dw // 2
+        fy = int(dh * 0.855)
+
+        # Continuous photorealistic premultiplied blackbody firelight bloom (ZERO concentric rings!)
+        glow_r = int(min(dw, dh) * 0.74)
+        base_col = (
+            int(round(125 * flicker * fire_power)),
+            int(round((34 if is_ambush else 64) * flicker * fire_power)),
+            int(round((22 if is_ambush else 16) * flicker * fire_power)),
+        )
+        glow_surf = self._get_camp_radial_glow(glow_r, base_col, power=2.3)
+        scene.blit(glow_surf, (fx - glow_r, fy - int(glow_r * 1.08)), special_flags=pygame.BLEND_RGB_ADD)
+
+        # Warm tight hearthstone hot-core glow right on the logs & coals
+        core_r = int(min(dw, dh) * 0.24)
+        core_col = (
+            int(round(115 * flicker * fire_power)),
+            int(round(58 * flicker * fire_power)),
+            int(round(16 * flicker * fire_power)),
+        )
+        core_glow = self._get_camp_radial_glow(core_r, core_col, power=1.9)
+        scene.blit(core_glow, (fx - core_r, fy - core_r), special_flags=pygame.BLEND_RGB_ADD)
+
+        # On Ambush: soft crimson menace aura inside the rear archway + the ambushing monster stepping into firelight!
+        if is_ambush and ambush_mid:
+            ax, ay = dw // 2, int(dh * 0.48)
+            arch_r = int(dh * 0.36)
+            arch_glow = self._get_camp_radial_glow(arch_r, (128, 22, 26), power=2.2)
+            scene.blit(arch_glow, (ax - arch_r, ay - arch_r), special_flags=pygame.BLEND_RGB_ADD)
+            mon_sz = max(96, int(dh * 0.44))
+            mon_spr = self.assets.get_monster_sprite(ambush_mid, size=mon_sz)
+            sh_m = self._get_camp_contact_shadow(int(mon_sz * 0.66), max(12, int(mon_sz * 0.14)), peak_alpha=175)
+            scene.blit(sh_m, (ax - sh_m.get_width() // 2, int(dh * 0.69) - sh_m.get_height() // 2))
+            scene.blit(mon_spr, (ax - mon_spr.get_width() // 2, int(dh * 0.69) - mon_spr.get_height()))
+
+        # Helper to blit a character around the fire with continuous feathered contact shadow & sprite-masked fire warmth
+        def _blit_hearth_figure(
+            spr: pygame.Surface,
+            cx: int,
+            foot_y: int,
+            *,
+            on_watch: bool = False,
+            label: str = "",
+        ) -> None:
+            sw, sh = spr.get_size()
+            sh_s = self._get_camp_contact_shadow(max(36, int(sw * 0.56)), max(11, int(sh * 0.13)), peak_alpha=168)
+            scene.blit(sh_s, (cx - sh_s.get_width() // 2, foot_y - sh_s.get_height() // 2 - 2))
+
+            # Subtle warm firelight warmth masked STRICTLY to the character's opaque pixels (never floating in empty air!)
+            lit_spr = spr.copy()
+            warm_mul = (255, int(236 + 10 * flicker), int(214 + 10 * flicker), 255)
+            lit_spr.fill(warm_mul, special_flags=pygame.BLEND_RGBA_MULT)
+
+            draw_x = cx - sw // 2
+            draw_y = foot_y - sh
+            scene.blit(lit_spr, (draw_x, draw_y))
+
+            if on_watch:
+                w_txt = self.fonts.micro.render("ON WATCH", True, (248, 214, 134))
+                pw = w_txt.get_width() + 10
+                ph = w_txt.get_height() + 4
+                px = max(6, min(dw - pw - 6, cx - pw // 2))
+                py = max(6, draw_y - ph - 1)
+                pill = pygame.Surface((pw, ph), pygame.SRCALPHA)
+                pygame.draw.rect(pill, (16, 12, 10, 214), (0, 0, pw, ph), border_radius=4)
+                pygame.draw.rect(pill, (226, 168, 78, 238), (0, 0, pw, ph), 1, border_radius=4)
+                scene.blit(pill, (px, py))
+                scene.blit(w_txt, (px + 5, py + 2))
+            elif label:
+                l_txt = self.fonts.micro.render(label, True, (206, 194, 174))
+                lx = max(6, min(dw - l_txt.get_width() - 6, cx - l_txt.get_width() // 2))
+                scene.blit(l_txt, (lx, min(dh - l_txt.get_height() - 4, foot_y + 1)))
+
+        # 3b. Dynamic Hero + All Active Companions Arranged Around the Hearthstone Ring (back-to-front!)
+        if player is not None:
+            idle_f = (int(t * 2.0) % 6) + 1
+            active_allies = [a for a in player.active_allies() if a.hit_points > 0]
+            # Anatomically harmonious hearth proportions: stocky Dwarf Magnus, towering Tor'Bron, sleek Si'Kira & Elder VozzBozz
+            ally_slots = [
+                ("vozzbozz", 0.24, 0.78, "se", 0.34),
+                ("torbron", 0.14, 0.87, "se", 0.43),
+                ("sikira", 0.82, 0.86, "sw", 0.38),
+                ("magnus", 0.67, 0.90, "sw", 0.33),
+            ]
+            active_by_id = {a.id: a for a in active_allies}
+            for aid, xf, yf, adir, hf in ally_slots:
+                ally = active_by_id.get(aid)
+                if ally is None:
+                    continue
+                asz = max(72, int(dh * hf))
+                aspr = self.assets.get_ally_sprite(aid, size=asz, direction=adir)
+                _blit_hearth_figure(
+                    aspr,
+                    int(dw * xf),
+                    int(dh * yf),
+                    on_watch=(watch_keeper == aid),
+                )
+
+            # Rolled 2x1 Camp Kit bedroll & firewood resting on the flagstones beside the hero
+            kit_icon = self.assets.get_item_icon("CampKit", int(dh * 0.19), int(dh * 0.10))
+            if kit_icon is not None:
+                kx = int(dw * 0.25) - kit_icon.get_width() // 2
+                ky = int(dh * 0.92) - kit_icon.get_height()
+                k_sh = self._get_camp_contact_shadow(kit_icon.get_width() + 6, 12, peak_alpha=150)
+                scene.blit(k_sh, (int(dw * 0.25) - k_sh.get_width() // 2, int(dh * 0.92) - 7))
+                scene.blit(kit_icon, (kx, ky))
+
+            # Primary Hero resting beside the fire with exact gender, armor, weapon, shield & Elven cloak!
+            hsz = max(116, int(dh * 0.57))
+            hero_spr = self.assets.get_player_sprite(
+                player,
+                size=hsz,
+                direction="se",
+                idle_frame=idle_f,
+            )
+            _blit_hearth_figure(
+                hero_spr,
+                int(dw * 0.36),
+                int(dh * 0.92),
+                on_watch=(watch_keeper == "solo"),
+            )
+
+        # 3c. Live Organic Campfire Flames, Rising Embers & Curling Woodsmoke Nestled Directly on the Painted Logs
+        for s_i in range(6):
+            age = (t * 0.26 + s_i / 6.0) % 1.0
+            sx = fx + int(math.sin(t * 1.3 + s_i * 1.9) * (6 + age * 16))
+            sy = fy - 12 - int(age * dh * 0.44)
+            s_rad = int(8 + age * 20)
+            s_alpha = int(max(0.0, math.sin(age * math.pi) * (24 if not is_ambush else 34)))
+            if s_alpha > 2:
+                sm = pygame.Surface((s_rad * 2, s_rad * 2), pygame.SRCALPHA)
+                pygame.draw.circle(sm, (142, 132, 128, s_alpha), (s_rad, s_rad), s_rad)
+                scene.blit(sm, (sx - s_rad, sy - s_rad))
+
+        f_surf = pygame.Surface((dw, dh), pygame.SRCALPHA)
+        tongues = (
+            (-9, 0.68, 1.4, (226, 76, 18, 150)),
+            (9, 0.64, 2.7, (222, 82, 20, 145)),
+            (-4, 0.92, 0.6, (246, 138, 34, 180)),
+            (4, 0.85, 3.8, (248, 152, 42, 175)),
+            (0, 0.58, 1.9, (255, 224, 138, 205)),
+        )
+        for ox, h_mul, ph, fcol in tongues:
+            fh = max(9, int(26 * fire_power * h_mul * (0.86 + 0.18 * math.sin(t * 9.2 + ph))))
+            fw = max(5, int(12 * fire_power * h_mul))
+            sw = int(math.sin(t * 7.8 + ph) * 3.0)
+            bx = fx + ox
+            by = fy + 2
+            pts = [
+                (bx - fw // 2, by),
+                (bx - fw // 2 - 1, by - fh // 3),
+                (bx - fw // 4 + sw // 2, by - int(fh * 0.72)),
+                (bx + sw, by - fh),
+                (bx + fw // 4 + sw // 2, by - int(fh * 0.68)),
+                (bx + fw // 2 + 1, by - fh // 3),
+                (bx + fw // 2, by),
+            ]
+            pygame.draw.polygon(f_surf, fcol, pts)
+        scene.blit(f_surf, (0, 0))
+
+        for e_i in range(16):
+            age = (t * (0.45 + (e_i % 5) * 0.08) + e_i * 0.173) % 1.0
+            ex = fx + int(math.sin(e_i * 2.7 + t * 2.2) * (9 + age * 24))
+            ey = fy - 8 - int(age * dh * 0.56)
+            ea = int(max(0.0, (1.0 - age) * 230))
+            if ea > 12:
+                er = 2 if age < 0.42 else 1
+                ecol = (255, 108, 64, ea) if is_ambush else (255, 196, 88, ea)
+                sp = pygame.Surface((er * 2 + 2, er * 2 + 2), pygame.SRCALPHA)
+                pygame.draw.circle(sp, ecol, (er + 1, er + 1), er)
+                scene.blit(sp, (ex - er - 1, ey - er - 1))
+
+        # Subtle dark atmospheric border vignette around diorama edges
+        for vi in range(10):
+            va = int(round(68 * ((1.0 - vi / 10.0) ** 1.45)))
+            pygame.draw.rect(scene, (5, 4, 8, va), pygame.Rect(vi, vi, dw - 2 * vi, dh - 2 * vi), 1)
+
+        # Top-Left & Top-Right in-diorama atmospheric vitals / clock pills
+        if player is not None:
+            v_txt = f"HP {player.hit_points}/{player.maximum_hit_points}  •  QU {player.quantum_units}/{player.maximum_quantum_units}  •  Camp Kits: {kits_left}"
+            vs = self.fonts.micro.render(v_txt, True, (236, 224, 202))
+            vp_r = pygame.Rect(8, 8, vs.get_width() + 14, vs.get_height() + 6)
+            vp_bg = pygame.Surface(vp_r.size, pygame.SRCALPHA)
+            pygame.draw.rect(vp_bg, (10, 9, 14, 198), vp_bg.get_rect(), border_radius=4)
+            pygame.draw.rect(vp_bg, (74, 64, 54, 220), vp_bg.get_rect(), 1, border_radius=4)
+            scene.blit(vp_bg, vp_r.topleft)
+            scene.blit(vs, (vp_r.x + 7, vp_r.y + 3))
+
+            c_txt = player.formatted_world_clock()
+            cs = self.fonts.micro.render(c_txt, True, (218, 198, 162))
+            cp_r = pygame.Rect(dw - cs.get_width() - 22, 8, cs.get_width() + 14, cs.get_height() + 6)
+            cp_bg = pygame.Surface(cp_r.size, pygame.SRCALPHA)
+            pygame.draw.rect(cp_bg, (10, 9, 14, 198), cp_bg.get_rect(), border_radius=4)
+            pygame.draw.rect(cp_bg, (74, 64, 54, 220), cp_bg.get_rect(), 1, border_radius=4)
+            scene.blit(cp_bg, cp_r.topleft)
+            scene.blit(cs, (cp_r.x + 7, cp_r.y + 3))
+
+        surface.blit(scene, diorama_r.topleft)
+        pygame.draw.rect(surface, BLOOD_BRIGHT if is_ambush else (84, 72, 60), diorama_r, 2, border_radius=5)
+
+        # 4. Transparent OSR Ambush Risk Breakdown Strip
+        y = diorama_r.bottom + 7
+        risk_r = pygame.Rect(diorama_x, y, diorama_w, risk_bar_h)
+        pygame.draw.rect(surface, (18, 15, 22), risk_r, border_radius=4)
+        pygame.draw.rect(surface, (58, 49, 44), risk_r, 1, border_radius=4)
+
+        amb_pct = int(assess.get("ambush_pct", 30))
+        risk_tier = str(assess.get("risk_tier", "HIGH"))
+        if amb_pct <= 24:
+            risk_col = (144, 214, 154)
+        elif amb_pct <= 40:
+            risk_col = (238, 192, 92)
+        elif amb_pct <= 58:
+            risk_col = (242, 132, 72)
+        else:
+            risk_col = (244, 88, 92)
+
+        parts = [f"{assess.get('site_label', 'Camp')}: {assess.get('site_base', 30)}%"]
+        if int(assess.get("depth_mod", 0)) > 0:
+            parts.append(f"Depth +{assess['depth_mod']}%")
+        if int(assess.get("smoke_mod", 0)) > 0:
+            parts.append(f"Prior Fire +{assess['smoke_mod']}%")
+        if int(assess.get("watch2_mod", 0)) > 0:
+            parts.append(f"Watch II +{assess['watch2_mod']}%")
+        if int(assess.get("watch_mod", 0)) != 0:
+            parts.append(f"{assess.get('watch_name', 'Watch')} {assess['watch_mod']:+d}%")
+        bd_txt = "  •  ".join(parts)
+        bd_s = self.fonts.micro.render(bd_txt, True, (194, 184, 168))
+        surface.blit(bd_s, (risk_r.x + 10, risk_r.centery - bd_s.get_height() // 2))
+
+        rb_s = self.fonts.small_bold.render(f"AMBUSH RISK: {amb_pct}% ({risk_tier})", True, risk_col)
+        surface.blit(rb_s, (risk_r.right - rb_s.get_width() - 10, risk_r.centery - rb_s.get_height() // 2))
+        y = risk_r.bottom + 6
+
+        # 5. Clickable Watch-Keeper Selector Pills (when allies can stand watch!)
+        if show_watch_row:
+            wl = self.fonts.micro.render("WATCH:", True, TEXT_GOLD)
+            surface.blit(wl, (diorama_x + 2, y + (watch_row_h - wl.get_height()) // 2))
+            wx = diorama_x + wl.get_width() + 10
+            avail_w = diorama_r.right - wx
+            pill_gap = 6
+            pill_w = max(84, min(168, (avail_w - pill_gap * (len(watch_opts) - 1)) // max(1, len(watch_opts))))
+            for wid, wname, _wperk in watch_opts:
+                is_sel = (wid == watch_keeper)
+                p_rect = pygame.Rect(wx, y, pill_w, watch_row_h - 2)
+                w_btn = UIButton(
+                    p_rect,
+                    f"prompt:watch:{wid}",
+                    f"[ {wname} ]" if is_sel else wname,
+                    enabled=True,
+                    hotkey="",
+                    accent=TEXT_GOLD if is_sel else BORDER_IRON,
+                )
+                self.buttons.append(w_btn)
+                draw_button(surface, w_btn, self.fonts, mouse_pos, focused=is_sel)
+                wx += pill_w + pill_gap
+            y += watch_row_h + 5
+
+        # 6. Banter / OSR Watch Outcome Prose Well (generous 4-line budget — zero text clipping!)
+        prose_r = pygame.Rect(diorama_x, y, diorama_w, prose_h)
+        pygame.draw.rect(surface, (16, 13, 20), prose_r, border_radius=4)
+        pygame.draw.rect(surface, BLOOD_RED if is_ambush else (52, 45, 42), prose_r, 1, border_radius=4)
+        lines = wrap_text(prompt.body, self.fonts.small, prose_r.width - 20)[:4]
+        py = prose_r.y + 6
+        for ln in lines:
+            ls = self.fonts.small.render(ln, True, (246, 204, 198) if is_ambush else TEXT_BONE)
+            surface.blit(ls, (prose_r.x + 10, py))
+            py += 16
+
+        # 7. Primary Camp Action Buttons (anchored cleanly at bottom!)
+        btn_y = box.bottom - 14 - btn_row_h
+        n_opts = len(prompt.options)
+        if n_opts >= 2:
+            gap = 12
+            bw = (diorama_w - gap * (n_opts - 1)) // n_opts
+            for idx, opt in enumerate(prompt.options):
+                bx = diorama_x + idx * (bw + gap)
+                acc = BLOOD_BRIGHT if is_ambush else (TEXT_GOLD if idx == 0 else BORDER_IRON)
+                btn = UIButton(
+                    pygame.Rect(bx, btn_y, bw, btn_row_h),
+                    f"prompt:{opt.key}",
+                    opt.label,
+                    enabled=opt.enabled,
+                    hotkey=str(idx + 1),
+                    accent=acc,
+                )
+                self.buttons.append(btn)
+                draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.prompt_focus_idx == len(self.buttons) - 1))
+        elif n_opts == 1:
+            opt = prompt.options[0]
+            btn = UIButton(
+                pygame.Rect(diorama_x, btn_y, diorama_w, btn_row_h),
+                f"prompt:{opt.key}",
+                opt.label,
+                enabled=opt.enabled,
+                hotkey="Enter",
+                accent=BLOOD_BRIGHT if is_ambush else BORDER_GOLD,
+            )
+            self.buttons.append(btn)
+            draw_button(surface, btn, self.fonts, mouse_pos, focused=True)
+
     def scroll_prompt_list(self, delta: int) -> None:
         """Scroll the active scrollable prompt list (Equipment, Blacksmith Buy/Sell) within bounds."""
         self.prompt_list_scroll = max(0, min(self.prompt_list_max_scroll, self.prompt_list_scroll + delta))
@@ -1763,23 +2245,27 @@ class ModalRenderer:
             and engine.current_prompt is not None
             and engine.current_prompt.kind == "death_save"
         )
-        can_save = (
+        in_town = engine.player is not None and bool(engine.player.in_town)
+        alive_safe = (
             engine.player is not None
             and engine.player.hit_points > 0
             and engine.mode != GameMode.COMBAT
             and not in_death_save
         )
+        can_save = alive_safe and in_town
+        can_suspend = alive_safe and (not in_town)
 
-        box_w = min(468, viewport.width - 56)
-        box_h = min(528, viewport.height - 54)
+        box_w = min(484, viewport.width - 56)
+        box_h = min(532, viewport.height - 54)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
         draw_ornate_medieval_frame(surface, box, bg=(14, 12, 18), alpha=204, border_gold=BORDER_GOLD, rim=22)
 
-        sub_txt = (
-            "Save before leaving so your descent is preserved."
-            if can_save
-            else "Saving is unavailable during combat or death saves."
-        )
+        if can_save:
+            sub_txt = "Fieldenberg hearth — permanent save available."
+        elif can_suspend:
+            sub_txt = "Permanent saves require Fieldenberg • Suspend deletes on resume."
+        else:
+            sub_txt = "Saving & suspending unavailable during combat or death saves."
         draw_ornate_banner_title(
             surface,
             box.centerx,
@@ -1823,25 +2309,35 @@ class ModalRenderer:
         draw_divider(surface, box.x + 24, box.y + 178, box.width - 48, BORDER_IRON)
 
         fs_lbl = "Switch to Windowed Mode" if fullscreen else "Switch to Fullscreen"
+        if can_save:
+            save_title_spec = ("menu_save_title", "Save & Return to Title Screen", "S", True, (110, 185, 220))
+            save_quit_spec = ("menu_save_quit", "Save & Quit Sauengard", "Q", True, BLOOD_BRIGHT)
+        elif can_suspend:
+            save_title_spec = (
+                "menu_suspend_title",
+                "Suspend & Return to Title (One-Shot)",
+                "S",
+                True,
+                (110, 185, 220),
+            )
+            save_quit_spec = ("menu_suspend_quit", "Suspend & Quit (One-Shot)", "Q", True, BLOOD_BRIGHT)
+        else:
+            save_title_spec = (
+                "menu_save_title",
+                "Save & Return to Title Screen (Unavailable)",
+                "S",
+                False,
+                BORDER_IRON,
+            )
+            save_quit_spec = ("quit_app", "Quit Sauengard (Without Saving)", "Q", True, BLOOD_BRIGHT)
+
         specs = [
             ("close_system_menu", "Resume Expedition", "Esc", True, BORDER_GOLD),
             ("open_bestiary", "Bestiary", "B", True, (196, 146, 76)),
             ("toggle_fullscreen", fs_lbl, "F11", True, BORDER_IRON),
-            (
-                "menu_save_title",
-                "Save & Return to Title Screen" if can_save else "Save & Return to Title Screen (Unavailable)",
-                "S",
-                can_save,
-                (110, 185, 220),
-            ),
-            ("return_title", "Return to Title Screen (Without Saving)", "T", True, BORDER_IRON),
-            (
-                "menu_save_quit" if can_save else "quit_app",
-                "Save & Quit Sauengard" if can_save else "Quit Sauengard (Without Saving)",
-                "Q",
-                True,
-                BLOOD_BRIGHT,
-            ),
+            save_title_spec,
+            ("return_title", "Abandon Delve & Return to Title" if not in_town else "Return to Title (Without Saving)", "T", True, BORDER_IRON),
+            save_quit_spec,
         ]
         if engine.player is not None and engine.player.is_playtest:
             specs.insert(1, ("open_sandbox", "Playtest Sandbox", "F9", True, QUANTUM_BRIGHT))

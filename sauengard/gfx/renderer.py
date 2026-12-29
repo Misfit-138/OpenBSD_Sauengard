@@ -1043,13 +1043,7 @@ class DungeonRenderer:
             ):
                 hx, hy = self.tile_to_screen(viewport, hover_tile[0], hover_tile[1])
                 pygame.draw.rect(surface, (195, 165, 105), (hx + 3, hy + 3, ts - 6, ts - 6), 2, border_radius=4)
-            if path_queue:
-                mon_tiles = {(gx, gy) for gx, gy, _ in self._visible_identified_monsters(engine)}
-                for idx_p, (px_t, py_t) in enumerate(path_queue):
-                    sx, sy = self.tile_to_screen(viewport, px_t, py_t)
-                    is_mon_dest = (idx_p == len(path_queue) - 1) and ((px_t, py_t) in mon_tiles)
-                    dot_col = (225, 62, 68) if is_mon_dest else (215, 185, 115)
-                    pygame.draw.circle(surface, dot_col, (sx + ts // 2, sy + ts // 2), 5 if is_mon_dest else 4)
+            _ = path_queue  # Point-and-click movement glides directly without a floor breadcrumb dot trail
 
         # 3. Draw Landmarks / Props (only if explored or visible)
         discovered = set(p.discovered_interactives)

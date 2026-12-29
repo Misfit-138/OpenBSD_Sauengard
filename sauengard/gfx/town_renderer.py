@@ -1724,12 +1724,8 @@ class TownRenderer:
             palette="sapphire",
         )
 
-        # 3. A* walk path breadcrumbs (soft additive building & lantern light pools handle doorway glow cleanly)
-        if path_queue:
-            for idx, (qx, qy) in enumerate(path_queue):
-                qsx, qsy = self.tile_to_screen(viewport, town, qx, qy)
-                rad = 5 if idx == len(path_queue) - 1 else 3
-                pygame.draw.circle(surface, (230, 198, 122), (qsx + ts // 2, qsy + ts // 2), rad)
+        # 3. Point-and-click walking glides cleanly without drawing a floor breadcrumb dot trail
+        _ = path_queue
 
         # 4. Warm building & scenic cottage light pools on cobblestones (additive ground spill; skipped under construction)
         st = p.town_expansion_stage

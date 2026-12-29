@@ -200,6 +200,7 @@ class MerchantOverlay:
     # -----------------------------------------------------------------------
 
     def _compute_layout(self, viewport: pygame.Rect, engine: GameEngine) -> None:
+        """Compute responsive split-counter layout for the merchant wares (left) and hero pack/belt (right)."""
         pad = 10
         self.panel_rect = pygame.Rect(
             viewport.x + pad,
@@ -283,6 +284,7 @@ class MerchantOverlay:
             self._layout_curio_counter(engine)
 
     def _layout_blacksmith_counter(self, engine: GameEngine) -> None:
+        """Build Lucino's tabbed counter cards for Weapons, Armor/Gear, Repairs, and Forge Upgrades."""
         p = engine.player
         assert p is not None
         cr = self.counter_rect
@@ -455,6 +457,7 @@ class MerchantOverlay:
             )
 
     def _layout_curio_counter(self, engine: GameEngine) -> None:
+        """Build Oswin's Curio Cart stock cards (lockpicks and rotating delve relics/scrolls)."""
         p = engine.player
         assert p is not None
         cr = self.counter_rect
@@ -899,6 +902,7 @@ class MerchantOverlay:
                 self.held.dragged = True
 
     def handle_left_down(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
+        """Process left-click interactions: tab switches, ware pickups/purchases, pack drags, and service actions."""
         if not self.is_open or engine.player is None:
             return (False, [])
         p = engine.player
@@ -1061,6 +1065,7 @@ class MerchantOverlay:
         return (True, [])
 
     def _attempt_drop_held(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
+        """Resolve dropping a dragged merchant ware into pack/belt (buy) or dropping a pack item onto the counter (sell)."""
         held = self.held
         p = engine.player
         if held is None or p is None:
@@ -1191,6 +1196,7 @@ class MerchantOverlay:
         engine: GameEngine,
         mouse_pos: tuple[int, int],
     ) -> None:
+        """Render the full side-by-side merchant counter, hero pack/belt, tooltips, and dragged item ghost."""
         if not self.is_open or engine.player is None:
             return
         self._compute_layout(viewport, engine)
@@ -1306,6 +1312,7 @@ class MerchantOverlay:
                 self._draw_merchant_tooltip(surface, engine, h_item, h_kind, h_price, h_hint, eff_pos)
 
     def _draw_left_counter(self, surface: pygame.Surface, engine: GameEngine, mouse_pos: tuple[int, int]) -> None:
+        """Draw the left merchant pane (sell-drop highlight, tabs, ware cards, and repair/upgrade buttons)."""
         cr = self.counter_rect
         # Subtle golden sell-target glow when dragging a sellable Pack item over Lucino/Jahns' counter!
         if self.held is not None and self.held.source == "pack" and cr.collidepoint(mouse_pos):
@@ -1505,6 +1512,7 @@ class MerchantOverlay:
         hint: str,
         mouse_pos: tuple[int, int],
     ) -> None:
+        """Draw a rarity-bordered hover tooltip with stats, buy/sell price, and equipped comparison deltas."""
         assert engine.player is not None
         p = engine.player
         tier = item_rarity_tier(item)

@@ -584,7 +584,7 @@
           "A thick shield's cheaper than a headstone, friend—unless your maul ends 'em first."
         ],
         "low_hp": [
-          "Gods, you're bleeding—get to the well or Jenna's hearth!",
+          "You're bleeding badly—get over to Jenna's hearth at the Slumbering Bear!",
           "Rough crawl down there? Patch yourself up and let me mend that mail."
         ],
         "portal": [
@@ -750,7 +750,7 @@
           "Keep an eye on that portal—cold wind's blowing out of it."
         ],
         "deep": [
-          "Never seen Wyrd mist climb this high before. Gods keep you down there.",
+          "Never seen Wyrd mist climb this high before. Keep your steel sharp down there.",
           "The iron portcullis was vibrating at midnight. Something big's awake."
         ],
         "boss_slain": [

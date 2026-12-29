@@ -7821,7 +7821,7 @@ class GameEngine:
                     p.quantum_strength_effect = True
                     p.quantum_strength_uses = max(p.quantum_strength_uses, 8)
                     msg = "The well drinks your gold in warm radiance — HP & QU fully RESTORED, and Quantum Strength (1.33x melee) surges through your arms!"
-                    self._queue_outcome_prompt("Blessing of the Deep Well!", [msg], kind="outcome")
+                    self._queue_outcome_prompt("Boon of the Deep Well!", [msg], kind="outcome")
                     return [AudioEvent("sfx", "spell_heal", loop=False), LogEvent(msg, "heal")]
                 msg = "Your coins vanish silently into the black depths. Only a mocking hollow echo answers."
                 self._queue_outcome_prompt("Silent Depths", [msg], kind="outcome")

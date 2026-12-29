@@ -1088,11 +1088,24 @@ class GameHUD:
                 self.buttons.append(btn)
                 draw_button(surface, btn, self.fonts, mouse_pos)
                 bx += bw + 8
-            hint_txt = (
-                "Click Gear again or press Esc to return to Fieldenberg"
-                if in_gear_menu
-                else "WASD / Arrows or Click any Building, NPC, or Portal   •   Esc: Menu   •   M: Mute"
-            )
+            if in_gear_menu:
+                hint_candidates = (
+                    "Click Gear again or press Esc to return to Fieldenberg",
+                    "Press Esc or [I] to return to Fieldenberg",
+                )
+            else:
+                hint_candidates = (
+                    "WASD / Arrows or Click any Building, NPC, or Portal   •   Tab: Map",
+                    "WASD / Arrows or Click any Building, NPC, or Portal",
+                    "WASD / Arrows or Click to explore Fieldenberg",
+                    "WASD / Arrows or Click to walk",
+                )
+            avail_hint_w = max(80, rect.right - bx - 18)
+            hint_txt = hint_candidates[-1]
+            for cand in hint_candidates:
+                if self.fonts.small.size(cand)[0] <= avail_hint_w:
+                    hint_txt = cand
+                    break
             hint = self.fonts.small.render(hint_txt, True, TEXT_MUTED)
             surface.blit(hint, (bx + 10, rect.y + 23))
             return

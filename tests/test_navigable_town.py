@@ -969,5 +969,44 @@ def test_town_click_and_diagonal_never_snag_on_lampposts(monkeypatch: pytest.Mon
         pygame.quit()
 
 
+def test_emerging_from_cliffside_stairs_faces_forward(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Emerging from the cliffside stairs resets hero facing forward ('s') instead of facing north into the mountain."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.gfx.app import SauengardApp
+
+    app = SauengardApp(width=1280, height=720)
+    try:
+        app.splash_active = False
+        app._consume_result(app.engine.new_game("CliffExitHero", skip_intro=True))
+        assert app.town_renderer.facing_dir == "s"
+
+        # Walk north toward the mountain (simulating walking into the crypt / cliffside stairway)
+        app._consume_result(app.engine.move("north"))
+        app.update(0.35)
+        assert app.town_renderer.facing_dir == "n"
+
+        # Opening and closing a town prompt while staying in Fieldenberg preserves facing
+        app._consume_result(app.engine.town_action("well"))
+        app._consume_result(app.engine.respond("leave"))
+        assert app.town_renderer.facing_dir == "n"
+
+        # Enter the dungeon, then climb back up the ancient surface stairs into the West Cliffside Stairway
+        app._consume_result(app.engine.town_action("dungeon"))
+        while app.engine.mode == GameMode.CUTSCENE:
+            app._consume_result(app.engine.dismiss_cutscene())
+        assert app.engine.player is not None and not app.engine.player.in_town
+
+        app.engine._prompt_town_staircase()
+        app._consume_result(app.engine.respond("a"))
+        assert app.engine.mode == GameMode.TOWN
+        assert app.engine.player.in_town is True
+        assert app.town_renderer.facing_dir == "s"
+        assert app.town_renderer.facing_left is False
+    finally:
+        pygame.quit()
+
+
 
 

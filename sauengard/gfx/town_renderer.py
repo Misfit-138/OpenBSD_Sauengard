@@ -160,7 +160,7 @@ class TownRenderer:
         elif dname in ("e", "ne", "se"):
             self.facing_left = False
 
-    def snap_to_player(self, engine: GameEngine) -> None:
+    def snap_to_player(self, engine: GameEngine, *, facing_dir: str | None = None) -> None:
         """Snap visual hero, camera, and companion positions immediately to their current town tiles."""
         if engine.player is None:
             return
@@ -172,6 +172,10 @@ class TownRenderer:
         self._last_town_id = engine.town.id
         self._last_player_tile = (p.town_x, p.town_y)
         self._trail = [(p.town_x, p.town_y)]
+        if facing_dir is not None:
+            self._set_facing(facing_dir)
+            if facing_dir in ("s", "n"):
+                self.facing_left = False
         self._ally_visual_pos.clear()
         self._ally_facing_dir.clear()
         self._ally_facing_left.clear()
@@ -261,7 +265,7 @@ class TownRenderer:
         p = engine.player
         town = engine.town
         if self._last_town_id != town.id:
-            self.snap_to_player(engine)
+            self.snap_to_player(engine, facing_dir="s")
             return 0.0
 
         cur_tile = (p.town_x, p.town_y)

@@ -149,6 +149,7 @@ class SauengardApp:
         self._mouse_hold_time: float = 0.0
         self._mouse_hold_moved: bool = False
         self._mouse_press_pos: tuple[int, int] | None = None
+        self._last_in_town: bool = False
 
     def _is_hero_gliding(self) -> bool:
         """Return True while the active world renderer (Town or Dungeon) is gliding between tiles."""
@@ -388,6 +389,7 @@ class SauengardApp:
         self._queen_demise_fx = None
         self._hero_aura_fx = None
         self._last_seen_hero_level = None
+        self._last_in_town = False
         self.engine.pending_teleporter_fx = None
         self.engine.pending_town_portal_fx = None
         self.engine.pending_chest_open_fx = None
@@ -614,7 +616,7 @@ class SauengardApp:
 
         if getattr(self.engine, "pending_town_celebration", False):
             self.engine.pending_town_celebration = False
-            self.town_renderer.snap_to_player(self.engine)
+            self.town_renderer.snap_to_player(self.engine, facing_dir="s")
             self.town_renderer.trigger_victory_celebration(self.engine)
 
         has_portal_warp = any(
@@ -769,8 +771,15 @@ class SauengardApp:
             self.path_queue.clear()
             self._pending_town_action = None
             self._clear_held_movement()
-        if res.mode == GameMode.TOWN and self.engine.town.id != self.town_renderer._last_town_id:
-            self.town_renderer.snap_to_player(self.engine)
+        now_in_town = bool(self.engine.player is not None and self.engine.player.in_town)
+        if now_in_town and (
+            self.engine.town.id != self.town_renderer._last_town_id or not self._last_in_town
+        ):
+            # Returning from the dungeon (cliffside stairs, crypt, or town portal), starting a
+            # new expedition, or loading a town save snaps cleanly to the landing tile facing
+            # forward away from the mountain.
+            self.town_renderer.snap_to_player(self.engine, facing_dir="s")
+        self._last_in_town = now_in_town
         if (
             self.engine.floor is not None
             and self.engine.floor.floor_key != self.renderer._last_floor_key

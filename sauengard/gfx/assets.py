@@ -786,9 +786,9 @@ class AssetManager:
         "dark_elf_manipulator": 1.10,
         "assassin": 1.04,
         "mummy": 1.04,
-        "skeleton": 1.34,
-        "skeleton_mage": 1.34,
-        "skeleton_king": 1.44,
+        "skeleton": 1.25,
+        "skeleton_mage": 1.25,
+        "skeleton_king": 1.36,
         "dark_dwarf": 0.94,
         "gnoll": 0.84,
     }

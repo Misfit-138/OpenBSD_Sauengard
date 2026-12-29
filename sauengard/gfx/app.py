@@ -257,10 +257,18 @@ class SauengardApp:
             return pad_dir, True
         return None, False
 
-    def _step_held_direction(self, direction: str, *, is_repeat: bool) -> None:
-        """Execute a single 8-way exploration step with smooth diagonal wall-sliding and zero wall-spam."""
-        # If holding a diagonal chord against a single straight wall (one axis open, the other blocked),
-        # slide cleanly along the open corridor instead of snagging awkwardly on the wall edge.
+    def _step_held_direction(
+        self,
+        direction: str,
+        *,
+        is_repeat: bool,
+        prefer_axis: str | None = None,
+    ) -> None:
+        """Execute a single 8-way exploration step with smooth diagonal obstacle-sliding and zero wall-spam."""
+        # If moving diagonally into a wall or single-tile obstacle (like a town lamppost):
+        # - When one cardinal axis is open, slide cleanly along that corridor.
+        # - When BOTH cardinal axes are open (a 1x1 post directly on the diagonal), sidestep around it
+        #   along the preferred axis instead of deadlocking head-on against the post!
         step_dir = direction
         if direction in _DIAG_COMPONENTS and not self.engine.can_step_direction(direction):
             v_dir, h_dir = _DIAG_COMPONENTS[direction]
@@ -270,6 +278,8 @@ class SauengardApp:
                 step_dir = v_dir
             elif can_h and not can_v:
                 step_dir = h_dir
+            elif can_v and can_h:
+                step_dir = v_dir if prefer_axis == "v" else h_dir
 
         if is_repeat and self._blocked_hold_dir == step_dir:
             return
@@ -1020,27 +1030,62 @@ class SauengardApp:
                                 self.renderer.update(self.engine, leftover_dt)
                             return
                 else:
-                    target_tile, _, _ = self.town_renderer.pick_town_target(self.viewport, cur_mpos, self.engine)
+                    target_tile, hkind, hobj = self.town_renderer.pick_town_target(self.viewport, cur_mpos, self.engine)
+                    p_cur = self.engine.player
+                    if p_cur is not None:
+                        orig = (p_cur.town_x, p_cur.town_y)
+                        st_c = p_cur.town_expansion_stage
+                        ust_c = p_cur.unlocked_town_stairways
+                        if hkind == "portal" and p_cur.town_portal_exists:
+                            target_tile = self.engine.town.portal_tile
+                        elif hkind == "building" and hobj is not None:
+                            target_tile = self.engine.town.nearest_walkable_door(hobj, orig, town_stage=st_c, unlocked_stairways=ust_c)
+                        elif hkind == "npc" and hobj is not None:
+                            target_tile = self.engine.town.nearest_talk_tile(hobj, orig, town_stage=st_c, unlocked_stairways=ust_c)
+                        elif hkind == "ally" and hobj is not None:
+                            spot = self.engine.town.ally_spot(hobj.id)
+                            if spot is not None:
+                                target_tile = self.engine.town.nearest_adjacent_tile(spot.x, spot.y, orig, town_stage=st_c, unlocked_stairways=ust_c)
+                        elif hkind == "critter" and hobj is not None:
+                            target_tile = self.engine.town.nearest_critter_tile(hobj, orig)
                 m_dir = self._mouse_hold_direction(cur_mpos)
                 if m_dir is not None:
-                    can_direct = self.engine.can_step_direction(m_dir) or (
-                        m_dir in _DIAG_COMPONENTS
-                        and (
-                            self.engine.can_step_direction(_DIAG_COMPONENTS[m_dir][0])
-                            or self.engine.can_step_direction(_DIAG_COMPONENTS[m_dir][1])
-                        )
-                    )
+                    # Only treat a diagonal as directly steerable if the diagonal itself is clear OR
+                    # strictly one cardinal axis is open (straight wall slide). When BOTH cardinal axes
+                    # are open around a 1x1 obstacle (e.g. a lamppost directly on the diagonal), invoke
+                    # A* pathfinding so we route cleanly around the post instead of snagging!
+                    if self.engine.can_step_direction(m_dir):
+                        can_direct = True
+                    elif m_dir in _DIAG_COMPONENTS:
+                        can_v = self.engine.can_step_direction(_DIAG_COMPONENTS[m_dir][0])
+                        can_h = self.engine.can_step_direction(_DIAG_COMPONENTS[m_dir][1])
+                        can_direct = (can_v != can_h)
+                    else:
+                        can_direct = False
                     if not can_direct and target_tile is not None:
                         fallback_path = self.engine.compute_path_to(target_tile)
                         if fallback_path:
                             nx, ny = fallback_path[0]
                             self._blocked_hold_dir = None
-                            res = self.engine.step_to_tile(nx, ny)
+                            if self.engine.mode == GameMode.TOWN:
+                                res = self.engine.step_to_town_tile(nx, ny, trigger_doors=(len(fallback_path) == 1))
+                            else:
+                                res = self.engine.step_to_tile(nx, ny)
                             self._consume_result(res)
                             if leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
                                 (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
                             return
-                    self._step_held_direction(m_dir, is_repeat=True)
+                    # Pick natural sidestep axis toward the cursor if still sidestepping a 1x1 obstacle
+                    pref_ax = "h"
+                    if self.engine.player is not None:
+                        if self.engine.mode == GameMode.TOWN:
+                            hsx, hsy = self.town_renderer.tile_to_screen(self.viewport, self.engine.town, self.town_renderer.visual_x, self.town_renderer.visual_y)
+                            hcx, hcy = hsx + self.town_renderer.ts // 2, hsy + self.town_renderer.ts // 2
+                        else:
+                            hsx, hsy = self.renderer.tile_to_screen(self.viewport, self.renderer.visual_x, self.renderer.visual_y)
+                            hcx, hcy = hsx + self.renderer.ts // 2, hsy + self.renderer.ts // 2
+                        pref_ax = "v" if abs(cur_mpos[1] - hcy) > abs(cur_mpos[0] - hcx) else "h"
+                    self._step_held_direction(m_dir, is_repeat=True, prefer_axis=pref_ax)
                     if leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
                         (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
                     return
@@ -2247,9 +2292,9 @@ class SauengardApp:
                 self._dispatch_button(h_btn.action_id)
                 return
 
-        # 4a. Navigable Fieldenberg: click any building/NPC/portal to walk there & interact, or hold LMB to stroll!
+        # 4a. Navigable Fieldenberg: click any building/NPC/portal to walk there & interact, or hold LMB on ground to stroll!
         if self.engine.mode == GameMode.TOWN and not self.modals.grimoire_open and self.viewport.collidepoint(pos):
-            self._mouse_hold_active = True
+            self._mouse_hold_active = False
             self._mouse_hold_time = 0.0
             self._mouse_hold_moved = False
             self._mouse_press_pos = pos
@@ -2313,6 +2358,8 @@ class SauengardApp:
                         self.path_queue = path
                         self._pending_town_action = f"critter:{hobj.id}"
                 return
+            # Clicking open ground enables Diablo-1 continuous hold-to-stroll alongside click-to-move
+            self._mouse_hold_active = True
             if tile is not None:
                 path = self.engine.compute_path_to(tile)
                 if path:

@@ -883,5 +883,47 @@ def test_town_portal_delays_fieldenberg_music_1_5s_after_arrival(monkeypatch) ->
         pygame.quit()
 
 
+def test_town_click_and_diagonal_never_snag_on_lampposts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Clicking the Notice Board or Chemist behind a lamppost and stepping diagonally into a lamppost never snags."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.gfx.app import SauengardApp
+
+    app = SauengardApp(width=1280, height=720)
+    try:
+        app.engine.new_game("LamppostTest", skip_intro=True)
+        p = app.engine.player
+        assert p is not None
+
+        # 1. Stand at (16, 17) with lamppost directly diagonally SW at (15, 18) while both S & W are open:
+        #    stepping southwest must sidestep cleanly around the post instead of deadlocking!
+        p.town_x, p.town_y = 16, 17
+        assert not app.engine.town.is_walkable(15, 18)
+        assert app.engine.town.is_walkable(16, 18) and app.engine.town.is_walkable(15, 17)
+        app.town_renderer.snap_to_player(app.engine)
+        app._step_held_direction("southwest", is_repeat=False)
+        assert (p.town_x, p.town_y) in ((15, 17), (16, 18))
+
+        # 2. Stand on the opposite side of the (23, 18) lamppost from the Notice Board (memorial_cairn at 22, 16)
+        #    and click the Notice Board -> must NOT arm hold-steering and must walk cleanly around the post to open it!
+        p.town_x, p.town_y = 24, 19
+        app.town_renderer.snap_to_player(app.engine)
+        app.render_frame()
+        cairn_rect = next(r for r, b in app.town_renderer._building_rects if b.id == "memorial_cairn")
+        app._handle_left_click(cairn_rect.center)
+        assert app._mouse_hold_active is False
+        assert len(app.path_queue) > 0
+        for _ in range(120):
+            app.update(0.10)
+            if app.engine.mode == GameMode.PROMPT:
+                break
+        assert app.engine.mode == GameMode.PROMPT
+        assert app.engine.current_prompt is not None
+        assert app.engine.current_prompt.kind == "town_cairn"
+    finally:
+        pygame.quit()
+
+
 
 

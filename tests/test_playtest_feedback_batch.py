@@ -2185,3 +2185,29 @@ def test_pit_fall_has_no_swinging_rope_and_matches_free_climb_text() -> None:
     assert rap_hemp >= 40, f"Rappelled pit should render swinging braided rope, saw {rap_hemp} hemp pixels"
 
 
+def test_non_combat_torn_journal_level_up_emits_choir() -> None:
+    """Leveling up from reading a fallen adventurer's torn journal emits the 'Ahhhhhh!' choir (victory_stinger)."""
+    from sauengard.core.events import AudioEvent
+
+    eng = GameEngine(rng=DiceRoller(seed=77))
+    eng.new_game("Aldric", world_seed=77, skip_intro=True)
+    eng.enter_dungeon()
+    assert eng.player is not None and eng.floor is not None
+
+    # Set player 5 XP shy of Level 2 so the torn journal's +25 XP triggers a level-up!
+    lvl2_xp = int(next(r["min_xp"] for r in eng.data.rules["level_table"] if int(r["level"]) == 2))
+    eng.player.experience = max(0, lvl2_xp - 5)
+    assert eng.player.level == 1
+
+    eng._prompt_fallen_adventurer("level 1 fallen adventurer")
+    res = eng.respond("read")
+    assert eng.player.level == 2
+    assert any(
+        isinstance(ev, AudioEvent) and ev.channel == "sfx" and ev.track_id == "victory_stinger"
+        for ev in res.events
+    ), f"Expected victory_stinger choir on torn-journal level-up, got {res.events}"
+    # Modal journal note should also reflect the level-up
+    assert eng.current_prompt is not None and "LEVEL UP!" in eng.current_prompt.body
+
+
+

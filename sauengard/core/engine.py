@@ -213,6 +213,7 @@ class GameEngine:
         self.pending_town_celebration: bool = False
         self.pending_crimson_vanish_fx: dict[str, Any] | None = None
         self.pending_queen_demise: dict[str, Any] | None = None
+        self._last_finished_hero_level: tuple[str, int] | None = None
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
         self._bounty_board_nonce: int = 0
@@ -238,6 +239,25 @@ class GameEngine:
         """Record log events, advance any queued cutscene/prompt, and return StepResult."""
         if self.player is not None and self.player.invulnerable and self.player.hit_points <= 0:
             self.player.hit_points = 1
+        # Universal level-up choir invariant: ANY XP source (combat, torn journal, spirit's gratitude,
+        # cube epiphany, black mirror, bounty, Crimson Ghost) that raises the hero's level emits the
+        # "Ahhhhhh!" choir (victory_stinger) once, synchronized with the golden level-up light column.
+        if self.player is not None:
+            cur_lvl_tag = (self.player.name, int(self.player.level))
+            if (
+                self._last_finished_hero_level is not None
+                and self._last_finished_hero_level[0] == cur_lvl_tag[0]
+                and cur_lvl_tag[1] > self._last_finished_hero_level[1]
+            ):
+                already_has_choir = any(
+                    isinstance(ev, AudioEvent)
+                    and ev.channel == "sfx"
+                    and ev.track_id in ("victory_stinger", "victory_boss", "queen_final_victory", "level_up")
+                    for ev in events
+                )
+                if not already_has_choir:
+                    events.append(AudioEvent("sfx", "victory_stinger", loop=False))
+            self._last_finished_hero_level = cur_lvl_tag
         for ev in events:
             if isinstance(ev, LogEvent):
                 self.log_history.append(ev)
@@ -1288,6 +1308,9 @@ class GameEngine:
         self._stalk_rolled.clear()
         self.active_pursuer_room_id = None
         self._pending_augment_points = 0
+        self._last_finished_hero_level = (
+            (self.player.name, int(self.player.level)) if self.player is not None else None
+        )
         self.last_combat_summary.clear()
         self._pending_beat_recovery_events.clear()
         self._bar_chat_turns.clear()
@@ -1625,7 +1648,7 @@ class GameEngine:
             body = (
                 "Bramwell lifts his flickering lantern-staff, squinting at the blood and soot on your gear.\n\n"
                 "\"Hah—you're still vertical, at least. Don't bleed out on my cobbles, friend. "
-                "The village well's clean and free, or Jenna's got a warm bed at the Slumbering Bear.\""
+                "Jenna's got a warm bed and clean bandages at the Slumbering Bear—don't go back down ragged.\""
             )
         elif p.last_slain_boss:
             body = (
@@ -1748,7 +1771,7 @@ class GameEngine:
             body = (
                 "Maren draws her patched blue shawl tighter and looks up from the glowing brazier in alarm.\n\n"
                 f"\"{p.name}! You're pale as birch-ash and bleeding through your armor. "
-                "Please—drink from the village well or let Jenna tend you before you go near that mountain again.\""
+                "Please—let Jenna tend your wounds at the Slumbering Bear before you go near that mountain again.\""
             )
         elif p.last_slain_boss:
             body = (
@@ -2001,7 +2024,7 @@ class GameEngine:
         return self._finish([])
 
     def _prompt_village_well(self, *, status_note: str | None = None) -> StepResult:
-        """Fieldenberg Village Well — cold alpine spring water (free town respite & mountain lore)."""
+        """Fieldenberg Village Well — atmospheric alpine spring, dark-water omens, and wishing coin folklore (no healing)."""
         assert self.player is not None
         p = self.player
         needs_aid = (
@@ -2014,10 +2037,10 @@ class GameEngine:
             "Moss-slicked ashlar stones ring the ancient well at the heart of Fieldenberg. "
             "Far below, meltwater from the high peaks of the Black Mountain gleams like dark silver.\n\n"
             + (
-                "A deep draught of the icy mountain spring will wash away venom, clear your head, "
-                "and restore your weary flesh and Quantum focus."
+                "The alpine spring is crisp and pure, though cold water alone cannot mend torn flesh "
+                "or purge dungeon rot—for real rest, Jenna keeps warm beds at the Slumbering Bear."
                 if needs_aid
-                else "Your wounds are mended and your spirit is steady, though the icy water remains crisp and clear."
+                else "A wooden bucket hangs from a tarred rope above the cold black shaft, smelling faintly of wet granite and pine."
             )
         )
         if status_note:
@@ -2030,6 +2053,7 @@ class GameEngine:
             options=[
                 PromptOption("drink", "Draw & Drink Cold Spring Water"),
                 PromptOption("gaze", "Gaze Into the Dark Water"),
+                PromptOption("toss", "Toss a Coin Into the Well (1 GP)", enabled=(p.gold >= 1)),
                 PromptOption("leave", "Step Away"),
             ],
             allow_cancel=True,
@@ -2042,20 +2066,21 @@ class GameEngine:
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             if choice in ("drink", "d"):
-                p.hit_points = max(p.hit_points, p.maximum_hit_points)
-                p.quantum_units = max(p.quantum_units, p.maximum_quantum_units)
-                p.clear_afflictions()
-                for ally in p.active_allies():
-                    ally.heal_full_and_rally()
-                ev = self._leave_town_building("well")
+                if needs_aid:
+                    sips = [
+                        "You haul up the cedar bucket and drink deeply. The icy alpine meltwater cuts the crypt dust from your throat, though your wounds still ache for a warm bed at the Slumbering Bear.",
+                        "Cold mountain spring water washes the ash and iron tang from your mouth. Refreshing—but only proper rest at Jenna's Inn will knit bone and quiet the Wyrd.",
+                    ]
+                else:
+                    sips = [
+                        "You haul up the cedar bucket and drink deeply. Ice-cold alpine meltwater cuts the road dust from your throat and steadies your nerves.",
+                        "You cup a handful of crisp mountain spring water—cold enough to ache your teeth, tasting faintly of slate and high snow.",
+                    ]
+                sip_line = self._pick_fresh_line("village_well_drink", sips)
+                self._prompt_village_well(status_note=sip_line)
                 return [
                     AudioEvent("sfx", "potion_drink", loop=False),
-                    LogEvent(
-                        "You draw a wooden bucket from the Fieldenberg well and drink deeply. "
-                        "HP, Quantum Units, and all afflictions are cleansed!",
-                        "heal",
-                    ),
-                    *ev,
+                    LogEvent(sip_line, "info"),
                 ]
             if choice in ("gaze", "g"):
                 visions = [
@@ -2065,13 +2090,37 @@ class GameEngine:
                     "Far down the shaft, a pale blue spark flickers once against wet granite, like a lantern carried through flooded catacombs.",
                     "Cold air rises off the dark water, carrying the faint metallic tang of ancient dwarven stonework miles below.",
                 ]
-                if p.dungeon_level >= 5:
+                if p.queen_slain:
+                    visions.append(
+                        "The water trembles to a silent subterranean pulse—far beneath the ruins, a deaf stillness listens back."
+                    )
+                elif p.dungeon_level >= 10:
+                    visions.append(
+                        "A pale silhouette crowned in black frost lingers behind your reflection for a single heartbeat, then dissolves into ripples."
+                    )
+                elif p.dungeon_level >= 5:
                     visions.append(
                         "Beneath your reflection, ghostly pale eyes open briefly in the emerald-black depths—and then the water stills."
                     )
                 whisper = self._pick_fresh_line("village_well", visions)
                 self._prompt_village_well(status_note=whisper)
                 return [LogEvent(whisper, "lore")]
+            if choice in ("toss", "t"):
+                if p.gold < 1:
+                    self._prompt_village_well(status_note="Your purse holds not a single copper to spare.")
+                    return []
+                p.gold -= 1
+                coin_lines = [
+                    "Your gold piece flashes once in the lanternlight before vanishing into the black shaft. Seconds later, a hollow plink echoes up from miles below.",
+                    "The coin turns end-over-end into the dark water, sending pale silver rings widening against the moss-grown stone. Old Tinbar folk call it paying the mountain's toll.",
+                    "A faint splash rises from the depths. For a breath, the draft from the shaft smells less of crypt-rot and more of high pine.",
+                ]
+                toss_note = self._pick_fresh_line("village_well_toss", coin_lines)
+                self._prompt_village_well(status_note=toss_note)
+                return [
+                    AudioEvent("sfx", "gold_coins", loop=False),
+                    LogEvent(toss_note, "lore"),
+                ]
             return self._leave_town_building("well")
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
@@ -3413,17 +3462,44 @@ class GameEngine:
         )
         return self._pick_fresh_line(f"merchant:{merchant}:{category}", list(pool), fallback)
 
+    def _tavern_room_cost(self, p: PlayerState) -> int:
+        """Compute economy-scaled Slumbering Bear Inn room & board cost by hero tier and active companion count."""
+        base_cost = int(self.data.rules["town"]["tavern_room_cost"])
+        tier_lvl = max(1, int(p.level), int(p.dungeon_level))
+        # Scales smoothly from 10 GP (Lv 1 solo) -> 30 GP (Lv 5 solo) -> 70 GP (Lv 10 + 3 allies) -> 125 GP (Lv 20 + 4 allies)
+        ally_board = len(p.active_allies()) * 5
+        return base_cost + (tier_lvl - 1) * 5 + ally_board
+
+    @staticmethod
+    def _format_ally_names(allies: list[Any]) -> str:
+        """Join companion names into natural English prose (e.g. 'Tor'Bron, Magnus, and Si'kira')."""
+        names = [str(getattr(a, "name", "your companion")) for a in allies]
+        if not names:
+            return ""
+        if len(names) == 1:
+            return names[0]
+        if len(names) == 2:
+            return f"{names[0]} and {names[1]}"
+        return ", ".join(names[:-1]) + f", and {names[-1]}"
+
     def _show_tavern_menu(self, *, status_note: str | None = None) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Open The Slumbering Bear Inn drawer (resting, saving to disk, bar rumors, and tavern talk)."""
         assert self.player is not None
         p = self.player
-        cost = int(self.data.rules["town"]["tavern_room_cost"])
+        cost = self._tavern_room_cost(p)
+        active_allies = p.active_allies()
+        allies_need_rest = any(
+            (a.hit_points < a.maximum_hit_points) or a.retreating
+            for a in active_allies
+        )
         needs_rest = (
             p.hit_points < p.maximum_hit_points
             or p.quantum_units < p.maximum_quantum_units
             or p.poisoned
             or p.necrotic
+            or allies_need_rest
         )
+        mercy_cot = needs_rest and p.gold < cost
         if status_note:
             lead = status_note
         elif p.last_slain_boss:
@@ -3448,6 +3524,21 @@ class GameEngine:
             )
         else:
             lead = "Jenna wipes down the scarred oak bar as hearthlight flickers across weary patrons."
+
+        if mercy_cot:
+            room_label = "Rest by the Hearth (0 GP — Jenna's Mercy)"
+            room_detail = (
+                "Jenna waives the fee while your purse is empty (restores party)"
+                if active_allies
+                else "Jenna waives the fee while your purse is empty"
+            )
+        elif active_allies:
+            room_label = f"Rent Rooms for Party ({cost} GP)"
+            room_detail = "Full HP, QU, cure afflictions & rally companions"
+        else:
+            room_label = f"Rent a Room ({cost} GP)"
+            room_detail = "Full HP, QU & cure afflictions"
+
         prompt = PendingPrompt(
             kind="tavern",
             title="The Slumbering Bear Inn — Bar",
@@ -3458,7 +3549,7 @@ class GameEngine:
             portrait="portrait.jenna",
             context={"backdrop": "tavern"},
             options=[
-                PromptOption("r", f"Rent a Room ({cost} GP)", enabled=(needs_rest and p.gold >= cost), detail="Full HP, QU & cure afflictions"),
+                PromptOption("r", room_label, enabled=needs_rest, detail=room_detail),
                 PromptOption("t", "Talk to Jenna", enabled=True),
                 PromptOption("b", "Sit at the Bar (Tor'Bron, Magnus, Vozzbozz, Si'Kira)", enabled=True),
                 PromptOption("s", "Save Character to Disk", enabled=True),
@@ -3470,14 +3561,16 @@ class GameEngine:
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             if choice == "r":
                 if not needs_rest:
-                    return [LogEvent("You are already rested and hale—keep your coin.", "info")]
-                if p.gold < cost:
-                    return [LogEvent(f"You need {cost} GP for a room.", "warning")]
-                p.gold -= cost
+                    return [LogEvent("You and your companions are already rested and hale—keep your coin." if active_allies else "You are already rested and hale—keep your coin.", "info")]
+                paid_coin = p.gold >= cost
+                if paid_coin:
+                    p.gold -= cost
                 if p.hit_points < p.maximum_hit_points:
                     p.hit_points = p.maximum_hit_points
                 p.quantum_units = p.maximum_quantum_units
                 p.clear_afflictions()
+                for ally in active_allies:
+                    ally.heal_full_and_rally()
                 p.potion_of_strength_effect = False
                 p.potion_of_strength_uses = 0
                 p.quantum_strength_effect = False
@@ -3485,10 +3578,40 @@ class GameEngine:
                 p.protection_effect = False
                 p.protection_effect_uses = 0
                 p.protection_effect_value = 0
-                self._show_tavern_menu(status_note="You sleep deeply upstairs. HP, Quantum Units, and health fully restored!")
+
+                ally_names = self._format_ally_names(active_allies)
+                if paid_coin:
+                    if ally_names:
+                        rest_msg = (
+                            f"Jenna sets out hot venison stew and turns down warm beds upstairs. {ally_names} trade "
+                            "quiet stories beside the hearth before turning in—by dawn, your HP, Quantum Units, "
+                            "afflictions, and companions are fully restored!"
+                        )
+                    else:
+                        rest_msg = (
+                            "You sleep deeply beneath heavy wool blankets upstairs while hearth-smoke curls past the "
+                            "rafters. HP, Quantum Units, and all afflictions fully restored!"
+                        )
+                    sfx_ev = AudioEvent("sfx", "gold_coins", loop=False)
+                else:
+                    if ally_names:
+                        rest_msg = (
+                            f"Seeing your empty purse and battered company, Jenna waves off the coin and banks up the "
+                            f"hearth. You and {ally_names} rest on wool blankets beside the embers—'Pay me when you "
+                            "climb back out alive,' she murmurs. Full HP, QU, afflictions, and companions restored!"
+                        )
+                    else:
+                        rest_msg = (
+                            "Seeing your empty purse and bruised face, Jenna waves off the coin and points to a warm "
+                            "cot beside the hearth. 'Pay me when you climb back out alive.' HP, Quantum Units, and "
+                            "all afflictions fully restored!"
+                        )
+                    sfx_ev = AudioEvent("sfx", "spell_heal", loop=False)
+
+                self._show_tavern_menu(status_note=rest_msg)
                 return [
-                    AudioEvent("sfx", "gold_coins", loop=False),
-                    LogEvent("You sleep deeply at the Slumbering Bear. HP, Quantum Units, and health fully restored!", "heal"),
+                    sfx_ev,
+                    LogEvent(rest_msg, "heal"),
                 ]
             if choice == "t":
                 return self._show_bar_conversation("jenna")
@@ -7448,11 +7571,16 @@ class GameEngine:
                 if "teleporter" in self.floor.landmarks and f"level {lvl} teleporter" not in p.discovered_interactives:
                     clue += " 'Watch the corridor stones—an invisible Quantum teleporter hurled Marek clear off the floor!'"
                 xp_gain = max(25, lvl * 25)
+                prev_lvl = p.level
                 aug_pts, lvl_logs = apply_xp_and_level_up(self.data, p, xp_gain, 0, self.rng)
                 if aug_pts > 0:
                     self._queue_augmentation(aug_pts)
                 self._cube_studied[j_key] = clue
-                self._prompt_fallen_adventurer(tag, journal_note=f"{clue}\n(+{xp_gain} XP)")
+                note_lines = [f"{clue}\n(+{xp_gain} XP)"]
+                if p.level > prev_lvl:
+                    lvl_banner = next((lg.text for lg in lvl_logs if lg.text.startswith("LEVEL UP!")), f"LEVEL UP! You reached Level {p.level}!")
+                    note_lines.append(lvl_banner)
+                self._prompt_fallen_adventurer(tag, journal_note="\n".join(note_lines))
                 return [AudioEvent("sfx", "scroll_read", loop=False), LogEvent(clue, "lore")] + lvl_logs
 
             if choice == "search":

@@ -138,10 +138,11 @@ def test_walk_to_every_building_doorway_and_live_town_portal() -> None:
         assert eng.mode == GameMode.TOWN
         assert (p.town_x, p.town_y) == b.exit_tile
 
-    # Test Village Well -> Gaze stays in modal with reflection, Drink restores HP/QU/poison & exits
+    # Test Village Well (Option A: pure atmospheric/omen/wishing landmark — zero free healing!)
     p.hit_points = 3
     p.quantum_units = 0
     p.poisoned = True
+    p.gold = 25
     eng.town_action("well")
     assert eng.current_prompt is not None and eng.current_prompt.kind == "town_well"
     gaze_res = eng.respond("gaze")
@@ -149,11 +150,54 @@ def test_walk_to_every_building_doorway_and_live_town_portal() -> None:
     assert eng.current_prompt is not None and eng.current_prompt.kind == "town_well"
     gaze_logs = [e.text for e in gaze_res.events if hasattr(e, "text") and e.text]
     assert gaze_logs and gaze_logs[0] in eng.current_prompt.body
-    eng.respond("drink")
+    # Drinking gives crisp alpine flavor without restoring HP/QU/poison
+    drink_res = eng.respond("drink")
+    assert eng.mode == GameMode.PROMPT
+    assert p.hit_points == 3
+    assert p.quantum_units == 0
+    assert p.poisoned is True
+    assert any("Slumbering Bear" in getattr(e, "text", "") or "Inn" in getattr(e, "text", "") for e in drink_res.events)
+    # Tossing a coin deducts 1 GP and gives folklore prose
+    eng.respond("toss")
+    assert p.gold == 24
+    eng.respond("leave")
     assert eng.mode == GameMode.TOWN
+
+    # Test Slumbering Bear Inn: scaled room cost, companion healing & rally with prose, and Jenna's mercy cot
+    p.torbron_ally = True
+    torbron = p.allies["torbron"]
+    torbron.recruited = True
+    torbron.hit_points = 2
+    torbron.retreating = True
+    p.level = 5
+    expected_cost = eng._tavern_room_cost(p)
+    assert expected_cost == 35  # 10 base + 4*5 tier + 1*5 companion board
+    p.gold = 50
+    eng.open_tavern()
+    assert eng.current_prompt is not None and eng.current_prompt.kind == "tavern"
+    assert f"{expected_cost} GP" in eng.current_prompt.options[0].label
+    rest_res = eng.respond("r")
+    assert p.gold == 50 - expected_cost
     assert p.hit_points == p.maximum_hit_points
     assert p.quantum_units == p.maximum_quantum_units
     assert p.poisoned is False
+    assert torbron.hit_points == torbron.maximum_hit_points
+    assert torbron.retreating is False
+    assert any("Tor'Bron" in getattr(e, "text", "") for e in rest_res.events)
+    # Broke hero mercy cot prevents softlock (0 GP, still restores full party)
+    p.hit_points = 2
+    p.gold = 0
+    eng.open_tavern()
+    assert eng.current_prompt is not None
+    assert "Mercy" in eng.current_prompt.options[0].label and eng.current_prompt.options[0].enabled
+    eng.respond("r")
+    assert p.hit_points == p.maximum_hit_points
+    eng.respond("e")
+    assert eng.mode == GameMode.TOWN
+    # Restore player state for downstream assertions
+    p.level = 1
+    p.torbron_ally = False
+    torbron.recruited = False
 
     # Test Notice Board & Memorial Cairn -> Consult Bestiary sets pending_ui_action
     eng.town_action("cairn")

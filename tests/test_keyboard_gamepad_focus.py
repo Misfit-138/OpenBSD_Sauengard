@@ -490,3 +490,64 @@ def test_wave2_merchants_keyboard_gamepad_buy_place_sell_and_tabs() -> None:
     app.handle_event(_key(pygame.K_ESCAPE))
     assert not m_ui.is_open
 
+
+def test_title_screen_settings_modal_mouse_keyboard_and_persistence(tmp_path) -> None:
+    """Title Screen exposes a forged SETTINGS button and modal for Music, SFX, Mute, Fullscreen & Defaults."""
+    app = SauengardApp(width=1280, height=760)
+    app.splash_active = False
+    app.audio._settings_path = tmp_path / "audio_settings.json"
+    app.audio.muted = False
+    app.audio.set_music_volume(0.55, persist=False)
+    app.audio.set_sfx_volume(0.75, persist=False)
+    app.render_frame()
+
+    assert app.engine.mode == GameMode.TITLE
+    settings_btn = next((b for b in app.modals.buttons if b.action_id == "toggle_system_menu"), None)
+    assert settings_btn is not None
+
+    # Clicking the top-right SETTINGS button opens the Title Settings modal focused on Music Volume
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=settings_btn.rect.center))
+    app.render_frame()
+    assert app.modals.system_menu_open is True
+    assert app.modals.focused_system_target() == "slider:music"
+    assert any(b.action_id == "reset_audio_defaults" for b in app.modals.buttons)
+    assert any(b.action_id == "test_sfx_preview" for b in app.modals.buttons)
+
+    # Left/Right adjusts Music Volume; Down -> Left/Right adjusts SFX Volume; neither leaks into name_input!
+    app.handle_event(_key(pygame.K_RIGHT))
+    assert abs(app.audio.music_volume - 0.60) < 1e-6
+    app.handle_event(_key(pygame.K_DOWN))
+    assert app.modals.focused_system_target() == "slider:sfx"
+    app.handle_event(_key(pygame.K_LEFT))
+    assert abs(app.audio.sfx_volume - 0.70) < 1e-6
+
+    # Mouse click + drag on Music slider updates volume live and persists on mouse up
+    m_rect = app.modals.music_slider_rect
+    drag_pos = (m_rect.x + int(m_rect.width * 0.25), m_rect.centery)
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=drag_pos))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=drag_pos))
+    assert abs(app.audio.music_volume - 0.25) < 0.02
+    assert app.audio._settings_path.is_file()
+
+    # Hotkeys M (Mute) and R (Reset Audio Defaults) work cleanly without typing into Hero Name
+    app.handle_event(_key(pygame.K_m, unicode="m"))
+    assert app.audio.muted is True
+    assert app.modals.name_input == ""
+
+    app.handle_event(_key(pygame.K_r, unicode="r"))
+    assert app.audio.muted is False
+    assert abs(app.audio.music_volume - 0.55) < 1e-6
+    assert abs(app.audio.sfx_volume - 0.75) < 1e-6
+    assert app.modals.name_input == ""
+
+    # Esc closes Settings back to Title Screen; Esc again on name_input re-opens Settings
+    app.handle_event(_key(pygame.K_ESCAPE))
+    assert app.modals.system_menu_open is False
+    assert app.engine.mode == GameMode.TITLE
+    app.handle_event(_key(pygame.K_ESCAPE))
+    assert app.modals.system_menu_open is True
+    app.handle_event(_key(pygame.K_ESCAPE))
+    assert app.modals.system_menu_open is False
+    pygame.quit()
+
+

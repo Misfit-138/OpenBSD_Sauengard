@@ -1289,6 +1289,18 @@ class SauengardApp:
             )
             if self.modals.bestiary_open:
                 self.modals.draw_bestiary(self.screen, self.engine, mouse_pos)
+            elif self.modals.system_menu_open:
+                self.modals.draw_system_menu(
+                    self.screen,
+                    self.screen.get_rect(),
+                    self.engine,
+                    fullscreen=self.fullscreen,
+                    mouse_pos=mouse_pos,
+                    music_volume=self.audio.music_volume,
+                    sfx_volume=self.audio.sfx_volume,
+                    muted=self.audio.muted,
+                    title_mode=True,
+                )
             pygame.display.flip()
             return
 
@@ -2236,12 +2248,7 @@ class SauengardApp:
                 self._dispatch_button(m_btn.action_id)
             return
 
-        # 0a. Clicking the Title Screen Hero Name input box refocuses text entry cleanly
-        if self.engine.mode == GameMode.TITLE and self.modals.title_name_rect.collidepoint(pos):
-            self.modals.title_focus_id = "name_input"
-            return
-
-        # 0b. Check ESC Expedition Menu Music / SFX volume sliders first
+        # 0a. Check Settings / ESC Expedition Menu Music & SFX volume sliders first (works on Title & in-game!)
         if self.modals.system_menu_open:
             hit = self.modals.slider_at(pos)
             if hit is not None:
@@ -2253,6 +2260,11 @@ class SauengardApp:
                 else:
                     self.audio.set_sfx_volume(sval, persist=False)
                 return
+
+        # 0b. Clicking the Title Screen Hero Name input box refocuses text entry cleanly (only when Settings is closed)
+        if self.engine.mode == GameMode.TITLE and not self.modals.system_menu_open and self.modals.title_name_rect.collidepoint(pos):
+            self.modals.title_focus_id = "name_input"
+            return
 
         # 0c. Clicking during a brief interactive prop arrival beat opens its choice drawer immediately!
         if (
@@ -2455,11 +2467,22 @@ class SauengardApp:
         elif action_id == "toggle_system_menu":
             self.modals.system_menu_open = not self.modals.system_menu_open
             if self.modals.system_menu_open:
-                self.modals.system_focus_idx = 2  # Default focus safely to Resume Expedition
+                self.modals.bestiary_open = False
+                # On Title screen start directly on Music Volume slider; in-game default safely to Resume Expedition
+                self.modals.system_focus_idx = 0 if self.engine.mode == GameMode.TITLE else 2
                 self.path_queue.clear()
                 self._clear_held_movement()
         elif action_id == "close_system_menu":
             self.modals.system_menu_open = False
+        elif action_id == "test_sfx_preview":
+            if not self.audio.muted:
+                self.audio.play_sfx("sword_hit")
+        elif action_id == "reset_audio_defaults":
+            if self.audio.muted:
+                self.audio.toggle_mute()
+            self.audio.set_music_volume(0.55, persist=True)
+            self.audio.set_sfx_volume(0.75, persist=True)
+            self.audio.play_sfx("sword_hit")
         elif action_id == "toggle_quest_log":
             self.modals.quest_log_open = not self.modals.quest_log_open
             if self.modals.quest_log_open:
@@ -2880,8 +2903,35 @@ class SauengardApp:
                 return True
             return True
 
-        # 3. Title / Character Creation Screen
+        # 3. Settings / Expedition System Menu (Sliders + Buttons — works on Title Screen & in-game!)
+        if self.modals.system_menu_open:
+            if action in (UIAction.BACK, UIAction.MENU):
+                self.modals.system_menu_open = False
+                return True
+            if action in (UIAction.NAV_UP, UIAction.PREV_ZONE):
+                self.modals.step_system_focus(-1)
+                return True
+            if action in (UIAction.NAV_DOWN, UIAction.NEXT_ZONE):
+                self.modals.step_system_focus(1)
+                return True
+            if action == UIAction.NAV_LEFT:
+                self._adjust_focused_volume(-0.05)
+                return True
+            if action == UIAction.NAV_RIGHT:
+                self._adjust_focused_volume(0.05)
+                return True
+            if action == UIAction.CONFIRM:
+                tgt = self.modals.focused_system_target()
+                if tgt and not tgt.startswith("slider:"):
+                    self._dispatch_button(tgt)
+                return True
+            return True
+
+        # 4. Title / Character Creation Screen
         if self.engine.mode == GameMode.TITLE:
+            if action == UIAction.MENU:
+                self._dispatch_button("toggle_system_menu")
+                return True
             if action == UIAction.NEXT_ZONE:
                 self.modals.step_title_focus(1)
                 return True
@@ -2908,31 +2958,9 @@ class SauengardApp:
                 if self.modals.title_focus_id != "name_input":
                     self.modals.title_focus_id = "name_input"
                     return True
+                self._dispatch_button("toggle_system_menu")
+                return True
             return False
-
-        # 4. Expedition System Menu (Sliders + Buttons)
-        if self.modals.system_menu_open:
-            if action in (UIAction.BACK, UIAction.MENU):
-                self.modals.system_menu_open = False
-                return True
-            if action in (UIAction.NAV_UP, UIAction.PREV_ZONE):
-                self.modals.step_system_focus(-1)
-                return True
-            if action in (UIAction.NAV_DOWN, UIAction.NEXT_ZONE):
-                self.modals.step_system_focus(1)
-                return True
-            if action == UIAction.NAV_LEFT:
-                self._adjust_focused_volume(-0.05)
-                return True
-            if action == UIAction.NAV_RIGHT:
-                self._adjust_focused_volume(0.05)
-                return True
-            if action == UIAction.CONFIRM:
-                tgt = self.modals.focused_system_target()
-                if tgt and not tgt.startswith("slider:"):
-                    self._dispatch_button(tgt)
-                return True
-            return True
 
         # 5. Quest & Bounty Journal
         if self.modals.quest_log_open:
@@ -3204,6 +3232,40 @@ class SauengardApp:
                 self._handle_ui_action(ui_act)
             return
 
+        # Settings (Title Screen) / In-Game Expedition Menu: hotkeys + Up/Down/Tab focus + Left/Right volume sliders + Enter/Space
+        if self.modals.system_menu_open:
+            if ev.key == pygame.K_m:
+                self.audio.toggle_mute()
+                return
+            ui_act = translate_key_event(ev, allow_wasd=False)
+            if ui_act is not None:
+                self._handle_ui_action(ui_act)
+                return
+            ch = ev.unicode.lower() if ev.unicode else ""
+            if self.engine.mode == GameMode.TITLE:
+                if ch == "t":
+                    self._dispatch_button("test_sfx_preview")
+                elif ch == "r":
+                    self._dispatch_button("reset_audio_defaults")
+            else:
+                if ch == "b":
+                    self._dispatch_button("open_bestiary")
+                elif ch == "s":
+                    if self._can_save_now():
+                        self._dispatch_button("menu_save_title")
+                    elif self._can_suspend_now():
+                        self._dispatch_button("menu_suspend_title")
+                elif ch == "t":
+                    self._dispatch_button("return_title")
+                elif ch == "q":
+                    if self._can_save_now():
+                        self._dispatch_button("menu_save_quit")
+                    elif self._can_suspend_now():
+                        self._dispatch_button("menu_suspend_quit")
+                    else:
+                        self._dispatch_button("quit_app")
+            return
+
         # Title screen character creation input (typing in Name box + Tab/Arrows/Enter/Space across all controls!)
         if self.engine.mode == GameMode.TITLE:
             on_name = (self.modals.title_focus_id == "name_input")
@@ -3240,30 +3302,6 @@ class SauengardApp:
         # GLOBAL INSTANT MUTE — works anywhere outside title name entry!
         if ev.key == pygame.K_m:
             self.audio.toggle_mute()
-            return
-
-        # In-Game Expedition Menu: hotkeys + Up/Down/Tab focus + Left/Right volume sliders + Enter/Space
-        if self.modals.system_menu_open:
-            ui_act = translate_key_event(ev, allow_wasd=False)
-            if ui_act is not None:
-                self._handle_ui_action(ui_act)
-                return
-            if ev.unicode and ev.unicode.lower() == "b":
-                self._dispatch_button("open_bestiary")
-            elif ev.unicode and ev.unicode.lower() == "s":
-                if self._can_save_now():
-                    self._dispatch_button("menu_save_title")
-                elif self._can_suspend_now():
-                    self._dispatch_button("menu_suspend_title")
-            elif ev.unicode and ev.unicode.lower() == "t":
-                self._dispatch_button("return_title")
-            elif ev.unicode and ev.unicode.lower() == "q":
-                if self._can_save_now():
-                    self._dispatch_button("menu_save_quit")
-                elif self._can_suspend_now():
-                    self._dispatch_button("menu_suspend_quit")
-                else:
-                    self._dispatch_button("quit_app")
             return
 
         # Quest & Bounty Journal overlay (Tab/Arrows + Enter/Space + Esc/J)

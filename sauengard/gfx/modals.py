@@ -317,29 +317,36 @@ class ModalRenderer:
             shade.fill((8, 6, 10, 44))
             surface.blit(shade, (0, 0))
 
-        # Top-right forged medieval utility buttons: [BESTIARY] [M MUTE] [F11 FULL/WIN] [QUIT]
+        # Top-right forged medieval utility buttons: [SETTINGS] [BESTIARY] [M MUTE] [F11 FULL/WIN] [QUIT]
         quit_btn = UIButton(pygame.Rect(w - 104, 14, 90, 32), "quit_app", "QUIT", accent=BLOOD_BRIGHT)
         fs_btn = UIButton(
-            pygame.Rect(w - 216, 14, 104, 32),
+            pygame.Rect(w - 216, 14, 102, 32),
             "toggle_fullscreen",
             "WIN" if fullscreen else "FULL",
             hotkey="F11",
             accent=BORDER_GOLD if fullscreen else BORDER_IRON,
         )
         mute_btn = UIButton(
-            pygame.Rect(w - 338, 14, 114, 32),
+            pygame.Rect(w - 338, 14, 112, 32),
             "toggle_mute",
             "UNMUTE" if muted else "MUTE",
             hotkey="M",
             accent=BLOOD_BRIGHT if muted else BORDER_IRON,
         )
         bestiary_btn = UIButton(
-            pygame.Rect(w - 472, 14, 126, 32),
+            pygame.Rect(w - 466, 14, 118, 32),
             "open_bestiary",
             "BESTIARY",
             accent=BORDER_GOLD,
         )
-        for btn in (bestiary_btn, mute_btn, fs_btn, quit_btn):
+        settings_btn = UIButton(
+            pygame.Rect(w - 604, 14, 128, 32),
+            "toggle_system_menu",
+            "SETTINGS",
+            hotkey="Esc",
+            accent=BORDER_GOLD if self.system_menu_open else BORDER_IRON,
+        )
+        for btn in (settings_btn, bestiary_btn, mute_btn, fs_btn, quit_btn):
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.title_focus_id == btn.action_id))
 
@@ -536,7 +543,7 @@ class ModalRenderer:
                 y += 38
 
         # Top-right utility buttons sit at the end of the Tab cycle so Tab starts right on Hero creation
-        for btn in (bestiary_btn, mute_btn, fs_btn, quit_btn):
+        for btn in (settings_btn, bestiary_btn, mute_btn, fs_btn, quit_btn):
             focus_targets.append((btn.action_id, btn.rect))
         self.title_focus_targets = focus_targets
         valid_ids = {tid for tid, _ in focus_targets}
@@ -2545,12 +2552,13 @@ class ModalRenderer:
         music_volume: float = 0.55,
         sfx_volume: float = 0.75,
         muted: bool = False,
+        title_mode: bool = False,
     ) -> None:
-        """Render the in-game Expedition Menu cleanly inside `viewport` without obscuring the Chronicle Log."""
+        """Render the Expedition Menu (in-game) or Settings Menu (Title Screen) inside `viewport`."""
         self.buttons.clear()
 
         dim = pygame.Surface(viewport.size, pygame.SRCALPHA)
-        dim.fill((0, 0, 0, 128))
+        dim.fill((0, 0, 0, 148 if title_mode else 128))
         surface.blit(dim, viewport.topleft)
 
         # Saving is safe anytime the hero is alive and outside an active combat / death-save prompt
@@ -2570,21 +2578,26 @@ class ModalRenderer:
         can_suspend = alive_safe and (not in_town)
 
         box_w = min(484, viewport.width - 56)
-        box_h = min(532, viewport.height - 54)
+        box_h = min(492 if title_mode else 532, viewport.height - 54)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
-        draw_ornate_medieval_frame(surface, box, bg=(14, 12, 18), alpha=204, border_gold=BORDER_GOLD, rim=22)
+        draw_ornate_medieval_frame(surface, box, bg=(14, 12, 18), alpha=216 if title_mode else 204, border_gold=BORDER_GOLD, rim=22)
 
-        if can_save:
-            sub_txt = "Fieldenberg hearth — permanent save available."
-        elif can_suspend:
-            sub_txt = "Permanent saves require Fieldenberg • Suspend deletes on resume."
+        if title_mode:
+            banner_title = "S E T T I N G S"
+            sub_txt = "Audio, display & preferences — saved automatically."
         else:
-            sub_txt = "Saving & suspending unavailable during combat or death saves."
+            banner_title = "EXPEDITION MENU"
+            if can_save:
+                sub_txt = "Fieldenberg hearth — permanent save available."
+            elif can_suspend:
+                sub_txt = "Permanent saves require Fieldenberg • Suspend deletes on resume."
+            else:
+                sub_txt = "Saving & suspending unavailable during combat or death saves."
         draw_ornate_banner_title(
             surface,
             box.centerx,
             box.y + 16,
-            "EXPEDITION MENU",
+            banner_title,
             self.fonts.heading,
             subtitle=sub_txt,
             subtitle_font=self.fonts.small,
@@ -2623,50 +2636,61 @@ class ModalRenderer:
         draw_divider(surface, box.x + 24, box.y + 178, box.width - 48, BORDER_IRON)
 
         fs_lbl = "Switch to Windowed Mode" if fullscreen else "Switch to Fullscreen"
-        if can_save:
-            save_title_spec = ("menu_save_title", "Save & Return to Title Screen", "S", True, (110, 185, 220))
-            save_quit_spec = ("menu_save_quit", "Save & Quit Sauengard", "Q", True, BLOOD_BRIGHT)
-        elif can_suspend:
-            save_title_spec = (
-                "menu_suspend_title",
-                "Suspend & Return to Title (One-Shot)",
-                "S",
-                True,
-                (110, 185, 220),
-            )
-            save_quit_spec = ("menu_suspend_quit", "Suspend & Quit (One-Shot)", "Q", True, BLOOD_BRIGHT)
+        if title_mode:
+            mute_lbl = "Unmute All Audio" if muted else "Mute All Audio"
+            test_lbl = "Test Sound Effect (Muted)" if muted else "Test Sound Effect"
+            specs = [
+                ("toggle_mute", mute_lbl, "M", True, BLOOD_BRIGHT if muted else BORDER_IRON),
+                ("toggle_fullscreen", fs_lbl, "F11", True, BORDER_GOLD if fullscreen else BORDER_IRON),
+                ("test_sfx_preview", test_lbl, "T", not muted, QUANTUM_BRIGHT),
+                ("reset_audio_defaults", "Reset Audio Defaults (55% / 75%)", "R", True, BORDER_IRON),
+                ("close_system_menu", "Back to Title Screen", "Esc", True, BORDER_GOLD),
+            ]
         else:
-            save_title_spec = (
-                "menu_save_title",
-                "Save & Return to Title Screen (Unavailable)",
-                "S",
-                False,
-                BORDER_IRON,
-            )
-            save_quit_spec = ("quit_app", "Quit Sauengard (Without Saving)", "Q", True, BLOOD_BRIGHT)
+            if can_save:
+                save_title_spec = ("menu_save_title", "Save & Return to Title Screen", "S", True, (110, 185, 220))
+                save_quit_spec = ("menu_save_quit", "Save & Quit Sauengard", "Q", True, BLOOD_BRIGHT)
+            elif can_suspend:
+                save_title_spec = (
+                    "menu_suspend_title",
+                    "Suspend & Return to Title (One-Shot)",
+                    "S",
+                    True,
+                    (110, 185, 220),
+                )
+                save_quit_spec = ("menu_suspend_quit", "Suspend & Quit (One-Shot)", "Q", True, BLOOD_BRIGHT)
+            else:
+                save_title_spec = (
+                    "menu_save_title",
+                    "Save & Return to Title Screen (Unavailable)",
+                    "S",
+                    False,
+                    BORDER_IRON,
+                )
+                save_quit_spec = ("quit_app", "Quit Sauengard (Without Saving)", "Q", True, BLOOD_BRIGHT)
 
-        specs = [
-            ("close_system_menu", "Resume Expedition", "Esc", True, BORDER_GOLD),
-            ("open_bestiary", "Bestiary", "B", True, (196, 146, 76)),
-            ("toggle_fullscreen", fs_lbl, "F11", True, BORDER_IRON),
-            save_title_spec,
-            ("return_title", "Abandon Delve & Return to Title" if not in_town else "Return to Title (Without Saving)", "T", True, BORDER_IRON),
-            save_quit_spec,
-        ]
-        if engine.player is not None and engine.player.is_playtest:
-            specs.insert(1, ("open_sandbox", "Playtest Sandbox", "F9", True, QUANTUM_BRIGHT))
+            specs = [
+                ("close_system_menu", "Resume Expedition", "Esc", True, BORDER_GOLD),
+                ("open_bestiary", "Bestiary", "B", True, (196, 146, 76)),
+                ("toggle_fullscreen", fs_lbl, "F11", True, BORDER_IRON),
+                save_title_spec,
+                ("return_title", "Abandon Delve & Return to Title" if not in_town else "Return to Title (Without Saving)", "T", True, BORDER_IRON),
+                save_quit_spec,
+            ]
+            if engine.player is not None and engine.player.is_playtest:
+                specs.insert(1, ("open_sandbox", "Playtest Sandbox", "F9", True, QUANTUM_BRIGHT))
 
         for aid, _lbl, _hk, en, _acc in specs:
             order.append((aid, bool(en)))
         self.system_menu_order = order
         if not (0 <= self.system_focus_idx < len(order)) or not order[self.system_focus_idx][1]:
-            self.system_focus_idx = 2 if len(order) > 2 else 0
+            self.system_focus_idx = 0 if title_mode else (2 if len(order) > 2 else 0)
 
         y = box.y + 190
         btn_w = box.width - 48
         avail = max(210, box.bottom - 14 - y)
-        gap = 7
-        btn_h = min(40, max(28, (avail - gap * (len(specs) - 1)) // len(specs)))
+        gap = 8 if title_mode else 7
+        btn_h = min(44 if title_mode else 40, max(28, (avail - gap * (len(specs) - 1)) // len(specs)))
         for idx, (aid, lbl, hk, en, acc) in enumerate(specs):
             btn = UIButton(
                 pygame.Rect(box.x + 24, y, btn_w, btn_h),

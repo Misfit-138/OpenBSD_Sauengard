@@ -210,7 +210,10 @@ def _spell_protection_from_evil(player: PlayerState, monster: MonsterInstance | 
         return SpellResult(events=[LogEvent("Your focus wavers (rolled 1)—Protection from Evil fails!", "warning")])
     player.protection_effect = True
     player.protection_effect_uses = -1
-    player.protection_effect_value = 1 + player.acumen
+    player.protection_effect_value = max(int(player.protection_effect_value), 1 + player.acumen)
+    player.protection_max_turns = 0
+    player.protection_ac_bonus = 0
+    player.protection_source = ""
     return SpellResult(
         events=[
             LogEvent(

@@ -2223,4 +2223,58 @@ def test_non_combat_torn_journal_level_up_emits_choir() -> None:
     assert eng.current_prompt is not None and "LEVEL UP!" in eng.current_prompt.body
 
 
+def test_field_kit_bracing_ac_and_exact_six_turn_duration() -> None:
+    """Field Kit Salvaged genuinely adds +1 AC for 6 full turns, round-trips in saves, and reports actual HP/QU gains."""
+    from sauengard.core.models import PlayerState
+
+    eng = GameEngine(rng=DiceRoller(seed=88))
+    eng.new_game("BracingHero", world_seed=88, skip_intro=True)
+    eng.enter_dungeon()
+    while eng.mode == GameMode.CUTSCENE:
+        eng.dismiss_cutscene()
+    assert eng.player is not None
+    p = eng.player
+    base_ac = p.armor_class
+
+    # Case 1: Already at full HP & QU -> message honestly says already full, +1 AC Bracing lasts full 6 turns
+    eng._prompt_fallen_adventurer("level 1 fallen adventurer A")
+    eng.respond("salvage")
+    assert eng.current_prompt is not None and eng.current_prompt.title == "Field Kit Salvaged"
+    assert "HP & QU already full" in eng.current_prompt.body
+    assert p.armor_class == base_ac + 1
+    assert p.protection_effect is True
+    assert p.protection_ac_bonus == 1
+    assert p.protection_source == "BRACING"
+    assert p.effective_protection_remaining() == 6
+
+    # Save/load round-trip preserves AC bonus, remaining turns, and source label
+    reloaded = PlayerState.from_dict(p.to_dict())
+    assert reloaded.armor_class == base_ac + 1
+    assert reloaded.effective_protection_remaining() == 6
+    assert reloaded.protection_source == "BRACING"
+
+    # Tick 5 turns: stays active with +1 AC and accurate countdown; 6th turn expires cleanly
+    for expected_rem in (5, 4, 3, 2, 1):
+        p.apply_end_of_turn_ticks()
+        assert p.protection_effect is True
+        assert p.armor_class == base_ac + 1
+        assert p.effective_protection_remaining() == expected_rem
+
+    expiry_logs = p.apply_end_of_turn_ticks()
+    assert p.protection_effect is False
+    assert p.armor_class == base_ac
+    assert any("bracing loosens" in msg.lower() for _, msg in expiry_logs)
+
+    # Case 2: Missing HP & QU -> message reports actual restored HP and QU
+    p.hit_points = max(1, p.maximum_hit_points - 5)
+    p.quantum_units = max(0, p.maximum_quantum_units - 1)
+    eng._prompt_fallen_adventurer("level 1 fallen adventurer B")
+    eng.respond("salvage")
+    assert eng.current_prompt is not None
+    assert "+4 HP restored" in eng.current_prompt.body
+    assert "+1 QU restored" in eng.current_prompt.body
+    assert p.armor_class == base_ac + 1
+    assert p.effective_protection_remaining() == 6
+
+
 

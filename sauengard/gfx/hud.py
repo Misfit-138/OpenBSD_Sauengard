@@ -819,8 +819,12 @@ class GameHUD:
             s_rem = max(1, p.max_quantum_strength_uses - max(0, p.potion_of_strength_uses))
             badges.append((f"STR POTION ({s_rem}t)", (238, 158, 76)))
         if p.protection_effect:
-            pr_rem = max(1, p.max_protection_effect_uses - max(0, p.protection_effect_uses))
-            badges.append((f"WARD +{p.protection_effect_value} ({pr_rem}t)", TEXT_GOLD))
+            pr_rem = p.effective_protection_remaining()
+            if p.protection_ac_bonus > 0:
+                src_lbl = p.protection_source or "WARD"
+                badges.append((f"{src_lbl} +{p.protection_ac_bonus} AC ({pr_rem}t)", TEXT_GOLD))
+            else:
+                badges.append((f"WARD +{p.protection_effect_value} SAVES ({pr_rem}t)", TEXT_GOLD))
         if p.ring_of_reg.regenerate > 0:
             if p.necrotic:
                 badges.append(("REGEN SUPPRESSED", (158, 118, 182)))

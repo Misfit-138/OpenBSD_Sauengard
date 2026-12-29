@@ -877,6 +877,9 @@ class PlayerState:
     protection_effect: bool = False
     protection_effect_uses: int = 0
     protection_effect_value: int = 0
+    protection_max_turns: int = 0
+    protection_ac_bonus: int = 0
+    protection_source: str = ""
 
     # Dungeon & Town position + campaign progression
     world_seed: int = 1337
@@ -1044,6 +1047,7 @@ class PlayerState:
             -2,
             self.armor.wear_penalty + shield_wear + self.boots.wear_penalty,
         )
+        prot_ac = int(self.protection_ac_bonus) if self.protection_effect else 0
         return (
             self.armor.ac
             + self.armor.armor_bonus
@@ -1053,6 +1057,7 @@ class PlayerState:
             + self.wielded_weapon.affix_ac_bonus
             + shrine_ac
             + self.forge_ac_bonus
+            + prot_ac
             + wear_ac
         )
 
@@ -1082,6 +1087,49 @@ class PlayerState:
     @property
     def max_protection_effect_uses(self) -> int:
         return max(1, self.quantum_level + self.constitution_modifier)
+
+    def effective_protection_max_turns(self) -> int:
+        """Total turn duration for the active protection/bracing buff (explicit duration or QLv+CON fallback)."""
+        if self.protection_max_turns > 0:
+            return int(self.protection_max_turns)
+        return self.max_protection_effect_uses
+
+    def effective_protection_remaining(self) -> int:
+        """Turns remaining on the active protection/bracing buff (0 if inactive)."""
+        if not self.protection_effect:
+            return 0
+        return max(1, self.effective_protection_max_turns() - max(0, int(self.protection_effect_uses)))
+
+    def apply_protection_buff(
+        self,
+        *,
+        save_bonus: int,
+        turns: int,
+        ac_bonus: int = 0,
+        source: str = "",
+    ) -> None:
+        """Apply or refresh a timed protection / AC bracing buff with an exact turn count.
+
+        `protection_effect_uses` counts elapsed turns (0 -> effective_protection_max_turns()),
+        so resetting it to 0 guarantees the player receives the full promised duration.
+        """
+        existing_rem = self.effective_protection_remaining() if self.protection_effect else 0
+        self.protection_effect = True
+        self.protection_effect_uses = 0
+        self.protection_max_turns = max(existing_rem, max(1, int(turns)))
+        self.protection_effect_value = max(int(self.protection_effect_value), int(save_bonus))
+        self.protection_ac_bonus = max(int(self.protection_ac_bonus), int(ac_bonus))
+        if source:
+            self.protection_source = source
+
+    def clear_protection_effect(self) -> None:
+        """Clear any active protection / bracing buff and all associated metadata."""
+        self.protection_effect = False
+        self.protection_effect_uses = 0
+        self.protection_effect_value = 0
+        self.protection_max_turns = 0
+        self.protection_ac_bonus = 0
+        self.protection_source = ""
 
     @property
     def max_quantum_strength_uses(self) -> int:
@@ -1281,15 +1329,23 @@ class PlayerState:
             else:
                 self.quantum_strength_uses += 1
 
-        # 4. Protection from Evil duration
+        # 4. Protection / Bracing duration
         if self.protection_effect:
-            if self.protection_effect_uses >= self.max_protection_effect_uses:
-                self.protection_effect = False
-                self.protection_effect_uses = 0
-                self.protection_effect_value = 0
-                logs.append(("status", "Protection from Evil dissipates."))
+            prot_max = self.effective_protection_max_turns()
+            self.protection_effect_uses += 1
+            if self.protection_effect_uses >= prot_max:
+                src = self.protection_source
+                ac_lost = self.protection_ac_bonus
+                self.clear_protection_effect()
+                if src == "BRACING":
+                    logs.append(("status", f"Your salvaged vambrace bracing loosens (-{ac_lost} AC)."))
+                elif src == "MIST WARD":
+                    logs.append(("status", f"The Shroud of Silver Fog dissipates (-{ac_lost} AC)."))
+                elif src == "QUANTUM WARD":
+                    logs.append(("status", f"Your Quantum Ward fades (-{ac_lost} AC)."))
+                else:
+                    logs.append(("status", "Protection from Evil dissipates."))
             else:
-                self.protection_effect_uses += 1
                 if self.protection_effect_value > 10:
                     self.protection_effect_value = 10
 
@@ -1468,6 +1524,9 @@ class PlayerState:
             "protection_effect": self.protection_effect,
             "protection_effect_uses": self.protection_effect_uses,
             "protection_effect_value": self.protection_effect_value,
+            "protection_max_turns": int(self.protection_max_turns),
+            "protection_ac_bonus": int(self.protection_ac_bonus),
+            "protection_source": str(self.protection_source),
             "world_seed": self.world_seed,
             "dungeon_level": self.dungeon_level,
             "in_town": self.in_town,
@@ -1545,6 +1604,9 @@ class PlayerState:
         d["poison_max_turns"] = int(d.get("poison_max_turns", 0))
         d["necrotic_dmg"] = int(d.get("necrotic_dmg", 0))
         d["necrotic_max_turns"] = int(d.get("necrotic_max_turns", 0))
+        d["protection_max_turns"] = int(d.get("protection_max_turns", 0))
+        d["protection_ac_bonus"] = int(d.get("protection_ac_bonus", 0))
+        d["protection_source"] = str(d.get("protection_source", ""))
         raw_stash = d.get("town_stash")
         d["town_stash"] = (
             [Item.from_dict(it) for it in raw_stash if isinstance(it, dict)]

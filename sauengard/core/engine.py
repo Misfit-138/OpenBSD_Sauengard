@@ -3575,9 +3575,7 @@ class GameEngine:
                 p.potion_of_strength_uses = 0
                 p.quantum_strength_effect = False
                 p.quantum_strength_uses = 0
-                p.protection_effect = False
-                p.protection_effect_uses = 0
-                p.protection_effect_value = 0
+                p.clear_protection_effect()
 
                 ally_names = self._format_ally_names(active_allies)
                 if paid_coin:
@@ -7013,9 +7011,7 @@ class GameEngine:
                 p.hit_points = p.maximum_hit_points
                 p.quantum_units = p.maximum_quantum_units
                 p.clear_afflictions()
-                p.protection_effect = True
-                p.protection_effect_value = max(p.protection_effect_value, 2)
-                p.protection_effect_uses = max(p.protection_effect_uses, 8)
+                p.apply_protection_buff(save_bonus=2, turns=8, ac_bonus=2, source="QUANTUM WARD")
                 events.append(AudioEvent("sfx", "spell_heal", loop=False))
                 events.append(LogEvent("Emerald Restoration! Your HP & Quantum Units are fully RESTORED, all afflictions CURED, and a +2 AC Quantum Ward surrounds you!", "heal"))
                 title = "Multicolored Cube — Emerald Restoration!"
@@ -7278,9 +7274,7 @@ class GameEngine:
             heal_amt = max(4, p.maximum_hit_points // 2)
             p.hit_points = min(p.maximum_hit_points, p.hit_points + heal_amt)
             p.quantum_units = p.maximum_quantum_units
-            p.protection_effect = True
-            p.protection_effect_value = max(p.protection_effect_value, 2)
-            p.protection_effect_uses = max(p.protection_effect_uses, 6)
+            p.apply_protection_buff(save_bonus=2, turns=6, ac_bonus=2, source="MIST WARD")
             msg = (
                 f"Cool silver fog washes through your lungs — you recover {heal_amt} HP, "
                 f"your Quantum Units refill to {p.maximum_quantum_units}, and a Shroud of Mist grants +2 AC for 6 turns!"
@@ -7634,24 +7628,40 @@ class GameEngine:
                     p.discovered_interactives.append(tag)
                 heal_amt = max(4, round(p.maximum_hit_points * 0.30))
                 qu_amt = max(1, round(p.maximum_quantum_units * 0.25))
+                hp_before = p.hit_points
+                qu_before = p.quantum_units
                 p.hit_points = min(p.maximum_hit_points, p.hit_points + heal_amt)
                 p.quantum_units = min(p.maximum_quantum_units, p.quantum_units + qu_amt)
+                actual_hp = max(0, p.hit_points - hp_before)
+                actual_qu = max(0, p.quantum_units - qu_before)
                 cured_poison = bool(p.poisoned)
                 if p.poisoned:
-                    p.poisoned = False
-                    p.poison_turns = 0
-                p.protection_effect = True
-                p.protection_effect_value = max(p.protection_effect_value, 1)
-                p.protection_effect_uses = max(p.protection_effect_uses, 6)
+                    p.clear_poison()
+                p.apply_protection_buff(save_bonus=1, turns=6, ac_bonus=1, source="BRACING")
                 xp_gain = max(35, lvl * 35)
                 aug_pts, lvl_logs = apply_xp_and_level_up(self.data, p, xp_gain, 0, self.rng)
                 if aug_pts > 0:
                     self._queue_augmentation(aug_pts)
-                pois_txt = "poison poulticed & CURED, " if cured_poison else ""
+                gains: list[str] = []
+                if actual_hp > 0:
+                    gains.append(f"+{actual_hp} HP restored")
+                if actual_qu > 0:
+                    gains.append(f"+{actual_qu} QU restored")
+                if actual_hp == 0 and actual_qu == 0:
+                    gains.append("HP & QU already full")
+                elif actual_hp == 0:
+                    gains.append("HP already full")
+                elif actual_qu == 0:
+                    gains.append("QU already full")
+                if cured_poison:
+                    gains.append("poison poulticed & CURED")
+                gains.append("+1 AC Bracing (6 turns)")
+                gains.append(f"+{xp_gain} XP")
+                summary_txt = ", ".join(gains[:-1]) + f", and {gains[-1]}."
                 msg = (
                     "Working carefully around the bones, you strip clean linen bandages, strap a spare leather "
                     "vambrace over your guard arm, and siphon residual Wyrd charge from the cracked brass lantern — "
-                    f"+{heal_amt} HP, +{qu_amt} QU, {pois_txt}+1 AC Bracing (6 turns), and +{xp_gain} XP."
+                    + summary_txt
                 )
                 self._queue_outcome_prompt("Field Kit Salvaged", [msg], kind="outcome")
                 return [AudioEvent("sfx", "equip_gear", loop=False), LogEvent(msg, "heal")] + lvl_logs

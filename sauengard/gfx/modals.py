@@ -1551,6 +1551,134 @@ class ModalRenderer:
         cache[key] = surf
         return surf
 
+    def _get_grounded_figure_assets(
+        self,
+        spr: pygame.Surface,
+        *,
+        cache_tag: str,
+        standing: bool,
+        away_x: float,
+        away_y: float,
+    ) -> tuple[pygame.Surface, pygame.Surface, tuple[int, int]]:
+        """Build and cache `(grounded_sprite, shadow_surface, (pad_left, pad_top))` with true per-column floor contact.
+
+        Unlike a centered bounding-box ellipse (which hangs below raised bedrolls or between wide-stance boots
+        and creates a levitation illusion), this scans every column's exact lowest opaque pixel `y_bot[x]` and:
+          1) Projects a soft directional campfire shadow strictly AWAY from the fire starting flush at `(x, y_bot[x])`.
+          2) Paints a tight zero-gap ambient-occlusion contact crease right along every sole & bedroll underside.
+          3) Gently darkens the bottom 2px of touching sprite pixels so the figure welds seamlessly into the flagstones.
+        """
+        import math
+
+        mb = spr.get_bounding_rect(min_alpha=24)
+        trimmed = spr.subsurface(mb) if (mb.width > 4 and mb.height > 4) else spr
+        sw, sh = trimmed.get_size()
+        norm = math.hypot(away_x, away_y) or 1.0
+        ux = away_x / norm
+        # Keep cast shadow flat/slightly backward on the floor plane (never sprawling downward in front of bedrolls!)
+        uy = max(-0.42, min(0.10, away_y / norm))
+
+        key = (cache_tag, sw, sh, bool(standing), int(round(ux * 10)), int(round(uy * 10)))
+        cache: dict[tuple[Any, ...], tuple[pygame.Surface, pygame.Surface, tuple[int, int]]] = getattr(
+            self, "_camp_grounded_cache", None
+        )
+        if cache is None:
+            cache = {}
+            self._camp_grounded_cache = cache
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        if len(cache) > 64:
+            cache.clear()
+
+        grounded = trimmed.copy().convert_alpha()
+        # Scan per-column bottom-most and top-most opaque pixels
+        y_bot = [-1] * sw
+        y_top = [sh] * sw
+        for x in range(sw):
+            for y in range(sh - 1, -1, -1):
+                if grounded.get_at((x, y)).a >= 85:
+                    y_bot[x] = y
+                    break
+            if y_bot[x] >= 0:
+                for y in range(0, y_bot[x] + 1):
+                    if grounded.get_at((x, y)).a >= 85:
+                        y_top[x] = y
+                        break
+
+        # Floor-contact vertical band:
+        # Standing figures touch the floor only in their lower ~24% (boots); seated figures touch across ~42% (bedroll + boots).
+        min_contact_y = int(sh * (0.76 if standing else 0.58))
+        # Extra guard for seated/standing poses with a thin dangling weapon/staff below boots:
+        # every real floor-contact column hugs ITS OWN exact `y_bot[x]` with zero gap!
+        pad_l = 34
+        pad_r = 34
+        pad_t = 18
+        pad_b = 12
+        sh_w = sw + pad_l + pad_r
+        sh_h = sh + pad_t + pad_b
+
+        cast_layer = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+        crease_layer = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+
+        for x in range(sw):
+            yb = y_bot[x]
+            if yb < min_contact_y:
+                continue
+            col_h = max(6, yb - y_top[x])
+            # 1) Directional cast shadow projected cleanly AWAY from the campfire starting flush at `(x, yb)`
+            cast_len = max(8, min(32, int(round(col_h * (0.28 if standing else 0.24)))))
+            for step in range(cast_len):
+                t_s = step / float(max(1, cast_len))
+                sx = int(round(pad_l + x + ux * step))
+                sy = int(round(pad_t + yb + uy * step))
+                if 0 <= sx < sh_w and 0 <= sy < sh_h:
+                    a_cast = int(round(112 * ((1.0 - t_s) ** 1.65)))
+                    if a_cast > 2:
+                        # Slightly thicken vertically by 1px upward/downward for smooth stone coverage
+                        for dy_k, w_k in ((-1, 0.72), (0, 1.0), (1, 0.65)):
+                            yy = sy + dy_k
+                            if 0 <= yy < sh_h:
+                                prev = cast_layer.get_at((sx, yy)).a
+                                na = min(145, max(prev, int(a_cast * w_k)))
+                                cast_layer.set_at((sx, yy), (5, 4, 8, na))
+
+            # 2) Tight, zero-gap ambient-occlusion contact crease hugging EVERY boot sole & bedroll underside
+            # Extends only 2px below `yb` (never a floating detached pancake underneath!)
+            for dy_c, a_c in ((-1, 130), (0, 215), (1, 175), (2, 95), (3, 32)):
+                yy = pad_t + yb + dy_c
+                if 0 <= yy < sh_h:
+                    for dx_c, w_x in ((-1, 0.75), (0, 1.0), (1, 0.75)):
+                        xx = pad_l + x + dx_c
+                        if 0 <= xx < sh_w:
+                            prev = crease_layer.get_at((xx, yy)).a
+                            na = min(225, max(prev, int(a_c * w_x)))
+                            crease_layer.set_at((xx, yy), (4, 3, 6, na))
+
+            # 3) Subtle bottom-edge ambient occlusion on the sprite's own lowest 2 touching pixels
+            for dy_s, mul_s in ((0, 0.76), (-1, 0.89)):
+                ys = yb + dy_s
+                if 0 <= ys < sh:
+                    c = grounded.get_at((x, ys))
+                    if c.a >= 60:
+                        grounded.set_at(
+                            (x, ys),
+                            (int(c.r * mul_s), int(c.g * mul_s), int(c.b * mul_s), c.a),
+                        )
+
+        # Smooth-feather the directional cast shadow on the flagstones while keeping the contact crease tight & crisp
+        soft_cast = pygame.transform.smoothscale(
+            pygame.transform.smoothscale(cast_layer, (max(1, sh_w // 2), max(1, sh_h // 2))),
+            (sh_w, sh_h),
+        )
+        combined = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+        combined.blit(soft_cast, (0, 0))
+        combined.blit(crease_layer, (0, 0))
+
+        result = (grounded, combined, (pad_l, pad_t))
+        cache[key] = result
+        return result
+
     def _draw_camp_diorama(
         self,
         surface: pygame.Surface,
@@ -1691,39 +1819,38 @@ class ModalRenderer:
         core_glow = self._get_camp_radial_glow(core_r, core_col, power=1.9)
         scene.blit(core_glow, (fx - core_r, fy - core_r), special_flags=pygame.BLEND_RGB_ADD)
 
-        # Helper to blit a character firmly grounded on the flat stone floor with dual-layer contact occlusion
+        # Helper to blit a character WELDED FLAT to the stone floor using true per-column silhouette contact shadows!
+        # Zero bounding-box oval pancakes and zero vertical breathing lift (which created levitation illusions!).
         def _blit_hearth_figure(
             spr: pygame.Surface,
             cx: int,
             foot_y: int,
             *,
+            cache_tag: str,
             on_watch: bool = False,
             warmth: float = 1.0,
-            breath_px: float = 0.0,
         ) -> pygame.Rect:
-            mb = spr.get_bounding_rect(min_alpha=20)
-            trimmed = spr.subsurface(mb).copy() if (mb.width > 4 and mb.height > 4) else spr.copy()
-            sw, sh = trimmed.get_size()
+            away_x = float(cx - fx)
+            away_y = float(foot_y - fy)
+            grounded, sh_surf, (pad_l, pad_t) = self._get_grounded_figure_assets(
+                spr,
+                cache_tag=cache_tag,
+                standing=on_watch,
+                away_x=away_x,
+                away_y=away_y,
+            )
+            sw, sh = grounded.get_size()
+            draw_x = cx - sw // 2
+            draw_y = foot_y - sh
 
-            # Dual-layer flat-floor contact shadow: wide soft ambient drop + tight dark seam right under boots & bedroll!
-            broad_w = max(46, int(sw * (0.64 if on_watch else 0.96)))
-            broad_h = max(13, int(sh * (0.14 if on_watch else 0.22)))
-            broad_sh = self._get_camp_contact_shadow(broad_w, broad_h, peak_alpha=155)
-            scene.blit(broad_sh, (cx - broad_w // 2, foot_y - int(broad_h * 0.58)))
+            # 1) Blit contour-hugging floor shadow & fire-projected cast shadow directly flush with every boot & bedroll
+            scene.blit(sh_surf, (draw_x - pad_l, draw_y - pad_t))
 
-            seam_w = max(34, int(sw * (0.48 if on_watch else 0.84)))
-            seam_h = max(8, int(sh * (0.08 if on_watch else 0.12)))
-            seam_sh = self._get_camp_contact_shadow(seam_w, seam_h, peak_alpha=215)
-            scene.blit(seam_sh, (cx - seam_w // 2, foot_y - int(seam_h * 0.56)))
-
-            # Warm firelight color grade masked strictly to opaque figure pixels
-            lit_spr = trimmed
+            # 2) Warm firelight shimmer masked strictly to opaque figure pixels
+            lit_spr = grounded.copy()
             g_mul = int(255 - (22 - 10 * flicker) * warmth)
             b_mul = int(255 - (46 - 12 * flicker) * warmth)
             lit_spr.fill((255, max(195, min(255, g_mul)), max(170, min(255, b_mul)), 255), special_flags=pygame.BLEND_RGBA_MULT)
-
-            draw_x = cx - sw // 2
-            draw_y = foot_y - sh + int(round(breath_px))
             scene.blit(lit_spr, (draw_x, draw_y))
             drawn_rect = pygame.Rect(draw_x, draw_y, sw, sh)
 
@@ -1750,8 +1877,7 @@ class ModalRenderer:
             else:
                 h_frac = 0.30
 
-            stride_y = int(round(dh * 0.032 + math.sin(t * 4.5) * 1.5))
-            mon_foot_y = min(fy - 18, arch_floor_y + stride_y)
+            mon_foot_y = min(fy - 18, arch_floor_y + int(round(dh * 0.032)))
             mon_cx = arch_x
 
             arch_r = int(dh * 0.28)
@@ -1760,20 +1886,26 @@ class ModalRenderer:
 
             mon_sz = max(58, int(round(dh * h_frac)))
             raw_mon = self.assets.get_monster_sprite(ambush_mid, size=mon_sz)
-            mb = raw_mon.get_bounding_rect(min_alpha=24)
-            mon_spr = raw_mon.subsurface(mb).copy() if (mb.width > 4 and mb.height > 4) else raw_mon.copy()
-            mw, mh = mon_spr.get_size()
-            mon_spr.fill((236, 212, 206, 255), special_flags=pygame.BLEND_RGBA_MULT)
-
-            sh_m = self._get_camp_contact_shadow(max(30, int(mw * 0.84)), max(9, int(mw * 0.20)), peak_alpha=205)
-            scene.blit(sh_m, (mon_cx - sh_m.get_width() // 2, mon_foot_y - sh_m.get_height() // 2))
-            scene.blit(mon_spr, (mon_cx - mw // 2, mon_foot_y - mh + 1))
+            mon_g, mon_sh, (mpl, mpt) = self._get_grounded_figure_assets(
+                raw_mon,
+                cache_tag=f"ambush:{ambush_mid}",
+                standing=True,
+                away_x=0.0,
+                away_y=-1.0,
+            )
+            mw, mh = mon_g.get_size()
+            mdx = mon_cx - mw // 2
+            mdy = mon_foot_y - mh
+            scene.blit(mon_sh, (mdx - mpl, mdy - mpt))
+            mon_lit = mon_g.copy()
+            mon_lit.fill((236, 212, 206, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            scene.blit(mon_lit, (mdx, mdy))
 
         active_by_id: dict[str, Any] = {}
         if player is not None:
             active_allies = [a for a in player.active_allies() if a.hit_points > 0]
             active_by_id = {a.id: a for a in active_allies}
-            # Active Companion ON WATCH stands solidly with both boots on flat open stone beside the archway pillar
+            # Active Companion ON WATCH stands solidly with both boots welded to flat stone beside the archway pillar
             if watch_keeper != "solo" and watch_keeper in active_by_id:
                 sentry_hf = 0.29 if watch_keeper == "magnus" else (0.37 if watch_keeper == "torbron" else 0.34)
                 sentry_sz = max(68, int(round(dh * sentry_hf)))
@@ -1783,9 +1915,9 @@ class ModalRenderer:
                     sentry_spr,
                     sentry_x,
                     sentry_foot_y,
+                    cache_tag=f"sentry:{watch_keeper}:{sentry_dir}",
                     on_watch=True,
                     warmth=0.72,
-                    breath_px=math.sin(t * 2.1) * 0.6,
                 )
 
         # 3b. CENTRAL CAMPFIRE PLANE (Smoke, Flames & Rising Embers — naturally between back archway & foreground campers!)
@@ -1838,20 +1970,19 @@ class ModalRenderer:
                 pygame.draw.circle(sp, ecol, (er + 1, er + 1), er)
                 scene.blit(sp, (ex - er - 1, ey - er - 1))
 
-        # 3c. FOREGROUND SEMICIRCLE OF RESTING CAMPERS ON THE OPEN FLAT STONE FLOOR (strictly depth-sorted back-to-front!)
-        # Zero benches, zero crates, zero fire-stone overlap, and zero pasted 2D weapon/shield UI icons!
+        # 3c. FOREGROUND SEMICIRCLE OF RESTING CAMPERS WELDED FLAT TO THE STONE FLOOR (strictly depth-sorted back-to-front!)
         if player is not None:
-            camper_draws: list[tuple[int, int, pygame.Surface, float, float]] = []
+            camper_draws: list[tuple[int, int, pygame.Surface, float, str]] = []
 
             # Companions seated cleanly on open flagstones around the semicircular hearth arc
-            # (ally_id, src_nx, src_ny, size_frac, breath_phase)
+            # (ally_id, src_nx, src_ny, size_frac)
             seated_ally_slots = [
-                ("vozzbozz", 0.25, 0.70, 0.30, 0.4),
-                ("magnus",   0.75, 0.71, 0.30, 3.1),
-                ("torbron",  0.14, 0.785, 0.365, 1.3),
-                ("sikira",   0.85, 0.78, 0.345, 2.2),
+                ("vozzbozz", 0.25, 0.70, 0.30),
+                ("magnus",   0.75, 0.71, 0.30),
+                ("torbron",  0.14, 0.785, 0.365),
+                ("sikira",   0.85, 0.78, 0.345),
             ]
-            for aid, snx, sny, sf, ph in seated_ally_slots:
+            for aid, snx, sny, sf in seated_ally_slots:
                 if aid not in active_by_id or aid == watch_keeper:
                     continue
                 asz = max(72, int(round(dh * sf)))
@@ -1859,7 +1990,7 @@ class ModalRenderer:
                 if aspr is None:
                     aspr = self.assets.get_ally_sprite(aid, size=asz, direction="se" if snx < 0.5 else "sw")
                 cx_p, fy_p = _map_bg(snx, sny)
-                camper_draws.append((fy_p, cx_p, aspr, 0.96, math.sin(t * 1.45 + ph) * 0.7))
+                camper_draws.append((fy_p, cx_p, aspr, 0.96, f"seated_ally:{aid}"))
 
             # Primary Hero seated comfortably on open flat flagstones well to the left of the small central fire ring
             is_solo_camp = (len(active_by_id) == 0)
@@ -1870,18 +2001,20 @@ class ModalRenderer:
             hero_seated = self.assets.get_camp_seated_hero(player, size=hsz)
             if hero_seated is None:
                 hero_seated = self.assets.get_player_sprite(player, size=hsz, direction="se", idle_frame=1)
-            camper_draws.append((hfy, hcx, hero_seated, 1.06, math.sin(t * 1.6) * 0.8))
+            armor_tag = getattr(getattr(player, "armor", None), "id", "leather")
+            build_tag = str((getattr(player, "appearance", {}) or {}).get("build", "warrior"))
+            camper_draws.append((hfy, hcx, hero_seated, 1.06, f"seated_hero:{build_tag}:{armor_tag}"))
 
             # Draw strictly back-to-front by floor contact Y for true 3D occlusion
             camper_draws.sort(key=lambda item: item[0])
-            for fy_p, cx_p, cspr, warm_k, br_px in camper_draws:
+            for fy_p, cx_p, cspr, warm_k, ctag in camper_draws:
                 _blit_hearth_figure(
                     cspr,
                     cx_p,
                     fy_p,
+                    cache_tag=ctag,
                     on_watch=False,
                     warmth=warm_k,
-                    breath_px=br_px,
                 )
 
             # Subtle 'UNWATCHED' muted warning whisper badge in the top-left when camping alone / unwatched

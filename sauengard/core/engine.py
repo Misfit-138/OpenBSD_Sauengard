@@ -8858,11 +8858,34 @@ class GameEngine:
         if not res.consumed_turn:
             return self._finish(events)
 
+        high_stakes_fail = res.failed and res.failure_kind in ("fizzle", "immune", "unaffected")
+        fail_title = (
+            "SPELL FIZZLED!" if res.failure_kind == "fizzle"
+            else "IMMUNE!" if res.failure_kind == "immune"
+            else "NO EFFECT!"
+        )
+        fail_body = "\n".join(e.text for e in res.events if isinstance(e, LogEvent))
+
         if self.mode == GameMode.EXPLORING:
             for cat, msg in p.apply_end_of_turn_ticks():
                 events.append(LogEvent(msg, cat))
             if p.hit_points <= 0:
                 events.extend(self._begin_death_saves())
+            elif high_stakes_fail and fail_body:
+                prompt = PendingPrompt(
+                    kind="combat_beat",
+                    title=fail_title,
+                    body=fail_body,
+                    options=[PromptOption("enter", "Continue")],
+                    allow_cancel=False,
+                    context={"dock": "bottom", "danger": True, "affliction_theme": "spell_fail"},
+                )
+
+                def _dismiss_explore_fail(_c: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                    self._clear_prompt(GameMode.EXPLORING)
+                    return []
+
+                self._set_prompt(prompt, _dismiss_explore_fail, return_mode=GameMode.EXPLORING)
             return self._finish(events)
 
         # In combat:
@@ -8881,6 +8904,36 @@ class GameEngine:
             return self._finish(events)
         if monster.is_dead:
             events.extend(self._resolve_combat_victory(grant_loot=True))
+            return self._finish(events)
+
+        if high_stakes_fail and fail_body:
+            # Pause cleanly on Nat-1 focus collapse or Immunity/Unaffected so the player sees why
+            # their spell & QU failed before allies strike and the monster retaliates.
+            self.last_combat_summary.clear()
+            prompt = PendingPrompt(
+                kind="combat_beat",
+                title=fail_title,
+                body=fail_body,
+                options=[PromptOption("enter", "Continue")],
+                allow_cancel=False,
+                context={
+                    "dock": "bottom",
+                    "danger": True,
+                    "affliction_theme": "spell_fail",
+                    "monster_sprite_id": monster.id,
+                    "monster_is_bounty": bool(monster.bounty_id),
+                    "monster_mimic": getattr(monster, "mimic_form", None),
+                },
+            )
+
+            def _continue_after_spell_fail(_c: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                self._clear_prompt(GameMode.COMBAT)
+                turn_evs = self._finish_player_combat_turn()
+                if self.mode == GameMode.COMBAT:
+                    self._record_combat_ticker(turn_evs)
+                return turn_evs
+
+            self._set_prompt(prompt, _continue_after_spell_fail, return_mode=GameMode.COMBAT)
             return self._finish(events)
 
         events.extend(self._finish_player_combat_turn())

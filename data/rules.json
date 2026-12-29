@@ -212,6 +212,7 @@
     "spell_stone": "assets/sfx/spell_stone.ogg",
     "spell_void": "assets/sfx/spell_void.ogg",
     "spell_death": "assets/sfx/spell_death.ogg",
+    "spell_fail": "assets/sfx/spell_fail.ogg",
     "enc_ghoul": "assets/sfx/enc_ghoul.ogg",
     "enc_skeleton": "assets/sfx/enc_skeleton.ogg",
     "enc_gnoll": "assets/sfx/enc_gnoll.ogg",

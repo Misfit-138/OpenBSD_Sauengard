@@ -1141,11 +1141,15 @@ class ModalRenderer:
         poison_title = (128, 242, 138)
         necro_border = (176, 86, 230)
         necro_title = (212, 136, 250)
+        spell_fail_border = (156, 126, 198)
+        spell_fail_title = (212, 186, 244)
         aff_theme = str(ctx.get("affliction_theme", "")) if is_combat_beat else ""
         if aff_theme == "poison":
             border = poison_border
         elif aff_theme == "necrotic":
             border = necro_border
+        elif aff_theme == "spell_fail":
+            border = spell_fail_border
         elif is_combat_initiative:
             border = emerald_border
         elif is_crimson or is_level_drop:
@@ -1156,7 +1160,9 @@ class ModalRenderer:
             border = BORDER_GOLD
 
         title_low = (prompt.title or "").lower()
-        if any(k in title_low for k in ("slumbering bear", "tavern", "at the bar", "jenna")):
+        if aff_theme == "spell_fail":
+            prompt_mood = "wyrd"
+        elif any(k in title_low for k in ("slumbering bear", "tavern", "at the bar", "jenna")):
             prompt_mood = "tavern"
         elif any(k in title_low for k in ("lucino", "blacksmith", "forge", "anvil")):
             prompt_mood = "forge"
@@ -1172,6 +1178,8 @@ class ModalRenderer:
                 panel_bg = (12, 27, 15)
             elif aff_theme == "necrotic":
                 panel_bg = (24, 11, 32)
+            elif aff_theme == "spell_fail":
+                panel_bg = (21, 14, 28)
             elif is_combat_initiative:
                 panel_bg = (11, 24, 16)
             elif is_theft or is_combat_danger:
@@ -1224,6 +1232,8 @@ class ModalRenderer:
             title_col = poison_title
         elif aff_theme == "necrotic":
             title_col = necro_title
+        elif aff_theme == "spell_fail":
+            title_col = spell_fail_title
         elif is_combat_initiative:
             title_col = emerald_title
         elif is_crimson or is_level_drop:

@@ -60,6 +60,10 @@ class SpellResult:
     damage: int = 0
     # True when spell removed the foe without gold/loot (Turn, Fear, Banish, Petrifaction, Gravity Well, Disentangle kill)
     banished_or_erased: bool = False
+    # True when a cast consumed a turn/QU yet completely failed (plays `spell_fail` SFX instead of normal spell SFX)
+    failed: bool = False
+    # Failure category: "" | "fizzle" | "immune" | "unaffected" | "resisted"
+    failure_kind: str = ""
     events: list[LogEvent | AudioEvent | CombatFxEvent] = field(default_factory=list)
 
 
@@ -114,7 +118,7 @@ def cast_player_spell(
 
     result = handler(player, monster, meta, rng)
     if result.consumed_turn:
-        sfx_id = SPELL_SFX.get(spell_id, "spell_missile")
+        sfx_id = "spell_fail" if result.failed else SPELL_SFX.get(spell_id, "spell_missile")
         result.events.insert(0, AudioEvent("sfx", sfx_id, loop=False))
         has_fx = False
         for ev in result.events:
@@ -126,9 +130,20 @@ def cast_player_spell(
                 has_fx = True
         if not has_fx:
             tgt = "monster" if monster is not None else "player"
-            result.events.append(
-                CombatFxEvent("spell", tgt, 0, _vfx_color(meta), "", source="player", effect_id=spell_id)
-            )
+            if result.failed:
+                fail_label = (
+                    "FIZZLE" if result.failure_kind == "fizzle"
+                    else "IMMUNE" if result.failure_kind == "immune"
+                    else "UNAFFECTED" if result.failure_kind == "unaffected"
+                    else "RESISTED"
+                )
+                result.events.append(
+                    CombatFxEvent("miss", tgt, 0, (170, 162, 185), fail_label, source="player", effect_id=spell_id)
+                )
+            else:
+                result.events.append(
+                    CombatFxEvent("spell", tgt, 0, _vfx_color(meta), "", source="player", effect_id=spell_id)
+                )
     return result
 
 
@@ -207,7 +222,11 @@ def _spell_protection_from_evil(player: PlayerState, monster: MonsterInstance | 
     player.quantum_units -= int(meta["qe_cost"])
     roll = rng.d20()
     if roll == 1:
-        return SpellResult(events=[LogEvent("Your focus wavers (rolled 1)—Protection from Evil fails!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="fizzle",
+            events=[LogEvent("Your focus wavers (rolled 1)—Protection from Evil fails!", "warning")],
+        )
     player.protection_effect = True
     player.protection_effect_uses = -1
     player.protection_effect_value = max(int(player.protection_effect_value), 1 + player.acumen)
@@ -323,11 +342,23 @@ def _resolve_banish_family(
     player.quantum_units -= int(meta["qe_cost"])
     tag = meta["tag"]
     if meta.get("undead_only") and not monster.undead:
-        return SpellResult(events=[LogEvent(f"The {monster.display_name} is not undead!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="unaffected",
+            events=[LogEvent(f"The {monster.display_name} is not undead!", "warning")],
+        )
     if meta.get("living_only") and monster.undead:
-        return SpellResult(events=[LogEvent(f"The undead {monster.display_name} is unaffected by {meta['name']}!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="unaffected",
+            events=[LogEvent(f"The undead {monster.display_name} is unaffected by {meta['name']}!", "warning")],
+        )
     if _is_immune(monster, tag):
-        return SpellResult(events=[LogEvent(f"The {monster.display_name} is IMMUNE to {meta['name']}!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="immune",
+            events=[LogEvent(f"The {monster.display_name} is IMMUNE to {meta['name']}!", "warning")],
+        )
 
     vuln = player.acumen if _is_vulnerable(monster, tag) else 0
     res = _resistance_bonus(monster, tag)
@@ -351,7 +382,7 @@ def _resolve_banish_family(
 
     events.append(LogEvent(fail_text.format(name=monster.display_name), "combat"))
     events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "RESISTED"))
-    return SpellResult(events=events)
+    return SpellResult(failed=True, failure_kind="resisted", events=events)
 
 
 @register_spell("turn_undead")
@@ -412,9 +443,17 @@ def _resolve_incapacitate_kill(
     player.quantum_units -= int(meta["qe_cost"])
     tag = meta["tag"]
     if meta.get("living_only") and monster.undead:
-        return SpellResult(events=[LogEvent(f"The undead {monster.display_name} cannot be affected by {meta['name']}!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="unaffected",
+            events=[LogEvent(f"The undead {monster.display_name} cannot be affected by {meta['name']}!", "warning")],
+        )
     if _is_immune(monster, tag):
-        return SpellResult(events=[LogEvent(f"The {monster.display_name} is IMMUNE to {meta['name']}!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="immune",
+            events=[LogEvent(f"The {monster.display_name} is IMMUNE to {meta['name']}!", "warning")],
+        )
 
     vuln = player.acumen if _is_vulnerable(monster, tag) else 0
     res = _resistance_bonus(monster, tag)
@@ -434,7 +473,7 @@ def _resolve_incapacitate_kill(
     if not stage1_ok:
         events.append(LogEvent(f"The {monster.display_name} shakes off {meta['name']}!", "combat"))
         events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "RESISTED"))
-        return SpellResult(events=events)
+        return SpellResult(failed=True, failure_kind="resisted", events=events)
 
     events.append(LogEvent(incap_text.format(name=monster.display_name), "quantum"))
     is_web_spell = (meta.get("id") == "quantum_web" or meta.get("tag") == "Web")
@@ -544,7 +583,11 @@ def _spell_petrifaction(player: PlayerState, monster: MonsterInstance | None, me
     assert monster is not None
     player.quantum_units -= int(meta["qe_cost"])
     if _is_immune(monster, "Petrifaction"):
-        return SpellResult(events=[LogEvent(f"The {monster.display_name} is IMMUNE to Petrifaction!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="immune",
+            events=[LogEvent(f"The {monster.display_name} is IMMUNE to Petrifaction!", "warning")],
+        )
 
     vuln_dc = player.acumen if _is_vulnerable(monster, "Petrifaction") else 0
     dmg_mod = 3 if _is_vulnerable(monster, "Quantum Petrifaction") else 2
@@ -586,7 +629,11 @@ def _spell_gravity_well(player: PlayerState, monster: MonsterInstance | None, me
     assert monster is not None
     player.quantum_units -= int(meta["qe_cost"])
     if _is_immune(monster, "Gravity Well"):
-        return SpellResult(events=[LogEvent(f"The {monster.display_name} is IMMUNE to Gravity Well!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="immune",
+            events=[LogEvent(f"The {monster.display_name} is IMMUNE to Gravity Well!", "warning")],
+        )
 
     vuln = _is_vulnerable(monster, "Gravity Well")
     res = ("Gravity Well" in monster.resistances or "All" in monster.resistances)
@@ -647,17 +694,27 @@ def _direct_offensive(
     player.quantum_units -= int(meta["qe_cost"])
     tag = meta["tag"]
     if meta.get("living_only") and monster.undead:
-        return SpellResult(events=[LogEvent(f"The undead {monster.display_name} is unbelieving and unaffected by {meta['name']}!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="unaffected",
+            events=[LogEvent(f"The undead {monster.display_name} is unbelieving and unaffected by {meta['name']}!", "warning")],
+        )
     if _is_immune(monster, tag):
-        return SpellResult(events=[LogEvent(f"The {monster.display_name} is IMMUNE to {meta['name']}!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="immune",
+            events=[LogEvent(f"The {monster.display_name} is IMMUNE to {meta['name']}!", "warning")],
+        )
 
     q_roll = rng.d20()
     if q_roll == 1:
         return SpellResult(
+            failed=True,
+            failure_kind="fizzle",
             events=[
                 LogEvent(f"Your Quantum focus collapses (rolled 1)—{meta['name']} fizzles!", "warning"),
                 CombatFxEvent("miss", "monster", 0, (160, 160, 170), "FIZZLE"),
-            ]
+            ],
         )
 
     vulnerable = _is_vulnerable(monster, tag)
@@ -836,12 +893,20 @@ def _spell_spoken_word(player: PlayerState, monster: MonsterInstance | None, met
     assert monster is not None
     player.quantum_units -= int(meta["qe_cost"])
     if _is_immune(monster, "Spoken Word"):
-        return SpellResult(events=[LogEvent(f"The {monster.display_name} is IMMUNE to Quantum Spoken Word!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="immune",
+            events=[LogEvent(f"The {monster.display_name} is IMMUNE to Quantum Spoken Word!", "warning")],
+        )
 
     q_roll = rng.d20()
     vulnerable = _is_vulnerable(monster, "Spoken Word")
     if q_roll == 1 and not vulnerable:
-        return SpellResult(events=[LogEvent("Your voice falters (rolled 1)—the Spoken Word fails!", "warning")])
+        return SpellResult(
+            failed=True,
+            failure_kind="fizzle",
+            events=[LogEvent("Your voice falters (rolled 1)—the Spoken Word fails!", "warning")],
+        )
 
     if monster.hit_points < 125:
         dmg = max(1, monster.hit_points)
@@ -854,10 +919,12 @@ def _spell_spoken_word(player: PlayerState, monster: MonsterInstance | None, met
         )
 
     return SpellResult(
+        failed=True,
+        failure_kind="resisted",
         events=[
             LogEvent(f"The {monster.display_name} is too vital for the Spoken Word to claim it!", "combat"),
             CombatFxEvent("miss", "monster", 0, (180, 180, 190), "TOO STRONG"),
-        ]
+        ],
     )
 
 

@@ -117,6 +117,20 @@ class HeldItem:
     dragged: bool = False
 
 
+# Clockwise 8-way turntable facing sequence for the Wargear hero inspection alcove (index 1 = signature 3/4 SE)
+PREVIEW_SPIN_DIRS: tuple[str, ...] = ("s", "se", "e", "ne", "n", "nw", "w", "sw")
+PREVIEW_DIR_LABELS: dict[str, str] = {
+    "s": "Front",
+    "se": "3/4 Right",
+    "e": "Right",
+    "ne": "Back-R",
+    "n": "Back",
+    "nw": "Back-L",
+    "w": "Left",
+    "sw": "3/4 Left",
+}
+
+
 class InventoryOverlay:
     """Interactive Diablo 1 / Fate spatial inventory overlay for Gear, Iron Stash, and Abandoned Satchel."""
 
@@ -133,6 +147,13 @@ class InventoryOverlay:
         self.status_color: tuple[int, int, int] = TEXT_SOFT
         self.status_timer: float = 0.0
         self.satchel_scroll: int = 0
+        self._anim_time: float = 0.0
+
+        # Live high-res Wargear hero turntable facing (defaults to signature 3/4 "se")
+        self.preview_dir_idx: int = 1
+        self.alcove_rect: pygame.Rect | None = None
+        self.spin_left_rect: pygame.Rect | None = None
+        self.spin_right_rect: pygame.Rect | None = None
 
         # Cached interactive layout rects (recomputed each frame on draw for crisp hit-testing)
         self.panel_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
@@ -163,6 +184,16 @@ class InventoryOverlay:
     @property
     def is_open(self) -> bool:
         return self.mode is not None
+
+    @property
+    def preview_direction(self) -> str:
+        """Return the currently selected 8-way facing for the Wargear hero inspection alcove."""
+        return PREVIEW_SPIN_DIRS[self.preview_dir_idx % len(PREVIEW_SPIN_DIRS)]
+
+    def spin_preview(self, delta: int) -> str:
+        """Rotate the Wargear hero inspection preview by `delta` 45-degree steps and return the new facing."""
+        self.preview_dir_idx = (self.preview_dir_idx + int(delta)) % len(PREVIEW_SPIN_DIRS)
+        return self.preview_direction
 
     def open_mode(
         self,
@@ -202,6 +233,7 @@ class InventoryOverlay:
         engine.pending_spoils_tray = None
 
     def update(self, dt: float) -> None:
+        self._anim_time += max(0.0, float(dt))
         if self.status_timer > 0.0:
             self.status_timer = max(0.0, self.status_timer - dt)
             if self.status_timer <= 0.0:
@@ -274,6 +306,9 @@ class InventoryOverlay:
         self.belt_slot_rects.clear()
         self.satchel_item_rects.clear()
         self.drop_zone_rect = None
+        self.alcove_rect = None
+        self.spin_left_rect = None
+        self.spin_right_rect = None
         self.stash_grid_rect = pygame.Rect(0, 0, 0, 0)
 
         # Header Close button (top-right inside panel)
@@ -295,7 +330,7 @@ class InventoryOverlay:
             self._layout_satchel_mode(pr, engine)
 
     def _layout_gear_mode(self, pr: pygame.Rect, engine: GameEngine) -> None:
-        """Classic Diablo 1 vertical composition: Paper-Doll -> Quick Belt -> 10x4 Pack Grid."""
+        """Classic Diablo 1 vertical composition: Hero Alcove + Paper-Doll -> Quick Belt -> 10x4 Pack Grid."""
         # 1. Pack grid anchored cleanly toward bottom with comfortable cell size (46..54px)
         avail_w = pr.width - 36
         # Reserve space on right of pack for Tidy & Drop buttons if wide enough, else place beside Quick Belt
@@ -339,20 +374,33 @@ class InventoryOverlay:
             bx = belt_start_x + i * (belt_slot_w + belt_gap)
             self.belt_slot_rects[attr] = pygame.Rect(bx, belt_y, belt_slot_w, belt_h)
 
-        # 3. Paper-Doll Chamber above the Quick Belt (centered cleanly inside upper chamber)
+        # 3. Hero Inspection Alcove + Paper-Doll Chamber balanced cleanly above the Quick Belt
         doll_top = pr.y + 52
-        doll_bot = belt_y - 16
+        doll_bot = belt_y - 14
         doll_h = max(190, doll_bot - doll_top)
-        cx = pr.centerx
         cy = doll_top + doll_h // 2
 
         # Classic Diablo 1 silhouette symmetry around the center armor/hero core
         arm_w, arm_h = 88, min(132, int(doll_h * 0.56))
         boot_w, boot_h = 84, min(72, max(56, doll_h - arm_h - 20))
         wep_w, wep_h = 66, min(142, int(doll_h * 0.62))
+        swap_w = 58
         shd_w, shd_h = 78, min(92, int(doll_h * 0.42))
         clk_w, clk_h = 78, min(78, int(doll_h * 0.36))
         ring_sz = 56
+
+        # Balance a generous ~200px-capable Hero Alcove on the left beside the 7-slot Gear Chamber
+        left_span = arm_w // 2 + 26 + wep_w + 12 + swap_w + 14
+        right_span = arm_w // 2 + 26 + shd_w + 18 + ring_sz + 14
+        chamber_w = left_span + right_span
+        alcove_gap = 12
+        if pr.width >= chamber_w + 200:
+            alcove_w = min(244, max(190, pr.width - chamber_w - 44))
+            group_w = alcove_w + alcove_gap + chamber_w
+            alcove_x = pr.x + max(16, (pr.width - group_w) // 2)
+            cx = min(pr.right - 16 - right_span, alcove_x + alcove_w + alcove_gap + left_span)
+        else:
+            cx = pr.centerx
 
         center_stack_h = arm_h + 10 + boot_h
         top_y = doll_top + max(4, (doll_h - center_stack_h) // 2)
@@ -364,7 +412,6 @@ class InventoryOverlay:
         # Left flank: Swap Weapon (Diablo-II Quick-Swap) + Primary Weapon + Regen Ring
         left_x = self.equip_slot_rects["armor"].x - wep_w - 26
         self.equip_slot_rects["weapon"] = pygame.Rect(left_x, top_y, wep_w, wep_h)
-        swap_w = 58
         swap_x = left_x - swap_w - 12
         self.equip_slot_rects["swap_weapon"] = pygame.Rect(swap_x, top_y, swap_w, wep_h)
         self.equip_slot_rects["ring_of_reg"] = pygame.Rect(
@@ -396,6 +443,25 @@ class InventoryOverlay:
         else:
             ring_ry = cy - ring_sz // 2
         self.equip_slot_rects["ring_of_prot"] = pygame.Rect(ring_rx, ring_ry, ring_sz, ring_sz)
+
+        # 4. Deterministic High-Res Hero Inspection Alcove & 8-way Turntable Spin Buttons (`<` / `>`)
+        slots = list(self.equip_slot_rects.values())
+        if slots:
+            chamber_x0 = min(r.x for r in slots) - 14
+            chamber_y0 = min(r.y for r in slots) - 8
+            chamber_y1 = max(r.bottom for r in slots) + 8
+            avail_alcove_w = chamber_x0 - (pr.x + 16) - alcove_gap
+            if avail_alcove_w >= 104:
+                al_w = min(244, avail_alcove_w)
+                al_x = chamber_x0 - alcove_gap - al_w
+                # Expand vertical alcove comfortably within the upper chamber so the 256px-backed hero shines!
+                al_h = max(chamber_y1 - chamber_y0, min(258, doll_h - 4))
+                al_y = doll_top + max(2, (doll_h - al_h) // 2)
+                self.alcove_rect = pygame.Rect(al_x, al_y, al_w, al_h)
+                spin_w, spin_h = 24, 22
+                spin_y = self.alcove_rect.bottom - spin_h - 5
+                self.spin_left_rect = pygame.Rect(self.alcove_rect.x + 8, spin_y, spin_w, spin_h)
+                self.spin_right_rect = pygame.Rect(self.alcove_rect.right - spin_w - 8, spin_y, spin_w, spin_h)
 
     def _layout_stash_mode(self, pr: pygame.Rect, engine: GameEngine) -> None:
         """Side-by-side 10x8 Fieldenberg Iron Stash (left) <-> 10x4 Pack Grid + Belt (right)."""
@@ -985,6 +1051,9 @@ class InventoryOverlay:
             return (True, ["close_inventory"])
         if ev.key == pygame.K_x and self.mode == "gear":
             return self._handle_button("inv_swap_weapon", engine)
+        if self.mode == "gear" and ev.key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET):
+            self.spin_preview(-1 if ev.key == pygame.K_LEFTBRACKET else 1)
+            return (True, ["sfx:scroll_read"])
         ui_act = translate_key_event(ev, allow_wasd=False, space_is_quick=True)
         if ui_act is not None:
             return self.handle_ui_action(ui_act, engine)
@@ -1004,7 +1073,7 @@ class InventoryOverlay:
                 self.held.dragged = True
 
     def handle_left_down(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
-        """Handle LMB press: button clicks, item pickup, or click-to-place/swap when already holding an item."""
+        """Handle LMB press: button clicks, hero turntable spin, item pickup, or click-to-place/swap."""
         if not self.is_open or engine.player is None:
             return (False, [])
         p = engine.player
@@ -1013,6 +1082,15 @@ class InventoryOverlay:
         for btn in self.buttons:
             if btn.enabled and btn.rect.collidepoint(pos):
                 return self._handle_button(btn.action_id, engine)
+
+        # 1b. Check Wargear 8-way hero turntable spin arrows (`<` / `>`)
+        if self.mode == "gear":
+            if self.spin_left_rect is not None and self.spin_left_rect.collidepoint(pos):
+                self.spin_preview(-1)
+                return (True, ["sfx:scroll_read"])
+            if self.spin_right_rect is not None and self.spin_right_rect.collidepoint(pos):
+                self.spin_preview(1)
+                return (True, ["sfx:scroll_read"])
 
         # 2. If already holding an item on cursor, attempt to place / equip / swap / drop at `pos`!
         if self.held is not None:
@@ -1652,27 +1730,90 @@ class InventoryOverlay:
             pygame.draw.rect(surface, (13, 11, 16), chamber, border_radius=6)
             pygame.draw.rect(surface, (58, 49, 42), chamber, 1, border_radius=6)
 
-            # Live 3D hero sprite preview tucked neatly inside a torchlit recessed iron-and-stone alcove
-            hero_box_w = chamber.x - (self.panel_rect.x + 24)
-            if hero_box_w >= 88:
-                alcove_r = pygame.Rect(self.panel_rect.x + 16, chamber.y, hero_box_w + 4, chamber.height)
+            # Live high-res 3D hero sprite preview inside the torchlit recessed iron-and-stone alcove
+            alcove_r = self.alcove_rect
+            if alcove_r is not None and alcove_r.width >= 96:
                 alcove_surf = self._get_paperdoll_alcove(alcove_r.width, alcove_r.height)
                 surface.blit(alcove_surf, alcove_r.topleft)
-                pygame.draw.rect(surface, (58, 49, 42), alcove_r, 1, border_radius=6)
+                # Oil-quenched blackened-iron outer rim + recessed inner seam
+                pygame.draw.rect(surface, (66, 58, 50), alcove_r, 1, border_radius=6)
+                pygame.draw.rect(
+                    surface,
+                    (28, 24, 30),
+                    alcove_r.inflate(-2, -2),
+                    1,
+                    border_radius=5,
+                )
 
-                preview_sz = min(132, hero_box_w - 8, chamber.height - 28)
-                hero_spr = self.assets.get_player_sprite(p, size=preview_sz, direction="se")
+                # Live subtle chest-breathing + 8-way turntable facing backed by 256x256 sprites
+                cur_dir = self.preview_direction
+                t_sec = self._anim_time if self._anim_time > 0.0 else (pygame.time.get_ticks() / 1000.0)
+                idle_f = (int(t_sec * 2.1) % 6) + 1
+                preview_sz = max(96, min(214, alcove_r.width - 8, alcove_r.height - 26))
+                hero_spr = self.assets.get_player_sprite(
+                    p,
+                    size=preview_sz,
+                    direction=cur_dir,
+                    idle_frame=idle_f,
+                )
                 hx = alcove_r.centerx - hero_spr.get_width() // 2
-                hy = alcove_r.centery - hero_spr.get_height() // 2 - 8
-                # Continuous feathered ground contact shadow beneath the hero's boots
-                sh_surf = self._get_alcove_shadow(max(36, int(preview_sz * 0.72)), max(12, int(preview_sz * 0.18)))
+                hy = alcove_r.y + max(2, (alcove_r.height - 26 - hero_spr.get_height()) // 2)
+
+                # Continuous feathered ground contact shadow directly beneath the hero's boots
+                sh_surf = self._get_alcove_shadow(
+                    max(42, int(preview_sz * 0.64)),
+                    max(13, int(preview_sz * 0.16)),
+                )
                 surface.blit(
                     sh_surf,
-                    (alcove_r.centerx - sh_surf.get_width() // 2, hy + hero_spr.get_height() - sh_surf.get_height() // 2 - 4),
+                    (
+                        alcove_r.centerx - sh_surf.get_width() // 2,
+                        hy + int(hero_spr.get_height() * 0.91) - sh_surf.get_height() // 2,
+                    ),
                 )
                 surface.blit(hero_spr, (hx, hy))
-                name_s = self.fonts.small_bold.render(f"{p.name} (Lv {p.level})", True, TEXT_GOLD)
-                surface.blit(name_s, (alcove_r.centerx - name_s.get_width() // 2, chamber.bottom - 22))
+
+                # Subtle compass-angle pill tucked in top-right corner of the alcove
+                dir_lbl = PREVIEW_DIR_LABELS.get(cur_dir, cur_dir.upper())
+                dir_s = self.fonts.micro.render(dir_lbl, True, (164, 152, 134))
+                pill_w = dir_s.get_width() + 10
+                pill_h = dir_s.get_height() + 4
+                pill_r = pygame.Rect(alcove_r.right - pill_w - 6, alcove_r.y + 6, pill_w, pill_h)
+                pill_bg = pygame.Surface((pill_w, pill_h), pygame.SRCALPHA)
+                pygame.draw.rect(pill_bg, (10, 9, 14, 185), (0, 0, pill_w, pill_h), border_radius=4)
+                pygame.draw.rect(pill_bg, (64, 56, 48, 210), (0, 0, pill_w, pill_h), 1, border_radius=4)
+                surface.blit(pill_bg, pill_r.topleft)
+                surface.blit(dir_s, (pill_r.x + 5, pill_r.y + 2))
+
+                # Bottom turntable bar: `<` spin button  |  Hero Name (Lv N)  |  `>` spin button
+                for s_rect, is_left in ((self.spin_left_rect, True), (self.spin_right_rect, False)):
+                    if s_rect is None:
+                        continue
+                    s_hov = s_rect.collidepoint(mouse_pos)
+                    btn_fill = (44, 38, 34) if s_hov else (24, 21, 27)
+                    btn_rim = TEXT_GOLD if s_hov else (82, 72, 62)
+                    tri_col = (242, 224, 184) if s_hov else (178, 164, 142)
+                    pygame.draw.rect(surface, btn_fill, s_rect, border_radius=4)
+                    pygame.draw.rect(surface, btn_rim, s_rect, 1, border_radius=4)
+                    mx, my = s_rect.centerx, s_rect.centery
+                    if is_left:
+                        pts = [(mx - 4, my), (mx + 3, my - 5), (mx + 3, my + 5)]
+                    else:
+                        pts = [(mx + 4, my), (mx - 3, my - 5), (mx - 3, my + 5)]
+                    pygame.draw.polygon(surface, tri_col, pts)
+
+                # Fit hero nameplate cleanly between the two spin buttons
+                max_name_w = max(48, alcove_r.width - 72)
+                name_txt = f"{p.name} (Lv {p.level})"
+                name_s = self.fonts.small_bold.render(name_txt, True, TEXT_GOLD)
+                if name_s.get_width() > max_name_w:
+                    name_s = self.fonts.micro.render(name_txt, True, TEXT_GOLD)
+                name_y = (
+                    self.spin_left_rect.centery - name_s.get_height() // 2
+                    if self.spin_left_rect is not None
+                    else alcove_r.bottom - 22
+                )
+                surface.blit(name_s, (alcove_r.centerx - name_s.get_width() // 2, name_y))
 
         render_slots: list[tuple[str, str, Item | None]] = [
             (skey, label, get_equipped_for_slot(p, skey)) for skey, _attr, _itype, label, _ph in EQUIP_SLOTS

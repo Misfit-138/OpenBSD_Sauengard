@@ -1033,11 +1033,107 @@ def test_monster_initiative_requires_continue_before_attack_result(monkeypatch, 
         pygame.quit()
 
 
+def test_highres_hero_tokens_walk_idle_and_wargear_turntable() -> None:
+    """Verify 256x256 hero assets, 8-frame articulated stride, planted idle breathing, and Wargear turntable spin."""
+    from pathlib import Path
+    import pygame
 
+    from sauengard.core.engine import GameEngine
+    from sauengard.gfx.assets import AssetManager
+    from sauengard.gfx.inventory_ui import InventoryOverlay, PREVIEW_SPIN_DIRS
+    from sauengard.gfx.paperdoll import IDLE_BREATH_FRAMES, WALK_CYCLE_FRAMES, render_player_paperdoll
+    from sauengard.gfx.ui_theme import FontSet
 
+    root = Path(__file__).resolve().parents[1]
+    armors = ("padded", "leather", "studded", "scale", "half_plate", "full_plate")
 
+    pygame.init()
+    try:
+        pygame.display.set_mode((1280, 760))
 
+        # 1. All 60 Male & Female armor sprites must be crisp 256x256 native assets
+        for gender in ("male_v2", "female_v2"):
+            for arm in armors:
+                se_path = root / "assets" / "sprites" / "hero" / gender / f"armor_{arm}.png"
+                assert se_path.is_file(), f"Missing hero SE sprite: {se_path}"
+                assert pygame.image.load(str(se_path)).get_size() == (256, 256), f"{se_path} must be 256x256"
+                for d in ("s", "e", "ne", "n"):
+                    dp = root / "assets" / "sprites" / "hero" / gender / "dirs" / f"armor_{arm}_{d}.png"
+                    assert dp.is_file(), f"Missing hero dir sprite: {dp}"
+                    assert pygame.image.load(str(dp)).get_size() == (256, 256), f"{dp} must be 256x256"
 
+        # 2. Articulated 8-frame walk produces distinct stride silhouettes on S, E, SE, and N for both builds
+        for build, portrait in (("warrior", "warrior_grim"), ("valkyrie", "valkyrie_raven")):
+            app = {"portrait": portrait, "build": build}
+            for d in ("s", "e", "se", "n"):
+                f1 = render_player_paperdoll(
+                    app, armor_id="FullPlate", weapon_id="LongSword", shield_id="KiteShield",
+                    cloak_id="ElvenCloak", size=128, direction=d, walk_frame=1, root=root,
+                )
+                f3 = render_player_paperdoll(
+                    app, armor_id="FullPlate", weapon_id="LongSword", shield_id="KiteShield",
+                    cloak_id="ElvenCloak", size=128, direction=d, walk_frame=3, root=root,
+                )
+                f7 = render_player_paperdoll(
+                    app, armor_id="FullPlate", weapon_id="LongSword", shield_id="KiteShield",
+                    cloak_id="ElvenCloak", size=128, direction=d, walk_frame=7, root=root,
+                )
+                assert WALK_CYCLE_FRAMES == 8
+                assert pygame.image.tobytes(f1, "RGBA") != pygame.image.tobytes(f3, "RGBA"), f"{build} {d} F1 == F3"
+                assert pygame.image.tobytes(f3, "RGBA") != pygame.image.tobytes(f7, "RGBA"), f"{build} {d} F3 == F7"
 
+        # 3. Planted 6-frame idle breathing shifts upper torso while keeping bottom boot strip locked to ground!
+        assert IDLE_BREATH_FRAMES == 6
+        idle_exhale = render_player_paperdoll(
+            {"portrait": "warrior_grim", "build": "warrior"},
+            armor_id="FullPlate", weapon_id="LongSword", shield_id="KiteShield",
+            size=200, direction="se", idle_frame=1, root=root,
+        )
+        idle_inhale = render_player_paperdoll(
+            {"portrait": "warrior_grim", "build": "warrior"},
+            armor_id="FullPlate", weapon_id="LongSword", shield_id="KiteShield",
+            size=200, direction="se", idle_frame=4, root=root,
+        )
+        upper_rect = pygame.Rect(0, 0, 200, 120)
+        boots_rect = pygame.Rect(0, 174, 200, 26)
+        assert pygame.image.tobytes(idle_exhale.subsurface(upper_rect), "RGBA") != pygame.image.tobytes(
+            idle_inhale.subsurface(upper_rect), "RGBA"
+        ), "Idle breathing should gently animate the hero's chest & weapon"
+        assert pygame.image.tobytes(idle_exhale.subsurface(boots_rect), "RGBA") == pygame.image.tobytes(
+            idle_inhale.subsurface(boots_rect), "RGBA"
+        ), "Idle breathing must keep the hero's boots 100% planted on the ground"
 
+        # 4. Enlarged Wargear alcove + clickable 8-way turntable spin arrows & [ / ] keyboard rotation
+        engine = GameEngine()
+        engine.new_game("Aldric", appearance={"portrait": "warrior_grim", "build": "warrior"})
+        inv = InventoryOverlay(FontSet(), AssetManager(engine.data))
+        inv.open_mode("gear")
+        vp = pygame.Rect(0, 0, 960, 760)
+        surf = pygame.Surface((960, 760))
+        inv.draw(surf, vp, engine, (0, 0))
 
+        assert inv.alcove_rect is not None and inv.alcove_rect.width >= 190
+        assert inv.spin_left_rect is not None and inv.spin_right_rect is not None
+        assert inv.preview_direction == "se"
+
+        # Spin full 360 degrees via right button clicks
+        seen_dirs = [inv.preview_direction]
+        for _ in range(len(PREVIEW_SPIN_DIRS) - 1):
+            consumed, _ = inv.handle_left_down(inv.spin_right_rect.center, engine)
+            assert consumed is True
+            seen_dirs.append(inv.preview_direction)
+        assert len(set(seen_dirs)) == 8, f"Expected all 8 turntable directions, got {seen_dirs}"
+
+        # Click left button once -> steps back cleanly
+        prev_dir = inv.preview_direction
+        consumed, _ = inv.handle_left_down(inv.spin_left_rect.center, engine)
+        assert consumed is True and inv.preview_direction != prev_dir
+
+        # Keyboard [ / ] spin shortcuts also work cleanly
+        before_kb = inv.preview_direction
+        inv.handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RIGHTBRACKET, mod=0, unicode="]"), engine)
+        assert inv.preview_direction != before_kb
+        inv.handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LEFTBRACKET, mod=0, unicode="["), engine)
+        assert inv.preview_direction == before_kb
+    finally:
+        pygame.quit()

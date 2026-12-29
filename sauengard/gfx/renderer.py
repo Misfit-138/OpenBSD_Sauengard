@@ -1790,8 +1790,9 @@ class DungeonRenderer:
                     hrt = q_rally_age - 0.22
                     hero_rally_dy = -int(round(abs(math.sin(hrt * 5.2)) * 5.0 * math.exp(-hrt * 1.1)))
                     hero_glint_a = int(round(210 * math.sin(min(1.0, hrt / 1.45) * math.pi)))
+                idle_f = (int(self._time * 2.1) % 6) + 1 if (walk_f == 0 and not c_pose) else 0
                 p_tok = self.assets.get_player_sprite(
-                    p, direction=self.facing_dir, walk_frame=walk_f, combat_pose=c_pose
+                    p, direction=self.facing_dir, walk_frame=walk_f, idle_frame=idle_f, combat_pose=c_pose
                 )
                 pshift_x = int(round(self._hero_prop_shift_px[0]))
                 pshift_y = int(round(self._hero_prop_shift_px[1]))

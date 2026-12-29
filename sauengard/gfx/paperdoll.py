@@ -365,42 +365,42 @@ _DIR_CANONICAL: dict[str, tuple[str, bool]] = {
     "n": ("n", False),
 }
 
-# Per-direction gear anchor offsets for the 128x128 v2 compositor (base_dir -> dict)
+# Per-direction gear anchor offsets in 128px reference coordinates (auto-scaled to 256x256 native sprites).
 # Keys: wpn=(dx, dy, flip_x, behind), shd=(dx, dy, flip_x, behind),
 #       cloak_back=(dx, dy, over_body), cloak_front=(dx, dy, show), boots=(dx, dy, show)
 _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "male": {
         "se": {
             "wpn": (0, 0, False, False),
-            "shd": (0, 0, False, False),
+            "shd": (-4, 2, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, True),
         },
         "s": {
-            "wpn": (0, 2, False, False),
-            "shd": (-4, 12, False, False),
+            "wpn": (4, 2, False, False),
+            "shd": (-7, 10, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (3, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
-            "wpn": (-11, 3, True, False),
-            "shd": (-4, 12, False, True),
+            "wpn": (-10, 3, True, False),
+            "shd": (-6, 9, False, True),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
             "wpn": (1, 2, True, False),
-            "shd": (3, 12, True, True),
+            "shd": (1, 10, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
-            "wpn": (4, 2, True, True),
-            "shd": (1, 12, True, True),
+            "wpn": (-1, 2, True, True),
+            "shd": (5, 10, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
@@ -409,35 +409,35 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "female": {
         "se": {
             "wpn": (0, 0, False, False),
-            "shd": (0, 0, False, False),
+            "shd": (-3, 1, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, True),
         },
         "s": {
-            "wpn": (1, 0, False, False),
-            "shd": (-4, 2, False, False),
+            "wpn": (3, 0, False, False),
+            "shd": (-6, 2, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (1, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
-            "wpn": (-13, 0, True, False),
-            "shd": (-3, 1, False, True),
+            "wpn": (-11, 1, True, False),
+            "shd": (-5, 1, False, True),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
             "wpn": (-2, 0, True, False),
-            "shd": (3, 1, True, True),
+            "shd": (1, 1, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
-            "wpn": (0, 0, True, True),
-            "shd": (0, 1, True, True),
+            "wpn": (-4, 0, True, True),
+            "shd": (4, 1, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
@@ -447,36 +447,46 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
 
 
 WALK_CYCLE_FRAMES: int = 8
+IDLE_BREATH_FRAMES: int = 6
 _CLEFT_CACHE: dict[int, tuple[float, float, bool]] = {}
 
 
 def _find_leg_cleft_line(surf: pygame.Surface, base_dir: str, gender: str) -> tuple[float, float, bool]:
-    """Locate the linear inter-leg gap (x_at_hip_y82, x_at_boot_y116, has_real_cleft) on a 128x128 hero body."""
+    """Locate the linear inter-leg gap (x_at_hip, x_at_boot, has_real_cleft) at any hero sprite resolution."""
     key = id(surf)
     if key in _CLEFT_CACHE:
         return _CLEFT_CACHE[key]
     w, h = surf.get_size()
-    default = (61.0, 59.0)
+    sc = w / 128.0
+    default_128 = (61.0, 59.0)
     if base_dir == "se":
-        default = (64.0, 49.0) if gender == "female" else (61.0, 45.0)
+        default_128 = (64.0, 49.0) if gender == "female" else (61.0, 45.0)
     elif base_dir == "ne":
-        default = (62.0, 58.0)
+        default_128 = (62.0, 58.0)
     elif base_dir == "e":
-        default = (63.0, 59.0)
+        default_128 = (63.0, 59.0)
+    default = (default_128[0] * sc, default_128[1] * sc)
+
+    y_start = int(round(86 * sc))
+    y_end = min(h - int(round(10 * sc)), int(round(118 * sc)))
+    y_ref = 82.0 * sc
+    y_span = max(1.0, 34.0 * sc)
+    step = max(2, int(round(2 * sc)))
 
     pts: list[tuple[int, float]] = []
-    for y in range(86, min(h - 10, 118), 2):
-        # Expected search window centered around default cleft interpolation
-        t = (y - 82.0) / 34.0
+    for y in range(y_start, y_end, step):
+        t = (y - y_ref) / y_span
         est = default[0] + (default[1] - default[0]) * t
-        lo = max(36, int(est - 10))
-        hi = min(w - 36, int(est + 10))
+        lo = max(int(round(36 * sc)), int(est - 10 * sc))
+        hi = min(w - int(round(36 * sc)), int(est + 10 * sc))
         # Verify solid leg pixels exist on BOTH sides of the candidate gap
-        xs = [x for x in range(max(24, lo - 12), min(w - 24, hi + 12)) if surf.get_at((x, y)).a > 90]
-        if len(xs) < 8:
+        pad_x = int(round(12 * sc))
+        margin = int(round(24 * sc))
+        xs = [x for x in range(max(margin, lo - pad_x), min(w - margin, hi + pad_x), max(1, int(round(sc)))) if surf.get_at((x, y)).a > 90]
+        if len(xs) < 6:
             continue
-        inner_lo = max(lo, xs[0] + 4)
-        inner_hi = min(hi, xs[-1] - 4)
+        inner_lo = max(lo, xs[0] + int(round(4 * sc)))
+        inner_hi = min(hi, xs[-1] - int(round(4 * sc)))
         if inner_lo >= inner_hi:
             continue
         best_x = None
@@ -490,7 +500,6 @@ def _find_leg_cleft_line(surf: pygame.Surface, base_dir: str, gender: str) -> tu
             pts.append((y, float(best_x)))
 
     if len(pts) >= 4:
-        # Simple least-squares fit x = m*y + b
         n = float(len(pts))
         sy = sum(p[0] for p in pts)
         sx = sum(p[1] for p in pts)
@@ -500,7 +509,7 @@ def _find_leg_cleft_line(surf: pygame.Surface, base_dir: str, gender: str) -> tu
         if abs(denom) > 1e-4:
             m = (n * sxy - sy * sx) / denom
             b = (sx - m * sy) / n
-            res = (m * 82.0 + b, m * 116.0 + b, True)
+            res = (m * y_ref + b, m * (116.0 * sc) + b, True)
             _CLEFT_CACHE[key] = res
             return res
 
@@ -509,134 +518,224 @@ def _find_leg_cleft_line(surf: pygame.Surface, base_dir: str, gender: str) -> tu
     return res
 
 
+def _animate_v2_idle(
+    body_surf: pygame.Surface,
+    boots_surf: pygame.Surface | None,
+    idle_frame: int,
+) -> tuple[pygame.Surface, int, int, float]:
+    """Synthesize subtle planted chest-breathing (boots stay 100% locked to the floor; torso & shoulders heave gently).
+
+    Returns (animated_body_surface, torso_dx, torso_dy, breath_01).
+    """
+    import math
+
+    w, h = body_surf.get_size()
+    sc = w / 128.0
+    theta = 2.0 * math.pi * ((idle_frame - 1) % IDLE_BREATH_FRAMES) / float(IDLE_BREATH_FRAMES)
+    # Smooth inhale/exhale wave in [0.0, 1.0] (slightly slower dwell at exhale for natural human rhythm)
+    breath = 0.5 - 0.5 * math.cos(theta)
+    breath = breath ** 1.25
+
+    out = pygame.Surface((w, h), pygame.SRCALPHA)
+    y_hip = int(round(82 * sc))
+    y_overlap = int(round(87 * sc))
+
+    # 1. Lower body & boots stay 100% planted on the ground plane (zero vertical jitter!)
+    lower_rect = pygame.Rect(0, y_hip, w, h - y_hip)
+    out.blit(body_surf, (0, y_hip), lower_rect)
+    if boots_surf is not None:
+        out.blit(boots_surf, (0, y_hip), lower_rect)
+
+    # 2. Upper torso, chest & head gently expand upward by up to ~1.35px (in 128px space -> ~2.7px at 256px)
+    lift_px = int(round(breath * 1.45 * sc))
+    upper = body_surf.subsurface(pygame.Rect(0, 0, w, y_overlap))
+    if lift_px > 0:
+        # Subtle vertical chest expansion keeping waist seam continuously overlapped
+        new_uh = y_overlap + lift_px
+        stretched = pygame.transform.smoothscale(upper, (w, new_uh))
+        out.blit(stretched, (0, -lift_px))
+    else:
+        out.blit(upper, (0, 0))
+
+    return out, 0, -lift_px, breath
+
+
 def _animate_v2_body(
     body_surf: pygame.Surface,
     boots_surf: pygame.Surface | None,
     base_dir: str,
     gender: str,
     walk_frame: int,
-) -> tuple[pygame.Surface, int, int]:
-    """Synthesize a crisp articulated 3D walking pose from the exact 128x128 directional sprite.
+) -> tuple[pygame.Surface, int, int, float]:
+    """Synthesize a fluid 8-frame articulated 3D walking stride at full native sprite resolution (256x256).
 
-    Returns (animated_body_surface, torso_dx, torso_dy) so weapons, shields, and cloaks lock cleanly
-    onto the hero's stride cadence with zero pixel flicker or hip-seam gaps.
+    Features:
+      - Two-segment thigh + bent-knee shin articulation on side (E) & 3/4 (SE/NE) views with far-leg depth shading.
+      - True perspective stepping foreshortening + darkened trailing boot on front (S) & back (N) views.
+      - Natural forward walking lean (E/SE/NE) and hip/shoulder counter-roll (S/N) around the hip pivot.
+
+    Returns (animated_body_surface, torso_dx, torso_dy, torso_tilt_deg) so weapons, shields, and cloaks
+    lock smoothly onto the hero's real locomotion cadence.
     """
     import math
 
     w, h = body_surf.get_size()
+    sc = w / 128.0
     out = pygame.Surface((w, h), pygame.SRCALPHA)
 
     theta = 2.0 * math.pi * ((walk_frame - 1) % WALK_CYCLE_FRAMES) / float(WALK_CYCLE_FRAMES)
     stride = math.sin(theta)
     lift_a = max(0.0, stride)
     lift_b = max(0.0, -stride)
-    bob_f = -abs(math.cos(theta)) * 2.8 + 0.4
+    # Crisp double-bounce vertical cadence: lowest on heel strike, highest on mid-stance pass
+    bob_f = (-abs(math.cos(theta)) * 3.1 + 0.55) * sc
     torso_dy = int(round(bob_f))
 
-    y_hip = 82
-    y_upper_end = 86  # 4px waist/tunic overlap hides the hip pivot seamlessly!
-    y_foot_end = 122
+    y_hip = int(round(79 * sc))
+    y_upper_end = int(round(88 * sc))  # 9px*sc waist/tunic overlap hides the hip pivot seamlessly during forward lean!
+    y_foot_end = int(round(123 * sc))
+    row_step = max(2, int(round(2 * sc)))
 
-    # 1. Ground contact shadow stays anchored firmly to the dungeon stone floor (stretches subtly with stride)
-    sh_h = max(1, h - y_foot_end)
-    shadow_strip = body_surf.subsurface(pygame.Rect(0, y_foot_end, w, sh_h))
-    sh_scale = 1.0 + 0.08 * abs(stride)
-    sh_w = max(w, int(round(w * sh_scale)))
-    if sh_w != w:
-        sh_scaled = pygame.transform.smoothscale(shadow_strip, (sh_w, sh_h))
-        out.blit(sh_scaled, ((w - sh_w) // 2, y_foot_end))
-    else:
-        out.blit(shadow_strip, (0, y_foot_end))
+    # 1. Any baked ground strip below boots stays anchored on the stone
+    if h > y_foot_end:
+        sh_h = h - y_foot_end
+        shadow_strip = body_surf.subsurface(pygame.Rect(0, y_foot_end, w, sh_h))
+        sh_scale = 1.0 + 0.08 * abs(stride)
+        sh_w = max(w, int(round(w * sh_scale)))
+        if sh_w != w:
+            sh_scaled = pygame.transform.smoothscale(shadow_strip, (sh_w, sh_h))
+            out.blit(sh_scaled, ((w - sh_w) // 2, y_foot_end))
+        else:
+            out.blit(shadow_strip, (0, y_foot_end))
 
     x_top, x_bot, has_cleft = _find_leg_cleft_line(body_surf, base_dir, gender)
+    torso_tilt_deg = 0.0
 
-    # 2. Articulated Leg Stride tailored to compass perspective (profile E vs 3/4 SE/NE vs front/back S/N)
-    if base_dir == "e" and not has_cleft:
-        # Single-column profile silhouette: true two-leg scissoring (depth-shaded far leg + bright near leg)!
-        torso_dx = 0
+    # 2. Articulated Two-Segment Leg Stride tailored to compass perspective
+    if base_dir == "e":
+        # Pure side profile: true two-leg scissoring with trailing knee bend & far-leg 3D depth shading!
+        torso_dx = int(round(1.6 * sc))
+        # Natural forward walking momentum lean (~4.0 deg forward + subtle stride pitch!)
+        torso_tilt_deg = -(3.8 + 1.1 * abs(stride))
         leg_src = body_surf.subsurface(pygame.Rect(0, y_hip, w, y_foot_end - y_hip))
-        far_leg = _tint_surface(leg_src, (182, 178, 190))
+        far_leg = _tint_surface(leg_src, (176, 172, 186))
+        leg_span = float(max(1, y_foot_end - y_hip))
 
-        # Draw far leg first (behind), then near leg (in front) in 2px sheared strips from hip to boot
-        leg_span = float(y_foot_end - y_hip)
-        for dy_row in range(0, y_foot_end - y_hip, 2):
-            rh = min(2, (y_foot_end - y_hip) - dy_row)
+        def _knee_curve(t: float, s_val: float, lift_val: float) -> tuple[int, int]:
+            # Upper thigh swings forward/back; below knee (t > 0.46), trailing shin bends backward naturally!
+            dx_base = s_val * 12.2 * sc * t
+            if t > 0.46 and s_val < 0.0:
+                knee_u = (t - 0.46) / 0.54
+                dx_base -= abs(s_val) * 5.4 * sc * (knee_u ** 1.35)
+            elif t > 0.46 and s_val > 0.0:
+                # Leading shin extends gently forward toward heel strike
+                knee_u = (t - 0.46) / 0.54
+                dx_base += s_val * 2.0 * sc * knee_u
+            dy_lift = -lift_val * 4.4 * sc * (t ** 1.18)
+            return int(round(dx_base)), int(round(dy_lift))
+
+        # Far leg first (behind), then near leg (in front)
+        for dy_row in range(0, y_foot_end - y_hip, row_step):
+            rh = min(row_step, (y_foot_end - y_hip) - dy_row)
             t = dy_row / leg_span
-            src_r = pygame.Rect(0, dy_row, w, rh)
-            far_dx = int(round(-stride * 9.5 * t))
-            far_dy = int(round(-lift_a * 2.8 * (t ** 1.15)))
-            out.blit(far_leg, (far_dx, y_hip + dy_row + far_dy), src_r)
+            fdx, fdy = _knee_curve(t, -stride, lift_a)
+            out.blit(far_leg, (fdx, y_hip + dy_row + fdy), pygame.Rect(0, dy_row, w, rh))
 
-        for dy_row in range(0, y_foot_end - y_hip, 2):
-            rh = min(2, (y_foot_end - y_hip) - dy_row)
+        for dy_row in range(0, y_foot_end - y_hip, row_step):
+            rh = min(row_step, (y_foot_end - y_hip) - dy_row)
             t = dy_row / leg_span
-            src_r = pygame.Rect(0, dy_row, w, rh)
-            near_dx = int(round(stride * 9.5 * t))
-            near_dy = int(round(-lift_b * 2.8 * (t ** 1.15)))
-            out.blit(leg_src, (near_dx, y_hip + dy_row + near_dy), src_r)
+            ndx, ndy = _knee_curve(t, stride, lift_b)
+            out.blit(leg_src, (ndx, y_hip + dy_row + ndy), pygame.Rect(0, dy_row, w, rh))
 
-    elif base_dir in ("se", "ne", "e"):
-        # Already-parted legs (SE/NE or parted-stance profile E): alternating stride along detected inter-leg cleft!
-        torso_dx = 0 if base_dir == "e" else int(round(stride * 0.9))
-        leg_span = float(y_foot_end - y_hip)
+    elif base_dir in ("se", "ne"):
+        # 3/4 views: articulated two-segment knee-bend stride along detected inter-leg cleft + subtle forward lean
+        torso_dx = int(round((stride * 1.1 + 0.8) * sc))
+        torso_tilt_deg = -(2.2 + 0.8 * abs(stride))
+        leg_span = float(max(1, y_foot_end - y_hip))
 
-        # Combine body + optional SE boots overlay before slicing so Elven/Ancestral boots move with the feet!
         leg_combined = body_surf.copy()
         if boots_surf is not None:
             leg_combined.blit(boots_surf, (0, 0))
+        leg_shaded = _tint_surface(leg_combined, (212, 208, 218))
 
-        # On SE the idle stance already has legs parted (~32px apart), so swing asymmetrically inward & outward
         if base_dir == "se":
-            amp_a = 8.5 if stride > 0 else 4.2
-            amp_b = 4.2 if stride > 0 else 8.5
+            amp_a = (9.2 if stride > 0 else 5.2) * sc
+            amp_b = (5.2 if stride > 0 else 9.2) * sc
         else:
-            amp_a = 6.5
-            amp_b = 6.5
+            amp_a = 7.6 * sc
+            amp_b = 7.6 * sc
 
-        for dy_row in range(0, y_foot_end - y_hip, 2):
-            rh = min(2, (y_foot_end - y_hip) - dy_row)
+        y_ref = 82.0 * sc
+        y_cleft_span = max(1.0, 34.0 * sc)
+        for dy_row in range(0, y_foot_end - y_hip, row_step):
+            rh = min(row_step, (y_foot_end - y_hip) - dy_row)
             y = y_hip + dy_row
             t = dy_row / leg_span
-            cx = int(round(x_top + (x_bot - x_top) * ((y - 82.0) / 34.0)))
-            cx = max(12, min(w - 12, cx))
+            cx = int(round(x_top + (x_bot - x_top) * ((y - y_ref) / y_cleft_span)))
+            cx = max(int(round(12 * sc)), min(w - int(round(12 * sc)), cx))
 
+            knee_u = max(0.0, (t - 0.48) / 0.52)
             # Viewer-left leg (leg A)
-            dx_a = int(round(stride * amp_a * t))
-            lift_ya = int(round(-lift_a * 3.4 * t + lift_b * 0.8 * t))
-            out.blit(leg_combined, (dx_a, y + lift_ya), pygame.Rect(0, y, cx, rh))
+            dx_a = int(round(stride * amp_a * t - (lift_b * 3.0 * sc * (knee_u ** 1.35))))
+            lift_ya = int(round(-lift_a * 4.2 * sc * t + lift_b * 0.9 * sc * t))
+            src_a = leg_shaded if lift_b > 0.25 else leg_combined
+            out.blit(src_a, (dx_a, y + lift_ya), pygame.Rect(0, y, cx, rh))
 
             # Viewer-right leg (leg B)
-            dx_b = int(round(-stride * amp_b * t))
-            lift_yb = int(round(-lift_b * 3.4 * t + lift_a * 0.8 * t))
-            out.blit(leg_combined, (cx + dx_b, y + lift_yb), pygame.Rect(cx, y, w - cx, rh))
+            dx_b = int(round(-stride * amp_b * t - (lift_a * 3.0 * sc * (knee_u ** 1.35))))
+            lift_yb = int(round(-lift_b * 4.2 * sc * t + lift_a * 0.9 * sc * t))
+            src_b = leg_shaded if lift_a > 0.25 else leg_combined
+            out.blit(src_b, (cx + dx_b, y + lift_yb), pygame.Rect(cx, y, w - cx, rh))
 
     else:
-        # Front (S) and Back (N) views: crisp alternating knee-lift & foreshortened foot raise + subtle hip sway!
-        torso_dx = int(round(-stride * 1.5))
-        cx = max(20, min(w - 20, int(round((x_top + x_bot) * 0.5))))
+        # Front (S) and Back (N) views: unmistakable perspective stepping stride + hip/shoulder counter-roll!
+        torso_dx = int(round(-stride * 2.1 * sc))
+        # Subtle weight-shift counter-tilt across shoulders & head over the planted foot
+        torso_tilt_deg = stride * 2.7
+        cx = max(int(round(20 * sc)), min(w - int(round(20 * sc)), int(round((x_top + x_bot) * 0.5))))
         leg_h = y_foot_end - y_hip
 
         left_half = body_surf.subsurface(pygame.Rect(0, y_hip, cx, leg_h))
         right_half = body_surf.subsurface(pygame.Rect(cx, y_hip, w - cx, leg_h))
 
-        # Left half lifts/bends knee on lift_a; plants firmly on lift_b
-        lh_scaled_h = max(8, int(round(leg_h * (1.0 - lift_a * 0.14))))
-        lh_surf = pygame.transform.smoothscale(left_half, (cx, lh_scaled_h))
-        lh_dy = int(round(-lift_a * 2.2 + lift_b * 1.0))
-        lh_dx = int(round(lift_a * 0.8))
-        out.blit(lh_surf, (lh_dx, y_hip + lh_dy))
+        # Stepping leg plants forward slightly wider/lower; lifted trailing leg bends knee, rises & darkens into depth!
+        lh_src = _tint_surface(left_half, (198, 194, 208)) if lift_a > 0.22 else left_half
+        lh_h = max(8, int(round(leg_h * (1.0 - lift_a * 0.22 + lift_b * 0.05))))
+        lh_w = max(8, int(round(cx * (1.0 - lift_a * 0.06 + lift_b * 0.04))))
+        lh_surf = pygame.transform.smoothscale(lh_src, (lh_w, lh_h))
+        lh_dx = int(round((cx - lh_w) + lift_a * 1.4 * sc - lift_b * 0.6 * sc))
+        lh_dy = int(round(-lift_a * 4.8 * sc + lift_b * 1.8 * sc))
 
-        # Right half lifts/bends knee on lift_b; plants firmly on lift_a
-        rh_scaled_h = max(8, int(round(leg_h * (1.0 - lift_b * 0.14))))
-        rh_surf = pygame.transform.smoothscale(right_half, (w - cx, rh_scaled_h))
-        rh_dy = int(round(-lift_b * 2.2 + lift_a * 1.0))
-        rh_dx = int(round(-lift_b * 0.8))
-        out.blit(rh_surf, (cx + rh_dx, y_hip + rh_dy))
+        rh_src = _tint_surface(right_half, (198, 194, 208)) if lift_b > 0.22 else right_half
+        rh_h = max(8, int(round(leg_h * (1.0 - lift_b * 0.22 + lift_a * 0.05))))
+        rh_w = max(8, int(round((w - cx) * (1.0 - lift_b * 0.06 + lift_a * 0.04))))
+        rh_surf = pygame.transform.smoothscale(rh_src, (rh_w, rh_h))
+        rh_dx = int(round(-lift_b * 1.4 * sc + lift_a * 0.6 * sc))
+        rh_dy = int(round(-lift_b * 4.8 * sc + lift_a * 1.8 * sc))
 
-    # 3. Upper Body (head, shoulders, armored torso & waist overlap) rides smoothly over hip joint!
-    upper_rect = pygame.Rect(0, 0, w, y_upper_end)
-    out.blit(body_surf, (torso_dx, torso_dy), upper_rect)
-    return out, torso_dx, torso_dy
+        # Draw receding/lifted leg behind planted leg for crisp 3D overlap
+        if lift_a >= lift_b:
+            out.blit(lh_surf, (lh_dx, y_hip + lh_dy))
+            out.blit(rh_surf, (cx + rh_dx, y_hip + rh_dy))
+        else:
+            out.blit(rh_surf, (cx + rh_dx, y_hip + rh_dy))
+            out.blit(lh_surf, (lh_dx, y_hip + lh_dy))
+
+    # 3. Upper Body (head, shoulders, armored torso & waist overlap) pivots naturally with lean / counter-roll!
+    upper_crop = body_surf.subsurface(pygame.Rect(0, 0, w, y_upper_end))
+    if abs(torso_tilt_deg) > 0.35:
+        piv_x = w * 0.5
+        piv_y = float(y_hip)
+        rot_upper, rot_pos = _rotate_around_pivot(
+            upper_crop,
+            torso_tilt_deg,
+            (piv_x, piv_y),
+            (piv_x + torso_dx, piv_y + torso_dy),
+        )
+        out.blit(rot_upper, rot_pos)
+    else:
+        out.blit(upper_crop, (torso_dx, torso_dy))
+    return out, torso_dx, torso_dy, torso_tilt_deg
 
 
 def _animate_v2_cloak(
@@ -645,38 +744,48 @@ def _animate_v2_cloak(
     torso_dx: int,
     torso_dy: int,
     walk_frame: int,
+    *,
+    idle_breath: float = 0.0,
 ) -> pygame.Surface:
-    """Animate an Elven Cloak with shoulders strictly pinned to the hero's neck/shoulders while the lower hem flows naturally."""
+    """Animate an Elven Cloak with shoulders pinned to the hero while the lower hem billows or drifts naturally."""
     import math
 
     w, h = cloak_surf.get_size()
+    sc = w / 128.0
     out = pygame.Surface((w, h), pygame.SRCALPHA)
-    theta = 2.0 * math.pi * ((walk_frame - 1) % WALK_CYCLE_FRAMES) / float(WALK_CYCLE_FRAMES)
-    stride = math.sin(theta)
 
-    # Top collar & shoulder mantle (y < 48) stays 100% locked to (torso_dx, torso_dy) — ZERO shoulder detachment!
-    y_pin = 48
+    # Top collar & shoulder mantle stays 100% locked to (torso_dx, torso_dy) — ZERO shoulder detachment!
+    y_pin = int(round(48 * sc))
     out.blit(cloak_surf, (torso_dx, torso_dy), pygame.Rect(0, 0, w, y_pin))
 
-    # Below y_pin, progressive cloth ripple (t**1.65) sways/billows smoothly down to the hem
-    y_end = min(h, 118)
+    y_end = min(h, int(round(118 * sc)))
     span = float(max(1, y_end - y_pin))
-    for dy_row in range(0, y_end - y_pin, 2):
-        rh = min(2, (y_end - y_pin) - dy_row)
+    row_step = max(2, int(round(2 * sc)))
+
+    if walk_frame > 0:
+        theta = 2.0 * math.pi * ((walk_frame - 1) % WALK_CYCLE_FRAMES) / float(WALK_CYCLE_FRAMES)
+        stride = math.sin(theta)
+    else:
+        theta = idle_breath * math.pi * 2.0
+        stride = 0.0
+
+    for dy_row in range(0, y_end - y_pin, row_step):
+        rh = min(row_step, (y_end - y_pin) - dy_row)
         y = y_pin + dy_row
         t = dy_row / span
-        flex = t ** 1.65
-        if base_dir == "e":
-            # Sleek trailing backward billow & gentle wave behind the striding side-profile hero
-            wave = -(1.4 + 2.6 * abs(stride) + 1.0 * math.sin(theta - 1.5 * t)) * flex
-            lift = -(1.1 * abs(stride)) * (t ** 1.45)
+        flex = (t ** 1.65) * sc
+        if walk_frame <= 0:
+            # Subtle alpine draft / dungeon air current ripple while standing still
+            wave = (math.sin(theta - 1.4 * t) * 1.6) * flex
+            lift = 0.0
+        elif base_dir == "e":
+            wave = -(1.8 + 3.2 * abs(stride) + 1.2 * math.sin(theta - 1.5 * t)) * flex
+            lift = -(1.3 * abs(stride)) * (t ** 1.45) * sc
         elif base_dir in ("se", "ne"):
-            # Soft 3/4 trailing sway + subtle cloth wave ripple
-            wave = (-0.8 + stride * 2.2 + 0.9 * math.sin(theta - 1.8 * t)) * flex
-            lift = -(0.5 * abs(stride)) * (t ** 1.5)
+            wave = (-1.0 + stride * 2.6 + 1.0 * math.sin(theta - 1.8 * t)) * flex
+            lift = -(0.6 * abs(stride)) * (t ** 1.5) * sc
         else:
-            # Symmetrical front/back pendulum hem sway in phase with the alternating stride
-            wave = (stride * 2.5 + 0.8 * math.sin(theta - 2.0 * t)) * flex
+            wave = (stride * 2.9 + 0.9 * math.sin(theta - 2.0 * t)) * flex
             lift = 0.0
         dx = int(round(torso_dx + wave))
         dy = int(round(torso_dy + lift))
@@ -721,10 +830,11 @@ def render_player_paperdoll(
     flip_x: bool = False,
     direction: str | None = None,
     walk_frame: int = 0,
+    idle_frame: int = 0,
     combat_pose: str = "",
     root: Path | None = None,
 ) -> pygame.Surface:
-    """Composite a pre-rendered 3D grimdark hero sprite matching portrait, gear, 8-way facing, walk & combat poses."""
+    """Composite a pre-rendered 3D grimdark hero sprite matching portrait, gear, 8-way facing, walk, idle & combat poses."""
     import math
 
     base_root = root or _DEFAULT_ROOT
@@ -743,8 +853,13 @@ def render_player_paperdoll(
         wf = ((wf - 1) % WALK_CYCLE_FRAMES) + 1
     else:
         wf = 0
+    idf = int(idle_frame)
+    if idf > 0 and wf == 0 and not combat_pose:
+        idf = ((idf - 1) % IDLE_BREATH_FRAMES) + 1
+    else:
+        idf = 0
 
-    # Primary v2 modular grimdark miniature pipeline (128x128 matching Wave 1-3 monsters & portraits!)
+    # Primary v2 modular grimdark miniature pipeline (256x256 high-res hero canvases!)
     v2_folder = f"{gender}_v2"
     armor_key = _resolve_v2_armor(armor_id)
     v2_armor: pygame.Surface | None = None
@@ -755,8 +870,20 @@ def render_player_paperdoll(
         base_dir = "se"
 
     if v2_armor is not None:
-        canvas = pygame.Surface(v2_armor.get_size(), pygame.SRCALPHA)
+        w_can, h_can = v2_armor.get_size()
+        sc = w_can / 128.0
+        canvas = pygame.Surface((w_can, h_can), pygame.SRCALPHA)
         layout = _V2_GEAR_LAYOUT[gender][base_dir]
+
+        def _fit_canvas(surf: pygame.Surface | None) -> pygame.Surface | None:
+            if surf is None:
+                return None
+            if surf.get_size() != (w_can, h_can):
+                return pygame.transform.smoothscale(surf, (w_can, h_can))
+            return surf
+
+        def _spx(val: float) -> int:
+            return int(round(val * sc))
 
         c_back_dx, c_back_dy, cloak_over_body = layout["cloak_back"]
         c_front_dx, c_front_dy, show_cloak_front = layout["cloak_front"]
@@ -764,94 +891,124 @@ def render_player_paperdoll(
         s_dx, s_dy, s_flip, s_behind = layout["shd"]
         b_dx, b_dy, show_boots = layout["boots"]
 
+        # Scale all 128px-reference gear anchor offsets cleanly into native canvas pixels
+        c_back_dx, c_back_dy = _spx(c_back_dx), _spx(c_back_dy)
+        c_front_dx, c_front_dy = _spx(c_front_dx), _spx(c_front_dy)
+        w_dx, w_dy = _spx(w_dx), _spx(w_dy)
+        s_dx, s_dy = _spx(s_dx), _spx(s_dy)
+        b_dx, b_dy = _spx(b_dx), _spx(b_dy)
+
         boots_surf: pygame.Surface | None = None
         if show_boots:
             boots_key = _resolve_v2_boots(boots_id)
             if boots_key:
-                boots_surf = _load_layer(base_root, v2_folder, boots_key)
+                boots_surf = _fit_canvas(_load_layer(base_root, v2_folder, boots_key))
 
-        # Compute articulated walk body & counter-swinging weapon/shield motion when walking
+        # Compute articulated walk body, planted idle breathing, or combat pose offsets (all in canvas px!)
         torso_dx = 0
         torso_dy = 0
+        torso_tilt_deg = 0.0
         wpn_anim_dx = wpn_anim_dy = 0
         shd_anim_dx = shd_anim_dy = 0
         wpn_angle = 0.0
+        shd_angle = 0.0
         shd_scale = 1.0
+        idle_breath = 0.0
         hit_tint = False
         cast_aura = False
         body_to_draw = v2_armor
         boots_baked = False
+
         if wf > 0:
-            body_to_draw, torso_dx, torso_dy = _animate_v2_body(v2_armor, boots_surf, base_dir, gender, wf)
+            body_to_draw, torso_dx, torso_dy, torso_tilt_deg = _animate_v2_body(
+                v2_armor, boots_surf, base_dir, gender, wf
+            )
             boots_baked = (base_dir in ("se", "ne"))
             theta = 2.0 * math.pi * (wf - 1) / float(WALK_CYCLE_FRAMES)
             stride = math.sin(theta)
             if base_dir in ("s", "n"):
                 wpn_anim_dx = torso_dx
-                wpn_anim_dy = int(round(torso_dy - stride * 2.2))
+                wpn_anim_dy = torso_dy - _spx(stride * 2.1)
+                wpn_angle = -stride * 8.0 + torso_tilt_deg * 0.6
                 shd_anim_dx = torso_dx
-                shd_anim_dy = int(round(torso_dy + stride * 1.8))
+                shd_anim_dy = torso_dy + _spx(stride * 1.7)
+                shd_angle = stride * 4.2 + torso_tilt_deg * 0.45
             elif base_dir == "e":
-                wpn_anim_dx = int(round(-stride * 3.4))
-                wpn_anim_dy = int(round(torso_dy + stride * 1.6))
-                shd_anim_dx = int(round(stride * 2.2))
-                shd_anim_dy = int(round(torso_dy - stride * 1.4))
+                wpn_anim_dx = torso_dx - _spx(stride * 3.8)
+                wpn_anim_dy = torso_dy + _spx(stride * 1.6)
+                wpn_angle = -stride * 13.5 + torso_tilt_deg * 0.55
+                shd_anim_dx = torso_dx + _spx(stride * 2.2)
+                shd_anim_dy = torso_dy - _spx(stride * 1.4)
+                shd_angle = stride * 5.0 + torso_tilt_deg * 0.4
             else:
-                wpn_anim_dx = int(round(torso_dx - stride * 2.8))
-                wpn_anim_dy = int(round(torso_dy + stride * 1.6))
-                shd_anim_dx = int(round(torso_dx + stride * 2.0))
-                shd_anim_dy = int(round(torso_dy - stride * 1.4))
+                wpn_anim_dx = torso_dx - _spx(stride * 3.0)
+                wpn_anim_dy = torso_dy + _spx(stride * 1.5)
+                wpn_angle = -stride * 10.5 + torso_tilt_deg * 0.5
+                shd_anim_dx = torso_dx + _spx(stride * 2.0)
+                shd_anim_dy = torso_dy - _spx(stride * 1.3)
+                shd_angle = stride * 4.5 + torso_tilt_deg * 0.4
+        elif idf > 0:
+            # Subtle planted chest-breathing & gentle weapon/shield settle while standing still
+            body_to_draw, torso_dx, torso_dy, idle_breath = _animate_v2_idle(v2_armor, boots_surf, idf)
+            boots_baked = (boots_surf is not None)
+            fwd = 1 if w_flip else -1
+            wpn_anim_dx = torso_dx
+            wpn_anim_dy = torso_dy
+            wpn_angle = fwd * (idle_breath * 2.2 - 1.0)
+            shd_anim_dx = torso_dx
+            shd_anim_dy = int(round(torso_dy * 0.85))
+            shd_angle = -fwd * (idle_breath * 1.1 - 0.5)
         elif combat_pose:
             # Directional sign: flipped weapons point right (E/NE/N), unflipped point left (S/SE)
             fwd = 1 if w_flip else -1
             if combat_pose == "slash_windup":
-                torso_dx = -2 * fwd
-                torso_dy = -1
+                torso_dx = _spx(-2 * fwd)
+                torso_dy = _spx(-1)
                 wpn_angle = 32.0 * fwd
-                wpn_anim_dx = -4 * fwd
-                wpn_anim_dy = -5
-                shd_anim_dx = -2 * fwd
+                wpn_anim_dx = _spx(-4 * fwd)
+                wpn_anim_dy = _spx(-5)
+                shd_anim_dx = _spx(-2 * fwd)
             elif combat_pose == "slash_strike":
-                torso_dx = 3 * fwd
-                torso_dy = 1
+                torso_dx = _spx(3 * fwd)
+                torso_dy = _spx(1)
                 wpn_angle = -54.0 * fwd
-                wpn_anim_dx = 9 * fwd
-                wpn_anim_dy = 5
-                shd_anim_dx = -2 * fwd
+                wpn_anim_dx = _spx(9 * fwd)
+                wpn_anim_dy = _spx(5)
+                shd_anim_dx = _spx(-2 * fwd)
             elif combat_pose == "chop_windup":
-                torso_dx = -2 * fwd
-                torso_dy = -2
+                torso_dx = _spx(-2 * fwd)
+                torso_dy = _spx(-2)
                 wpn_angle = 58.0 * fwd
-                wpn_anim_dx = -3 * fwd
-                wpn_anim_dy = -11
-                shd_anim_dx = -2 * fwd
+                wpn_anim_dx = _spx(-3 * fwd)
+                wpn_anim_dy = _spx(-11)
+                shd_anim_dx = _spx(-2 * fwd)
             elif combat_pose == "chop_strike":
-                torso_dx = 3 * fwd
-                torso_dy = 2
+                torso_dx = _spx(3 * fwd)
+                torso_dy = _spx(2)
                 wpn_angle = -66.0 * fwd
-                wpn_anim_dx = 9 * fwd
-                wpn_anim_dy = 8
-                shd_anim_dx = -2 * fwd
+                wpn_anim_dx = _spx(9 * fwd)
+                wpn_anim_dy = _spx(8)
+                shd_anim_dx = _spx(-2 * fwd)
             elif combat_pose == "jab_strike":
-                torso_dx = 4 * fwd
-                torso_dy = 1
-                wpn_anim_dx = 8 * fwd
+                torso_dx = _spx(4 * fwd)
+                torso_dy = _spx(1)
+                wpn_anim_dx = _spx(8 * fwd)
             elif combat_pose == "cast_channel":
-                torso_dy = -2
+                torso_dy = _spx(-2)
                 wpn_angle = 18.0 * fwd
-                wpn_anim_dy = -4
-                shd_anim_dy = -3
+                wpn_anim_dy = _spx(-4)
+                shd_anim_dy = _spx(-3)
                 cast_aura = True
             elif combat_pose == "shield_block":
-                torso_dx = -1 * fwd
-                torso_dy = 1
-                shd_anim_dx = 4 * (-1 if s_flip else 1)
-                shd_anim_dy = -5
+                torso_dx = _spx(-1 * fwd)
+                torso_dy = _spx(1)
+                shd_anim_dx = _spx(4 * (-1 if s_flip else 1))
+                shd_anim_dy = _spx(-5)
                 shd_scale = 1.12
                 wpn_angle = 14.0 * fwd
             elif combat_pose == "hit_recoil":
-                torso_dx = -3 * fwd
-                torso_dy = -1
+                torso_dx = _spx(-3 * fwd)
+                torso_dy = _spx(-1)
                 wpn_angle = 12.0 * fwd
                 hit_tint = True
 
@@ -860,19 +1017,24 @@ def render_player_paperdoll(
             c_back = _load_layer(base_root, v2_folder, f"cloak_elven_{base_dir}")
             if c_back is None:
                 c_back = _load_layer(base_root, v2_folder, "cloak_elven_back")
-            if c_back is not None and wf > 0:
-                c_back = _animate_v2_cloak(c_back, base_dir, torso_dx, torso_dy, wf)
-        c_front = _load_layer(base_root, v2_folder, "cloak_elven") if (is_elven_cloak and show_cloak_front) else None
+            c_back = _fit_canvas(c_back)
+            if c_back is not None and (wf > 0 or idf > 0):
+                c_back = _animate_v2_cloak(c_back, base_dir, torso_dx, torso_dy, wf, idle_breath=idle_breath)
+        c_front = (
+            _fit_canvas(_load_layer(base_root, v2_folder, "cloak_elven"))
+            if (is_elven_cloak and show_cloak_front)
+            else None
+        )
 
         wpn_key = _resolve_v2_weapon(weapon_id)
         is_2h_wpn = _is_two_handed_weapon_id(weapon_id)
-        w_surf = _load_layer(base_root, v2_folder, wpn_key) if wpn_key else None
+        w_surf = _fit_canvas(_load_layer(base_root, v2_folder, wpn_key)) if wpn_key else None
         if w_surf is not None and w_flip:
             w_surf = pygame.transform.flip(w_surf, True, False)
 
-        # Compute final weapon blit surface & position (bold 1.16x grip-anchored scale for 2H weapons + strike pivot!)
-        gx_raw, gy_raw = (49.0, 75.0) if gender == "female" else (51.0, 72.0)
-        grip_x = (128.0 - gx_raw) if w_flip else gx_raw
+        # Compute final weapon blit surface & position (bold 1.16x grip-anchored scale for 2H weapons + strike/walk pivot!)
+        gx_raw, gy_raw = ((49.0 * sc, 75.0 * sc) if gender == "female" else (51.0 * sc, 72.0 * sc))
+        grip_x = (float(w_can) - gx_raw) if w_flip else gx_raw
         grip_y = gy_raw
         w_pos = (w_dx + wpn_anim_dx, w_dy + wpn_anim_dy)
         if w_surf is not None and is_2h_wpn:
@@ -883,11 +1045,11 @@ def render_player_paperdoll(
             grip_x *= scale_2h
             grip_y *= scale_2h
             w_pos = (
-                int(round(w_pos[0] + (128.0 - gx_raw if w_flip else gx_raw) - grip_x)),
+                int(round(w_pos[0] + (float(w_can) - gx_raw if w_flip else gx_raw) - grip_x)),
                 int(round(w_pos[1] + gy_raw - grip_y)),
             )
-        if w_surf is not None and abs(wpn_angle) > 0.5:
-            target_gx = (128.0 - gx_raw) if w_flip else gx_raw
+        if w_surf is not None and abs(wpn_angle) > 0.45:
+            target_gx = (float(w_can) - gx_raw) if w_flip else gx_raw
             w_surf, w_pos = _rotate_around_pivot(
                 w_surf,
                 wpn_angle,
@@ -897,7 +1059,7 @@ def render_player_paperdoll(
 
         # Two-handed weapons automatically sling the off-hand shield onto the hero's back (hidden in hand!)
         shd_key = None if is_2h_wpn else _resolve_v2_shield(shield_id)
-        s_surf = _load_layer(base_root, v2_folder, shd_key) if shd_key else None
+        s_surf = _fit_canvas(_load_layer(base_root, v2_folder, shd_key)) if shd_key else None
         if s_surf is not None and s_flip:
             s_surf = pygame.transform.flip(s_surf, True, False)
         s_pos = (s_dx + shd_anim_dx, s_dy + shd_anim_dy)
@@ -906,6 +1068,16 @@ def render_player_paperdoll(
             nsw, nsh = int(round(sw * shd_scale)), int(round(sh * shd_scale))
             s_surf = pygame.transform.smoothscale(s_surf, (nsw, nsh))
             s_pos = (s_pos[0] - (nsw - sw) // 2, s_pos[1] - (nsh - sh) // 2)
+        if s_surf is not None and abs(shd_angle) > 0.45:
+            sb = s_surf.get_bounding_rect()
+            if sb.width > 0 and sb.height > 0:
+                spiv = (float(sb.centerx), float(sb.centery))
+                s_surf, s_pos = _rotate_around_pivot(
+                    s_surf,
+                    shd_angle,
+                    spiv,
+                    (s_pos[0] + spiv[0], s_pos[1] + spiv[1]),
+                )
 
         body_draw_pos = (torso_dx, torso_dy) if (combat_pose and wf == 0) else (0, 0)
         if hit_tint:
@@ -920,10 +1092,10 @@ def render_player_paperdoll(
         if w_surf is not None and w_behind:
             canvas.blit(w_surf, w_pos)
 
-        # 2. Hero armored body (exact 8-direction turnaround sprite, articulated when walking!)
+        # 2. Hero armored body (exact 8-direction turnaround sprite, articulated when walking or breathing!)
         canvas.blit(body_to_draw, body_draw_pos)
 
-        # 3. Boots overlay (aligned for SE; already baked into animated legs during SE walk)
+        # 3. Boots overlay (aligned for SE; already baked into animated legs during SE walk & idle breathing)
         if boots_surf is not None and not boots_baked:
             canvas.blit(boots_surf, (b_dx + body_draw_pos[0], b_dy + body_draw_pos[1]))
 
@@ -942,10 +1114,12 @@ def render_player_paperdoll(
 
         # Subtle arcane casting glow halo around shoulders when channeling a Quantum Spell
         if cast_aura:
-            aura = pygame.Surface((64, 64), pygame.SRCALPHA)
-            pygame.draw.circle(aura, (165, 120, 255, 58), (32, 32), 28)
-            pygame.draw.circle(aura, (220, 200, 255, 92), (32, 32), 18, 2)
-            canvas.blit(aura, (32 + torso_dx, 28 + torso_dy))
+            aura_sz = max(32, _spx(64))
+            ac = aura_sz // 2
+            aura = pygame.Surface((aura_sz, aura_sz), pygame.SRCALPHA)
+            pygame.draw.circle(aura, (165, 120, 255, 58), (ac, ac), max(4, _spx(28)))
+            pygame.draw.circle(aura, (220, 200, 255, 92), (ac, ac), max(3, _spx(18)), max(1, _spx(2)))
+            canvas.blit(aura, (_spx(32) + torso_dx, _spx(28) + torso_dy))
 
         scaled = pygame.transform.smoothscale(canvas, (size, size))
         return pygame.transform.flip(scaled, True, False) if mirror_x else scaled

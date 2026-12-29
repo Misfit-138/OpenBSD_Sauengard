@@ -2831,7 +2831,10 @@ class TownRenderer:
                 hsx, hsy = self.tile_to_screen(viewport, town, self.visual_x, self.visual_y)
                 bx, by = self._wall_bump_offset_px()
                 wf = self.current_walk_frame(engine)
-                p_tok = self.assets.get_player_sprite(p, direction=self.facing_dir, walk_frame=wf)
+                idle_f = (int(self._time * 2.1) % 6) + 1 if wf == 0 else 0
+                p_tok = self.assets.get_player_sprite(
+                    p, direction=self.facing_dir, walk_frame=wf, idle_frame=idle_f
+                )
                 sh = self._get_contact_shadow(int(ts * 0.68), int(ts * 0.22), peak_alpha=158)
                 surface.blit(sh, (hsx + (ts - sh.get_width()) // 2 + bx, hsy + ts - sh.get_height() - 2 + by))
                 p_pop = self._enhance_entity_pop(p_tok, lift=1.13, ao_alpha=50)

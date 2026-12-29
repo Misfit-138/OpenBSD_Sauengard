@@ -1073,10 +1073,20 @@ def test_ssi_splash_screen_forged_iron_and_level12_town_stairs() -> None:
     # Splash advances fade-in, drifting mist, & handles arbitrary window resizes cleanly with zero banner/artwork overlap
     app.update(0.8)
     app.render_frame()
-    assert app.splash._banner_rect.bottom <= app.splash._art_rect.top, "Gold banner must sit above artwork so Queen's head is never obscured"
-    # Verify burnished gold banner background inside the plaque
+    assert app.splash._banner_rect.bottom <= app.splash._art_rect.top, "Iron banner must sit above artwork so Queen's head is never obscured"
+    # Verify oil-quenched blackened wrought iron slab background (dark charcoal-iron, warm R>=G>=B, never bright yellow-gold)
     bg_sample = app.splash._banner_surf.get_at((app.splash._banner_rect.width // 8, app.splash._banner_rect.height // 3))
-    assert bg_sample.r > 160 and bg_sample.g > 110 and bg_sample.r > bg_sample.g > bg_sample.b, f"Expected gold banner background, got {bg_sample}"
+    assert 18 <= bg_sample.r <= 80 and bg_sample.r >= bg_sample.g >= bg_sample.b, (
+        f"Expected oil-quenched blackened iron slab background, got {bg_sample}"
+    )
+    # Verify raised cast-iron relief lettering in the center catches brighter rubbed iron-steel/torch highlights
+    bw, bh = app.splash._banner_surf.get_size()
+    center_peak = max(
+        app.splash._banner_surf.get_at((x, y)).r
+        for y in range(bh // 4, (bh * 3) // 4, 2)
+        for x in range(bw // 3, (bw * 2) // 3, 2)
+    )
+    assert center_peak > bg_sample.r + 45, f"Expected raised iron relief highlight above slab, got peak R={center_peak} vs slab R={bg_sample.r}"
     app.screen = pygame.display.set_mode((1600, 900), pygame.RESIZABLE)
     app.update(1.2)
     app.render_frame()

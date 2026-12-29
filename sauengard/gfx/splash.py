@@ -1,12 +1,12 @@
-"""Classic 1990s SSI AD&D Eye of the Beholder / Gold Box style animated splash screen for Sauengard.
+"""Grimdark Oil-Quenched Blackened Wrought Iron animated splash screen for Sauengard.
 
 Features:
-  - Authentic SSI Gold Box cover framing: ornate beveled antique-gold title banner plaque
-    positioned cleanly ABOVE the painting so Queen Jannbrielle's crown and head are NEVER
-    obscured and all six foreground heroes remain 100% intact
-  - Eiffel-Tower-colored bronze-iron ("Brun Tour Eiffel") chiseled 3D title ("SAUENGARD")
-    rendered with `assets/fonts/Gothica-Book.ttf` over a brushed burnished-gold background
-  - Clean engraved subtitle ribbon ("A Tactical Dungeon Crawler of Quantum Wyrdness")
+  - Monolithic single-piece cast wrought-iron relief title plaque positioned cleanly ABOVE
+    the painting so Queen Jannbrielle's crown and head are NEVER obscured and all six
+    foreground heroes remain 100% intact
+  - Raised cast-relief "SAUENGARD" lettering emerging seamlessly from the same hammered
+    charcoal-iron slab (`assets/fonts/Gothica-Book.ttf`), with subtle recessed forge-scale
+    patina tucked in the crevices and sharp warm torch-amber bevel highlights
   - Slow initial fade-in, flickering amber torchlight glows locked to the painted wall sconces,
     subtle drifting subterranean mist particles, and a pulsing "PRESS ANY KEY TO START" prompt
 """
@@ -44,16 +44,35 @@ def _erode_alpha(mask_surf: pygame.Surface) -> pygame.Surface:
     return out
 
 
-def render_forged_iron_title(text: str, font_path: Path, size: int) -> pygame.Surface:
-    """Render `text` as chiseled Eiffel-Tower-colored bronze-iron ("Brun Tour Eiffel") lettering.
+def _dilate_alpha(mask_surf: pygame.Surface, steps: int = 2) -> pygame.Surface:
+    """Fast 4-neighbor morphological dilation of a glyph alpha mask for cast root fillets & crevice patina."""
+    cur = mask_surf.copy()
+    for _ in range(max(1, int(steps))):
+        nxt = cur.copy()
+        for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            nxt.blit(cur, (ox, oy), special_flags=pygame.BLEND_RGBA_MAX)
+        cur = nxt
+    return cur
 
-    Designed specifically to pop against an SSI Eye of the Beholder burnished-gold banner:
-    warm espresso-bronze shadows rising to classic weathered Eiffel Tower brown-iron ridges
-    and burnished antique-bronze spine highlights (never cold blue-grey steel).
+
+def _lerp_rgb(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    """Linearly interpolate between two RGB color tuples clamped to `[0.0, 1.0]`."""
+    u = max(0.0, min(1.0, float(t)))
+    return (
+        int(round(a[0] + (b[0] - a[0]) * u)),
+        int(round(a[1] + (b[1] - a[1]) * u)),
+        int(round(a[2] + (b[2] - a[2]) * u)),
+    )
+
+
+def render_forged_iron_title(text: str, font_path: Path, size: int) -> pygame.Surface:
+    """Render `text` as standalone oil-quenched blackened wrought-iron relief lettering.
+
+    Dark charcoal-forged walls rise into satin hammered iron-steel crowns caught by warm
+    torch-amber specular bevel ridges (warm R > G > B forge patina, never cold chrome).
     """
     font = _load_gothica_font(font_path, size, bold=True)
-    # Classic SSI Gold Box tracked lettering: slight inter-letter spacing for monumental plaque presence
-    tracking = max(3, int(round(size * 0.085)))
+    tracking = max(4, int(round(size * 0.105)))
     if len(text) > 1:
         glyphs = [font.render(ch, True, (255, 255, 255)).convert_alpha() for ch in text]
         gw = sum(g.get_width() for g in glyphs) + tracking * (len(glyphs) - 1)
@@ -69,133 +88,299 @@ def render_forged_iron_title(text: str, font_path: Path, size: int) -> pygame.Su
     if gw <= 0 or gh <= 0:
         return pygame.Surface((16, 16), pygame.SRCALPHA)
 
-    pad_l, pad_t, pad_r, pad_b = 14, 8, 18, 14
+    pad_l, pad_t, pad_r, pad_b = 12, 8, 16, 12
     out = pygame.Surface((gw + pad_l + pad_r, gh + pad_t + pad_b), pygame.SRCALPHA)
 
-    # 1. Grounded warm dark-umber drop shadow onto the metallic gold banner plaque
+    # 1. Deep oil-quenched undercut shadow pooled strictly lower-right
     dark_glyph = mask_surf.copy()
-    dark_glyph.fill((26, 16, 9, 255), special_flags=pygame.BLEND_RGBA_MULT)
-    for ox, oy, a in (
-        (6, 7, 72),
-        (4, 5, 130),
-        (2, 3, 195),
-        (1, 2, 230),
-    ):
+    dark_glyph.fill((12, 10, 9, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    for ox, oy, a in ((5, 6, 85), (3, 4, 165), (2, 3, 225), (1, 2, 248)):
         sh = dark_glyph.copy()
         sh.set_alpha(a)
         out.blit(sh, (pad_l + ox, pad_t + oy))
 
-    # Crisp 2px dark espresso-iron outer outline so every Gothic serif reads cleanly on gold
-    outline_glyph = mask_surf.copy()
-    outline_glyph.fill((34, 22, 14, 255), special_flags=pygame.BLEND_RGBA_MULT)
-    for ox, oy in (
-        (-2, 0), (2, 0), (0, -2), (0, 2),
-        (-2, -1), (2, -1), (-2, 1), (2, 1),
-        (-1, -2), (1, -2), (-1, 2), (1, 2),
-        (-1, -1), (1, -1), (-1, 1), (1, 1),
-    ):
-        rim = outline_glyph.copy()
-        rim.set_alpha(230)
-        out.blit(rim, (pad_l + ox, pad_t + oy))
-
-    # 2. Inward morphological bevel rings — true 3D chiseled bronze-iron relief ("Brun Tour Eiffel")
-    max_rings = max(4, min(7, gh // 14))
+    # 2. Sculpted 3-ring morphological cast bevel (charcoal-iron slope -> rubbed steel-iron crown)
     rings: list[pygame.Surface] = [mask_surf]
     cur = mask_surf
-    for _ in range(max_rings):
+    for _ in range(3):
         cur = _erode_alpha(cur)
         rings.append(cur)
 
     iron = pygame.Surface((gw, gh), pygame.SRCALPHA)
-    # Classic Eiffel Tower painted brown-iron palette: warm umber -> bronze-brown -> champagne-bronze spine
-    ring_colors = [
-        (42, 30, 22),    # Ring 0: deep espresso-bronze forged outer edge
-        (62, 46, 34),    # Ring 1: deep Brun Tour Eiffel chamfer shadow
-        (82, 63, 47),    # Ring 2: rich weathered Eiffel bronze-brown
-        (104, 81, 61),   # Ring 3: signature Parisian bronze-iron slope
-        (126, 100, 75),  # Ring 4: warm hammered bronze-iron mid-ridge
-        (148, 119, 89),  # Ring 5: chiseled antique-bronze spine
-        (168, 138, 104), # Ring 6+: warm sunlit bronze-iron crest
-        (182, 152, 116),
-    ]
+    ring_colors = (
+        (54, 50, 47),     # Ring 0: cast sloped outer wall
+        (92, 85, 79),     # Ring 1: rising forged shoulder
+        (136, 125, 113),  # Ring 2: rubbed blackened-iron crown plateau
+        (170, 146, 118),  # Ring 3: torch-warmed central cast spine
+    )
     for idx, r_mask in enumerate(rings):
-        col = ring_colors[min(idx, len(ring_colors) - 1)]
         layer = r_mask.copy()
-        layer.fill((*col, 255), special_flags=pygame.BLEND_RGBA_MULT)
-        ox = -1 if idx >= 3 else 0
-        oy = -1 if idx >= 2 else 0
+        layer.fill((*ring_colors[idx], 255), special_flags=pygame.BLEND_RGBA_MULT)
+        ox = -1 if idx >= 2 else 0
+        oy = -1 if idx >= 1 else 0
         iron.blit(layer, (ox, oy))
 
-    # Warm vertical metallic lighting gradient (bright top-third sheen tapering to deep rich bronze-brown base)
+    # Overhead torchlight metallic sheen gradient
     shade = pygame.Surface((gw, gh), pygame.SRCALPHA)
     for y in range(gh):
         t = y / max(1, gh - 1)
-        if t < 0.34:
-            k = t / 0.34
-            r = int(248 - 18 * k)
-            g = int(238 - 22 * k)
-            b = int(222 - 26 * k)
-        elif t < 0.78:
-            k = (t - 0.34) / 0.44
-            r = int(230 - 52 * k)
-            g = int(216 - 56 * k)
-            b = int(196 - 58 * k)
+        if t < 0.38:
+            val = int(252 - 14 * (t / 0.38))
+        elif t < 0.80:
+            val = int(238 - 44 * ((t - 0.38) / 0.42))
         else:
-            # Subtle warm reflected gold-plaque bounce kissing the lower chamfer
-            k = (t - 0.78) / 0.22
-            r = int(178 + 38 * k)
-            g = int(160 + 26 * k)
-            b = int(138 + 8 * k)
-        pygame.draw.line(shade, (r, g, b, 255), (0, y), (gw - 1, y))
+            val = int(194 + 18 * ((t - 0.80) / 0.20))
+        pygame.draw.line(shade, (val, val, val, 255), (0, y), (gw - 1, y))
     iron.blit(shade, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-
-    # 3. Hand-forged Eiffel bronze-iron grain: fine directional streaks & angular hammer facets (zero dots)
-    rng = random.Random(1381991)
-    tex = pygame.Surface((gw, gh), pygame.SRCALPHA)
-    for _ in range(max(65, gw // 6)):
-        x0 = rng.randint(0, gw - 1)
-        y0 = rng.randint(0, gh - 1)
-        dy = rng.randint(8, max(16, gh // 2))
-        dx = rng.randint(-5, 5)
-        roll = rng.random()
-        if roll < 0.54:
-            pygame.draw.line(tex, (28, 19, 13, rng.randint(36, 78)), (x0, y0), (x0 + dx, y0 + dy), 1)
-        elif roll < 0.86:
-            pygame.draw.line(tex, (186, 156, 118, rng.randint(24, 52)), (x0, y0), (x0 + dx, y0 + dy), 1)
-        else:
-            pygame.draw.line(tex, (112, 68, 34, rng.randint(30, 62)), (x0, y0), (x0 + dx, y0 + dy), 1)
-
-    for _ in range(max(22, gw // 24)):
-        fx = rng.randint(0, gw - 1)
-        fy = rng.randint(0, gh - 1)
-        fw = rng.randint(7, 20)
-        fh = rng.randint(4, 11)
-        poly = [(fx, fy), (fx + fw, fy - fh // 2), (fx + fw - 3, fy + fh), (fx - 2, fy + fh // 2)]
-        if rng.random() < 0.55:
-            pygame.draw.polygon(tex, (30, 20, 14, 38), poly)
-        else:
-            pygame.draw.polygon(tex, (178, 148, 110, 24), poly)
-
-    iron.blit(tex, (0, 0))
     iron.blit(mask_surf, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     out.blit(iron, (pad_l, pad_t))
 
-    # 4. Crisp upper-left warm antique-bronze bevel glint & subtle warm gold bounce along bottom edge
+    # 3. Sharp upper-left warm torch-amber specular bevel ridge & dark lower-right chamfer
     top_edge = mask_surf.copy()
-    cut_down = pygame.Surface((gw, gh), pygame.SRCALPHA)
-    cut_down.blit(mask_surf, (1, 2))
-    top_edge.blit(cut_down, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
-    top_edge.fill((224, 198, 154, 165), special_flags=pygame.BLEND_RGBA_MULT)
+    cut_dn = pygame.Surface((gw, gh), pygame.SRCALPHA)
+    cut_dn.blit(mask_surf, (1, 2))
+    top_edge.blit(cut_dn, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
+    top_edge.fill((232, 184, 126, 225), special_flags=pygame.BLEND_RGBA_MULT)
     out.blit(top_edge, (pad_l, pad_t))
 
     bot_edge = mask_surf.copy()
     cut_up = pygame.Surface((gw, gh), pygame.SRCALPHA)
     cut_up.blit(mask_surf, (-1, -2))
     bot_edge.blit(cut_up, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
-    bot_edge.fill((214, 166, 78, 110), special_flags=pygame.BLEND_RGBA_MULT)
+    bot_edge.fill((12, 10, 9, 200), special_flags=pygame.BLEND_RGBA_MULT)
     out.blit(bot_edge, (pad_l, pad_t))
 
     return out
+
+
+def render_blackened_iron_banner(
+    title_text: str,
+    font_path: Path,
+    banner_w: int,
+    banner_h: int,
+) -> pygame.Surface:
+    """Render a monolithic single-piece oil-quenched blackened wrought-iron cast-relief banner.
+
+    The recessed slab, stepped outer frame molding, corner bosses, flanking bars, and raised
+    "SAUENGARD" lettering are cast from one continuous forged charcoal-iron alloy — sharing
+    the exact same sand-cast hammer grain, subtle recessed warm forge-scale patina in the
+    deepest grooves/roots, and crisp torch-amber upper-left bevel highlights (no subtitle).
+    """
+    bw = max(320, int(banner_w))
+    bh = max(72, int(banner_h))
+    surf = pygame.Surface((bw, bh), pygame.SRCALPHA)
+
+    # Oil-quenched blackened wrought iron material ramp
+    deep_shadow = (10, 9, 9)
+    slab_top = (38, 35, 33)
+    slab_mid = (50, 46, 43)
+    slab_bot = (26, 24, 23)
+    relief_base = (54, 50, 47)
+    relief_mid = (92, 85, 79)
+    relief_crown = (136, 125, 113)
+    bevel_hi = (232, 184, 126)
+    patina_col = (88, 48, 24)  # subtle warm forge-scale rust tucked strictly into deep seams
+    patina_alpha = 132
+    hi_alpha = 228
+
+    # 1. Build tracked "SAUENGARD" glyph mask centered inside the monolithic iron slab
+    font_sz = max(36, int(round(bh * 0.72)))
+    font = _load_gothica_font(font_path, font_sz, bold=True)
+    tracking = max(5, int(round(font_sz * 0.11)))
+    glyphs = [font.render(ch, True, (255, 255, 255)).convert_alpha() for ch in title_text]
+    tw = sum(g.get_width() for g in glyphs) + tracking * max(0, len(glyphs) - 1)
+    th = max((g.get_height() for g in glyphs), default=1)
+    mask_s = pygame.Surface((max(1, tw), max(1, th)), pygame.SRCALPHA)
+    cx_g = 0
+    for g in glyphs:
+        mask_s.blit(g, (cx_g, (th - g.get_height()) // 2))
+        cx_g += g.get_width() + tracking
+
+    max_tw = max(120, bw - max(120, int(round(bw * 0.18))))
+    max_th = max(28, bh - max(26, int(round(bh * 0.28))))
+    if tw > max_tw or th > max_th:
+        sc = min(max_tw / float(tw), max_th / float(th))
+        mask_s = pygame.transform.smoothscale(
+            mask_s,
+            (max(16, int(round(tw * sc))), max(12, int(round(th * sc)))),
+        )
+        tw, th = mask_s.get_size()
+
+    tx = (bw - tw) // 2
+    ty = (bh - th) // 2 + 1
+    title_rect = pygame.Rect(tx, ty, tw, th)
+    full_mask = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    full_mask.blit(mask_s, (tx, ty))
+
+    # 2. Recessed charcoal-forged slab gradient with darkened overhead-torch falloff at ends
+    for y in range(bh):
+        t = y / max(1, bh - 1)
+        col = _lerp_rgb(slab_top, slab_mid, t / 0.36) if t < 0.36 else _lerp_rgb(slab_mid, slab_bot, (t - 0.36) / 0.64)
+        pygame.draw.line(surf, (*col, 255), (0, y), (bw - 1, y))
+
+    vig = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    edge_w = max(48, int(bw * 0.24))
+    for x in range(edge_w):
+        k = (1.0 - x / float(edge_w)) ** 1.5
+        a = int(round(112 * k))
+        pygame.draw.line(vig, (*deep_shadow, a), (x, 0), (x, bh - 1))
+        pygame.draw.line(vig, (*deep_shadow, a), (bw - 1 - x, 0), (bw - 1 - x, bh - 1))
+    surf.blit(vig, (0, 0))
+
+    # 3. Continuous sand-cast & hammered iron micro-grain shared across slab AND raised letters
+    rng = random.Random(1381991)
+    grain = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    for _ in range(max(140, int(bw * bh / 115))):
+        gx = rng.randint(4, bw - 5)
+        gy = rng.randint(4, bh - 5)
+        rw = rng.randint(3, 14)
+        rh = rng.randint(2, 7)
+        if rng.random() < 0.58:
+            pygame.draw.ellipse(grain, (*deep_shadow, rng.randint(20, 44)), (gx, gy, rw, rh))
+        else:
+            pygame.draw.ellipse(grain, (*relief_crown, rng.randint(10, 24)), (gx, gy, rw, rh))
+    for _ in range(max(40, bh // 2)):
+        sy = rng.randint(6, bh - 7)
+        c = (*bevel_hi, rng.randint(7, 16)) if rng.random() < 0.45 else (*deep_shadow, rng.randint(12, 24))
+        pygame.draw.line(grain, c, (8, sy), (bw - 9, sy), 1)
+    if hasattr(pygame.transform, "box_blur"):
+        grain = pygame.transform.box_blur(grain, 2)
+    surf.blit(grain, (0, 0))
+
+    # 4. Heavy stepped cast-iron frame molding + recessed channel groove
+    frame_in = max(10, min(14, bh // 8))
+    inner_f = pygame.Rect(frame_in, frame_in, bw - frame_in * 2, bh - frame_in * 2)
+    pygame.draw.rect(surf, (*deep_shadow, 225), inner_f.inflate(4, 4), 3)
+    pygame.draw.rect(surf, (*relief_mid, 255), (2, 2, bw - 4, bh - 4), 6)
+    pygame.draw.line(surf, (*bevel_hi, hi_alpha), (2, 2), (bw - 3, 2), 2)
+    pygame.draw.line(surf, (*bevel_hi, int(hi_alpha * 0.85)), (2, 2), (2, bh - 3), 2)
+    pygame.draw.line(surf, (*deep_shadow, 245), (2, bh - 3), (bw - 3, bh - 3), 2)
+    pygame.draw.line(surf, (*deep_shadow, 245), (bw - 3, 2), (bw - 3, bh - 3), 2)
+    # Recessed inner lip (dark shadow top/left, caught light bottom/right)
+    pygame.draw.line(surf, (*deep_shadow, 225), (inner_f.left, inner_f.top), (inner_f.right, inner_f.top), 2)
+    pygame.draw.line(surf, (*deep_shadow, 215), (inner_f.left, inner_f.top), (inner_f.left, inner_f.bottom), 2)
+    pygame.draw.line(surf, (*relief_crown, 145), (inner_f.left, inner_f.bottom), (inner_f.right, inner_f.bottom), 1)
+    pygame.draw.line(surf, (*relief_crown, 130), (inner_f.right, inner_f.top), (inner_f.right, inner_f.bottom), 1)
+    pygame.draw.rect(surf, (8, 7, 7, 255), (0, 0, bw, bh), 2)
+
+    # 5. Cast-relief flanking ornamental bars & 4 corner diamond bosses in the same wrought iron
+    bar_y = bh // 2
+    boss_off = frame_in + 9
+    l0, l1 = boss_off + 12, title_rect.left - 20
+    r0, r1 = title_rect.right + 20, bw - boss_off - 12
+    if l1 - l0 >= 22:
+        for sx, ex in ((l0, l1), (r0, r1)):
+            pygame.draw.line(surf, (*deep_shadow, 215), (sx + 2, bar_y + 3), (ex + 2, bar_y + 3), 3)
+            pygame.draw.line(surf, (*relief_mid, 255), (sx, bar_y), (ex, bar_y), 3)
+            pygame.draw.line(surf, (*bevel_hi, int(hi_alpha * 0.85)), (sx, bar_y - 1), (ex, bar_y - 1), 1)
+            dcx = ex if sx == l0 else sx
+            pts = [(dcx, bar_y - 5), (dcx + 5, bar_y), (dcx, bar_y + 5), (dcx - 5, bar_y)]
+            pygame.draw.polygon(surf, (*deep_shadow, 210), [(x + 2, y + 2) for x, y in pts])
+            pygame.draw.polygon(surf, (*relief_crown, 255), pts)
+            pygame.draw.line(surf, (*bevel_hi, hi_alpha), (dcx - 5, bar_y), (dcx, bar_y - 5), 1)
+            pygame.draw.line(surf, (*deep_shadow, 215), (dcx + 5, bar_y), (dcx, bar_y + 5), 1)
+
+    for cx, cy in (
+        (boss_off, boss_off),
+        (bw - boss_off - 1, boss_off),
+        (boss_off, bh - boss_off - 1),
+        (bw - boss_off - 1, bh - boss_off - 1),
+    ):
+        pts = [(cx, cy - 5), (cx + 5, cy), (cx, cy + 5), (cx - 5, cy)]
+        pygame.draw.polygon(surf, (*deep_shadow, 220), [(x + 2, y + 2) for x, y in pts])
+        pygame.draw.polygon(surf, (*relief_mid, 255), pts)
+        pygame.draw.polygon(surf, (*relief_crown, 255), [(cx, cy - 3), (cx + 3, cy), (cx, cy + 3), (cx - 3, cy)])
+        pygame.draw.line(surf, (*bevel_hi, hi_alpha), (cx - 5, cy), (cx, cy - 5), 1)
+
+    # 6. Subtle warm forge-scale rust patina pooled organically in frame crevices & letter roots
+    pat = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    pygame.draw.rect(pat, (*patina_col, int(patina_alpha * 0.95)), inner_f.inflate(2, 2), 6)
+    for cx, cy in (
+        (boss_off + 2, boss_off + 2),
+        (bw - boss_off - 3, boss_off + 2),
+        (boss_off + 2, bh - boss_off - 3),
+        (bw - boss_off - 3, bh - boss_off - 3),
+    ):
+        pygame.draw.circle(pat, (*patina_col, patina_alpha), (cx, cy), 14)
+    dil = _dilate_alpha(full_mask, steps=4)
+    dil.fill((*patina_col, patina_alpha), special_flags=pygame.BLEND_RGBA_MULT)
+    pat.blit(dil, (0, 0))
+    if hasattr(pygame.transform, "box_blur"):
+        pat = pygame.transform.box_blur(pat, 3)
+    rng_p = random.Random(7731)
+    for _ in range(max(45, bw // 12)):
+        px_n = rng_p.randint(0, bw - 1)
+        py_n = rng_p.randint(0, bh - 1)
+        pygame.draw.ellipse(pat, (0, 0, 0, 0), (px_n - 11, py_n - 7, 22, 14))
+    surf.blit(pat, (0, 0))
+
+    # 7. Raised single-piece cast-relief "SAUENGARD" lettering
+    # 7a. Undercut casting shadow pooled tightly lower-right where letters extrude out of the slab
+    sh_base = full_mask.copy()
+    sh_base.fill((*deep_shadow, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    for ox, oy, a in ((5, 6, 85), (3, 4, 165), (2, 3, 230), (1, 2, 250)):
+        s_l = sh_base.copy()
+        s_l.set_alpha(a)
+        surf.blit(s_l, (ox, oy))
+
+    fillet = _dilate_alpha(full_mask, steps=1)
+    fillet.fill((*deep_shadow, 155), special_flags=pygame.BLEND_RGBA_MULT)
+    surf.blit(fillet, (0, 0))
+
+    # 7b. 3-ring sculpted bevel climbing from charcoal-iron root -> hammered iron-steel plateau
+    rings = [full_mask]
+    cur = full_mask
+    for _ in range(3):
+        cur = _erode_alpha(cur)
+        rings.append(cur)
+
+    letters = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    ring_cols = (
+        relief_base,
+        relief_mid,
+        relief_crown,
+        _lerp_rgb(relief_crown, bevel_hi, 0.35),
+    )
+    for idx, r_mask in enumerate(rings):
+        layer = r_mask.copy()
+        layer.fill((*ring_cols[idx], 255), special_flags=pygame.BLEND_RGBA_MULT)
+        ox = -1 if idx >= 2 else 0
+        oy = -1 if idx >= 1 else 0
+        letters.blit(layer, (ox, oy))
+
+    v_sheen = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    for y in range(title_rect.top, min(bh, title_rect.bottom + 2)):
+        t = (y - title_rect.top) / max(1, title_rect.height - 1)
+        if t < 0.38:
+            val = int(252 - 14 * (t / 0.38))
+        elif t < 0.80:
+            val = int(238 - 44 * ((t - 0.38) / 0.42))
+        else:
+            val = int(194 + 18 * ((t - 0.80) / 0.20))
+        pygame.draw.line(v_sheen, (val, val, val, 255), (0, y), (bw - 1, y))
+    letters.blit(v_sheen, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+
+    # Shared sand-cast grain on raised faces so letters and slab visibly come from 1 solid mold
+    letters.blit(grain, (0, 0))
+    letters.blit(full_mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    surf.blit(letters, (0, 0))
+
+    # 7c. Crisp upper-left torch-amber specular ridge & lower-right dark cast chamfer
+    top_edge = full_mask.copy()
+    cut_dn = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    cut_dn.blit(full_mask, (1, 2))
+    top_edge.blit(cut_dn, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
+    top_edge.fill((*bevel_hi, hi_alpha), special_flags=pygame.BLEND_RGBA_MULT)
+    surf.blit(top_edge, (0, 0))
+
+    bot_edge = full_mask.copy()
+    cut_up = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    cut_up.blit(full_mask, (-1, -2))
+    bot_edge.blit(cut_up, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
+    bot_edge.fill((*deep_shadow, 200), special_flags=pygame.BLEND_RGBA_MULT)
+    surf.blit(bot_edge, (0, 0))
+
+    return surf
 
 
 def render_eob_gold_banner(
@@ -205,152 +390,9 @@ def render_eob_gold_banner(
     banner_w: int,
     banner_h: int,
 ) -> pygame.Surface:
-    """Render an authentic 1990 SSI AD&D Eye of the Beholder framed metallic gold title banner.
-
-    Features a brushed burnished-gold metallic plaque, layered dark-bronze & gold mitered
-    bevel border with corner bosses, the Eiffel-Tower-iron title centered prominently, and a
-    recessed dark-bronze engraved subtitle bar tucked along the bottom trim.
-    """
-    bw = max(320, int(banner_w))
-    bh = max(84, int(banner_h))
-    surf = pygame.Surface((bw, bh), pygame.SRCALPHA)
-
-    # Split banner height cleanly: upper gold title plaque + sleek dark-bronze subtitle strip
-    sub_strip_h = max(22, min(30, int(round(bh * 0.22))))
-    plaque_h = bh - sub_strip_h
-
-    # 1. Rich brushed antique-gold metallic gradient across the main title plaque
-    plaque_rect = pygame.Rect(4, 4, bw - 8, plaque_h - 4)
-    for y in range(plaque_rect.top, plaque_rect.bottom):
-        t = (y - plaque_rect.top) / max(1, plaque_rect.height - 1)
-        # Authentic brushed gold leaf sheen: rich amber top -> luminous sunlit gold band -> warm burnished gold base
-        if t < 0.28:
-            k = t / 0.28
-            r = int(196 + 44 * k)
-            g = int(148 + 56 * k)
-            b = int(52 + 52 * k)
-        elif t < 0.62:
-            k = (t - 0.28) / 0.34
-            r = int(240 - 16 * k)
-            g = int(204 - 24 * k)
-            b = int(104 - 28 * k)
-        else:
-            k = (t - 0.62) / 0.38
-            r = int(224 - 44 * k)
-            g = int(180 - 50 * k)
-            b = int(76 - 32 * k)
-        pygame.draw.line(surf, (r, g, b, 255), (plaque_rect.left, y), (plaque_rect.right - 1, y))
-
-    # Subtle horizontal brushed-gold metallic sheen & soft antique edge patina (left/right edges darker)
-    rng = random.Random(199002)
-    sheen = pygame.Surface((plaque_rect.width, plaque_rect.height), pygame.SRCALPHA)
-    for _ in range(max(45, plaque_rect.height // 2)):
-        sy = rng.randint(0, plaque_rect.height - 1)
-        a = rng.randint(10, 26)
-        col = (255, 236, 174, a) if rng.random() < 0.55 else (138, 96, 26, a)
-        pygame.draw.line(sheen, col, (0, sy), (plaque_rect.width - 1, sy), 1)
-    # Soft warm-bronze edge vignette on left/right ends of the gold plaque for realistic depth
-    edge_w = max(36, int(plaque_rect.width * 0.16))
-    for x in range(edge_w):
-        k = (1.0 - x / float(edge_w)) ** 1.6
-        a = int(round(88 * k))
-        pygame.draw.line(sheen, (96, 62, 16, a), (x, 0), (x, plaque_rect.height - 1))
-        pygame.draw.line(
-            sheen,
-            (96, 62, 16, a),
-            (plaque_rect.width - 1 - x, 0),
-            (plaque_rect.width - 1 - x, plaque_rect.height - 1),
-        )
-    surf.blit(sheen, plaque_rect.topleft)
-
-    # 2. Recessed dark Eiffel-bronze subtitle ribbon along the bottom of the framed banner
-    sub_rect = pygame.Rect(4, plaque_h, bw - 8, sub_strip_h - 4)
-    for y in range(sub_rect.top, sub_rect.bottom):
-        t = (y - sub_rect.top) / max(1, sub_rect.height - 1)
-        r = int(42 - 12 * t)
-        g = int(31 - 10 * t)
-        b = int(22 - 8 * t)
-        pygame.draw.line(surf, (r, g, b, 255), (sub_rect.left, y), (sub_rect.right - 1, y))
-
-    # Crisp gold separator rail between the gold title field and the dark-bronze subtitle strip
-    pygame.draw.line(surf, (94, 64, 20), (4, plaque_h - 1), (bw - 5, plaque_h - 1), 1)
-    pygame.draw.line(surf, (238, 198, 102), (4, plaque_h), (bw - 5, plaque_h), 2)
-    pygame.draw.line(surf, (72, 48, 16), (4, plaque_h + 2), (bw - 5, plaque_h + 2), 1)
-
-    # 3. Ornate layered SSI Gold Box frame (outer dark iron -> beveled gold rail -> recessed dark bronze -> inner gold rule)
-    pygame.draw.rect(surf, (24, 16, 10), (0, 0, bw, bh), 2)
-    # Beveled metallic gold outer molding
-    pygame.draw.line(surf, (248, 222, 146), (2, 2), (bw - 3, 2), 2)
-    pygame.draw.line(surf, (244, 212, 130), (2, 2), (2, bh - 3), 2)
-    pygame.draw.line(surf, (124, 84, 26), (2, bh - 3), (bw - 3, bh - 3), 2)
-    pygame.draw.line(surf, (132, 90, 28), (bw - 3, 2), (bw - 3, bh - 3), 2)
-    # Dark Eiffel-iron inner frame groove around the gold title field
-    inner_f = pygame.Rect(7, 7, bw - 14, plaque_h - 10)
-    pygame.draw.rect(surf, (58, 42, 28), inner_f, 2)
-    pygame.draw.rect(surf, (246, 214, 126), inner_f.inflate(-4, -4), 1)
-
-    # Four subtle forged Eiffel-iron corner bosses/diamonds on the gold plaque corners
-    boss_r = max(4, min(6, bh // 22))
-    for cx, cy in (
-        (inner_f.left + 8, inner_f.top + 8),
-        (inner_f.right - 9, inner_f.top + 8),
-        (inner_f.left + 8, inner_f.bottom - 9),
-        (inner_f.right - 9, inner_f.bottom - 9),
-    ):
-        pts = [(cx, cy - boss_r), (cx + boss_r, cy), (cx, cy + boss_r), (cx - boss_r, cy)]
-        pygame.draw.polygon(surf, (54, 39, 28), pts)
-        pygame.draw.polygon(surf, (158, 128, 92), pts, 1)
-        pygame.draw.circle(surf, (226, 194, 126), (cx - 1, cy - 1), 1)
-
-    # 4. Fit & center the Eiffel-Tower-iron "SAUENGARD" title cleanly inside the gold plaque
-    max_tw = inner_f.width - 42
-    max_th = inner_f.height - 6
-    tw, th = title_surf.get_size()
-    draw_title = title_surf
-    if tw > max_tw or th > max_th:
-        sc = min(max_tw / max(1, tw), max_th / max(1, th))
-        draw_title = pygame.transform.smoothscale(
-            title_surf,
-            (max(16, int(round(tw * sc))), max(12, int(round(th * sc)))),
-        )
-    tx = (bw - draw_title.get_width()) // 2
-    ty = inner_f.top + (inner_f.height - draw_title.get_height()) // 2 + 1
-    surf.blit(draw_title, (tx, ty))
-
-    # Flanking antique bronze ornamental rules inside the gold plaque beside the title
-    rule_y = inner_f.centery
-    left_end = tx - 14
-    left_start = inner_f.left + 22
-    right_start = tx + draw_title.get_width() + 14
-    right_end = inner_f.right - 22
-    if left_end - left_start >= 24:
-        for sx, ex in ((left_start, left_end), (right_start, right_end)):
-            pygame.draw.line(surf, (78, 56, 36), (sx, rule_y - 2), (ex, rule_y - 2), 1)
-            pygame.draw.line(surf, (52, 36, 24), (sx + 6, rule_y), (ex - 6, rule_y), 2)
-            pygame.draw.line(surf, (242, 210, 124), (sx, rule_y + 2), (ex, rule_y + 2), 1)
-
-    # 5. Engraved antique-gold subtitle centered inside the dark-bronze bottom ribbon
-    sub_sz = max(13, min(20, int(round(sub_strip_h * 0.68))))
-    sub_font = _load_gothica_font(font_path, sub_sz, bold=False)
-    s_sh = sub_font.render(sub_text, True, (12, 8, 5)).convert_alpha()
-    s_fg = sub_font.render(sub_text, True, (234, 204, 134)).convert_alpha()
-    sx = (bw - s_fg.get_width()) // 2
-    sy = sub_rect.top + (sub_rect.height - s_fg.get_height()) // 2
-    surf.blit(s_sh, (sx + 1, sy + 1))
-    surf.blit(s_fg, (sx, sy))
-    # Subtle antique-gold flanking hairlines in the subtitle ribbon
-    sub_line_y = sub_rect.centery
-    if sx - 28 > sub_rect.left + 16:
-        pygame.draw.line(surf, (156, 122, 58), (sub_rect.left + 18, sub_line_y), (sx - 14, sub_line_y), 1)
-        pygame.draw.line(
-            surf,
-            (156, 122, 58),
-            (sx + s_fg.get_width() + 14, sub_line_y),
-            (sub_rect.right - 18, sub_line_y),
-            1,
-        )
-
-    return surf
+    """Backwards-compatible alias delegating to the monolithic oil-quenched blackened iron banner."""
+    _ = (title_surf, sub_text)
+    return render_blackened_iron_banner("SAUENGARD", font_path, banner_w, banner_h)
 
 
 class SplashScreen:
@@ -414,18 +456,18 @@ class SplashScreen:
             return
         self._cached_size = (w, h)
 
-        # Classic SSI Gold Box framing:
-        # 1) Top framed Gold Banner sits cleanly ABOVE the painting so Queen Jannbrielle's spiked
+        # Oil-Quenched Blackened Iron framing:
+        # 1) Top monolithic cast-iron banner sits cleanly ABOVE the painting so Queen Jannbrielle's
         #    crown & head are NEVER obscured and Si'Kira's dagger & all 6 heroes stay 100% visible.
         outer_pad_y = max(8, int(round(h * 0.013)))
         gap_y = max(6, int(round(h * 0.010)))
-        banner_h = max(88, min(142, int(round(h * 0.168))))
+        banner_h = max(78, min(116, int(round(h * 0.132))))
         art_top = outer_pad_y + banner_h + gap_y
         art_h = max(160, h - art_top - outer_pad_y)
 
         # Fit painting full-height (zero top crop -> Queen's crown 100% safe; zero bottom crop -> heroes safe)
         # Allow a subtle, natural horizontal fill up to 1.14x to fit standard 16:10 / 16:9 screens edge-to-edge
-        # inside classic antique Gold Box side framing without distorting faces.
+        # inside the forged iron cover frame without distorting faces.
         if self._raw_bg is not None:
             bw, bh = self._raw_bg.get_size()
             src_aspect = bw / max(1.0, float(bh))
@@ -455,17 +497,11 @@ class SplashScreen:
             bg.fill((14, 11, 18))
             self._scaled_bg = bg
 
-        title_sz = max(52, min(116, int(round(banner_h * 0.78))))
+        title_sz = max(52, min(116, int(round(banner_h * 0.72))))
         prompt_sz = max(15, min(25, int(round(h * 0.028))))
 
         self._title_surf = render_forged_iron_title("SAUENGARD", self.font_path, title_sz)
-        self._banner_surf = render_eob_gold_banner(
-            self._title_surf,
-            "A Tactical Dungeon Crawler of Quantum Wyrdness",
-            self.font_path,
-            art_w,
-            banner_h,
-        )
+        self._banner_surf = render_blackened_iron_banner("SAUENGARD", self.font_path, art_w, banner_h)
         self._prompt_font = _load_gothica_font(self.font_path, prompt_sz, bold=True)
 
     def _get_mist_puff(self, radius: int, is_cyan: bool) -> pygame.Surface:
@@ -506,18 +542,18 @@ class SplashScreen:
         return surf
 
     def draw(self, surface: pygame.Surface) -> None:
-        """Composite the animated splash screen (backdrop, mist, embers, Gold Box banner, and prompt)."""
+        """Composite the animated splash screen (backdrop, mist, torchlight, blackened iron banner, and prompt)."""
         w, h = surface.get_size()
         self._ensure_layout(w, h)
         assert self._scaled_bg is not None
         art = self._art_rect
 
-        # 0. Deep dark-bronze SSI Gold Box cover backdrop + crisp antique gold outer screen rule
-        surface.fill((18, 13, 10))
-        pygame.draw.rect(surface, (82, 58, 24), (2, 2, w - 4, h - 4), 1)
-        pygame.draw.rect(surface, (42, 30, 18), (4, 4, w - 8, h - 8), 1)
+        # 0. Deep charcoal-iron backdrop + subtle oil-quenched forged outer screen rule
+        surface.fill((12, 11, 11))
+        pygame.draw.rect(surface, (62, 56, 52), (2, 2, w - 4, h - 4), 1)
+        pygame.draw.rect(surface, (28, 25, 24), (4, 4, w - 8, h - 8), 1)
 
-        # 1. Painting canvas positioned cleanly BELOW the framed gold banner (zero overlap with Queen's crown!)
+        # 1. Painting canvas positioned cleanly BELOW the cast-iron banner (zero overlap with Queen's crown!)
         surface.blit(self._scaled_bg, art.topleft)
 
         # Clip atmospheric glows & mist strictly to the framed painting viewport
@@ -561,12 +597,12 @@ class SplashScreen:
 
         surface.set_clip(prev_clip)
 
-        # Crisp beveled gold & dark-bronze SSI frame around the painting viewport
-        pygame.draw.rect(surface, (28, 19, 12), art.inflate(4, 4), 2)
-        pygame.draw.rect(surface, (186, 144, 62), art.inflate(2, 2), 1)
-        pygame.draw.rect(surface, (58, 42, 24), art, 1)
+        # Crisp beveled oil-quenched wrought-iron frame around the painting viewport
+        pygame.draw.rect(surface, (16, 14, 14), art.inflate(4, 4), 2)
+        pygame.draw.rect(surface, (98, 88, 78), art.inflate(2, 2), 1)
+        pygame.draw.rect(surface, (40, 36, 34), art, 1)
 
-        # 4. Framed SSI Eye of the Beholder Gold Banner with Eiffel-Tower-iron "SAUENGARD" at top
+        # 4. Monolithic Oil-Quenched Blackened Wrought Iron "SAUENGARD" relief banner at top
         if self._banner_surf is not None:
             surface.blit(self._banner_surf, self._banner_rect.topleft)
 
@@ -584,7 +620,7 @@ class SplashScreen:
             sh_s.set_alpha(p_alpha)
             for ox, oy in ((2, 2), (-1, 1), (1, -1)):
                 surface.blit(sh_s, (px + ox, py + oy))
-            fg_s = self._prompt_font.render(prompt_txt, True, (242, 220, 162)).convert_alpha()
+            fg_s = self._prompt_font.render(prompt_txt, True, (216, 194, 158)).convert_alpha()
             fg_s.set_alpha(p_alpha)
             surface.blit(fg_s, (px, py))
 

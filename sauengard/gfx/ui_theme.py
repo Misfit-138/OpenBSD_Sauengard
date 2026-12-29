@@ -17,26 +17,28 @@ import pygame
 
 from sauengard.core.data_loader import get_project_root
 
-# Cohesive grimdark obsidian, aged brass, bone parchment, and blood palette
+# Cohesive grimdark oil-quenched blackened wrought iron, smoked obsidian, bone parchment, and blood palette.
+# Bright coin-gold (`COIN_GOLD`) is reserved strictly for literal gold coins, treasure, and mythic drops.
 BG_ABYSS = (9, 8, 12)
 PANEL_DARK = (18, 16, 22)
 PANEL_RAISED = (26, 23, 31)
 PANEL_INNER = (14, 13, 18)
 BORDER_SHADOW = (8, 7, 10)
-BORDER_IRON = (74, 67, 64)
-BORDER_HIGHLIGHT = (112, 100, 90)
-BORDER_GOLD = (184, 148, 86)
-BRASS_RIVET = (148, 120, 74)
+BORDER_IRON = (68, 63, 60)
+BORDER_HIGHLIGHT = (114, 103, 92)
+BORDER_GOLD = (134, 116, 94)
+BRASS_RIVET = (106, 92, 76)
 
 TEXT_BONE = (232, 224, 208)
 TEXT_SOFT = (196, 188, 174)
 TEXT_MUTED = (142, 134, 124)
-TEXT_GOLD = (232, 196, 112)
+TEXT_GOLD = (206, 184, 146)
+COIN_GOLD = (216, 180, 98)
 
 BLOOD_DARK = (46, 14, 18)
 BLOOD_RED = (168, 32, 42)
 BLOOD_BRIGHT = (228, 68, 74)
-OVERAGE_GLOW = (232, 176, 74)
+OVERAGE_GLOW = (196, 150, 88)
 
 QUANTUM_DARK = (24, 15, 42)
 QUANTUM_VIOLET = (124, 68, 204)
@@ -46,22 +48,22 @@ EMERALD_OK = (88, 204, 124)
 POISON_GREEN = (108, 205, 82)
 NECRO_PURPLE = (176, 92, 218)
 
-BTN_BG = (32, 28, 38)
-BTN_HOVER = (52, 44, 60)
+BTN_BG = (30, 27, 34)
+BTN_HOVER = (48, 42, 52)
 BTN_DISABLED = (20, 18, 24)
 KEYCAP_BG = (16, 14, 20)
 
 LOG_COLORS: dict[str, tuple[int, int, int]] = {
     "info": (208, 202, 190),
-    "combat": (235, 198, 138),
+    "combat": (214, 188, 148),
     "initiative": (132, 234, 158),
     "damage": (242, 96, 96),
     "heal": (118, 228, 148),
     "quantum": (186, 154, 255),
     "status": (152, 218, 108),
-    "loot": (244, 208, 106),
-    "lore": (224, 202, 168),
-    "warning": (246, 142, 86),
+    "loot": COIN_GOLD,
+    "lore": (216, 198, 170),
+    "warning": (236, 138, 84),
     "encounter": (255, 62, 68),
     "system": (144, 196, 228),
 }
@@ -482,16 +484,16 @@ def draw_ornate_input_field(
         g = int(9 + 8 * t)
         b = int(13 + 10 * t)
         pygame.draw.line(well, (r, g, b, alpha), (2, row), (rect.width - 3, row))
-    # Subtle warm ember bottom bevel
-    pygame.draw.line(well, (118, 96, 62, 110), (4, rect.height - 3), (rect.width - 5, rect.height - 3), 1)
-    # Outer obsidian groove & double tarnished-gold rim
+    # Subtle warm oil-quenched iron bottom bevel
+    pygame.draw.line(well, (98, 82, 64, 110), (4, rect.height - 3), (rect.width - 5, rect.height - 3), 1)
+    # Outer obsidian groove & double oil-quenched iron rim
     pygame.draw.rect(well, (6, 5, 8, 235), well.get_rect(), 2, border_radius=4)
     pygame.draw.rect(well, (*border_color, 235), well.get_rect().inflate(-2, -2), 1, border_radius=3)
-    pygame.draw.rect(well, (64, 52, 38, 185), well.get_rect().inflate(-6, -6), 1, border_radius=2)
-    # Four tiny forged brass corner rivets + side diamond clasps
+    pygame.draw.rect(well, (56, 48, 42, 185), well.get_rect().inflate(-6, -6), 1, border_radius=2)
+    # Four tiny forged iron corner rivets + side diamond clasps
     for rx, ry in ((6, 6), (rect.width - 7, 6), (6, rect.height - 7), (rect.width - 7, rect.height - 7)):
         pygame.draw.circle(well, (6, 5, 8, 220), (rx + 1, ry + 1), 2)
-        pygame.draw.circle(well, (206, 172, 102, 235), (rx, ry), 2)
+        pygame.draw.circle(well, (156, 136, 108, 235), (rx, ry), 2)
     mid_y = rect.height // 2
     for sx in (2, rect.width - 3):
         dia = [(sx, mid_y - 4), (sx + 3, mid_y), (sx, mid_y + 4), (sx - 3, mid_y)]
@@ -749,9 +751,9 @@ def draw_ornate_medieval_frame(
         return
 
     # 5. Crisp procedural fallback if ornate_frame.png is unavailable
-    dark_iron = (26, 22, 30)
-    tarnished = (98, 82, 54)
-    bright_gold = (212, 178, 108)
+    dark_iron = (24, 22, 26)
+    tarnished = (82, 74, 66)
+    bright_gold = (164, 144, 114)
     pygame.draw.rect(surface, dark_iron, rect.inflate(4, 4), 2, border_radius=6)
     pygame.draw.rect(surface, border_gold, rect, 2, border_radius=5)
     inner_a = rect.inflate(-8, -8)
@@ -868,14 +870,14 @@ def _harmonize_medieval_accent(accent: tuple[int, int, int], hovered: bool) -> t
         # Tarnished cold steel-sapphire (Save / System)
         rim = (158, 196, 214) if hovered else (104, 136, 154)
         tint = (24, 34, 42) if hovered else (18, 24, 30)
-    elif r >= 165 and g >= 120 and b < 110:
-        # Burnished antique brass-gold
-        rim = (234, 198, 118) if hovered else (172, 138, 78)
-        tint = (46, 36, 24) if hovered else (30, 24, 20)
+    elif r >= 122 and g >= 104 and b <= 105 and (r - b) >= 24:
+        # Oil-quenched blackened iron with warm forge-amber highlight
+        rim = (196, 166, 124) if hovered else (126, 110, 92)
+        tint = (40, 35, 33) if hovered else (26, 23, 24)
     else:
         # Hammered dark wrought-iron
-        rim = (212, 178, 110) if hovered else (112, 98, 84)
-        tint = (42, 36, 44) if hovered else (24, 21, 28)
+        rim = (182, 154, 118) if hovered else (94, 86, 78)
+        tint = (36, 32, 34) if hovered else (22, 20, 24)
     return rim, tint
 
 
@@ -890,7 +892,7 @@ def _get_forged_button_plate(
     enabled: bool,
     hovered: bool,
 ) -> pygame.Surface:
-    """Build and cache a forged medieval iron-and-brass button plaque with bevels and corner rivets."""
+    """Build and cache a forged medieval oil-quenched iron button plaque with bevels and corner rivets."""
     key = (max(8, w), max(8, h), rim, tint, enabled, hovered)
     cached = _FORGED_BTN_CACHE.get(key)
     if cached is not None:
@@ -928,11 +930,11 @@ def _get_forged_button_plate(
         pygame.draw.line(surf, spec, (5, 2), (bw - 6, 2), 1)
         pygame.draw.line(surf, (6, 5, 8, 165), (5, bh - 3), (bw - 6, bh - 3), 1)
 
-    # 3. Subtle inner antique hairline + corner forged brass rivets + side clasps on full-size buttons
+    # 3. Subtle inner antique hairline + corner forged iron rivets + side clasps on full-size buttons
     if enabled and bh >= 28 and bw >= 76:
         inner_col = (*rim_col, 88 if hovered else 46)
         pygame.draw.rect(surf, inner_col, pygame.Rect(4, 4, bw - 8, bh - 8), 1, border_radius=2)
-        riv_col = (224, 190, 118, 225) if hovered else (152, 126, 82, 185)
+        riv_col = (184, 158, 122, 225) if hovered else (114, 102, 88, 185)
         for rx, ry in ((5, 5), (bw - 6, 5), (5, bh - 6), (bw - 6, bh - 6)):
             pygame.draw.circle(surf, (6, 5, 8, 200), (rx + 1, ry + 1), 1)
             surf.set_at((rx, ry), riv_col)
@@ -965,22 +967,22 @@ def draw_button(
     surface.blit(plate, btn.rect.topleft)
 
     if focused and btn.enabled:
-        # Subtle burnished gold focus border so keyboard / controller selection reads unmistakably
-        pygame.draw.rect(surface, (242, 206, 126), btn.rect.inflate(-4, -4), 1, border_radius=2)
+        # Subtle warm torch-amber iron focus border so keyboard / controller selection reads unmistakably
+        pygame.draw.rect(surface, (208, 176, 128), btn.rect.inflate(-4, -4), 1, border_radius=2)
 
     if btn.hotkey:
         compact = (btn.rect.width <= 120)
-        hk_col = (246, 212, 134) if hovered else (TEXT_GOLD if btn.enabled else (88, 82, 88))
+        hk_col = (222, 194, 150) if hovered else (TEXT_GOLD if btn.enabled else (88, 82, 88))
         hk_surf = fonts.micro.render(btn.hotkey, True, hk_col)
         cap_w = max(20 if compact else 24, hk_surf.get_width() + (8 if compact else 12))
         cap_h = min(22, max(16, btn.rect.height - 10))
         cap_rect = pygame.Rect(btn.rect.x + (5 if compact else 9), btn.rect.centery - cap_h // 2, cap_w, cap_h)
         cap = pygame.Surface(cap_rect.size, pygame.SRCALPHA)
         cap.fill((12, 10, 15, 225))
-        cap_rim = (218, 182, 108, 235) if hovered else ((*rim, 185) if btn.enabled else (48, 44, 52, 160))
+        cap_rim = (186, 158, 118, 235) if hovered else ((*rim, 185) if btn.enabled else (48, 44, 52, 160))
         pygame.draw.rect(cap, cap_rim, cap.get_rect(), 1, border_radius=2)
         if btn.enabled:
-            pygame.draw.line(cap, (190, 160, 100, 90), (2, 1), (cap_rect.width - 3, 1), 1)
+            pygame.draw.line(cap, (158, 136, 106, 85), (2, 1), (cap_rect.width - 3, 1), 1)
         surface.blit(cap, cap_rect.topleft)
         draw_text_shadow(
             surface,

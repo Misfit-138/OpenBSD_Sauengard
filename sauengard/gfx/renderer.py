@@ -3019,16 +3019,16 @@ class DungeonRenderer:
             ov_b = pygame.Surface(badge_r.size, pygame.SRCALPHA)
             pygame.draw.rect(ov_b, (34, 38, 42, 236), (0, 0, badge_r.width, badge_r.height), border_radius=4)
             pygame.draw.rect(ov_b, (18, 13, 10), (0, 0, badge_r.width, badge_r.height), 2, border_radius=4)
-            pygame.draw.rect(ov_b, (148, 124, 78), (2, 2, badge_r.width - 4, badge_r.height - 4), 1, border_radius=3)
+            pygame.draw.rect(ov_b, (118, 102, 84), (2, 2, badge_r.width - 4, badge_r.height - 4), 1, border_radius=3)
             for rx_b, ry_b in ((5, 5), (badge_r.width - 6, 5), (5, badge_r.height - 6), (badge_r.width - 6, badge_r.height - 6)):
-                pygame.draw.circle(ov_b, (196, 158, 92), (rx_b, ry_b), 1)
+                pygame.draw.circle(ov_b, (156, 136, 108), (rx_b, ry_b), 1)
             surface.blit(ov_b, badge_r.topleft)
             # Centered diamond + serif text inside the cartouche ribbon
             total_w = 14 + lbl.get_width()
             start_x = badge_r.centerx - total_w // 2
             dx, dy = start_x + 4, badge_r.centery
             pygame.draw.polygon(surface, (110, 245, 255), [(dx, dy - 4), (dx + 4, dy), (dx, dy + 4), (dx - 4, dy)])
-            pygame.draw.polygon(surface, (238, 198, 110), [(dx, dy - 4), (dx + 4, dy), (dx, dy + 4), (dx - 4, dy)], 1)
+            pygame.draw.polygon(surface, (192, 168, 132), [(dx, dy - 4), (dx + 4, dy), (dx, dy + 4), (dx - 4, dy)], 1)
             surface.blit(lbl_sh, (start_x + 15, badge_r.centery - lbl.get_height() // 2 + 1))
             surface.blit(lbl, (start_x + 14, badge_r.centery - lbl.get_height() // 2))
             return badge_r.bottom
@@ -3059,7 +3059,7 @@ class DungeonRenderer:
         ov.fill((26, 10, 14, 228))
         surface.blit(ov, box.topleft)
         pygame.draw.rect(surface, crimson, box, 2, border_radius=4)
-        pygame.draw.rect(surface, (156, 128, 78), box.inflate(-5, -5), 1, border_radius=2)
+        pygame.draw.rect(surface, (118, 102, 84), box.inflate(-5, -5), 1, border_radius=2)
 
         # Pulsing crimson Telengard stalker circle + inner glowing eye slit
         cx, cy = box.x + 24, box.centery
@@ -3078,8 +3078,8 @@ class DungeonRenderer:
         pip_x = box.x + 48 + sub.get_width() + 10
         for i in range(req):
             filled = i < fled
-            pygame.draw.circle(surface, (232, 196, 112) if filled else (46, 32, 38), (pip_x + i * 14, box.y + 36), 4)
-            pygame.draw.circle(surface, (210, 175, 110), (pip_x + i * 14, box.y + 36), 4, 1)
+            pygame.draw.circle(surface, (206, 184, 146) if filled else (46, 32, 38), (pip_x + i * 14, box.y + 36), 4)
+            pygame.draw.circle(surface, (164, 144, 114), (pip_x + i * 14, box.y + 36), 4, 1)
 
     def _draw_shattered_altar_rubble(
         self,

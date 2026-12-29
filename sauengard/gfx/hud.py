@@ -15,6 +15,7 @@ from sauengard.gfx.ui_theme import (
     BLOOD_RED,
     BORDER_GOLD,
     BORDER_IRON,
+    COIN_GOLD,
     EMERALD_OK,
     LOG_COLORS,
     NECRO_PURPLE,
@@ -638,7 +639,7 @@ class GameHUD:
         gold_r = pygame.Rect(x, y, sum_half, summary_h)
         slain_r = pygame.Rect(x + sum_half + 6, y, w - sum_half - 6, summary_h)
         for card_r, lbl, val_str, val_col, bdr in (
-            (gold_r, "GOLD", f"{p.gold:,} GP", TEXT_GOLD, (76, 62, 42)),
+            (gold_r, "GOLD", f"{p.gold:,} GP", COIN_GOLD, (66, 60, 56)),
             (slain_r, "FOES SLAIN", f"{p.vanquished_foes}", TEXT_BONE, (66, 44, 48)),
         ):
             pygame.draw.rect(surface, PANEL_INNER, card_r, border_radius=3)

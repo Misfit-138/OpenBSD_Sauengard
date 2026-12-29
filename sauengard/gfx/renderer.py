@@ -1033,17 +1033,17 @@ class DungeonRenderer:
                         self._shade_scratch.fill((8, 6, 10, int(255 * shade_ratio)))
                         surface.blit(self._shade_scratch, (sx, sy))
 
-        # 2. Draw Hover Reticle & Queued 8-Way A* Path Dots (Exploration only)
+        # 2. Track every visible interactive/occupant tile so mouse hover only shows a gold selection square
+        #    when something besides bare dungeon floor (monster, fountain, chest, stairs, satchel, shadow) sits beneath it!
+        _ = path_queue  # Point-and-click movement glides directly without a floor breadcrumb dot trail
+        selectable_tiles: set[tuple[int, int]] = set()
         if engine.mode == GameMode.EXPLORING:
-            if (
-                hover_tile is not None
-                and not hover_is_monster
-                and hover_tile in (explored | visible)
-                and floor.is_walkable(*hover_tile)
-            ):
-                hx, hy = self.tile_to_screen(viewport, hover_tile[0], hover_tile[1])
-                pygame.draw.rect(surface, (195, 165, 105), (hx + 3, hy + 3, ts - 6, ts - 6), 2, border_radius=4)
-            _ = path_queue  # Point-and-click movement glides directly without a floor breadcrumb dot trail
+            for d_pos in engine.dropped_chests_on_floor():
+                if d_pos in (visible | explored):
+                    selectable_tiles.add(d_pos)
+            for s_pos in engine.floor_satchels_on_floor():
+                if s_pos in (visible | explored):
+                    selectable_tiles.add(s_pos)
 
         # 3. Draw Landmarks / Props (only if explored or visible)
         discovered = set(p.discovered_interactives)
@@ -1062,6 +1062,7 @@ class DungeonRenderer:
                     surface.blit(shaft, (sx, sy))
                     rope_used = f"level {floor.level} pit rope used" in discovered
                     if not rope_used:
+                        selectable_tiles.add((lx, ly))
                         # Swinging braided hemp rope descending from the pit shaft overhead (zero round knobs!)
                         phase = self._time * 1.75 + lx * 0.7
                         swing = math.sin(phase) * 8.5
@@ -1160,6 +1161,7 @@ class DungeonRenderer:
                 }
                 if tag_map[lkey] in discovered:
                     continue
+                selectable_tiles.add((lx, ly))
                 # Story NPC spots ALWAYS render as the same eerie misty cast shadow (even up close — never a bullseye!)
                 sx, sy = self.tile_to_screen(viewport, lx, ly)
                 shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
@@ -1171,6 +1173,7 @@ class DungeonRenderer:
                 tag = "wicked_queen" if lkey == "wicked_queen" else f"level {floor.level} {'elite' if lkey == 'elite_monster' else 'legendary'}"
                 if tag in discovered or (lx, ly) not in visible:
                     continue
+                selectable_tiles.add((lx, ly))
                 sx, sy = self.tile_to_screen(viewport, lx, ly)
                 if engine.is_tile_identified(lx, ly):
                     if lkey == "wicked_queen":
@@ -1201,6 +1204,7 @@ class DungeonRenderer:
                     or (dying_pos == (lx, ly))
                 ):
                     continue
+            selectable_tiles.add((lx, ly))
             is_open_exit = (lkey == "exit" and engine.is_exit_cleared(floor.level))
             is_town_stairs = (lkey == "town_staircase")
             is_barred_stairs = (lkey == "staircase" and not floor.is_pit and (floor.level == 1 or floor.level >= 20))
@@ -1386,6 +1390,7 @@ class DungeonRenderer:
         for (gx, gy), ginfo in floor.guardians.items():
             if (gx, gy) not in visible or (gx, gy) == active_gpos:
                 continue
+            selectable_tiles.add((gx, gy))
             sx, sy = self.tile_to_screen(viewport, gx, gy)
             if engine.is_tile_identified(gx, gy):
                 g_mid = ginfo.get("monster_id") or "orc_warrior"
@@ -1414,6 +1419,7 @@ class DungeonRenderer:
         if engine.pursuer is not None and engine.mode != GameMode.COMBAT:
             px_m, py_m = engine.pursuer["pos"]
             if (px_m, py_m) in visible:
+                selectable_tiles.add((px_m, py_m))
                 sx, sy = self.tile_to_screen(viewport, px_m, py_m)
                 if engine.is_tile_identified(px_m, py_m):
                     p_flip = (p.x < px_m)
@@ -1430,22 +1436,39 @@ class DungeonRenderer:
             vsx, vsy = self.tile_to_screen(viewport, vx, vy)
             self._draw_crimson_vanish_fx(surface, vsx, vsy, crimson_vanish_fx, flip_x=(p.x < vx))
 
-        # 4c. Foreground Crimson Engagement Reticle when hovering an identified monster (never hidden beneath sprite!)
-        if engine.mode == GameMode.EXPLORING and hover_is_monster and hover_tile is not None:
+        # 4c. Foreground Gold Selection Square ONLY when hovering a monster or interactive dungeon object
+        #     (fountain, chest, altar, stairs, satchel, misty shadow, etc. — never on bare dungeon floor!)
+        if (
+            engine.mode == GameMode.EXPLORING
+            and hover_tile is not None
+            and (hover_is_monster or hover_tile in selectable_tiles)
+        ):
             hx, hy = self.tile_to_screen(viewport, hover_tile[0], hover_tile[1])
-            pulse = 0.78 + 0.22 * math.sin(self._time * 6.5)
-            rim_col = (min(255, int(225 * pulse)), int(52 * pulse), int(58 * pulse))
-            pygame.draw.ellipse(surface, rim_col, (hx + 4, hy + ts - 17, ts - 8, 12), 2)
-            c_len = max(8, ts // 5)
-            x0, y0, x1, y1 = hx + 3, hy + 3, hx + ts - 4, hy + ts - 4
-            for cx, cy, dx_c, dy_c in (
+            pulse = 0.84 + 0.16 * math.sin(self._time * 5.6)
+            gold_frame = (
+                min(255, int(round(228 * pulse))),
+                min(255, int(round(186 * pulse))),
+                min(255, int(round(78 * pulse))),
+            )
+            gold_bright = (
+                min(255, int(round(252 * pulse))),
+                min(255, int(round(224 * pulse))),
+                min(255, int(round(126 * pulse))),
+            )
+            sel_fill = pygame.Surface((ts - 4, ts - 4), pygame.SRCALPHA)
+            pygame.draw.rect(sel_fill, (238, 198, 92, int(round(24 * pulse))), sel_fill.get_rect(), border_radius=4)
+            surface.blit(sel_fill, (hx + 2, hy + 2))
+            pygame.draw.rect(surface, gold_frame, (hx + 2, hy + 2, ts - 4, ts - 4), 2, border_radius=4)
+            c_len = max(7, ts // 6)
+            x0, y0, x1, y1 = hx + 2, hy + 2, hx + ts - 3, hy + ts - 3
+            for cx_c, cy_c, dx_c, dy_c in (
                 (x0, y0, c_len, c_len),
                 (x1, y0, -c_len, c_len),
                 (x0, y1, c_len, -c_len),
                 (x1, y1, -c_len, -c_len),
             ):
-                pygame.draw.line(surface, rim_col, (cx, cy), (cx + dx_c, cy), 2)
-                pygame.draw.line(surface, rim_col, (cx, cy), (cx, cy + dy_c), 2)
+                pygame.draw.line(surface, gold_bright, (cx_c, cy_c), (cx_c + dx_c, cy_c), 2)
+                pygame.draw.line(surface, gold_bright, (cx_c, cy_c), (cx_c, cy_c + dy_c), 2)
 
         # 5. Draw Player & Active Allies & Single Active Combat Monster
         psx, psy = self.tile_to_screen(viewport, self.visual_x, self.visual_y)

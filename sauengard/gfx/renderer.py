@@ -993,7 +993,13 @@ class DungeonRenderer:
         base_torch = engine.effective_torch_radius(floor)
         torch_radius = base_torch + 0.08 * math.sin(self._time * 7.3) + 0.05 * math.cos(self._time * 13.1)
         dim_overlay = self._dim_overlay
-        trim_col = tuple(pal["wall_trim"])
+        # 1A Telengard Homage: Depth 1 Catacombs uses warm Ironstone/Terracotta-Brown masonry;
+        # Depths 2-5 shift into cold tomb-slate bedrock.
+        tile_style_variant = (
+            "telengard_l1" if (floor.level == 1 and not in_pit and active_biome_id == "catacombs") else ""
+        )
+        vcfg = self.assets.TILE_STYLE_VARIANTS.get(tile_style_variant) if tile_style_variant else None
+        trim_col = tuple(vcfg["wall_trim"]) if vcfg is not None else tuple(pal["wall_trim"])
         dark_edge = (8, 7, 10)
         local_lights: list[tuple[int, int, float, tuple[int, int, int], int]] = []
         fringe_threats: list[tuple[int, int, str, bool, float]] = []
@@ -1010,7 +1016,9 @@ class DungeonRenderer:
 
                 sx, sy = self.tile_to_screen(viewport, tx, ty)
                 if floor.is_walkable(tx, ty):
-                    tile_surf = self.assets.get_floor_tile(active_biome_id, tx=tx, ty=ty)
+                    tile_surf = self.assets.get_floor_tile(
+                        active_biome_id, tx=tx, ty=ty, style_variant=tile_style_variant
+                    )
                     surface.blit(tile_surf, (sx, sy))
                     # Cast soft directional ambient-occlusion shadows from bordering walls
                     if ty > 0 and not floor.is_walkable(tx, ty - 1):
@@ -1039,7 +1047,11 @@ class DungeonRenderer:
                 else:
                     has_floor_below = (ty + 1 < floor.height) and floor.is_walkable(tx, ty + 1)
                     wall_surf = self.assets.get_wall_tile(
-                        active_biome_id, has_floor_below=has_floor_below, tx=tx, ty=ty
+                        active_biome_id,
+                        has_floor_below=has_floor_below,
+                        tx=tx,
+                        ty=ty,
+                        style_variant=tile_style_variant,
                     )
                     surface.blit(wall_surf, (sx, sy))
                     # Sculpted 2.5D wall-cap bevel rims where solid masonry borders open corridors

@@ -327,6 +327,77 @@ class AssetManager:
         self._surface_cache[sheet_key] = cal
         return cal
 
+    # Optional per-depth seamless stone color-grading variants (e.g. Level 1 Telengard homage).
+    # Each entry maps variant_id -> dict of floor/wall luminance-preserving duotone grading params
+    # plus matching wall_top and wall_trim RGB colors for 2.5D bevels and cornice highlights.
+    TILE_STYLE_VARIANTS: dict[str, dict[str, Any]] = {
+        "telengard_l1": {
+            # Option C — Ironstone / Terracotta-Brown (classic 1982 C64 Telengard Level 1 homage)
+            "floor_mult": (1.34, 0.86, 0.58),
+            "floor_contrast": 0.84,
+            "floor_gain": 0.78,
+            "wall_mult": (1.42, 0.90, 0.60),
+            "wall_contrast": 0.96,
+            "wall_gain": 1.04,
+            "wall_top": (40, 24, 18),
+            "wall_trim": (118, 78, 56),
+        },
+    }
+
+    def _grade_stone_sheet(
+        self,
+        png: pygame.Surface,
+        sheet_key: str,
+        *,
+        mult_rgb: tuple[float, float, float],
+        contrast: float,
+        gain: float,
+    ) -> pygame.Surface:
+        """Apply a seamless luminance-preserving stone tint across a full 2x2 tile sheet once.
+
+        Deep mortar cracks stay dark charcoal-umber (never muddy or flat orange) while carved
+        stone faces shift cleanly into the target warm ironstone/umber register.
+        """
+        cached = self._surface_cache.get(sheet_key)
+        if cached is not None:
+            return cached
+
+        sheet_sz = max(32, self.tile_size * 2)
+        out = pygame.transform.smoothscale(png, (sheet_sz, sheet_sz)).convert()
+        w, h = out.get_size()
+        sr = sg = sb = cnt = 0
+        for y in range(0, h, 2):
+            for x in range(0, w, 2):
+                c = out.get_at((x, y))
+                sr += c.r
+                sg += c.g
+                sb += c.b
+                cnt += 1
+        mr = sr / max(1, cnt)
+        mg = sg / max(1, cnt)
+        mb = sb / max(1, cnt)
+        mlum = 0.299 * mr + 0.587 * mg + 0.114 * mb
+        rm, gm, bm = mult_rgb
+
+        px_arr = pygame.PixelArray(out)
+        for y in range(h):
+            for x in range(w):
+                r, g, b, _ = out.unmap_rgb(px_arr[x, y])
+                lum = 0.299 * r + 0.587 * g + 0.114 * b
+                adj = max(0.0, (mlum + (lum - mlum) * contrast) * gain)
+                mortar_t = max(0.0, min(1.0, (adj - 14.0) / 36.0))
+                eff_r = 1.0 + (rm - 1.0) * (0.45 + 0.55 * mortar_t)
+                eff_g = 1.0 + (gm - 1.0) * (0.45 + 0.55 * mortar_t)
+                eff_b = 1.0 + (bm - 1.0) * (0.45 + 0.55 * mortar_t)
+                nr = max(0, min(255, int(round(adj * eff_r))))
+                ng = max(0, min(255, int(round(adj * eff_g))))
+                nb = max(0, min(255, int(round(adj * eff_b))))
+                px_arr[x, y] = (nr, ng, nb)
+        del px_arr
+
+        self._surface_cache[sheet_key] = out
+        return out
+
     def get_floor_tile(
         self,
         biome_id: str,
@@ -334,18 +405,30 @@ class AssetManager:
         *,
         tx: int | None = None,
         ty: int | None = None,
+        style_variant: str = "",
     ) -> pygame.Surface:
         """Return a seamless floor tile surface (calibrated PNG sheet quadrant or procedural stone)."""
         qx = (tx % 2) if tx is not None else (variant % 2)
         qy = (ty % 2) if ty is not None else ((variant // 2) % 2)
-        key = f"tile:{biome_id}:floor:{qx}:{qy}"
+        vcfg = self.TILE_STYLE_VARIANTS.get(style_variant) if style_variant else None
+        vtag = f":{style_variant}" if vcfg is not None else ""
+        key = f"tile:{biome_id}{vtag}:floor:{qx}:{qy}"
         if key in self._surface_cache:
             return self._surface_cache[key]
 
         ts = self.tile_size
         png = self._try_load_png(self.manifest.get("tiles", {}).get(f"{biome_id}.floor"))
         if png is not None:
-            cal_sheet = self._calibrate_floor_stage(png, biome_id)
+            if vcfg is not None:
+                cal_sheet = self._grade_stone_sheet(
+                    png,
+                    f"tile_sheet:{biome_id}:{style_variant}:floor",
+                    mult_rgb=vcfg["floor_mult"],
+                    contrast=vcfg["floor_contrast"],
+                    gain=vcfg["floor_gain"],
+                )
+            else:
+                cal_sheet = self._calibrate_floor_stage(png, biome_id)
             surf = self._slice_tile_quadrant(cal_sheet, qx, qy, ts)
             self._surface_cache[key] = surf
             return surf
@@ -379,6 +462,7 @@ class AssetManager:
         *,
         tx: int | None = None,
         ty: int | None = None,
+        style_variant: str = "",
     ) -> pygame.Surface:
         """Return a 3/4 top-down 2.5D extruded wall surface.
 
@@ -388,20 +472,32 @@ class AssetManager:
         """
         qx = (tx % 2) if tx is not None else 0
         qy = (ty % 2) if ty is not None else 0
-        key = f"tile:{biome_id}:wall:{int(has_floor_below)}:{qx}:{qy}"
+        vcfg = self.TILE_STYLE_VARIANTS.get(style_variant) if style_variant else None
+        vtag = f":{style_variant}" if vcfg is not None else ""
+        key = f"tile:{biome_id}{vtag}:wall:{int(has_floor_below)}:{qx}:{qy}"
         if key in self._surface_cache:
             return self._surface_cache[key]
 
         ts = self.tile_size
         wh = self.wall_height
         pal = self.data.biomes_data["biomes"][biome_id]["palette"]
-        w_top = tuple(pal["wall_top"])
+        w_top = tuple(vcfg["wall_top"]) if vcfg is not None else tuple(pal["wall_top"])
         w_face = tuple(pal["wall_face"])
-        w_trim = tuple(pal["wall_trim"])
+        w_trim = tuple(vcfg["wall_trim"]) if vcfg is not None else tuple(pal["wall_trim"])
 
         png = self._try_load_png(self.manifest.get("tiles", {}).get(f"{biome_id}.wall"))
         if png is not None:
-            raw_tile = self._slice_tile_quadrant(png, qx, qy, ts).convert()
+            if vcfg is not None:
+                graded_wall = self._grade_stone_sheet(
+                    png,
+                    f"tile_sheet:{biome_id}:{style_variant}:wall",
+                    mult_rgb=vcfg["wall_mult"],
+                    contrast=vcfg["wall_contrast"],
+                    gain=vcfg["wall_gain"],
+                )
+                raw_tile = self._slice_tile_quadrant(graded_wall, qx, qy, ts).convert()
+            else:
+                raw_tile = self._slice_tile_quadrant(png, qx, qy, ts).convert()
             # Dark recessed wall-top cap mass so solid rock separates cleanly from corridors
             cap = raw_tile.copy()
             cap_tint = pygame.Surface((ts, ts), pygame.SRCALPHA)

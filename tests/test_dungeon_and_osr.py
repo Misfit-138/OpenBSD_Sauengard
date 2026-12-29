@@ -1133,3 +1133,45 @@ def test_two_band_claustrophobic_torch_and_satchel_tooltips(monkeypatch: pytest.
         pygame.quit()
 
 
+def test_level1_telengard_ironstone_brown_homage_exclusive_to_depth_1(monkeypatch) -> None:
+    """Depth 1 Catacombs renders warm Ironstone/Terracotta-Brown masonry (Telengard homage) while Depth 2 stays cold slate."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.gfx.assets import AssetManager
+
+    pygame.init()
+    pygame.display.set_mode((128, 128))
+    try:
+        data = load_game_data()
+        assets = AssetManager(data)
+
+        def mean_rgb(surf: pygame.Surface) -> tuple[float, float, float]:
+            w, h = surf.get_size()
+            sr = sg = sb = cnt = 0
+            for y in range(0, h, 2):
+                for x in range(0, w, 2):
+                    c = surf.get_at((x, y))
+                    sr += c.r
+                    sg += c.g
+                    sb += c.b
+                    cnt += 1
+            return sr / cnt, sg / cnt, sb / cnt
+
+        # Depth 1 Telengard Ironstone variant (Option C) -> unmistakably warm brown (R >> B)
+        l1_floor = assets.get_floor_tile("catacombs", tx=0, ty=0, style_variant="telengard_l1")
+        l1_wall = assets.get_wall_tile("catacombs", has_floor_below=True, tx=0, ty=0, style_variant="telengard_l1")
+        r1f, g1f, b1f = mean_rgb(l1_floor)
+        r1w, g1w, b1w = mean_rgb(l1_wall)
+        assert r1f > b1f + 14.0, f"Expected warm brown Depth 1 floor, got RGB=({r1f:.1f},{g1f:.1f},{b1f:.1f})"
+        assert r1w > b1w + 16.0, f"Expected warm brown Depth 1 wall, got RGB=({r1w:.1f},{g1w:.1f},{b1w:.1f})"
+
+        # Depths 2-5 standard Catacombs -> cool neutral tomb-slate (R ≈ B)
+        l2_floor = assets.get_floor_tile("catacombs", tx=0, ty=0)
+        l2_wall = assets.get_wall_tile("catacombs", has_floor_below=True, tx=0, ty=0)
+        r2f, g2f, b2f = mean_rgb(l2_floor)
+        r2w, g2w, b2w = mean_rgb(l2_wall)
+        assert abs(r2f - b2f) <= 6.0, f"Expected cool grey Depth 2-5 floor, got RGB=({r2f:.1f},{g2f:.1f},{b2f:.1f})"
+        assert abs(r2w - b2w) <= 6.0, f"Expected cool grey Depth 2-5 wall, got RGB=({r2w:.1f},{g2w:.1f},{b2w:.1f})"
+    finally:
+        pygame.quit()

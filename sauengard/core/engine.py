@@ -5380,12 +5380,13 @@ class GameEngine:
                     self._prompt_pit_rope_climb(floor)
                     triggered = True
                 elif reinteract:
-                    events.append(
-                        LogEvent(
-                            "The frayed rope lies snapped at the base of the slick shaft — only the Rusted Iron Cage Elevator can carry you out now.",
-                            "warning",
-                        )
+                    rappelled = f"level {floor.level} pit rappelled" in p.discovered_interactives
+                    spent_msg = (
+                        "The frayed rope lies snapped at the base of the slick shaft — only the Rusted Iron Cage Elevator can carry you out now."
+                        if rappelled
+                        else "Sheared stone handholds litter the base of the slick shaft — only the Rusted Iron Cage Elevator can carry you out now."
                     )
+                    events.append(LogEvent(spent_msg, "warning"))
                     triggered = True
 
             elif key == "elevator" and floor.is_pit:
@@ -7970,6 +7971,9 @@ class GameEngine:
         pit_title = acfg.get("name", "the Pit")
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("music", "pit", loop=True)]
         if fell:
+            rap_tag = f"level {p.dungeon_level} pit rappelled"
+            if rap_tag in p.discovered_interactives:
+                p.discovered_interactives.remove(rap_tag)
             # Brutal OSR pit fall damage: 2d6+1 on Depth 1, scaling steeply by depth!
             dmg = max(5, self.rng.roll(max(2, p.dungeon_level + 1), 6) + p.dungeon_level)
             p.hit_points -= dmg
@@ -8011,7 +8015,7 @@ class GameEngine:
         return events
 
     def _prompt_pit_rope_climb(self, floor: DungeonFloor) -> None:
-        """One-time hard Rope Climb bailout at the pit landing shaft (DC 14 if rappelled, DC 16 if fell)."""
+        """One-time hard shaft climb bailout at the pit landing (DC 14 on rappelled rope, DC 16 unroped free-climb)."""
         assert self.player is not None
         p = self.player
         rappelled = f"level {floor.level} pit rappelled" in p.discovered_interactives
@@ -8020,6 +8024,8 @@ class GameEngine:
         gut = self._stat_gut_feeling(best_stat, aspect="climb")
 
         if rappelled:
+            prompt_title = "Pit Shaft — One-Time Rope Climb"
+            climb_label = "Attempt the Rope Climb (One-Time Bailout)"
             body = (
                 "Your knotted hemp rope still dangles from a crumbling stone anchor high overhead. "
                 "The stonework is slick with seepage and the anchor groans under tension — you will only get "
@@ -8027,19 +8033,21 @@ class GameEngine:
                 f"{gut}"
             )
         else:
+            prompt_title = "Pit Shaft — Desperate Free-Climb"
+            climb_label = "Attempt to Scale the Slick Shaft (One-Time Bailout)"
             body = (
                 "Far overhead, a jagged lip of dungeon stonework frames the mouth of the shaft. "
-                "You never tied off a rope before falling — you have ONE treacherous chance to hook your line "
-                "and free-climb the slime-slicked rock before the ledges shear away.\n\n"
+                "You fell in without tying off a rope — you have ONE treacherous chance to claw your way "
+                "up the slime-slicked rock ledges before the handholds shear away.\n\n"
                 f"{gut}"
             )
 
         prompt = PendingPrompt(
             kind="pit_rope",
-            title="Pit Shaft — One-Time Rope Climb",
+            title=prompt_title,
             body=body,
             options=[
-                PromptOption("climb", "Attempt the Rope Climb (One-Time Bailout)"),
+                PromptOption("climb", climb_label),
                 PromptOption("stay", "Stay in the pit and hunt the hoard"),
             ],
             allow_cancel=True,
@@ -8050,7 +8058,14 @@ class GameEngine:
             assert self.player is not None
             self._clear_prompt(GameMode.EXPLORING)
             if choice not in ("climb", "c", "y"):
-                return [LogEvent("You leave the dangling shaft behind and press deeper into the uncharted dark.", "info")]
+                return [
+                    LogEvent(
+                        "You leave the dangling rope behind and press deeper into the uncharted dark."
+                        if rappelled
+                        else "You turn away from the slick shaft and press deeper into the uncharted dark.",
+                        "info",
+                    )
+                ]
 
             rope_tag = f"level {floor.level} pit rope used"
             if rope_tag not in p.discovered_interactives:
@@ -8068,6 +8083,9 @@ class GameEngine:
                 p.hit_points = 1
             fail_line = (
                 f"Halfway up the slime-slicked shaft, the frayed hemp snaps! You slam back onto the pit floor "
+                f"for {slip_dmg} bruising damage!"
+                if rappelled
+                else f"Halfway up the slime-slicked shaft, the wet stone handholds shear away! You slam back onto the pit floor "
                 f"for {slip_dmg} bruising damage!"
             )
             evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
@@ -8186,9 +8204,13 @@ class GameEngine:
         self._update_fov()
         self.current_location_note = describe_location(self.data, main_floor, p.x, p.y)
         if via_rope:
+            rappelled = f"level {p.dungeon_level} pit rappelled" in p.discovered_interactives
             msg = (
                 "Muscles burning, you haul yourself hand-over-hand out of the shaft and collapse beside the pit rim "
                 "as the frayed rope slips into the blackness behind you!"
+                if rappelled
+                else "Muscles burning, you claw your way up the slime-slicked ledges and haul yourself over the pit rim "
+                "as loose stones clatter back into the blackness behind you!"
             )
             return [
                 AudioEvent("sfx", "stairs_descend", loop=False),

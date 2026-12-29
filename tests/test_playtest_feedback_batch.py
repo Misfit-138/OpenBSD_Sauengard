@@ -2121,3 +2121,67 @@ def test_bestiary_hides_undiscovered_beasts_until_encountered() -> None:
     app.modals.set_bestiary_filter("discovered", eng)
     assert [e.id for e in app.modals.get_filtered_bestiary(eng)] == ["Goblin"]
 
+
+def test_pit_fall_has_no_swinging_rope_and_matches_free_climb_text() -> None:
+    """Falling into a pit without tying a rope shows no swinging hemp rope and uses free-climb phrasing."""
+    app = SauengardApp(width=1280, height=760)
+    eng = GameEngine(data=app.data, rng=DiceRoller(seed=99))
+    eng.new_game("Aldric", world_seed=99, skip_intro=True)
+    app.engine = eng
+    app.splash_active = False
+    eng.enter_dungeon()
+    assert eng.player is not None
+    eng.player.invulnerable = True
+
+    # 1. Fall into the pit (fell=True) -> NO 'pit rappelled' tag, NO rope title/wording in prompt
+    eng._enter_pit_now(fell=True)
+    assert f"level {eng.player.dungeon_level} pit rappelled" not in eng.player.discovered_interactives
+    eng._clear_prompt()
+    assert eng.floor is not None and eng.floor.is_pit
+    eng._prompt_pit_rope_climb(eng.floor)
+    assert eng.current_prompt is not None
+    assert "Free-Climb" in eng.current_prompt.title
+    assert "Rope Climb" not in eng.current_prompt.title
+    assert "Rope Climb" not in eng.current_prompt.options[0].label
+    eng._clear_prompt()
+
+    # Render pit_landing when fell=True vs fell=False and verify warm hemp rope pixels appear ONLY when rappelled
+    plx, ply = eng.floor.landmarks["pit_landing"]
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        if eng.floor.is_walkable(plx + dx, ply + dy):
+            eng.player.x, eng.player.y = plx + dx, ply + dy
+            break
+    eng._update_fov()
+    app.renderer.snap_to_player(eng)
+    app.renderer._time = 1.2
+    app.render_frame()
+    vp = pygame.Rect(450, 46, 830, 620)
+    sx, sy = app.renderer.tile_to_screen(vp, plx, ply)
+    shaft_rect = pygame.Rect(max(450, sx), max(46, sy - 44), 64, 72)
+
+    def _count_hemp_pixels(surf: pygame.Surface) -> int:
+        cnt = 0
+        for px in range(surf.get_width()):
+            for py in range(surf.get_height()):
+                r, g, b, _ = surf.get_at((px, py))
+                # Braided hemp rope has distinctly warm tan-gold chroma (r > 135, g > 105, r - b >= 45)
+                if r >= 135 and g >= 105 and (r - b) >= 45:
+                    cnt += 1
+        return cnt
+
+    fell_hemp = _count_hemp_pixels(app.screen.subsurface(shaft_rect).copy())
+
+    # 2. Now rappel down with a secured rope (fell=False) -> swinging hemp rope IS rendered!
+    eng._enter_pit_now(fell=False)
+    assert f"level {eng.player.dungeon_level} pit rappelled" in eng.player.discovered_interactives
+    eng.player.x, eng.player.y = plx + dx, ply + dy
+    eng._update_fov()
+    app.renderer.snap_to_player(eng)
+    app.renderer._time = 1.2
+    app.render_frame()
+    rap_hemp = _count_hemp_pixels(app.screen.subsurface(shaft_rect).copy())
+
+    assert fell_hemp == 0, f"Unroped pit fall should have 0 hemp rope pixels, saw {fell_hemp}"
+    assert rap_hemp >= 40, f"Rappelled pit should render swinging braided rope, saw {rap_hemp} hemp pixels"
+
+

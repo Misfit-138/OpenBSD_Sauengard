@@ -1064,8 +1064,10 @@ class DungeonRenderer:
                     pygame.draw.ellipse(shaft, (185, 196, 212, 34), (ts // 6, ts // 6, (ts * 2) // 3, (ts * 2) // 3))
                     surface.blit(shaft, (sx, sy))
                     rope_used = f"level {floor.level} pit rope used" in discovered
+                    rappelled = f"level {floor.level} pit rappelled" in discovered
                     if not rope_used:
                         selectable_tiles.add((lx, ly))
+                    if rappelled and not rope_used:
                         # Swinging braided hemp rope descending from the pit shaft overhead (zero round knobs!)
                         phase = self._time * 1.75 + lx * 0.7
                         swing = math.sin(phase) * 8.5
@@ -1123,9 +1125,39 @@ class DungeonRenderer:
                             pygame.draw.line(rsurf, fcol, (tx_l, ty_l), (tx_l + fdx + whip, ty_l + fdy), 1)
 
                         surface.blit(rsurf, (min_x, min_y))
-                    else:
-                        # Severed hemp coil on the flagstones after the 1-time climb was spent
+                    elif rappelled:
+                        # Severed hemp coil on the flagstones after the 1-time rope climb was spent
                         pygame.draw.arc(surface, (112, 88, 58), (cx_p - 10, cy_p + 2, 20, 10), 0.2, 5.4, 2)
+                    else:
+                        # Player fell in without tying a rope: show overhead dust-shaft & fallen masonry rubble (no rope!)
+                        if not rope_used:
+                            beam = pygame.Surface((ts, int(ts * 1.45)), pygame.SRCALPHA)
+                            bw, bh = beam.get_size()
+                            for bi in range(4):
+                                alpha_b = 18 - bi * 3
+                                inset = 10 - bi * 2
+                                pygame.draw.polygon(
+                                    beam,
+                                    (178, 192, 208, max(4, alpha_b)),
+                                    [(bw // 2 - 9 + inset // 2, 0), (bw // 2 + 9 - inset // 2, 0), (bw - 8 - inset, bh), (8 + inset, bh)],
+                                )
+                            # Subtle drifting dust motes falling from the broken rim above
+                            for mi in range(3):
+                                frac = (self._time * 0.24 + mi * 0.33 + lx * 0.17) % 1.0
+                                mx_d = bw // 2 + int(math.sin(self._time * 1.2 + mi * 2.1) * 7)
+                                my_d = int(frac * (bh - 8)) + 4
+                                ma = int(135 * math.sin(frac * math.pi))
+                                pygame.draw.circle(beam, (206, 214, 224, ma), (mx_d, my_d), 1)
+                            surface.blit(beam, (sx, sy - int(ts * 0.72)))
+                        # Shattered stonework fragments on the pit floor where the rim crumbled
+                        rubble = (
+                            (cx_p - 10, cy_p + 6, 7, 4, (84, 78, 70)),
+                            (cx_p + 5, cy_p + 8, 6, 4, (70, 65, 58)),
+                            (cx_p - 2, cy_p + 11, 5, 3, (96, 88, 78)),
+                        )
+                        for rx_r, ry_r, rw_r, rh_r, rcol_r in rubble:
+                            pygame.draw.ellipse(surface, (18, 15, 14), (rx_r + 1, ry_r + 1, rw_r, rh_r))
+                            pygame.draw.ellipse(surface, rcol_r, (rx_r, ry_r, rw_r, rh_r))
                 continue
             if (lx, ly) not in (visible | explored):
                 continue

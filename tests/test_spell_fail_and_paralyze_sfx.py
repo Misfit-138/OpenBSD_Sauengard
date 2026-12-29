@@ -352,4 +352,23 @@ def test_waves12_sfx_cultist_shriek_and_music_bus_m2_m3() -> None:
     audio.set_music_duck(False)
     assert math.isclose(audio._effective_music_gain(), 0.42, rel_tol=1e-4)
 
+    # 4. All 10 Wave 3 encounter intros are registered & valid OggS files, with all 7 upgraded masters clean
+    for key in (
+        "enc_skeleton",
+        "enc_ghoul",
+        "enc_spider",
+        "enc_ghost",
+        "enc_giant",
+        "enc_dragon",
+        "enc_electric",
+        "enc_arcane",
+        "enc_cultist",
+        "enc_queen",
+    ):
+        assert tracks.get(key) == f"assets/sfx/{key}.ogg"
+        p = data.root / tracks[key]
+        assert _is_valid_audio_file(p), f"Invalid encounter SFX: {p}"
+        assert p.read_bytes()[:4] == b"OggS"
+
+
 

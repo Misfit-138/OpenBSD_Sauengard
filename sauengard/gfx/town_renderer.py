@@ -136,11 +136,11 @@ class TownRenderer:
     def _get_map_fonts(self) -> tuple[pygame.font.Font, pygame.font.Font, pygame.font.Font]:
         """Return (title_font, landmark_label_font, micro_compass_font) tuned for aged parchment cartography."""
         if self._map_title_font is None:
-            self._map_title_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 15, bold=True)
+            self._map_title_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 17, bold=True)
         if self._map_label_font is None:
-            self._map_label_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 11, bold=True, italic=True)
+            self._map_label_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 13, bold=True, italic=True)
         if self._map_micro_font is None:
-            self._map_micro_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 10, bold=True)
+            self._map_micro_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 12, bold=True)
         return self._map_title_font, self._map_label_font, self._map_micro_font
 
     @staticmethod
@@ -2849,9 +2849,16 @@ class TownRenderer:
         pad_bot = 13
         box_w = mw + pad_x * 2
         box_h = mh + header_h + pad_bot
-        cache_key = (town.id, town.width, town.height, cell, town_stage, unlocked_stairways)
+        map_scale = 0.70
+        cache_key = (town.id, town.width, town.height, cell, town_stage, unlocked_stairways, map_scale)
         if self._minimap_canvas is not None and self._minimap_canvas_key == cache_key:
-            return self._minimap_canvas, pad_x, header_h, mw, mh
+            return (
+                self._minimap_canvas,
+                int(round(pad_x * map_scale)),
+                int(round(header_h * map_scale)),
+                int(round(mw * map_scale)),
+                int(round(mh * map_scale)),
+            )
 
         rng = random.Random(hash((town.id, town.width, town.height, 1387)) & 0xFFFFFFFF)
         title_font, lbl_font, micro_font = self._get_map_fonts()
@@ -3260,9 +3267,19 @@ class TownRenderer:
             )
         canvas.blit(title_s, (tx_t, ty_t))
 
-        self._minimap_canvas = canvas
+        # Downsample the high-detail baked folio cleanly by 30% (0.70x) for crisp anti-aliased print quality
+        map_scale = 0.70
+        out_w = max(168, int(round(box_w * map_scale)))
+        out_h = max(144, int(round(box_h * map_scale)))
+        scaled_canvas = pygame.transform.smoothscale(canvas, (out_w, out_h))
+        ox_s = int(round(ox * map_scale))
+        oy_s = int(round(oy * map_scale))
+        mw_s = int(round(mw * map_scale))
+        mh_s = int(round(mh * map_scale))
+
+        self._minimap_canvas = scaled_canvas
         self._minimap_canvas_key = cache_key
-        return canvas, ox, oy, mw, mh
+        return scaled_canvas, ox_s, oy_s, mw_s, mh_s
 
     def draw_town_minimap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> pygame.Rect | None:
         """Render the hand-inked medieval parchment Map of Fieldenberg in the top-right corner."""
@@ -3273,16 +3290,18 @@ class TownRenderer:
         st = p.town_expansion_stage
         ust = tuple(sorted(p.unlocked_town_stairways))
 
-        # Generous cartographic scale (8px/tile at 1366x768 -> 304x240 parchment sheet)
+        # Bake at full 8px/tile cartographic detail then display 30% smaller (~231x198 parchment folio)
         cell = max(
-            5,
+            6,
             min(
                 8,
                 (viewport.width - 64) // max(1, town.width),
                 (viewport.height - 96) // max(1, town.height),
             ),
         )
-        scroll_surf, ox_rel, oy_rel, _mw, _mh = self._get_town_minimap_canvas(town, cell, st, ust)
+        scroll_surf, ox_rel, oy_rel, mw_s, mh_s = self._get_town_minimap_canvas(town, cell, st, ust)
+        tile_px_x = mw_s / float(max(1, town.width))
+        tile_px_y = mh_s / float(max(1, town.height))
         box = pygame.Rect(
             viewport.right - scroll_surf.get_width() - 14,
             viewport.top + 14,
@@ -3302,16 +3321,16 @@ class TownRenderer:
         # Live animated Town Portal cerulean Wyrd sigil (when portal is active)
         if p.town_portal_exists:
             ptx, pty = town.portal_tile
-            pcx = ox + ptx * cell + cell // 2
-            pcy = oy + pty * cell + cell // 2
+            pcx = ox + int(round((ptx + 0.5) * tile_px_x))
+            pcy = oy + int(round((pty + 0.5) * tile_px_y))
             pulse_p = 0.5 + 0.5 * math.sin(self._time * 5.0)
-            r_outer = max(5, int(round(5.5 + pulse_p * 2.2)))
+            r_outer = max(4, int(round(4.4 + pulse_p * 1.8)))
             ps = pygame.Surface((r_outer * 2 + 6, r_outer * 2 + 6), pygame.SRCALPHA)
             c_ps = r_outer + 3
             pygame.draw.circle(ps, (42, 148, 212, int(92 + 56 * pulse_p)), (c_ps, c_ps), r_outer)
             pygame.draw.circle(ps, (28, 72, 118, 210), (c_ps, c_ps), r_outer, 1)
             surface.blit(ps, (pcx - c_ps, pcy - c_ps))
-            r_d = max(3, int(round(3.6 + pulse_p * 0.9)))
+            r_d = max(2, int(round(2.9 + pulse_p * 0.7)))
             diamond = [(pcx, pcy - r_d), (pcx + r_d, pcy), (pcx, pcy + r_d), (pcx - r_d, pcy)]
             pygame.draw.polygon(surface, (112, 226, 255), diamond)
             pygame.draw.polygon(surface, (28, 66, 108), diamond, 1)
@@ -3320,18 +3339,18 @@ class TownRenderer:
         if any(getattr(b, "completed", False) and not getattr(b, "turned_in", False) for b in getattr(p, "bounties", [])):
             cairn = next((b for b in town.buildings if b.id == "memorial_cairn"), None)
             if cairn is not None:
-                ccx = ox + int(round((cairn.x + cairn.w * 0.5) * cell))
-                ccy = oy + int(round((cairn.y + cairn.h * 0.5) * cell))
+                ccx = ox + int(round((cairn.x + cairn.w * 0.5) * tile_px_x))
+                ccy = oy + int(round((cairn.y + cairn.h * 0.5) * tile_px_y))
                 bp = 0.5 + 0.5 * math.sin(self._time * 5.6)
-                pygame.draw.circle(surface, (196, 142, 34), (ccx, ccy), int(round(6 + bp * 3.0)), 1)
+                pygame.draw.circle(surface, (196, 142, 34), (ccx, ccy), int(round(4.5 + bp * 2.2)), 1)
 
         # Live directional Crimson-and-Gold Cartographer's Hero Pin
-        hcx = ox + int(round((self.visual_x + 0.5) * cell))
-        hcy = oy + int(round((self.visual_y + 0.5) * cell))
+        hcx = ox + int(round((self.visual_x + 0.5) * tile_px_x))
+        hcy = oy + int(round((self.visual_y + 0.5) * tile_px_y))
         pulse = 0.5 + 0.5 * math.sin(self._time * 5.8)
 
         # Breathing dark-gold brass compass locator halo
-        halo_r = max(6, int(round(6.5 + pulse * 2.5)))
+        halo_r = max(5, int(round(5.0 + pulse * 2.0)))
         halo_s = pygame.Surface((halo_r * 2 + 4, halo_r * 2 + 4), pygame.SRCALPHA)
         hc = halo_r + 2
         pygame.draw.circle(halo_s, (186, 44, 36, int(46 + 44 * (1.0 - pulse))), (hc, hc), halo_r)
@@ -3343,16 +3362,16 @@ class TownRenderer:
         vlen = math.hypot(vx, vy) or 1.0
         ux, uy = vx / vlen, vy / vlen
         px_v, py_v = -uy, ux
-        tip = (hcx + int(round(ux * 6.5)), hcy + int(round(uy * 6.5)))
-        left_wing = (hcx - int(round(ux * 4.0 - px_v * 4.2)), hcy - int(round(uy * 4.0 - py_v * 4.2)))
-        right_wing = (hcx - int(round(ux * 4.0 + px_v * 4.2)), hcy - int(round(uy * 4.0 + py_v * 4.2)))
-        notch = (hcx - int(round(ux * 1.8)), hcy - int(round(uy * 1.8)))
+        tip = (hcx + int(round(ux * 5.2)), hcy + int(round(uy * 5.2)))
+        left_wing = (hcx - int(round(ux * 3.2 - px_v * 3.4)), hcy - int(round(uy * 3.2 - py_v * 3.4)))
+        right_wing = (hcx - int(round(ux * 3.2 + px_v * 3.4)), hcy - int(round(uy * 3.2 + py_v * 3.4)))
+        notch = (hcx - int(round(ux * 1.4)), hcy - int(round(uy * 1.4)))
         arrow_pts = [tip, left_wing, notch, right_wing]
         # Crisp dark ink drop shadow + ruby fill + gold center rivet
         pygame.draw.polygon(surface, (42, 22, 14), [(x + 1, y + 1) for x, y in arrow_pts])
         pygame.draw.polygon(surface, (198, 38, 34), arrow_pts)
         pygame.draw.polygon(surface, (42, 20, 14), arrow_pts, 1)
-        pygame.draw.circle(surface, (252, 226, 146), (hcx, hcy), 2)
+        pygame.draw.circle(surface, (252, 226, 146), (hcx, hcy), 1)
         return box
 
     def _draw_cold_breath_plume(

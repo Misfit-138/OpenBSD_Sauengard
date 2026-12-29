@@ -223,6 +223,9 @@ class DungeonRenderer:
 
         # Pre-built dark vignette, low-HP crimson edge vignette cache, ambient occlusion shadows, & webbed overlay cache
         self._vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self._automap_folio_cache: dict[tuple[Any, ...], pygame.Surface] = {}
+        self._automap_title_font: pygame.font.Font | None = None
+        self._automap_micro_font: pygame.font.Font | None = None
         self._low_hp_vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._web_overlay_cache: dict[tuple[int, int], pygame.Surface] = {}
         # Deterministic micro-atmosphere particles across all dungeon biomes (zero per-frame list allocations)
@@ -2604,102 +2607,398 @@ class DungeonRenderer:
         self._vignette_cache[key] = surf
         return surf
 
+    def _get_automap_fonts(self) -> tuple[pygame.font.Font, pygame.font.Font]:
+        """Return serif cartographic title & micro compass fonts matching Fieldenberg's parchment atlas."""
+        if self._automap_title_font is None:
+            self._automap_title_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 12, bold=True)
+        if self._automap_micro_font is None:
+            self._automap_micro_font = pygame.font.SysFont("palatinolinotype,bookantiqua,georgia,dejavuserif,serif", 9, bold=True)
+        return self._automap_title_font, self._automap_micro_font
+
+    def _get_automap_folio_base(
+        self,
+        box_w: int,
+        box_h: int,
+        ox_rel: int,
+        oy_rel: int,
+        mw: int,
+        mh: int,
+        title_txt: str,
+        seed_val: int,
+    ) -> pygame.Surface:
+        """Build & cache the dark smoked-vellum Delver's Survey folio base (aged parchment, neatline, fold creases, title, compass)."""
+        key = (box_w, box_h, ox_rel, oy_rel, mw, mh, title_txt)
+        cached = self._automap_folio_cache.get(key)
+        if cached is not None:
+            return cached
+
+        title_font, micro_font = self._get_automap_fonts()
+        rng = random.Random(hash((seed_val, box_w, box_h, 4099)) & 0xFFFFFFFF)
+        folio = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+
+        # 1. Smoked dark-vellum parchment sheet (harmonized with dark dungeons & Fieldenberg's folio)
+        pygame.draw.rect(folio, (58, 48, 36, 240), (0, 0, box_w, box_h), border_radius=4)
+
+        mottle = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+        for _ in range(20):
+            mx = rng.randint(0, box_w)
+            my = rng.randint(0, box_h)
+            rx = rng.randint(18, 52)
+            ry = rng.randint(14, 44)
+            if rng.random() < 0.52:
+                col = (30, 23, 16, rng.randint(24, 46))  # soot-darkened shadow wash
+            else:
+                col = (94, 78, 54, rng.randint(20, 38))  # warm worn-vellum highlight
+            pygame.draw.ellipse(mottle, col, (mx - rx, my - ry, rx * 2, ry * 2))
+        # Scorched charcoal-umber border vignette
+        pygame.draw.rect(mottle, (18, 13, 9, 132), (0, 0, box_w, box_h), 14)
+        pygame.draw.rect(mottle, (10, 8, 6, 158), (0, 0, box_w, box_h), 5)
+        if hasattr(pygame.transform, "box_blur"):
+            mottle = pygame.transform.box_blur(mottle, 7)
+        folio.blit(mottle, (0, 0))
+
+        # Fine vellum fiber grain
+        for _ in range(int((box_w * box_h) / 135)):
+            gx = rng.randint(4, box_w - 5)
+            gy = rng.randint(4, box_h - 5)
+            gc = (26, 20, 14, rng.randint(22, 42)) if rng.random() < 0.58 else (118, 98, 68, rng.randint(18, 34))
+            folio.set_at((gx, gy), gc)
+
+        # 2. Recessed subterranean drafting field with faint surveyor cross-grid in uncharted territory
+        neat_rect = pygame.Rect(ox_rel, oy_rel, mw, mh)
+        pygame.draw.rect(folio, (33, 27, 21, 198), neat_rect)
+        grid_step = max(12, mw // 8)
+        for gx in range(neat_rect.left + grid_step, neat_rect.right, grid_step):
+            pygame.draw.line(folio, (74, 62, 46, 58), (gx, neat_rect.top + 1), (gx, neat_rect.bottom - 2), 1)
+        for gy in range(neat_rect.top + grid_step, neat_rect.bottom, grid_step):
+            pygame.draw.line(folio, (74, 62, 46, 58), (neat_rect.left + 1, gy), (neat_rect.right - 2, gy), 1)
+
+        # 3. Antique folio fold creases across the parchment
+        fx_fold = ox_rel + mw // 2
+        fy_fold = oy_rel + mh // 2
+        pygame.draw.line(folio, (18, 13, 9, 72), (fx_fold, 4), (fx_fold, box_h - 5), 1)
+        pygame.draw.line(folio, (132, 112, 82, 42), (fx_fold + 1, 4), (fx_fold + 1, box_h - 5), 1)
+        pygame.draw.line(folio, (18, 13, 9, 72), (4, fy_fold), (box_w - 5, fy_fold), 1)
+        pygame.draw.line(folio, (132, 112, 82, 42), (4, fy_fold + 1), (box_w - 5, fy_fold + 1), 1)
+
+        # 4. Double-ruled cartographic neatline border with alternating ink/brass degree ticks
+        ink_dark = (18, 13, 10)
+        brass_dim = (146, 114, 64)
+        brass_hi = (196, 158, 92)
+        outer_neat = neat_rect.inflate(4, 4)
+        tick_step = 14
+        for x0 in range(neat_rect.left, neat_rect.right, tick_step):
+            w_seg = min(tick_step, neat_rect.right - x0)
+            col = ink_dark if ((x0 - neat_rect.left) // tick_step) % 2 == 0 else brass_dim
+            pygame.draw.rect(folio, col, (x0, outer_neat.top, w_seg, 2))
+            pygame.draw.rect(folio, col, (x0, neat_rect.bottom, w_seg, 2))
+        for y0 in range(neat_rect.top, neat_rect.bottom, tick_step):
+            h_seg = min(tick_step, neat_rect.bottom - y0)
+            col = ink_dark if ((y0 - neat_rect.top) // tick_step) % 2 == 0 else brass_dim
+            pygame.draw.rect(folio, col, (outer_neat.left, y0, 2, h_seg))
+            pygame.draw.rect(folio, col, (neat_rect.right, y0, 2, h_seg))
+        pygame.draw.rect(folio, ink_dark, outer_neat, 1)
+        pygame.draw.rect(folio, (104, 84, 54), neat_rect, 1)
+
+        # Outer iron/walnut folio border + antique brass inner hairline + 4 corner brass rivets
+        pygame.draw.rect(folio, ink_dark, (0, 0, box_w, box_h), 2, border_radius=4)
+        pygame.draw.rect(folio, brass_dim, (2, 2, box_w - 4, box_h - 4), 1, border_radius=3)
+        for rx_c, ry_c in ((5, 5), (box_w - 6, 5), (5, box_h - 6), (box_w - 6, box_h - 6)):
+            pygame.draw.circle(folio, brass_hi, (rx_c, ry_c), 2)
+            pygame.draw.circle(folio, ink_dark, (rx_c, ry_c), 2, 1)
+
+        # 5. Centered serif cartouche header flanked by rules & crimson diamonds (matching FIELDENBERG!)
+        t_surf = title_font.render(title_txt, True, (232, 212, 172))
+        tx_t = (box_w - t_surf.get_width()) // 2
+        ty_t = (oy_rel - 3 - t_surf.get_height()) // 2
+        rule_y = max(10, (oy_rel - 3) // 2)
+        left_end = max(12, tx_t - 8)
+        right_start = min(box_w - 12, tx_t + t_surf.get_width() + 8)
+        if left_end > 18:
+            pygame.draw.line(folio, (136, 106, 62), (14, rule_y), (left_end - 4, rule_y), 1)
+            pygame.draw.polygon(
+                folio,
+                (172, 46, 42),
+                [(left_end, rule_y - 2), (left_end + 2, rule_y), (left_end, rule_y + 2), (left_end - 2, rule_y)],
+            )
+        if right_start < box_w - 18:
+            pygame.draw.line(folio, (136, 106, 62), (right_start + 4, rule_y), (box_w - 14, rule_y), 1)
+            pygame.draw.polygon(
+                folio,
+                (172, 46, 42),
+                [(right_start, rule_y - 2), (right_start + 2, rule_y), (right_start, rule_y + 2), (right_start - 2, rule_y)],
+            )
+        # Subtle dark ink shadow behind parchment gold title
+        t_sh = title_font.render(title_txt, True, (14, 10, 8))
+        folio.blit(t_sh, (tx_t + 1, ty_t + 1))
+        folio.blit(t_surf, (tx_t, ty_t))
+
+        # 6. Miniature antique brass 4-point compass rose tucked in the bottom-left corner of the chart
+        ccx = ox_rel + 15
+        ccy = oy_rel + mh - 15
+        cr = 9
+        pygame.draw.circle(folio, (28, 22, 17, 180), (ccx, ccy), cr + 2)
+        pygame.draw.circle(folio, (138, 108, 64), (ccx, ccy), cr, 1)
+        # North crimson-gold needle & S/E/W muted brass points
+        pygame.draw.polygon(folio, (186, 52, 46), [(ccx, ccy - cr), (ccx + 2, ccy - 2), (ccx, ccy)])
+        pygame.draw.polygon(folio, (232, 200, 132), [(ccx, ccy - cr), (ccx - 2, ccy - 2), (ccx, ccy)])
+        pygame.draw.polygon(folio, (154, 124, 80), [(ccx, ccy + cr - 1), (ccx + 2, ccy + 2), (ccx - 2, ccy + 2)])
+        pygame.draw.polygon(folio, (154, 124, 80), [(ccx + cr - 1, ccy), (ccx + 2, ccy + 2), (ccx + 2, ccy - 2)])
+        pygame.draw.polygon(folio, (154, 124, 80), [(ccx - cr + 1, ccy), (ccx - 2, ccy + 2), (ccx - 2, ccy - 2)])
+        pygame.draw.circle(folio, (242, 216, 150), (ccx, ccy), 1)
+        n_s = micro_font.render("N", True, (226, 202, 152))
+        folio.blit(n_s, (ccx - n_s.get_width() // 2, ccy - cr - n_s.get_height() + 1))
+
+        if len(self._automap_folio_cache) >= 24:
+            self._automap_folio_cache.clear()
+        self._automap_folio_cache[key] = folio
+        return folio
+
     def _draw_automap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> int:
-        """Render the Tab-toggled translucent dungeon automap (disabled in uncharted Pits) and exit badge."""
+        """Render the Tab-toggled smoked-vellum Delver's Survey dungeon automap (disabled in uncharted Pits)."""
         assert engine.floor is not None and engine.player is not None
         floor = engine.floor
         p = engine.player
         font = self._get_font()
+        title_font, _ = self._get_automap_fonts()
 
         if floor.is_pit:
             acfg = PIT_ARCHETYPES.get(floor.pit_archetype)
             accent = acfg["accent_rgb"] if acfg else (205, 165, 110)
             label = f"{acfg['name'].upper()} — NO MAP" if acfg else "UNCHARTED PIT — NO MAP"
-            msg = font.render(label, True, accent)
-            bw = max(230, msg.get_width() + 28)
-            box = pygame.Rect(viewport.right - bw - 14, viewport.top + 14, bw, 42)
+            msg = title_font.render(label, True, accent)
+            bw = max(218, msg.get_width() + 30)
+            box = pygame.Rect(viewport.right - bw - 14, viewport.top + 14, bw, 36)
+            sh = pygame.Surface((box.width + 6, box.height + 6), pygame.SRCALPHA)
+            pygame.draw.rect(sh, (5, 4, 7, 145), (3, 4, box.width, box.height), border_radius=5)
+            surface.blit(sh, (box.x, box.y))
             ov = pygame.Surface(box.size, pygame.SRCALPHA)
-            ov.fill((12, 10, 14, 228))
+            pygame.draw.rect(ov, (44, 36, 28, 236), (0, 0, box.width, box.height), border_radius=4)
+            pygame.draw.rect(ov, (18, 13, 10), (0, 0, box.width, box.height), 2, border_radius=4)
+            pygame.draw.rect(ov, accent, (2, 2, box.width - 4, box.height - 4), 1, border_radius=3)
+            for rx_c, ry_c in ((5, 5), (box.width - 6, 5), (5, box.height - 6), (box.width - 6, box.height - 6)):
+                pygame.draw.circle(ov, (196, 158, 92), (rx_c, ry_c), 2)
             surface.blit(ov, box.topleft)
-            pygame.draw.rect(surface, accent, box, 2, border_radius=3)
-            pygame.draw.rect(surface, (52, 43, 38), box.inflate(-5, -5), 1, border_radius=2)
             surface.blit(msg, (box.centerx - msg.get_width() // 2, box.centery - msg.get_height() // 2))
             return box.bottom
 
-        cell = max(3, min(7, 210 // max(floor.width, floor.height)))
+        # Crisp compact folio dimensions harmonized with the 30%-smaller Fieldenberg parchment map (~214-232px wide)
+        cell = max(3, min(6, 204 // max(floor.width, floor.height)))
         mw, mh = floor.width * cell, floor.height * cell
-        box = pygame.Rect(viewport.right - mw - 24, viewport.top + 14, mw + 12, mh + 26)
-        ov = pygame.Surface(box.size, pygame.SRCALPHA)
-        ov.fill((10, 9, 14, 218))
-        surface.blit(ov, box.topleft)
-        pygame.draw.rect(surface, (156, 128, 78), box, 2, border_radius=3)
-        pygame.draw.rect(surface, (52, 43, 38), box.inflate(-5, -5), 1, border_radius=2)
+        pad_x = 11
+        header_h = 25
+        pad_bot = 11
+        box_w = mw + pad_x * 2
+        box_h = mh + header_h + pad_bot
+        box = pygame.Rect(viewport.right - box_w - 14, viewport.top + 14, box_w, box_h)
+
+        # Build concise cartographic title (e.g. "DEPTH 1 • CATACOMBS", "DEPTH 6 • DWARF TUNNELS")
+        raw_name = (floor.name or "").split("(")[0].strip()
+        for pfx in ("The Fieldenberg ", "The Abandoned ", "The Outer ", "The "):
+            if raw_name.startswith(pfx):
+                raw_name = raw_name[len(pfx):].strip()
+                break
+        short_biome = raw_name.upper()
+        title_txt = f"DEPTH {floor.level} • {short_biome}" if short_biome else f"DEPTH {floor.level}"
+        if title_font.size(title_txt)[0] > box_w - 36 and " " in short_biome:
+            title_txt = f"DEPTH {floor.level} • {short_biome.split()[-1]}"
+        if title_font.size(title_txt)[0] > box_w - 36:
+            title_txt = f"DEPTH {floor.level}"
+
+        # Soft drop shadow + cached dark smoked-vellum folio base
+        sh = pygame.Surface((box.width + 8, box.height + 8), pygame.SRCALPHA)
+        pygame.draw.rect(sh, (5, 4, 7, 150), (4, 5, box.width, box.height), border_radius=5)
+        surface.blit(sh, (box.x, box.y))
+        folio = self._get_automap_folio_base(box_w, box_h, pad_x, header_h, mw, mh, title_txt, floor.level)
+        surface.blit(folio, box.topleft)
 
         explored = engine.explored_set()
-        ox, oy = box.x + 6, box.y + 20
-        title = font.render(f"MAP — DEPTH {floor.level}", True, (205, 190, 160))
-        surface.blit(title, (box.x + 8, box.y + 3))
+        visible = engine.visible_tiles
+        ox, oy = box.x + pad_x, box.y + header_h
 
-        for (tx, ty) in explored:
+        # 1. Hand-inked architectural stone walls & warm parchment-sandstone explored corridors
+        walkable_explored: set[tuple[int, int]] = set()
+        for tx, ty in explored:
             if floor.is_walkable(tx, ty):
-                pygame.draw.rect(surface, (90, 86, 98), (ox + tx * cell, oy + ty * cell, cell, cell))
-            else:
-                pygame.draw.rect(surface, (36, 32, 40), (ox + tx * cell, oy + ty * cell, cell, cell))
+                walkable_explored.add((tx, ty))
 
-        # Highlight staircase (amber), rare town_staircase (bright gold), exit (cyan), and player (crimson)
+        # Collect bordering rock faces around explored corridors for Dyson-style cross-hatch masonry shading
+        wall_rim: set[tuple[int, int]] = set()
+        for tx, ty in walkable_explored:
+            for ddx in (-1, 0, 1):
+                for ddy in (-1, 0, 1):
+                    if ddx == 0 and ddy == 0:
+                        continue
+                    nx, ny = tx + ddx, ty + ddy
+                    if 0 <= nx < floor.width and 0 <= ny < floor.height and not floor.is_walkable(nx, ny):
+                        wall_rim.add((nx, ny))
+
+        wall_ink = (18, 13, 10)
+        wall_fill = (52, 42, 32)
+        hatch_col = (84, 69, 50)
+        for tx, ty in wall_rim:
+            rx_w, ry_w = ox + tx * cell, oy + ty * cell
+            pygame.draw.rect(surface, wall_fill, (rx_w, ry_w, cell, cell))
+            if cell >= 4:
+                if (tx + ty) % 2 == 0:
+                    pygame.draw.line(surface, hatch_col, (rx_w + 1, ry_w + cell - 2), (rx_w + cell - 2, ry_w + 1), 1)
+                else:
+                    pygame.draw.line(surface, hatch_col, (rx_w + 1, ry_w + 1), (rx_w + cell - 2, ry_w + cell - 2), 1)
+
+        # Draw walkable explored floors (torchlit = bright sandstone parchment, memory = weathered muted sepia)
+        for tx, ty in walkable_explored:
+            rx_f, ry_f = ox + tx * cell, oy + ty * cell
+            if (tx, ty) in visible:
+                col_f = (204, 184, 142) if ((tx + ty) % 2 == 0) else (194, 174, 134)
+            else:
+                col_f = (142, 126, 98) if ((tx + ty) % 2 == 0) else (134, 118, 92)
+            pygame.draw.rect(surface, col_f, (rx_f, ry_f, cell, cell))
+            # Crisp dark-ink architectural wall borders wherever a corridor meets solid rock
+            if not floor.is_walkable(tx, ty - 1):
+                pygame.draw.line(surface, wall_ink, (rx_f, ry_f), (rx_f + cell - 1, ry_f), 1)
+            if not floor.is_walkable(tx, ty + 1):
+                pygame.draw.line(surface, wall_ink, (rx_f, ry_f + cell - 1), (rx_f + cell - 1, ry_f + cell - 1), 1)
+            if not floor.is_walkable(tx - 1, ty):
+                pygame.draw.line(surface, wall_ink, (rx_f, ry_f), (rx_f, ry_f + cell - 1), 1)
+            if not floor.is_walkable(tx + 1, ty):
+                pygame.draw.line(surface, wall_ink, (rx_f + cell - 1, ry_f), (rx_f + cell - 1, ry_f + cell - 1), 1)
+
+        # 2. Hand-inked cartographic symbols for explored/visible non-hidden landmarks
+        discovered_map = set(p.discovered_interactives)
+        pit_pfx = "pit " if floor.is_pit else ""
+
+        def _draw_mini_stairs(tx_s: int, ty_s: int, fill_col: tuple[int, int, int], *, bright: bool = False) -> None:
+            sx_s, sy_s = ox + tx_s * cell, oy + ty_s * cell
+            pad_s = 1 if bright else 0
+            r_s = pygame.Rect(sx_s - pad_s, sy_s - pad_s, cell + pad_s * 2, cell + pad_s * 2)
+            pygame.draw.rect(surface, fill_col, r_s)
+            pygame.draw.rect(surface, (24, 16, 10), r_s, 1)
+            # Crisp horizontal stair-tread ink lines
+            if r_s.height >= 5:
+                pygame.draw.line(surface, (42, 26, 14), (r_s.left + 1, r_s.top + r_s.height // 2), (r_s.right - 2, r_s.top + r_s.height // 2), 1)
+
+        # Fountains, unopened chests/safes/cubes, altars, forges, obelisks, mirrors, wells, thrones
+        for lkey, (lx, ly) in floor.landmarks.items():
+            if (lx, ly) not in explored:
+                continue
+            lcx = ox + lx * cell + cell // 2
+            lcy = oy + ly * cell + cell // 2
+            if lkey == "fountain":
+                is_dry = f"level {floor.level} {pit_pfx}fountain" in discovered_map
+                fcol = (116, 108, 96) if is_dry else (66, 174, 224)
+                pygame.draw.circle(surface, fcol, (lcx, lcy), max(2, cell // 2))
+                pygame.draw.circle(surface, (26, 20, 14), (lcx, lcy), max(2, cell // 2), 1)
+            elif lkey in ("treasure_chest", "iron_safe") and f"level {floor.level} {pit_pfx}{lkey.replace('_', ' ')}" not in discovered_map:
+                pygame.draw.rect(surface, (224, 180, 74), (ox + lx * cell, oy + ly * cell, cell, cell))
+                pygame.draw.rect(surface, (36, 22, 12), (ox + lx * cell, oy + ly * cell, cell, cell), 1)
+            elif lkey in ("quantum_treasure_chest", "quantum_cube") and f"level {floor.level} {pit_pfx}{lkey.replace('_', ' ')}" not in discovered_map:
+                pygame.draw.rect(surface, (186, 120, 248), (ox + lx * cell, oy + ly * cell, cell, cell))
+                pygame.draw.rect(surface, (36, 18, 52), (ox + lx * cell, oy + ly * cell, cell, cell), 1)
+            elif lkey in ("altar", "runic_forge", "scrying_obelisk", "black_mirror", "wishing_well", "throne"):
+                if f"level {floor.level} {pit_pfx}{lkey.replace('_', ' ')}" not in discovered_map:
+                    scol = (194, 72, 68) if lkey == "altar" else ((232, 146, 56) if lkey == "runic_forge" else (164, 148, 212))
+                    pygame.draw.circle(surface, scol, (lcx, lcy), max(2, cell // 2))
+                    pygame.draw.circle(surface, (26, 18, 14), (lcx, lcy), max(2, cell // 2), 1)
+
+        # Dropped chests & abandoned satchels on the floor
+        for d_pos in engine.dropped_chests_on_floor():
+            if d_pos in explored:
+                pygame.draw.rect(surface, (232, 188, 84), (ox + d_pos[0] * cell, oy + d_pos[1] * cell, cell, cell))
+        for s_pos in engine.floor_satchels_on_floor():
+            if s_pos in explored:
+                scx = ox + s_pos[0] * cell + cell // 2
+                scy = oy + s_pos[1] * cell + cell // 2
+                pygame.draw.circle(surface, (218, 168, 86), (scx, scy), max(2, cell // 2))
+                pygame.draw.circle(surface, (38, 24, 12), (scx, scy), max(2, cell // 2), 1)
+
+        # Staircase (antique gold), rare town_staircase (sunburst gold), exit (sapphire/pulsing beacon), revealed teleporter
         exit_cleared = engine.is_exit_cleared(floor.level)
         if "staircase" in floor.landmarks and floor.landmarks["staircase"] in explored:
             sx, sy = floor.landmarks["staircase"]
-            pygame.draw.rect(surface, (210, 170, 75), (ox + sx * cell, oy + sy * cell, cell, cell))
+            _draw_mini_stairs(sx, sy, (216, 174, 78))
         if "town_staircase" in floor.landmarks and floor.landmarks["town_staircase"] in explored:
             ux, uy = floor.landmarks["town_staircase"]
-            pygame.draw.rect(surface, (255, 224, 110), (ox + ux * cell - 1, oy + uy * cell - 1, cell + 2, cell + 2))
-        if "exit" in floor.landmarks and (exit_cleared or floor.landmarks["exit"] in explored):
-            ex, ey = floor.landmarks["exit"]
-            ecx = ox + ex * cell + cell // 2
-            ecy = oy + ey * cell + cell // 2
-            if exit_cleared:
-                # Pulsing cyan-gold diamond beacon so the player can always navigate back to the unsealed exit!
-                pulse = 0.5 + 0.5 * math.sin(self._time * 4.5)
-                ring_r = max(cell + 1, int(round(cell + 2 + pulse * 2)))
-                ring_col = (int(95 + 145 * pulse), int(225 + 25 * pulse), 255)
-                pygame.draw.circle(surface, ring_col, (ecx, ecy), ring_r, 2)
-                diamond = [
-                    (ecx, ecy - max(3, cell // 2 + 1)),
-                    (ecx + max(3, cell // 2 + 1), ecy),
-                    (ecx, ecy + max(3, cell // 2 + 1)),
-                    (ecx - max(3, cell // 2 + 1), ecy),
-                ]
-                pygame.draw.polygon(surface, (110, 245, 255), diamond)
-                pygame.draw.polygon(surface, (245, 215, 115), diamond, 1)
-            else:
-                pygame.draw.rect(surface, (105, 220, 235), (ox + ex * cell, oy + ey * cell, cell, cell))
-        discovered_map = set(p.discovered_interactives)
+            _draw_mini_stairs(ux, uy, (255, 224, 108), bright=True)
         if "teleporter" in floor.landmarks and f"level {floor.level} teleporter" in discovered_map:
             tpx, tpy = floor.landmarks["teleporter"]
             if (tpx, tpy) in explored:
                 tcx = ox + tpx * cell + cell // 2
                 tcy = oy + tpy * cell + cell // 2
-                pygame.draw.circle(surface, (192, 118, 255), (tcx, tcy), max(2, cell // 2 + 1), 1)
-                pygame.draw.rect(surface, (158, 92, 240), (ox + tpx * cell, oy + tpy * cell, cell, cell))
-        if "quantum_cube" in floor.landmarks and f"level {floor.level} quantum cube" not in discovered_map:
-            qcx, qcy = floor.landmarks["quantum_cube"]
-            if (qcx, qcy) in explored:
-                pygame.draw.rect(surface, (238, 194, 92), (ox + qcx * cell, oy + qcy * cell, cell, cell))
-        pygame.draw.rect(surface, (240, 65, 65), (ox + p.x * cell, oy + p.y * cell, cell, cell))
+                pygame.draw.circle(surface, (192, 118, 255), (tcx, tcy), max(3, cell // 2 + 1), 1)
+                pygame.draw.circle(surface, (158, 92, 240), (tcx, tcy), max(2, cell // 2))
+        if "exit" in floor.landmarks and (exit_cleared or floor.landmarks["exit"] in explored):
+            ex, ey = floor.landmarks["exit"]
+            ecx = ox + ex * cell + cell // 2
+            ecy = oy + ey * cell + cell // 2
+            if exit_cleared:
+                # Pulsing sapphire-gold diamond beacon so the player can always navigate back to the unsealed exit!
+                pulse = 0.5 + 0.5 * math.sin(self._time * 4.5)
+                ring_r = max(cell + 1, int(round(cell + 2 + pulse * 2)))
+                ring_col = (int(95 + 145 * pulse), int(225 + 25 * pulse), 255)
+                pygame.draw.circle(surface, ring_col, (ecx, ecy), ring_r, 1)
+                d_r = max(3, cell // 2 + 1)
+                diamond = [(ecx, ecy - d_r), (ecx + d_r, ecy), (ecx, ecy + d_r), (ecx - d_r, ecy)]
+                pygame.draw.polygon(surface, (110, 245, 255), diamond)
+                pygame.draw.polygon(surface, (245, 215, 115), diamond, 1)
+            else:
+                _draw_mini_stairs(ex, ey, (105, 220, 235))
+
+        # 3. Live directional Crimson-and-Gold Cartographer's Hero Pin (matching Fieldenberg's map!)
+        # Use interpolated visual_x/y during smooth walking, but snap to logical (p.x, p.y) on floor entry/teleports.
+        if abs(self.visual_x - p.x) <= 2.5 and abs(self.visual_y - p.y) <= 2.5:
+            hero_vx, hero_vy = self.visual_x, self.visual_y
+        else:
+            hero_vx, hero_vy = float(p.x), float(p.y)
+        hcx = ox + int(round((hero_vx + 0.5) * cell))
+        hcy = oy + int(round((hero_vy + 0.5) * cell))
+        hpulse = 0.5 + 0.5 * math.sin(self._time * 5.8)
+        halo_r = max(5, int(round(5.0 + hpulse * 2.0)))
+        halo_s = pygame.Surface((halo_r * 2 + 4, halo_r * 2 + 4), pygame.SRCALPHA)
+        hc = halo_r + 2
+        pygame.draw.circle(halo_s, (214, 52, 44, int(58 + 44 * (1.0 - hpulse))), (hc, hc), halo_r)
+        pygame.draw.circle(halo_s, (238, 196, 112, int(175 - 55 * hpulse)), (hc, hc), halo_r, 1)
+        surface.blit(halo_s, (hcx - hc, hcy - hc))
+
+        dir_vecs = {
+            "n": (0.0, -1.0), "ne": (0.707, -0.707), "e": (1.0, 0.0), "se": (0.707, 0.707),
+            "s": (0.0, 1.0), "sw": (-0.707, 0.707), "w": (-1.0, 0.0), "nw": (-0.707, -0.707),
+        }
+        ux, uy = dir_vecs.get(self.facing_dir, (0.0, 1.0))
+        px_v, py_v = -uy, ux
+        tip = (hcx + int(round(ux * 5.2)), hcy + int(round(uy * 5.2)))
+        left_w = (hcx - int(round(ux * 3.0 - px_v * 3.2)), hcy - int(round(uy * 3.0 - py_v * 3.2)))
+        right_w = (hcx - int(round(ux * 3.0 + px_v * 3.2)), hcy - int(round(uy * 3.0 + py_v * 3.2)))
+        notch = (hcx - int(round(ux * 1.3)), hcy - int(round(uy * 1.3)))
+        arrow_pts = [tip, left_w, notch, right_w]
+        pygame.draw.polygon(surface, (22, 12, 10), [(x + 1, y + 1) for x, y in arrow_pts])
+        pygame.draw.polygon(surface, (224, 48, 44), arrow_pts)
+        pygame.draw.polygon(surface, (36, 16, 12), arrow_pts, 1)
+        pygame.draw.circle(surface, (254, 228, 148), (hcx, hcy), 1)
 
         if exit_cleared and "exit" in floor.landmarks:
-            lbl = font.render(f"EXIT TO DEPTH {floor.level + 1} OPEN", True, (150, 240, 252))
-            badge_w = max(box.width, lbl.get_width() + 32)
-            badge_r = pygame.Rect(box.right - badge_w, box.bottom + 4, badge_w, 22)
+            lbl_txt = f"EXIT TO DEPTH {floor.level + 1} OPEN"
+            lbl = title_font.render(lbl_txt, True, (186, 236, 246))
+            lbl_sh = title_font.render(lbl_txt, True, (14, 16, 18))
+            badge_w = max(box.width, lbl.get_width() + 36)
+            badge_r = pygame.Rect(box.right - badge_w, box.bottom + 5, badge_w, 24)
+            sh_b = pygame.Surface((badge_r.width + 6, badge_r.height + 6), pygame.SRCALPHA)
+            pygame.draw.rect(sh_b, (5, 4, 7, 135), (3, 3, badge_r.width, badge_r.height), border_radius=4)
+            surface.blit(sh_b, badge_r.topleft)
             ov_b = pygame.Surface(badge_r.size, pygame.SRCALPHA)
-            ov_b.fill((12, 22, 28, 220))
+            pygame.draw.rect(ov_b, (34, 38, 42, 236), (0, 0, badge_r.width, badge_r.height), border_radius=4)
+            pygame.draw.rect(ov_b, (18, 13, 10), (0, 0, badge_r.width, badge_r.height), 2, border_radius=4)
+            pygame.draw.rect(ov_b, (148, 124, 78), (2, 2, badge_r.width - 4, badge_r.height - 4), 1, border_radius=3)
+            for rx_b, ry_b in ((5, 5), (badge_r.width - 6, 5), (5, badge_r.height - 6), (badge_r.width - 6, badge_r.height - 6)):
+                pygame.draw.circle(ov_b, (196, 158, 92), (rx_b, ry_b), 1)
             surface.blit(ov_b, badge_r.topleft)
-            pygame.draw.rect(surface, (105, 230, 245), badge_r, 1, border_radius=3)
-            # Small diamond icon + clear label
-            dx, dy = badge_r.x + 12, badge_r.centery
+            # Centered diamond + serif text inside the cartouche ribbon
+            total_w = 14 + lbl.get_width()
+            start_x = badge_r.centerx - total_w // 2
+            dx, dy = start_x + 4, badge_r.centery
             pygame.draw.polygon(surface, (110, 245, 255), [(dx, dy - 4), (dx + 4, dy), (dx, dy + 4), (dx - 4, dy)])
-            surface.blit(lbl, (badge_r.x + 22, badge_r.centery - lbl.get_height() // 2))
+            pygame.draw.polygon(surface, (238, 198, 110), [(dx, dy - 4), (dx + 4, dy), (dx, dy + 4), (dx - 4, dy)], 1)
+            surface.blit(lbl_sh, (start_x + 15, badge_r.centery - lbl.get_height() // 2 + 1))
+            surface.blit(lbl, (start_x + 14, badge_r.centery - lbl.get_height() // 2))
             return badge_r.bottom
         return box.bottom
 

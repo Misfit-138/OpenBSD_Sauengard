@@ -3711,16 +3711,13 @@ class DungeonRenderer:
         t = self._time
 
         if biome_id == "pit" or getattr(floor, "is_pit", False):
-            # Pits: slow rising pale sickly-sage vapor wisps + rare damp slime-drip ripples
-            for idx, (ux, uy, vx, _vy, ph, sb) in enumerate(self._biome_motes[:10]):
-                fx = int((ux * vw + math.sin(t * 0.45 + ph) * 24.0 + t * (vx * 0.35)) % vw)
+            # Pits: slow rising pale sickly-sage spore & vapor motes (zero flat geometric ovals)
+            for idx, (ux, uy, vx, _vy, ph, sb) in enumerate(self._biome_motes[:18]):
+                fx = int((ux * vw + math.sin(t * 0.45 + ph) * 20.0 + t * (vx * 0.35)) % vw)
                 fy = int((uy * vh - t * (5.5 + sb * 1.4)) % vh)
-                rw = 26 + sb * 8
-                rh = 7 + sb * 2
-                pulse = 0.65 + 0.35 * math.sin(t * 0.8 + ph)
-                alpha = max(0, min(255, int(round((11 + sb * 3) * pulse))))
-                pygame.draw.ellipse(atmo, (148, 182, 128, alpha), (fx - rw // 2, fy - rh // 2, rw, rh))
-            self._draw_floor_drip_ripples(atmo, viewport, floor, visible, color=(156, 190, 124), max_ripples=3)
+                pulse = 0.60 + 0.40 * math.sin(t * 0.9 + ph)
+                alpha = max(0, min(255, int(round((18 + sb * 5) * pulse))))
+                pygame.draw.circle(atmo, (148, 182, 128, alpha), (fx, fy), 2 if (sb == 3 and pulse > 0.80) else 1)
         elif biome_id == "dwarf_tunnels":
             # Dwarven Tunnels: drifting pale forge ash + rare rising warm ember flecks
             for idx, (ux, uy, vx, _vy, ph, sb) in enumerate(self._biome_motes[:22]):
@@ -3738,7 +3735,7 @@ class DungeonRenderer:
                     alpha = max(0, min(255, int(round((18 + sb * 5) * pulse))))
                     pygame.draw.circle(atmo, (172, 158, 150, alpha), (fx, fy), 1)
         elif biome_id == "deep_realms":
-            # Deep Realms (Depth 11-15): cool limestone condensation mist motes + faint Wyrd specks + cavern drips
+            # Deep Realms (Depth 11-15): cool limestone condensation mist motes + faint Wyrd specks
             for idx, (ux, uy, vx, vy, ph, sb) in enumerate(self._biome_motes[:20]):
                 is_wyrd = idx >= 15
                 fx = int((ux * vw + math.sin(t * 0.7 + ph) * 14.0 + t * (vx * 0.25)) % vw)
@@ -3750,7 +3747,6 @@ class DungeonRenderer:
                 else:
                     alpha = max(0, min(255, int(round((16 + sb * 5) * pulse))))
                     pygame.draw.circle(atmo, (164, 208, 206, alpha), (fx, fy), 1)
-            self._draw_floor_drip_ripples(atmo, viewport, floor, visible, color=(146, 198, 202), max_ripples=3)
         elif biome_id in ("granite_sanctums", "long_hallway") or getattr(floor, "level", 1) >= 16:
             # Granite Sanctums & Long Hallway: faint silver-violet & pale-rose Wyrd motes rising in stillness
             for idx, (ux, uy, _vx, _vy, ph, sb) in enumerate(self._biome_motes[:18]):
@@ -3761,14 +3757,13 @@ class DungeonRenderer:
                 col = (196, 154, 240, alpha) if idx % 3 != 0 else (228, 178, 196, alpha)
                 pygame.draw.circle(atmo, col, (fx, fy), 2 if (sb == 3 and pulse > 0.82) else 1)
         else:
-            # Catacombs (Depth 1-5): warm torchlit dust motes + rare damp flagstone water-drip ripples
+            # Catacombs (Depth 1-5): warm torchlit dust motes drifting softly in the dark
             for ux, uy, vx, vy, ph, sb in self._biome_motes[:20]:
                 fx = int((ux * vw + t * (vx * 0.32) + math.sin(t * 0.65 + ph) * 11.0) % vw)
                 fy = int((uy * vh + t * (vy * 0.25) + math.cos(t * 0.52 + ph) * 7.0) % vh)
                 pulse = 0.52 + 0.48 * math.sin(t * 1.15 + ph)
                 alpha = max(0, min(255, int(round((16 + sb * 6) * pulse))))
                 pygame.draw.circle(atmo, (228, 200, 154, alpha), (fx, fy), 1)
-            self._draw_floor_drip_ripples(atmo, viewport, floor, visible, color=(150, 176, 190), max_ripples=3)
 
         surface.blit(atmo, viewport.topleft)
 
@@ -4314,9 +4309,25 @@ class DungeonRenderer:
             pygame.draw.ellipse(surf, (42, 8, 12, 78), (cx - 4 + 5 * flip, cy + 1, 13, 6))
             pygame.draw.line(surf, (68, 16, 20, 74), (cx - 8 * flip, cy - 2), (cx + 11 * flip, cy + 4), 2)
         elif decal_kind == 6:
-            # Subtle dark damp puddle (glint added live when inside hero torchlight)
-            pygame.draw.ellipse(surf, (12, 16, 22, 118), (cx - 13, cy - 6, 26, 12))
-            pygame.draw.ellipse(surf, (24, 32, 42, 74), (cx - 9, cy - 4, 18, 8))
+            # Subtle organic damp-stone seepage stain (irregular polygon — zero concentric oval rings!)
+            outer_pts = [
+                (cx - 11 * flip, cy - 2),
+                (cx - 5 * flip, cy - 6),
+                (cx + 4 * flip, cy - 5),
+                (cx + 12 * flip, cy - 1),
+                (cx + 9 * flip, cy + 5),
+                (cx + 1 * flip, cy + 6),
+                (cx - 8 * flip, cy + 4),
+            ]
+            inner_pts = [
+                (cx - 6 * flip, cy - 1),
+                (cx - 1 * flip, cy - 3),
+                (cx + 6 * flip, cy - 2),
+                (cx + 5 * flip, cy + 3),
+                (cx - 3 * flip, cy + 2),
+            ]
+            pygame.draw.polygon(surf, (10, 12, 16, 64), outer_pts)
+            pygame.draw.polygon(surf, (8, 10, 14, 48), inner_pts)
 
         self._floor_decal_cache[key] = surf
         return surf
@@ -4377,21 +4388,11 @@ class DungeonRenderer:
         elif roll < 29 and biome_id in ("catacombs", "pit"):
             decal_kind = 4  # Scattered bone chips
         elif roll < 33:
-            decal_kind = 6  # Dark damp puddle
+            decal_kind = 6  # Organic damp-stone seepage stain
 
         if decal_kind == 0:
             return
         surface.blit(self._get_floor_decal_surface(biome_id, decal_kind, variant), (sx, sy))
-        # Live warm torchlight specular glint on damp puddles when inside the hero's torch pool!
-        if decal_kind == 6 and in_vis and dist_to_hero <= torch_radius * 0.95:
-            ox = ((variant * 13) % 15) - 7
-            oy = ((variant * 19) % 15) - 7
-            glint = 0.55 + 0.45 * math.sin(self._time * 6.2 + tx * 1.7 + ty * 0.9)
-            ga = int(round(78 * glint * max(0.0, 1.0 - dist_to_hero / max(1.0, torch_radius))))
-            if ga > 8:
-                gs = pygame.Surface((14, 6), pygame.SRCALPHA)
-                pygame.draw.ellipse(gs, (242, 194, 122, ga), (1, 1, 12, 4))
-                surface.blit(gs, (sx + ts // 2 + ox - 7, sy + ts // 2 + oy - 3))
 
     def _draw_claustrophobic_lightmap(
         self,

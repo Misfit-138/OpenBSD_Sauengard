@@ -173,8 +173,8 @@ class AudioManager:
                 self._sfx_cache[track_id] = snd
             except pygame.error:
                 return
-        # Gentle mix trim for Barnaby's cozy breathing/huff SFX (-40% across petting, proximity, & celebration)
-        track_trim = 0.60 if track_id == "hound_happy" else 1.0
+        # Gentle mix trim for Barnaby's cozy breathing/huff SFX (0.72x across petting, proximity, & celebration)
+        track_trim = 0.72 if track_id == "hound_happy" else 1.0
         vol = max(0.0, min(1.0, self.sfx_volume * float(volume_scale) * track_trim))
         ch = snd.play()
         if ch is not None:

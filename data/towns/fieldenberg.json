@@ -1420,15 +1420,15 @@
     },
     {
       "kind": "pine",
-      "x": 13,
-      "y": 9,
+      "x": 9,
+      "y": 7,
       "blocking": true,
       "scale": 1.08
     },
     {
       "kind": "pine",
-      "x": 24,
-      "y": 9,
+      "x": 28,
+      "y": 7,
       "blocking": true,
       "scale": 1.1
     },

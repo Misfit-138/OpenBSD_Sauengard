@@ -39,7 +39,7 @@
     "abandoned_satchel": "assets/props/abandoned_satchel.png"
   },
   "entities": {
-    "player": "assets/sprites/hero/male/cloth_shirt.png",
+    "player": "assets/sprites/hero/male_v2/armor_padded.png",
     "guardian": "assets/sprites/monsters/orc_warrior.png",
     "boss": "assets/sprites/monsters/skeleton_king.png",
     "queen_jannbrielle": "assets/sprites/companions/queen_jannbrielle.png",
@@ -149,7 +149,6 @@
     "cutscene.queen_throne": "assets/cutscenes/queen_throne.png",
     "cutscene.title_splash": "assets/cutscenes/title_splash.png",
     "cutscene.first_descent": "assets/cutscenes/first_descent.png",
-    "cutscene.victory": "assets/cutscenes/victory.png",
     "cutscene.town_fieldenberg": "assets/cutscenes/town_fieldenberg.png",
     "cutscene.gnarled_oaks": "assets/cutscenes/gnarled_oaks_forest.png",
     "cutscene.stairs_descend": "assets/cutscenes/stairs_descend.png",

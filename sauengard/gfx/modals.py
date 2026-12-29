@@ -1476,7 +1476,7 @@ class ModalRenderer:
         )
 
         content_top = box.y + 78
-        content_h = box.height - 156
+        content_h = box.height - (180 if is_intro_crawl else 156)
         text_x = box.x + 34
         text_w = box.width - 68
 
@@ -1553,11 +1553,13 @@ class ModalRenderer:
                 hint_txt = "Manual scroll — Mouse Wheel / Arrows, Esc/Enter to Skip"
                 hint_col = TEXT_GOLD
             sh_surf = self.fonts.small_bold.render(hint_txt, True, hint_col)
-            surface.blit(sh_surf, (box.right - sh_surf.get_width() - 30, box.bottom - 44))
+            # Place hint centered neatly in its own dedicated row above the footer buttons (zero overlap!)
+            hint_y = pane.bottom + 8
+            surface.blit(sh_surf, (box.centerx - sh_surf.get_width() // 2, hint_y))
 
             toggle_lbl = "Pause Crawl" if self.cutscene_crawl_active else "Resume Crawl"
             toggle_btn = UIButton(
-                pygame.Rect(box.centerx - 242, box.bottom - 54, 224, 40),
+                pygame.Rect(box.centerx - 242, box.bottom - 52, 224, 38),
                 "toggle_cutscene_crawl",
                 toggle_lbl,
                 enabled=True,
@@ -1565,7 +1567,7 @@ class ModalRenderer:
             )
             skip_lbl = "Continue" if self.cutscene_reached_bottom else "Skip Intro"
             skip_btn = UIButton(
-                pygame.Rect(box.centerx + 18, box.bottom - 54, 224, 40),
+                pygame.Rect(box.centerx + 18, box.bottom - 52, 224, 38),
                 "skip_cutscene",
                 skip_lbl,
                 enabled=True,
@@ -2132,7 +2134,7 @@ class ModalRenderer:
             ("lv1_4", "Lv 1-4"),
             ("lv5_9", "Lv 5-9"),
             ("lv10_14", "Lv 10-14"),
-            ("lv15_20", "Lv 15-20"),
+            ("lv15_20", "Lv 15+"),
             ("bosses", "Bosses"),
         ]
         if engine.player is not None:
@@ -2387,19 +2389,13 @@ class ModalRenderer:
                 draw_text_shadow(surface, self.fonts.heading, nl, name_col, (ix, iy))
                 iy += self.fonts.heading.get_height() + 1
 
-            rank_sub = f"Rank {selected.rank} of {len(all_entries)}   |   Challenge Level {selected.level}"
-            surface.blit(self.fonts.small_bold.render(rank_sub, True, TEXT_BONE), (ix, iy + 2))
-            iy += 21
-
-            # Pursuit Tier & Slain counter (or Crimson Ghost unique standing)
             is_cg = (selected.id == "CrimsonGhost")
             cg_stats_hidden = is_cg and (cg_stage == 1)
+
+            # Row 1: Rank & Challenge Level on left, Slain / Crimson Ghost standing pill cleanly on right
             if is_cg:
                 _, det_lbl, det_bg, det_bd, det_fg = _cg_standing(cg_stage)
                 slain_w = max(116, self.fonts.small_bold.size(det_lbl)[0] + 18)
-                pursuit_txt = self._trunc_ascii(self.fonts.small, f"Pursuit: {selected.pursuit_tier}", max(70, iw - slain_w - 8))
-                surface.blit(self.fonts.small.render(pursuit_txt, True, TEXT_SOFT), (ix, iy + 2))
-
                 slain_rect = pygame.Rect(right_page.right - 16 - slain_w, iy, slain_w, 22)
                 pygame.draw.rect(surface, det_bg, slain_rect, border_radius=4)
                 pygame.draw.rect(surface, det_bd, slain_rect, 1, border_radius=4)
@@ -2407,9 +2403,6 @@ class ModalRenderer:
                 surface.blit(sl_surf, (slain_rect.centerx - sl_surf.get_width() // 2, slain_rect.y + 3))
             else:
                 kills = int(slain_counts.get(selected.id, 0))
-                pursuit_txt = self._trunc_ascii(self.fonts.small, f"Pursuit: {selected.pursuit_tier}", max(100, iw - 102))
-                surface.blit(self.fonts.small.render(pursuit_txt, True, TEXT_SOFT), (ix, iy + 2))
-
                 slain_lbl = f"Slain: {kills}"
                 slain_w = max(78, self.fonts.small_bold.size(slain_lbl)[0] + 18)
                 slain_rect = pygame.Rect(right_page.right - 16 - slain_w, iy, slain_w, 22)
@@ -2417,7 +2410,19 @@ class ModalRenderer:
                 pygame.draw.rect(surface, BLOOD_BRIGHT if kills > 0 else BORDER_IRON, slain_rect, 1, border_radius=4)
                 sl_surf = self.fonts.small_bold.render(slain_lbl, True, (255, 206, 206) if kills > 0 else TEXT_MUTED)
                 surface.blit(sl_surf, (slain_rect.centerx - sl_surf.get_width() // 2, slain_rect.y + 3))
-            iy += 26
+
+            rank_sub = self._trunc_ascii(
+                self.fonts.small_bold,
+                f"Rank {selected.rank} of {len(all_entries)}  |  Lv {selected.level}",
+                max(100, iw - slain_w - 8),
+            )
+            surface.blit(self.fonts.small_bold.render(rank_sub, True, TEXT_BONE), (ix, iy + 3))
+            iy += 24
+
+            # Row 2: Full-width Pursuit Tier (never clipped by standing badge!)
+            pursuit_txt = self._trunc_ascii(self.fonts.small, f"Pursuit: {selected.pursuit_tier}", max(120, iw))
+            surface.blit(self.fonts.small.render(pursuit_txt, True, TEXT_SOFT), (ix, iy + 1))
+            iy += 24
 
             # Trait badges (Boss Role, Undead, Wyrd Caster, Paralyze, Poison, Necrotic, Multi-Attack)
             if selected.traits:

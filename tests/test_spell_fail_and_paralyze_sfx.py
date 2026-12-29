@@ -48,13 +48,14 @@ def _make_caster_engine(d20_values: list[int]) -> GameEngine:
 
 
 def test_paralyze_and_spell_fail_ogg_assets_registered_and_valid() -> None:
-    """Verify status_paralyze.ogg (P1-C) and spell_fail.ogg (F1) are valid OGGs in rules.json."""
+    """Verify status_paralyze.ogg (P1-C), status_necrotic.ogg (N3), and spell_fail.ogg (F1) are valid OGGs."""
     data = load_game_data()
     tracks = data.rules.get("audio_tracks", {})
     assert tracks.get("status_paralyze") == "assets/sfx/status_paralyze.ogg"
+    assert tracks.get("status_necrotic") == "assets/sfx/status_necrotic.ogg"
     assert tracks.get("spell_fail") == "assets/sfx/spell_fail.ogg"
 
-    for key in ("status_paralyze", "spell_fail"):
+    for key in ("status_paralyze", "status_necrotic", "spell_fail"):
         path = data.root / tracks[key]
         assert _is_valid_audio_file(path), f"Invalid audio file: {path}"
         assert path.read_bytes()[:4] == b"OggS", f"Expected OggS header in {path}"

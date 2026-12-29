@@ -739,8 +739,8 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": true,
-      "hit_dice": 6,
-      "number_of_hd": 2,
+      "hit_dice": 8,
+      "number_of_hd": 1,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
@@ -1520,7 +1520,7 @@
           12
         ]
       },
-      "weapon_bonus": 2,
+      "weapon_bonus": 1,
       "to_hit_bonus": 0,
       "armor_class": {
         "randint": [
@@ -1582,8 +1582,8 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 4,
-      "number_of_hd": 2,
+      "hit_dice": 8,
+      "number_of_hd": 1,
       "multi_attack": false,
       "lesser_multi_attack": true,
       "attacks": [
@@ -1694,7 +1694,7 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 12,
+      "hit_dice": 8,
       "number_of_hd": 1,
       "multi_attack": false,
       "lesser_multi_attack": true,
@@ -1811,7 +1811,7 @@
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 0,
+          "bonus": 1,
           "phrase": "With unexpected speed, he strikes with his dagger.."
         },
         {
@@ -1819,37 +1819,37 @@
           "phrase": "He swings his gleaming scimitar!"
         },
         {
-          "bonus": 2,
+          "bonus": 3,
           "phrase": "He throws an acrid powder at you!"
         },
         {
-          "bonus": 2,
+          "bonus": 3,
           "phrase": "With blinding speed, he swings his scimitar.."
         },
         {
-          "bonus": 3,
+          "bonus": 4,
           "phrase": "Crying out with insane hatred, he swings his scimitar!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 2,
+          "bonus": 3,
           "phrase": "He releases wyrd smouldering energies from his outstretched hand!!"
         },
         {
-          "bonus": 2,
+          "bonus": 3,
           "phrase": "Dark weaponry is released from his palms in the form of wyrd Quantum flames!!"
         },
         {
-          "bonus": 2,
+          "bonus": 3,
           "phrase": "He raises both hands, harnessing the quantum energies and firing a cone of dark smouldering flames!"
         },
         {
-          "bonus": 3,
+          "bonus": 4,
           "phrase": "He steps forward, thrusting his hands toward you, as disturbing images and fearsome nightmarish creatures materialize in your mind!"
         },
         {
-          "bonus": 3,
+          "bonus": 4,
           "phrase": "With a horrible cry, he releases a green mist from his hands that envelopes you!"
         }
       ],
@@ -1877,7 +1877,7 @@
       },
       "weapon_bonus": 0,
       "to_hit_bonus": 0,
-      "armor_class": 15,
+      "armor_class": 14,
       "armor_name": "unnatural, stone flesh",
       "strength": 15,
       "dexterity": 11,
@@ -1885,7 +1885,7 @@
       "intelligence": 6,
       "wisdom": 11,
       "charisma": 7,
-      "hit_points": 52,
+      "hit_points": 28,
       "can_paralyze": false,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -1903,23 +1903,23 @@
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 3,
+          "bonus": 2,
           "phrase": "It strikes with its ravenous jaws.."
         },
         {
-          "bonus": 3,
+          "bonus": 2,
           "phrase": "It strikes with a horrible claw.."
         },
         {
-          "bonus": 3,
+          "bonus": 2,
           "phrase": "It swings its spiked tail with surprising, fluid speed."
         },
         {
-          "bonus": 5,
+          "bonus": 4,
           "phrase": "With blinding speed, it strikes with both terrible claws.."
         },
         {
-          "bonus": 6,
+          "bonus": 5,
           "phrase": "In a flurry of movement, it strikes with teeth and claws in deadly combination!"
         }
       ],
@@ -2009,8 +2009,8 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 6,
-      "number_of_hd": 2,
+      "hit_dice": 8,
+      "number_of_hd": 1,
       "multi_attack": false,
       "lesser_multi_attack": true,
       "attacks": [
@@ -2058,12 +2058,12 @@
           12
         ]
       },
-      "weapon_bonus": 3,
+      "weapon_bonus": 1,
       "to_hit_bonus": 0,
       "armor_class": {
         "randint": [
-          15,
-          16
+          13,
+          14
         ]
       },
       "armor_name": "scale mail",
@@ -2105,8 +2105,8 @@
       },
       "hit_points": {
         "randint": [
-          25,
-          28
+          21,
+          24
         ],
         "add_con_mod": true
       },
@@ -2121,8 +2121,8 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 8,
-      "number_of_hd": 2,
+      "hit_dice": 10,
+      "number_of_hd": 1,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
@@ -2170,7 +2170,7 @@
           12
         ]
       },
-      "weapon_bonus": 3,
+      "weapon_bonus": 1,
       "to_hit_bonus": 0,
       "armor_class": 13,
       "armor_name": "thick flesh",
@@ -2212,8 +2212,8 @@
       },
       "hit_points": {
         "randint": [
-          28,
-          32
+          24,
+          28
         ],
         "add_con_mod": true
       },
@@ -2228,7 +2228,7 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 10,
+      "hit_dice": 6,
       "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
@@ -2246,11 +2246,11 @@
           "phrase": "It swings its battleaxe with blinding speed!"
         },
         {
-          "bonus": 3,
+          "bonus": 2,
           "phrase": "It roars and swings its battleaxe with murderous rage!"
         },
         {
-          "bonus": 3,
+          "bonus": 2,
           "phrase": "It raises its battleaxe overhead with both hands for a mighty blow.."
         }
       ],
@@ -2287,7 +2287,7 @@
       "intelligence": 11,
       "wisdom": 12,
       "charisma": 14,
-      "hit_points": 52,
+      "hit_points": 26,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -2307,7 +2307,7 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 2,
+      "number_of_hd": 1,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
@@ -2426,7 +2426,7 @@
       "resistances": [],
       "quantum_energy": true,
       "hit_dice": 6,
-      "number_of_hd": 3,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
@@ -2623,12 +2623,12 @@
           15
         ]
       },
-      "weapon_bonus": 2,
+      "weapon_bonus": 1,
       "to_hit_bonus": 0,
       "armor_class": {
         "randint": [
-          17,
-          17
+          14,
+          15
         ]
       },
       "armor_name": "chain mail",
@@ -2645,8 +2645,8 @@
       "charisma": 13,
       "hit_points": {
         "randint": [
-          36,
-          49
+          30,
+          38
         ],
         "add_con_mod": true
       },
@@ -2661,7 +2661,7 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 8,
+      "hit_dice": 6,
       "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
@@ -2807,12 +2807,7 @@
       },
       "weapon_bonus": 0,
       "to_hit_bonus": 0,
-      "armor_class": {
-        "randint": [
-          15,
-          16
-        ]
-      },
+      "armor_class": 14,
       "armor_name": "jagged, green scales",
       "strength": {
         "randint": [
@@ -2861,29 +2856,29 @@
         "Charm"
       ],
       "quantum_energy": false,
-      "hit_dice": 10,
+      "hit_dice": 8,
       "number_of_hd": 1,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 2,
           "phrase": "It thrusts forward with gaping jaws.."
         },
         {
-          "bonus": 5,
+          "bonus": 2,
           "phrase": "With a languid growl, it strikes with its jaws.."
         },
         {
-          "bonus": 5,
+          "bonus": 2,
           "phrase": "Proud and poised, it prepares to strike with its murderous jaws.."
         },
         {
-          "bonus": 14,
+          "bonus": 7,
           "phrase": "'I am sorry. This will hurt you, my little friend.', it says dryly, as it draws back and bites with venomous guile!"
         },
         {
-          "bonus": 18,
+          "bonus": 8,
           "phrase": "The beast leaps upon you, attacking fiercely!"
         }
       ],
@@ -2912,7 +2907,7 @@
       },
       "weapon_bonus": 0,
       "to_hit_bonus": 0,
-      "armor_class": 15,
+      "armor_class": 14,
       "armor_name": "sharp, white scales",
       "strength": {
         "randint": [
@@ -2964,29 +2959,29 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 10,
+      "hit_dice": 8,
       "number_of_hd": 1,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 2,
           "phrase": "It thrusts forward with gaping jaws.."
         },
         {
-          "bonus": 5,
+          "bonus": 2,
           "phrase": "With a serpentine swaying, it strikes with its jaws.."
         },
         {
-          "bonus": 5,
+          "bonus": 2,
           "phrase": "Perfectly focused, it prepares to strike.."
         },
         {
-          "bonus": 14,
+          "bonus": 7,
           "phrase": "Rearing up with elegant, murderous intent, it exhales an icy blast of hail!"
         },
         {
-          "bonus": 18,
+          "bonus": 8,
           "phrase": "Rearing up with elegant, murderous intent, it exhales a terrible, icy blast of hail!"
         }
       ],
@@ -3013,9 +3008,9 @@
           12
         ]
       },
-      "weapon_bonus": 3,
+      "weapon_bonus": 1,
       "to_hit_bonus": 0,
-      "armor_class": 17,
+      "armor_class": 14,
       "armor_name": "breastplate",
       "strength": 17,
       "dexterity": 14,
@@ -3023,7 +3018,7 @@
       "intelligence": 11,
       "wisdom": 12,
       "charisma": 11,
-      "hit_points": 65,
+      "hit_points": 38,
       "can_paralyze": false,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -3035,8 +3030,8 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 10,
-      "number_of_hd": 3,
+      "hit_dice": 6,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
@@ -3045,19 +3040,19 @@
           "phrase": "It thrusts mightily forward with its javelin!.."
         },
         {
-          "bonus": 4,
+          "bonus": 3,
+          "phrase": "It swings its morningstar with blinding speed!"
+        },
+        {
+          "bonus": 3,
           "phrase": "It swings its morningstar with blinding speed!"
         },
         {
           "bonus": 4,
-          "phrase": "It swings its morningstar with blinding speed!"
-        },
-        {
-          "bonus": 5,
           "phrase": "It roars and swings its morningstar with murderous rage!"
         },
         {
-          "bonus": 6,
+          "bonus": 5,
           "phrase": "It raises its morningstar overhead with both hands for a mighty blow.."
         }
       ],
@@ -3084,7 +3079,7 @@
           12
         ]
       },
-      "weapon_bonus": 4,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 11,
       "armor_name": "thick skin",
@@ -3106,29 +3101,29 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 10,
-      "number_of_hd": 3,
+      "hit_dice": 8,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "It thrusts brutally toward you with its javelin!.."
         },
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "It swings its greatclub with blinding speed!"
         },
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "It swings its greatclub with blinding speed!"
         },
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "It roars and swings its greatclub with murderous rage!"
         },
         {
-          "bonus": 6,
+          "bonus": 5,
           "phrase": "It raises its greatclub overhead with both hands for a mighty blow.."
         }
       ],
@@ -3155,7 +3150,7 @@
           11
         ]
       },
-      "weapon_bonus": 4,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 14,
       "armor_name": "thick flesh",
@@ -3177,29 +3172,29 @@
       "vulnerabilities": [],
       "resistances": [],
       "quantum_energy": false,
-      "hit_dice": 10,
-      "number_of_hd": 3,
+      "hit_dice": 8,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "It swings its greataxe with terrible power."
         },
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "It swings a heavy warhammer with awesome speed."
         },
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "It swings its greataxe."
         },
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "With a snort from its ringed nose, it raises its axe overhead for a mighty blow."
         },
         {
-          "bonus": 6,
+          "bonus": 5,
           "phrase": "It roars and swings its greataxe with murderous rage!"
         }
       ],
@@ -3226,7 +3221,7 @@
           12
         ]
       },
-      "weapon_bonus": 4,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 16,
       "armor_name": "dark plate armor",
@@ -3251,29 +3246,29 @@
         "Sleep"
       ],
       "quantum_energy": false,
-      "hit_dice": 10,
-      "number_of_hd": 3,
+      "hit_dice": 8,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "He raises his warpick.."
         },
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "He swings his warhammer with blinding speed!"
         },
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "He readies his javelin for a stout thrust."
         },
         {
-          "bonus": 4,
+          "bonus": 3,
           "phrase": "He bellows with malice and rage as he swings his greataxe!"
         },
         {
-          "bonus": 6,
+          "bonus": 5,
           "phrase": "He raises his greataxe overhead with both hands for a mighty blow.."
         }
       ],
@@ -3335,7 +3330,7 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 3,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
@@ -3383,7 +3378,7 @@
           12
         ]
       },
-      "weapon_bonus": 4,
+      "weapon_bonus": 2,
       "to_hit_bonus": 0,
       "armor_class": 10,
       "armor_name": "unnaturally thick skin",
@@ -3406,7 +3401,7 @@
       "resistances": [],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 3,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
@@ -3447,14 +3442,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 6,
-      "experience_award": 1550,
+      "experience_award": 1250,
       "gold": {
         "randint": [
           10,
           22
         ]
       },
-      "weapon_bonus": 5,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 15,
       "armor_name": "thick, scaly skin",
@@ -3477,28 +3472,28 @@
       "resistances": [],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 3,
+      "number_of_hd": 1,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 4,
           "phrase": "It thrusts forward with gaping jaws.."
         },
         {
-          "bonus": 6,
+          "bonus": 4,
           "phrase": "It strikes with one terrible claw.."
         },
         {
-          "bonus": 7,
+          "bonus": 5,
           "phrase": "With unexpected speed, it thrusts forward with jaws open wide.."
         },
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "It strikes with both terrible claws!"
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It assaults you with both its claws and horrid teeth!"
         }
       ],
@@ -3518,14 +3513,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 6,
-      "experience_award": 1600,
+      "experience_award": 1300,
       "gold": {
         "randint": [
           12,
           24
         ]
       },
-      "weapon_bonus": 5,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 13,
       "armor_name": "thick skin",
@@ -3548,28 +3543,28 @@
       "resistances": [],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 3,
+      "number_of_hd": 1,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 4,
           "phrase": "It thrusts forward with club in hand, swinging wildly."
         },
         {
-          "bonus": 6,
+          "bonus": 4,
           "phrase": "It strikes at you with great speed and strength."
         },
         {
-          "bonus": 7,
+          "bonus": 5,
           "phrase": "It raises its fists overhead to strike.."
         },
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "It swings the club with dizzying power!"
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It reaches for you with its massive, crushing hands!"
         }
       ],
@@ -3589,14 +3584,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 6,
-      "experience_award": 1700,
+      "experience_award": 1350,
       "gold": {
         "randint": [
           12,
           26
         ]
       },
-      "weapon_bonus": 4,
+      "weapon_bonus": 2,
       "to_hit_bonus": 0,
       "armor_class": 13,
       "armor_name": "thick skin",
@@ -3619,28 +3614,28 @@
       "resistances": [],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 3,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 4,
           "phrase": "The Cyclops lifts a rock to hurl at you."
         },
         {
-          "bonus": 6,
+          "bonus": 5,
           "phrase": "It grabs for you, attemping to crush your tiny frame!"
         },
         {
-          "bonus": 7,
+          "bonus": 5,
           "phrase": "It clenches a fist and swings its gargantuan left arm.."
         },
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "It raises its greatclub overheard to strike you."
         },
         {
-          "bonus": 10,
+          "bonus": 8,
           "phrase": "It reaches for you with its massive, crushing hands!"
         }
       ],
@@ -3660,14 +3655,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 6,
-      "experience_award": 1750,
+      "experience_award": 1400,
       "gold": {
         "randint": [
           10,
           22
         ]
       },
-      "weapon_bonus": 4,
+      "weapon_bonus": 2,
       "to_hit_bonus": 0,
       "armor_class": 13,
       "armor_name": "unnatural splint mail",
@@ -3692,28 +3687,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 3,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 4,
           "phrase": "It lunges at you with its dagger."
         },
         {
-          "bonus": 6,
+          "bonus": 5,
           "phrase": "With a wide swing, it slices at you with its dagger."
         },
         {
-          "bonus": 7,
+          "bonus": 5,
           "phrase": "Swiftly, it stabs you with its nasty dagger."
         },
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "It feints to the side, then, switching hands, it swings its dagger with deadly speed."
         },
         {
-          "bonus": 10,
+          "bonus": 8,
           "phrase": "With incredible speed, it juts forward, stabbing mercilessly."
         }
       ],
@@ -3733,14 +3728,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 6,
-      "experience_award": 1750,
+      "experience_award": 1400,
       "gold": {
         "randint": [
           14,
           28
         ]
       },
-      "weapon_bonus": 5,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 18,
       "armor_name": "plate mail",
@@ -3763,28 +3758,28 @@
       "resistances": [],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 3,
+      "number_of_hd": 1,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 4,
           "phrase": "It swings its longsword with great power."
         },
         {
-          "bonus": 6,
+          "bonus": 4,
           "phrase": "It raises its longsword overhead for a chopping blow."
         },
         {
-          "bonus": 7,
+          "bonus": 5,
           "phrase": "It jumps to the side, turns, and thrusts its heavy javelin with fluid speed."
         },
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "It bashes you with its massive shield!"
         },
         {
-          "bonus": 11,
+          "bonus": 8,
           "phrase": "It swings its sword mightily, and then bashes with its heavy shield for a lethal combination attack!"
         }
       ],
@@ -3804,7 +3799,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 7,
-      "experience_award": 2150,
+      "experience_award": 1700,
       "gold": {
         "randint": [
           12,
@@ -3844,28 +3839,28 @@
       "resistances": [],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 3,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 4,
           "phrase": "It swings its deadly claws with great power."
         },
         {
-          "bonus": 7,
+          "bonus": 5,
           "phrase": "It thrusts forward with ravenous jaws!"
         },
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "Flapping its great wings, it rears up and prepares to pounce!"
         },
         {
-          "bonus": 9,
+          "bonus": 7,
           "phrase": "It swings its claws in a swift combination."
         },
         {
-          "bonus": 13,
+          "bonus": 10,
           "phrase": "It bites, and then claws you in a horrible combination!"
         }
       ],
@@ -3885,14 +3880,14 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 7,
-      "experience_award": 2250,
+      "experience_award": 1800,
       "gold": {
         "randint": [
           15,
           30
         ]
       },
-      "weapon_bonus": 4,
+      "weapon_bonus": 2,
       "to_hit_bonus": 0,
       "armor_class": 15,
       "armor_name": "Quantum armor",
@@ -3929,50 +3924,50 @@
       ],
       "quantum_energy": true,
       "hit_dice": 10,
-      "number_of_hd": 5,
+      "number_of_hd": 3,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 3,
           "phrase": "He raises a fist, and disappears in a puff of darkness, reappearing behind you and striking with a nasty knife!"
         },
         {
-          "bonus": 5,
+          "bonus": 3,
           "phrase": "He phase-shifts into nothingness, appearing beside you and stabbing with deadly quickness!"
         },
         {
-          "bonus": 6,
+          "bonus": 3,
           "phrase": "Time seems to slow, and you along with it, as he swings his dagger with impossible, world-bending speed!"
         },
         {
-          "bonus": 8,
+          "bonus": 4,
           "phrase": "The room spins, disorienting you, as he stabs at you mercilessly!"
         },
         {
-          "bonus": 12,
+          "bonus": 6,
           "phrase": "He splits into 12 replicas of himself, all stabbing at you from every conceivable angle!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 10,
+          "bonus": 5,
           "phrase": "Deadly tentacles of dark energies thrust toward you from his outstretched hand!"
         },
         {
-          "bonus": 11,
+          "bonus": 6,
           "phrase": "Dark weaponry is released from his palms in the form of wyrd Quantum flames!"
         },
         {
-          "bonus": 12,
+          "bonus": 6,
           "phrase": "He raises both hands, harnessing the quantum energies and releases bolts of searing lightning!"
         },
         {
-          "bonus": 13,
+          "bonus": 7,
           "phrase": "He steps forward, thrusting his hands toward you, as disturbing images and fearsome nightmarish creatures materialize in your mind!"
         },
         {
-          "bonus": 13,
+          "bonus": 7,
           "phrase": "He releases a frigid ice storm from his hands that envelopes you!"
         }
       ],
@@ -3993,7 +3988,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 7,
-      "experience_award": 2250,
+      "experience_award": 1800,
       "gold": {
         "randint": [
           14,
@@ -4040,50 +4035,50 @@
       ],
       "quantum_energy": true,
       "hit_dice": 10,
-      "number_of_hd": 5,
+      "number_of_hd": 3,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 3,
           "phrase": "Its tentacles stretch out toward you with impossible speed!"
         },
         {
-          "bonus": 6,
+          "bonus": 3,
           "phrase": "Its tentacles shoot forth, wrapping around your leg!"
         },
         {
-          "bonus": 7,
+          "bonus": 4,
           "phrase": "Its tentacles stretch out and wrap around your arm!"
         },
         {
-          "bonus": 7,
+          "bonus": 4,
           "phrase": "Its tentacles dart toward you, wrapping around you and squeezing with terrible malice!!"
         },
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "Its tentacles shoot out and wrap around your neck! You gasp for air!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "A blast of Quantum Energies hit you, creating mental anguish beyond any painyou have ever known!"
         },
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "Terrible, nightmarish visions plague your mind as it wickedly reaches out toward you with clawed fingers.."
         },
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "It rises up, levitating on a Quantum platform and releases a wall of Quantum Energy which transforms into a mad rush of ghoulish fiends!!"
         },
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "It reaches a claw-like hand over its head. Suddenly, you feel yourself being lifted off the ground....and dropped! The ground rushes toward you!"
         },
         {
-          "bonus": 14,
+          "bonus": 8,
           "phrase": "It points a bony finger at your arm. You lose control of it! You stand, helplessly striking at yourself!"
         }
       ],
@@ -4102,14 +4097,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 7,
-      "experience_award": 2250,
+      "experience_award": 1800,
       "gold": {
         "randint": [
           14,
           28
         ]
       },
-      "weapon_bonus": 5,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 16,
       "armor_name": "ancient breastplate",
@@ -4134,28 +4129,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 4,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 6,
+          "bonus": 3,
           "phrase": "It swings its greatsword with haste and hate."
         },
         {
-          "bonus": 6,
+          "bonus": 3,
           "phrase": "With a skillful feint, it strikes with its greatsword."
         },
         {
-          "bonus": 8,
+          "bonus": 4,
           "phrase": "Moving forward in a flurry of Quantum energy, it strikes with fiery power!"
         },
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "Thrusting toward you, it swings its great blade, crackling with white-hot lightning!"
         },
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "With great strength, it bashes with its shield and follows up with a deadly sword strike!"
         }
       ],
@@ -4175,14 +4170,14 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 7,
-      "experience_award": 2350,
+      "experience_award": 1900,
       "gold": {
         "randint": [
           16,
           32
         ]
       },
-      "weapon_bonus": 5,
+      "weapon_bonus": 2,
       "to_hit_bonus": 0,
       "armor_class": 16,
       "armor_name": "hard exoskeleton",
@@ -4209,28 +4204,28 @@
       "resistances": [],
       "quantum_energy": false,
       "hit_dice": 12,
-      "number_of_hd": 4,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 5,
+          "bonus": 2,
           "phrase": "He swings an arcing greataxe with great power and precision."
         },
         {
-          "bonus": 6,
+          "bonus": 3,
           "phrase": "He strikes at you with a heavy, electrified warhammer."
         },
         {
-          "bonus": 7,
+          "bonus": 4,
           "phrase": "He strikes in combination; an electrified greataxe in his left hand, followed by his warhammer!"
         },
         {
-          "bonus": 8,
+          "bonus": 4,
           "phrase": "He cracks his Quantum whip, and the powerful arcflash surges through your very bones!"
         },
         {
-          "bonus": 14,
+          "bonus": 7,
           "phrase": "He circles his Quantum whip menacingly as he suddenly shoots forth, with great speed and precision. You feel the heat and power of its arcflash!"
         }
       ],
@@ -4250,14 +4245,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 8,
-      "experience_award": 2800,
+      "experience_award": 2250,
       "gold": {
         "randint": [
           16,
           36
         ]
       },
-      "weapon_bonus": 5,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 15,
       "armor_name": "icy blue armor",
@@ -4286,28 +4281,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 5,
+      "number_of_hd": 3,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 6,
+          "bonus": 3,
           "phrase": "It swings its greataxe with might and skill.."
         },
         {
-          "bonus": 7,
+          "bonus": 4,
           "phrase": "It strikes at you with a heavy fist, followed by an axe swing!"
         },
         {
-          "bonus": 8,
+          "bonus": 4,
           "phrase": "It swings its axe with both hands for a mighty blow."
         },
         {
-          "bonus": 10,
+          "bonus": 5,
           "phrase": "It stomps the ground with a foot, stumbling you, and comes down with a mighty axe blow!"
         },
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "It grabs you with a crushing fist, and makes another swing!"
         }
       ],
@@ -4327,7 +4322,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 8,
-      "experience_award": 2850,
+      "experience_award": 2300,
       "gold": {
         "randint": [
           18,
@@ -4361,28 +4356,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 6,
+      "number_of_hd": 3,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 6,
+          "bonus": 3,
           "phrase": "It swings its jagged tail.."
         },
         {
-          "bonus": 6,
+          "bonus": 3,
           "phrase": "It bites and claws at you with frightening power!"
         },
         {
-          "bonus": 7,
+          "bonus": 4,
           "phrase": "It hisses with evil, swings its jagged tail, then spins to follow up with a terrible bite!"
         },
         {
-          "bonus": 10,
+          "bonus": 5,
           "phrase": "Roaring with hate, it bites and claws at you, followed by a swing of its jagged tail!"
         },
         {
-          "bonus": 18,
+          "bonus": 10,
           "phrase": "It rears up and blasts you with acid from its foul innards!"
         }
       ],
@@ -4402,7 +4397,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 8,
-      "experience_award": 2850,
+      "experience_award": 2300,
       "gold": {
         "randint": [
           18,
@@ -4446,28 +4441,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 6,
+      "number_of_hd": 3,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 4,
           "phrase": "It swings its scaly tail.."
         },
         {
-          "bonus": 8,
+          "bonus": 4,
           "phrase": "It bites and claws at you with terrible speed and power!"
         },
         {
-          "bonus": 10,
+          "bonus": 5,
           "phrase": "It roars hatefully, swings its jagged tail, then bites with its razor-sharp teeth!"
         },
         {
-          "bonus": 12,
+          "bonus": 6,
           "phrase": "With a bellowing roar, it bites and strikes at you with its front claws!"
         },
         {
-          "bonus": 18,
+          "bonus": 9,
           "phrase": "Roaring with hate, it bites and claws at you, followed by a swing of its jagged tail!"
         }
       ],
@@ -4487,14 +4482,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 8,
-      "experience_award": 2800,
+      "experience_award": 2250,
       "gold": {
         "randint": [
           16,
           36
         ]
       },
-      "weapon_bonus": 7,
+      "weapon_bonus": 4,
       "to_hit_bonus": 0,
       "armor_class": 18,
       "armor_name": "ancient plate mail",
@@ -4520,28 +4515,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 6,
+      "number_of_hd": 3,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 7,
+          "bonus": 4,
           "phrase": "It swings its greatsword with blazing speed.."
         },
         {
-          "bonus": 8,
+          "bonus": 4,
           "phrase": "It strikes and stabs with its glaring greatsword!"
         },
         {
-          "bonus": 9,
+          "bonus": 5,
           "phrase": "It hacks at you repeatedly."
         },
         {
-          "bonus": 10,
+          "bonus": 5,
           "phrase": "It slams you with its shield, followed by a quick sword strike!"
         },
         {
-          "bonus": 13,
+          "bonus": 7,
           "phrase": "It stuns you momentarily with its tower shield, and hacks at you repeatedly with deadly sword strikes!"
         }
       ],
@@ -4561,16 +4556,16 @@
       "him_her_it": "him",
       "a_an": "an",
       "level": 8,
-      "experience_award": 2800,
+      "experience_award": 2250,
       "gold": {
         "randint": [
           24,
           38
         ]
       },
-      "weapon_bonus": 6,
+      "weapon_bonus": 4,
       "to_hit_bonus": 0,
-      "armor_class": 21,
+      "armor_class": 18,
       "armor_name": "Quantum chainmail shirt",
       "strength": 11,
       "dexterity": 16,
@@ -4605,28 +4600,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 3,
+      "number_of_hd": 2,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "He swings a dark blade from the shadows.."
         },
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "With quiet precision, he swings from the darkness.."
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "Disappearing from view for an instant, he cuts you with his dagger.."
         },
         {
-          "bonus": 14,
+          "bonus": 9,
           "phrase": "He swings, cuts, and retreats into the shadows.."
         },
         {
-          "bonus": 20,
+          "bonus": 13,
           "phrase": "With a whispering swing, his blade finds your soft flesh and cuts deep.."
         }
       ],
@@ -4646,14 +4641,14 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 9,
-      "experience_award": 3500,
+      "experience_award": 2500,
       "gold": {
         "randint": [
           25,
           42
         ]
       },
-      "weapon_bonus": 6,
+      "weapon_bonus": 4,
       "to_hit_bonus": 0,
       "armor_class": 18,
       "armor_name": "Tenebris plate mail",
@@ -4682,28 +4677,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 5,
+      "number_of_hd": 3,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 6,
+          "bonus": 4,
           "phrase": "He swings his war-axe with a grunt.."
         },
         {
-          "bonus": 7,
+          "bonus": 5,
           "phrase": "He swings his war-hammer with blinding speed!"
         },
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "He readies his javelin for a stout thrust."
         },
         {
-          "bonus": 9,
+          "bonus": 6,
           "phrase": "He bellows with malice and rage as he swings his war-axe!"
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "He raises his war-axe overhead with both hands for a mighty blow.."
         }
       ],
@@ -4723,14 +4718,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 9,
-      "experience_award": 3550,
+      "experience_award": 2550,
       "gold": {
         "randint": [
           22,
           40
         ]
       },
-      "weapon_bonus": 6,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 18,
       "armor_name": "heavy armor",
@@ -4762,28 +4757,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 5,
+      "number_of_hd": 3,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "It swings its greatsword with might and skill.."
         },
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "It strikes at you with a heavy, armored fist, followed by a greatsword swing!"
         },
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "It swings its sword with both hands for a mighty blow."
         },
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "It punches you square in the face, and follows with a mighty sword blow!"
         },
         {
-          "bonus": 14,
+          "bonus": 8,
           "phrase": "It grabs you with a crushing, armored fist, and attacks with a mighty sword swing!"
         }
       ],
@@ -4803,7 +4798,7 @@
       "him_her_it": "her",
       "a_an": "a",
       "level": 9,
-      "experience_award": 3500,
+      "experience_award": 2500,
       "gold": {
         "randint": [
           18,
@@ -4848,28 +4843,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 6,
+      "number_of_hd": 4,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "She swings her Dark-Elven blade with incredible speed.."
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "Knocking you down with a leg, she stabs sadistically with her blade.."
         },
         {
-          "bonus": 14,
+          "bonus": 9,
           "phrase": "Towering above you, she pounces with all her might and then cuts with her Dark-Elven blade!"
         },
         {
-          "bonus": 14,
+          "bonus": 9,
           "phrase": "She holds you fast with 2 spidery legs as she hacks with her blade!"
         },
         {
-          "bonus": 15,
+          "bonus": 10,
           "phrase": "Calling out with a screeching howl, myriads of spiders are called forth and attack!"
         }
       ],
@@ -4889,7 +4884,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 9,
-      "experience_award": 3600,
+      "experience_award": 2650,
       "gold": {
         "randint": [
           24,
@@ -4925,28 +4920,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 6,
+      "number_of_hd": 4,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "It swings its spiked and scaly tail.."
         },
         {
-          "bonus": 14,
+          "bonus": 8,
           "phrase": "It bites and claws at you with terrible speed and power!"
         },
         {
-          "bonus": 16,
+          "bonus": 9,
           "phrase": "It roars hatefully, swings its jagged tail, then bites with its razor-sharp teeth!"
         },
         {
-          "bonus": 18,
+          "bonus": 11,
           "phrase": "With a bellowing roar, it bites and strikes at you with its front claws!"
         },
         {
-          "bonus": 20,
+          "bonus": 12,
           "phrase": "Drawing a deep breath, it releases a storm of electrical energy from deep within!"
         }
       ],
@@ -4966,14 +4961,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 9,
-      "experience_award": 3500,
+      "experience_award": 2500,
       "gold": {
         "randint": [
           14,
           26
         ]
       },
-      "weapon_bonus": 6,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 17,
       "armor_name": "unnatural Quantum armor",
@@ -5011,28 +5006,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 6,
+      "number_of_hd": 3,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 5,
           "phrase": "It swings its greatsword with deadly malice."
         },
         {
-          "bonus": 12,
+          "bonus": 6,
           "phrase": "It swings its greatsword with unexpected speed."
         },
         {
-          "bonus": 14,
+          "bonus": 8,
           "phrase": "It hacks at you repeatedly with its greatsword."
         },
         {
-          "bonus": 16,
+          "bonus": 9,
           "phrase": "It strikes at you with blinding speed in a skillful combination."
         },
         {
-          "bonus": 20,
+          "bonus": 11,
           "phrase": "It raises its greatsword overhead, strikes with great strength, and continues hacking with merciless malice!"
         }
       ],
@@ -5052,7 +5047,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 9,
-      "experience_award": 3550,
+      "experience_award": 2600,
       "gold": {
         "randint": [
           18,
@@ -5089,28 +5084,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 6,
+      "number_of_hd": 4,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "It swings its claw-like and bony hands wildly."
         },
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "It swings its claw-like and bony hands with unexpected speed."
         },
         {
-          "bonus": 11,
+          "bonus": 7,
           "phrase": "It strikes at you repeatedly and mercilessly."
         },
         {
-          "bonus": 16,
+          "bonus": 10,
           "phrase": "It swings a combination of wild, tumultuous blows!"
         },
         {
-          "bonus": 18,
+          "bonus": 12,
           "phrase": "It spins around... The casket roped to its back bursts open! An explosion of filth, bones and jagged fragmentation rush at you!"
         }
       ],
@@ -5130,7 +5125,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 10,
-      "experience_award": 4300,
+      "experience_award": 2750,
       "gold": {
         "randint": [
           28,
@@ -5168,28 +5163,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 6,
+      "number_of_hd": 4,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "It whips its heavy, spiked tail.."
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It bites and claws at you with terrible speed and power!"
         },
         {
-          "bonus": 11,
+          "bonus": 8,
           "phrase": "It roars hatefully, swings its huge tail, then bites with its razor-sharp teeth!"
         },
         {
-          "bonus": 12,
+          "bonus": 9,
           "phrase": "With a bellowing roar, it bites and strikes at you with both of its front claws!"
         },
         {
-          "bonus": 18,
+          "bonus": 13,
           "phrase": "Drawing a deep breath, it releases a column of hot flames from deep within!!"
         }
       ],
@@ -5209,7 +5204,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 10,
-      "experience_award": 4250,
+      "experience_award": 2750,
       "gold": {
         "randint": [
           18,
@@ -5253,28 +5248,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 6,
+      "number_of_hd": 4,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "It slams you with a heavy fist.."
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It strikes in a flurry of heavy hands.."
         },
         {
-          "bonus": 11,
+          "bonus": 7,
           "phrase": "It slams the ground at your feet, knocking you off balance, and pounds you with a heavy fist!"
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "It raises its intertwined hands overhead and slams you with great speed and power!"
         },
         {
-          "bonus": 35,
+          "bonus": 24,
           "phrase": "Grabbing you in its unyielding grip, it pummels you relentlessly with a hammering fist!!"
         }
       ],
@@ -5294,7 +5289,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 10,
-      "experience_award": 4250,
+      "experience_award": 2750,
       "gold": {
         "randint": [
           26,
@@ -5328,28 +5323,28 @@
       "resistances": [],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 6,
+      "number_of_hd": 4,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 7,
+          "bonus": 5,
           "phrase": "It whips at you with materialized weaponry from outstretched arms.."
         },
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "A volly of sharp stone, sand and ice shoot at you from its now blackened, empty form!"
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "Dozens of appendages form spontaneously and strike at you from every conceivable angle!!"
         },
         {
-          "bonus": 11,
+          "bonus": 7,
           "phrase": "Chains, spikes and living steel burst forth from 12 fingered hands and shoot toward you with serpentine Wyrdness!"
         },
         {
-          "bonus": 15,
+          "bonus": 10,
           "phrase": "Stretching into a twisted and elongated trail of negative energy, it encircles you with searing heat and light that crush and burn you from within!!"
         }
       ],
@@ -5369,7 +5364,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 10,
-      "experience_award": 4300,
+      "experience_award": 2750,
       "gold": {
         "randint": [
           20,
@@ -5417,28 +5412,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 7,
+      "number_of_hd": 5,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "It whips at you with a chattering tail.."
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It bites with clamping jaws and dripping fangs!"
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "Whipping at you with its deadly tail, it turns and bites at you with a hideous hiss.."
         },
         {
-          "bonus": 13,
+          "bonus": 9,
           "phrase": "It bites, whips and finally, gores you with its gleaming horns in a flurry of fierce attacks!"
         },
         {
-          "bonus": 15,
+          "bonus": 10,
           "phrase": "Twisting around you in a swirl of scales and spikes, it collapses inward upon you. You hear your armor creak and groan as it squeezes and constricts from every direction!"
         }
       ],
@@ -5458,7 +5453,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 10,
-      "experience_award": 4350,
+      "experience_award": 2800,
       "gold": {
         "randint": [
           20,
@@ -5504,28 +5499,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 7,
+      "number_of_hd": 5,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "It whips at you with a slithering tentacle.."
         },
         {
-          "bonus": 9,
+          "bonus": 6,
           "phrase": "It whips at you you with 2 tentacles.."
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It thrusts forward and bites with seemingly endless rows of ravenous teeth!"
         },
         {
-          "bonus": 14,
+          "bonus": 9,
           "phrase": "It strikes with whipping tentacles and bites with its horrendous teeth!"
         },
         {
-          "bonus": 20,
+          "bonus": 13,
           "phrase": "It whips at you with innumerable tentacles and holds you immobile as it bites ferociously!"
         }
       ],
@@ -5545,14 +5540,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 11,
-      "experience_award": 5000,
+      "experience_award": 2700,
       "gold": {
         "randint": [
           24,
           44
         ]
       },
-      "weapon_bonus": 7,
+      "weapon_bonus": 4,
       "to_hit_bonus": 0,
       "armor_class": 19,
       "armor_name": "hard exoskeleton",
@@ -5581,28 +5576,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 7,
+      "number_of_hd": 4,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "It swings an arcing Quantum Axe with great power and precision."
         },
         {
-          "bonus": 11,
+          "bonus": 7,
           "phrase": "It thrusts toward you with a heavy, trident spear."
         },
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "It strikes in combination; an electrified Quantum Axe in its right hand, followed by its Warhammer in the left!"
         },
         {
-          "bonus": 16,
+          "bonus": 10,
           "phrase": "It whips its Quantum chain, and the powerful arcflash rocks your internals with deadly concussive force!"
         },
         {
-          "bonus": 20,
+          "bonus": 12,
           "phrase": "It circles its Quantum chain menacingly as it suddenly shoots forth, with great speed and precision. You feel the heat and power of its arcflash!"
         }
       ],
@@ -5622,14 +5617,14 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 11,
-      "experience_award": 5000,
+      "experience_award": 2700,
       "gold": {
         "randint": [
           26,
           46
         ]
       },
-      "weapon_bonus": 7,
+      "weapon_bonus": 4,
       "to_hit_bonus": 0,
       "armor_class": 20,
       "armor_name": "hard exoskeleton",
@@ -5660,28 +5655,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 7,
+      "number_of_hd": 4,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "He swings an arcing Quantum Axe with great power and precision."
         },
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "He strikes at you with his heavy, electrified Warhammer."
         },
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "He strikes in combination; an electrified Quantum Axe in his left hand, followed by his Warhammer!"
         },
         {
-          "bonus": 16,
+          "bonus": 10,
           "phrase": "He cracks his Quantum Whip, and the powerful arcflash surges through your very bones, knocking you off your feet!"
         },
         {
-          "bonus": 23,
+          "bonus": 14,
           "phrase": "He circles his Quantum Whip menacingly as it suddenly shoots forth, with great speed and precision. You feel the heat and power of the arcflash deep within!"
         }
       ],
@@ -5701,7 +5696,7 @@
       "him_her_it": "him",
       "a_an": "an",
       "level": 11,
-      "experience_award": 4900,
+      "experience_award": 2700,
       "gold": {
         "randint": [
           22,
@@ -5788,14 +5783,14 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 11,
-      "experience_award": 4900,
+      "experience_award": 2700,
       "gold": {
         "randint": [
           36,
           54
         ]
       },
-      "weapon_bonus": 6,
+      "weapon_bonus": 4,
       "to_hit_bonus": 0,
       "armor_class": 21,
       "armor_name": "unnatural Quantum chainmail shirt",
@@ -5833,28 +5828,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 8,
+      "number_of_hd": 5,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "His dark, shadowy form swings with a blade from the shadows.."
         },
         {
-          "bonus": 11,
+          "bonus": 6,
           "phrase": "With perfect, quiet precision, he swings from the darkness.."
         },
         {
-          "bonus": 11,
+          "bonus": 6,
           "phrase": "Blinking out of existence for an instant, he appears in your blind spot, and cuts deeply with his long, nasty dagger.."
         },
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "He cuts you with his gleaming blade and retreats into the shadows.."
         },
         {
-          "bonus": 14,
+          "bonus": 8,
           "phrase": "With a whispering swing, his blade finds your soft flesh and cuts deep.."
         }
       ],
@@ -5874,7 +5869,7 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 11,
-      "experience_award": 4950,
+      "experience_award": 2700,
       "gold": {
         "randint": [
           22,
@@ -5921,50 +5916,50 @@
       ],
       "quantum_energy": true,
       "hit_dice": 8,
-      "number_of_hd": 7,
+      "number_of_hd": 5,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "He deftly swings his gleaming staff!"
         },
         {
-          "bonus": 11,
+          "bonus": 8,
           "phrase": "He swings his staff with a time-slowing effect! You are unable to dodge.."
         },
         {
-          "bonus": 12,
+          "bonus": 9,
           "phrase": "He cuts at you with a long, shining, steel dagger!"
         },
         {
-          "bonus": 13,
+          "bonus": 9,
           "phrase": "He slices and swings in a deadly combination!!"
         },
         {
-          "bonus": 14,
+          "bonus": 10,
           "phrase": "He slams the ground with his staff, sending crippling shock-waves through you!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 15,
+          "bonus": 11,
           "phrase": "With a flick of his wrist, a cone of fire is unleashed and rushes at you with roaring, searing heat!"
         },
         {
-          "bonus": 15,
+          "bonus": 11,
           "phrase": "A storm of ice and hail encircles you within a frigid wind of Wyrdness!"
         },
         {
-          "bonus": 18,
+          "bonus": 13,
           "phrase": "Wyrd, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
         },
         {
-          "bonus": 20,
+          "bonus": 14,
           "phrase": "Pounding the ground with a fist, you are knocked off your feet, as a torrent of hot flames approaches!"
         },
         {
-          "bonus": 35,
+          "bonus": 25,
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
@@ -5983,7 +5978,7 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 12,
-      "experience_award": 5800,
+      "experience_award": 3150,
       "gold": {
         "randint": [
           28,
@@ -6000,7 +5995,7 @@
       "intelligence": 20,
       "wisdom": 17,
       "charisma": 18,
-      "hit_points": 155,
+      "hit_points": 180,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": true,
@@ -6029,28 +6024,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 8,
+      "number_of_hd": 6,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "Bending physical laws, he swirls around you in a blur, swinging hard, heavy fists.."
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "Smearing the light around his form, he strikes at you from the side.."
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "Vanishing in a black, befogged *PUFF*, he appears behind you and strikes mightily.."
         },
         {
-          "bonus": 15,
+          "bonus": 11,
           "phrase": "Feinting to the side in dark murkiness, he strikes your head with a mighty blow.."
         },
         {
-          "bonus": 20,
+          "bonus": 14,
           "phrase": "Collapsing into a dark smudge, he instantly appears, sinking his fangs into your flesh!!"
         }
       ],
@@ -6070,14 +6065,14 @@
       "him_her_it": "her",
       "a_an": "a",
       "level": 12,
-      "experience_award": 5800,
+      "experience_award": 3150,
       "gold": {
         "randint": [
           26,
           46
         ]
       },
-      "weapon_bonus": 6,
+      "weapon_bonus": 4,
       "to_hit_bonus": 0,
       "armor_class": 18,
       "armor_name": "natural exoskeletal armor",
@@ -6087,7 +6082,7 @@
       "intelligence": 12,
       "wisdom": 12,
       "charisma": 18,
-      "hit_points": 135,
+      "hit_points": 165,
       "can_paralyze": false,
       "paralyze_turns": 0,
       "can_poison": true,
@@ -6104,28 +6099,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 7,
+      "number_of_hd": 5,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "She swings her Dark-Elven blade.."
         },
         {
-          "bonus": 11,
+          "bonus": 7,
           "phrase": "She strikes with a combination of blows from her Dark-Elven blade.."
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "With her insect legs, she swats at you as though *you* were a mere insect!!"
         },
         {
-          "bonus": 16,
+          "bonus": 11,
           "phrase": "She strikes in combination! First with her blade, and then a crushing blow from her wretched legs!"
         },
         {
-          "bonus": 20,
+          "bonus": 13,
           "phrase": "Grabbing you in her lovely human arms, she draws you in and bites with abhorrent fangs!"
         }
       ],
@@ -6145,14 +6140,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 12,
-      "experience_award": 5900,
+      "experience_award": 3200,
       "gold": {
         "randint": [
           30,
           52
         ]
       },
-      "weapon_bonus": 7,
+      "weapon_bonus": 5,
       "to_hit_bonus": 0,
       "armor_class": 18,
       "armor_name": "thick, heavy armor",
@@ -6162,7 +6157,7 @@
       "intelligence": 12,
       "wisdom": 14,
       "charisma": 14,
-      "hit_points": 165,
+      "hit_points": 195,
       "can_paralyze": false,
       "paralyze_turns": 0,
       "can_poison": false,
@@ -6186,28 +6181,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 7,
+      "number_of_hd": 5,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "It swings its greatsword with might and skill.."
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It strikes at you with a heavy, armored fist, followed by a greatsword swing!"
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It swings its sword with both hands for a mighty blow."
         },
         {
-          "bonus": 14,
+          "bonus": 10,
           "phrase": "It punches you square in the face, and follows with a mighty sword blow!"
         },
         {
-          "bonus": 16,
+          "bonus": 11,
           "phrase": "It grabs you with a crushing, armored fist, and attacks with a mighty sword swing!"
         }
       ],
@@ -6227,14 +6222,14 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 12,
-      "experience_award": 5900,
+      "experience_award": 3200,
       "gold": {
         "randint": [
           55,
           80
         ]
       },
-      "weapon_bonus": 8,
+      "weapon_bonus": 5,
       "to_hit_bonus": 0,
       "armor_class": 20,
       "armor_name": "Tenebris plate mail",
@@ -6244,7 +6239,7 @@
       "intelligence": 12,
       "wisdom": 14,
       "charisma": 10,
-      "hit_points": 165,
+      "hit_points": 195,
       "can_paralyze": false,
       "paralyze_turns": 0,
       "can_poison": false,
@@ -6263,28 +6258,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 8,
+      "number_of_hd": 5,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 9,
+          "bonus": 5,
           "phrase": "He swings his Quantum Axe with great might and skill."
         },
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "He strikes at you with his heavy axe in a twisted rage."
         },
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "He strikes in combination; an axe in his left hand, followed by a Great Sword in his right!"
         },
         {
-          "bonus": 16,
+          "bonus": 9,
           "phrase": "He thrusts forward, bashing you with his shield, knocking you off your feet, and following up with a blow from his axe!"
         },
         {
-          "bonus": 25,
+          "bonus": 15,
           "phrase": "With a bellowing war cry, he attacks in a storm of Dark weaponry!"
         }
       ],
@@ -6304,14 +6299,14 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 12,
-      "experience_award": 5850,
+      "experience_award": 3200,
       "gold": {
         "randint": [
           24,
           46
         ]
       },
-      "weapon_bonus": 7,
+      "weapon_bonus": 4,
       "to_hit_bonus": 0,
       "armor_class": 19,
       "armor_name": "ancient plate mail",
@@ -6321,7 +6316,7 @@
       "intelligence": 12,
       "wisdom": 14,
       "charisma": 10,
-      "hit_points": 150,
+      "hit_points": 180,
       "can_paralyze": false,
       "paralyze_turns": 0,
       "can_poison": false,
@@ -6338,28 +6333,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 7,
+      "number_of_hd": 4,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "He swings his Quantum Sword with amazing acumen."
         },
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "He stabs at you with his heavy sword in a blur of strength and speed."
         },
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "He strikes in combination; his sword in his left hand, followed by an axe in his right!"
         },
         {
-          "bonus": 14,
+          "bonus": 8,
           "phrase": "He thrusts forward, knocking you off your feet, and follows up with a crushing blow from his shield-edge!!"
         },
         {
-          "bonus": 25,
+          "bonus": 15,
           "phrase": "He strikes with a long, heavy spear which pierces your armor!"
         }
       ],
@@ -6379,7 +6374,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 13,
-      "experience_award": 6700,
+      "experience_award": 3650,
       "gold": {
         "randint": [
           36,
@@ -6396,7 +6391,7 @@
       "intelligence": 9,
       "wisdom": 10,
       "charisma": 4,
-      "hit_points": 175,
+      "hit_points": 215,
       "can_paralyze": false,
       "paralyze_turns": 0,
       "can_poison": false,
@@ -6412,28 +6407,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 9,
+      "number_of_hd": 6,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It swings a heavy fist with great and fear-inspiring force.."
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "It strikes at you with a combination of heavy fists!"
         },
         {
-          "bonus": 13,
+          "bonus": 9,
           "phrase": "With both hands intertwined, it delivers a heavy strike from above."
         },
         {
-          "bonus": 14,
+          "bonus": 10,
           "phrase": "Slamming you with a heavy fist, it follows with another volly of powerful blows!"
         },
         {
-          "bonus": 20,
+          "bonus": 14,
           "phrase": "It grabs you with a crushing fist, and ruthlessly pounds you with the other!"
         }
       ],
@@ -6453,14 +6448,14 @@
       "him_her_it": "her",
       "a_an": "a",
       "level": 13,
-      "experience_award": 6750,
+      "experience_award": 3700,
       "gold": {
         "randint": [
           34,
           58
         ]
       },
-      "weapon_bonus": 6,
+      "weapon_bonus": 4,
       "to_hit_bonus": 0,
       "armor_class": 18,
       "armor_name": "unnatural armor",
@@ -6470,7 +6465,7 @@
       "intelligence": 15,
       "wisdom": 18,
       "charisma": 20,
-      "hit_points": 120,
+      "hit_points": 160,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -6492,28 +6487,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 9,
+      "number_of_hd": 5,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 11,
+          "bonus": 7,
           "phrase": "She swings a nasty, shining dagger wildly.."
         },
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "She claws at you with wild rage.."
         },
         {
-          "bonus": 13,
+          "bonus": 8,
           "phrase": "She leaps forward, biting with her dripping fangs!"
         },
         {
-          "bonus": 14,
+          "bonus": 9,
           "phrase": "Flapping her black wings, she rises up and darts down upon you, with fangs glimmering!"
         },
         {
-          "bonus": 25,
+          "bonus": 15,
           "phrase": "She leaps upon you, stabbing with a nasty blade and biting with abandon!!"
         }
       ],
@@ -6533,14 +6528,14 @@
       "him_her_it": "him",
       "a_an": "an",
       "level": 13,
-      "experience_award": 6700,
+      "experience_award": 3650,
       "gold": {
         "randint": [
           32,
           54
         ]
       },
-      "weapon_bonus": 4,
+      "weapon_bonus": 3,
       "to_hit_bonus": 0,
       "armor_class": 16,
       "armor_name": "Quantum chainmail shirt",
@@ -6550,7 +6545,7 @@
       "intelligence": 19,
       "wisdom": 19,
       "charisma": 18,
-      "hit_points": 125,
+      "hit_points": 165,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -6575,50 +6570,50 @@
       ],
       "quantum_energy": true,
       "hit_dice": 8,
-      "number_of_hd": 8,
+      "number_of_hd": 6,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "He deftly swings his gleaming staff!"
         },
         {
-          "bonus": 11,
+          "bonus": 8,
           "phrase": "He swings his staff with a time-slowing effect! You are unable to dodge.."
         },
         {
-          "bonus": 12,
+          "bonus": 9,
           "phrase": "He cuts at you with a long, shining, steel dagger!"
         },
         {
-          "bonus": 13,
+          "bonus": 9,
           "phrase": "He slices and swings in a deadly combination!!"
         },
         {
-          "bonus": 15,
+          "bonus": 11,
           "phrase": "He slams the ground with his staff, sending crippling shock-waves through you!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 16,
+          "bonus": 11,
           "phrase": "With a flick of his wrist, a cone of fire is unleashed and rushes at you with roaring, searing heat!"
         },
         {
-          "bonus": 16,
+          "bonus": 11,
           "phrase": "A storm of ice and hail encircles you within a frigid wind of Wyrdness!"
         },
         {
-          "bonus": 19,
+          "bonus": 14,
           "phrase": "Wyrd, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
         },
         {
-          "bonus": 22,
+          "bonus": 16,
           "phrase": "Pounding the ground with a fist, you are knocked off your feet, as a torrent of hot flames approaches!"
         },
         {
-          "bonus": 40,
+          "bonus": 29,
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
@@ -6637,14 +6632,14 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 13,
-      "experience_award": 6750,
+      "experience_award": 3700,
       "gold": {
         "randint": [
           38,
           64
         ]
       },
-      "weapon_bonus": 9,
+      "weapon_bonus": 6,
       "to_hit_bonus": 0,
       "armor_class": 21,
       "armor_name": "hard exoskeleton",
@@ -6654,7 +6649,7 @@
       "intelligence": 16,
       "wisdom": 16,
       "charisma": 16,
-      "hit_points": 125,
+      "hit_points": 170,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -6676,28 +6671,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 8,
-      "number_of_hd": 8,
+      "number_of_hd": 5,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "He swings an arcing Quantum Axe with great power and precision."
         },
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "He strikes at you with his heavy, electrified Warhammer."
         },
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "He strikes in combination; an electrified Quantum Axe in his left hand, followed by his Warhammer!"
         },
         {
-          "bonus": 16,
+          "bonus": 10,
           "phrase": "He cracks his Quantum Whip, and the powerful arcflash surges through your very bones, knocking you off your feet!"
         },
         {
-          "bonus": 23,
+          "bonus": 15,
           "phrase": "He circles his Quantum Whip menacingly as it suddenly shoots forth, with great speed and precision. You feel the heat and power of the arcflash deep within!"
         }
       ],
@@ -6717,14 +6712,14 @@
       "him_her_it": "him",
       "a_an": "an",
       "level": 14,
-      "experience_award": 7500,
+      "experience_award": 4100,
       "gold": {
         "randint": [
           34,
           58
         ]
       },
-      "weapon_bonus": 5,
+      "weapon_bonus": 4,
       "to_hit_bonus": 0,
       "armor_class": 17,
       "armor_name": "Quantum chainmail shirt",
@@ -6734,7 +6729,7 @@
       "intelligence": 19,
       "wisdom": 19,
       "charisma": 18,
-      "hit_points": 140,
+      "hit_points": 195,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -6767,50 +6762,50 @@
       ],
       "quantum_energy": true,
       "hit_dice": 9,
-      "number_of_hd": 8,
+      "number_of_hd": 6,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "He deftly swings his gleaming staff!"
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "He swings his staff with a time-slowing effect! You are unable to dodge.."
         },
         {
-          "bonus": 12,
+          "bonus": 9,
           "phrase": "He cuts at you with a long, shining, steel dagger!"
         },
         {
-          "bonus": 13,
+          "bonus": 9,
           "phrase": "He slices and swings in a deadly combination!!"
         },
         {
-          "bonus": 15,
+          "bonus": 11,
           "phrase": "He slams the ground with his staff, sending crippling shock-waves through you!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 16,
+          "bonus": 11,
           "phrase": "With a flick of his wrist, a cone of fire is unleashed and rushes at you with roaring, searing heat!"
         },
         {
-          "bonus": 16,
+          "bonus": 11,
           "phrase": "A storm of ice and hail encircles you within a frigid wind of Wyrdness!"
         },
         {
-          "bonus": 19,
+          "bonus": 14,
           "phrase": "Wyrd, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
         },
         {
-          "bonus": 22,
+          "bonus": 16,
           "phrase": "Pounding the ground with a fist, you are knocked off your feet, as a torrent of hot flames approaches!"
         },
         {
-          "bonus": 40,
+          "bonus": 29,
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
@@ -6829,7 +6824,7 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 14,
-      "experience_award": 7600,
+      "experience_award": 4100,
       "gold": {
         "randint": [
           42,
@@ -6846,7 +6841,7 @@
       "intelligence": 20,
       "wisdom": 17,
       "charisma": 19,
-      "hit_points": 150,
+      "hit_points": 210,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": true,
@@ -6867,28 +6862,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 9,
-      "number_of_hd": 8,
+      "number_of_hd": 6,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "He swirls around you in a blur of speed, swinging at you with hard, heavy fists.."
         },
         {
-          "bonus": 11,
+          "bonus": 8,
           "phrase": "Absorbing all light around his form, he strikes at you from the shadows.."
         },
         {
-          "bonus": 12,
+          "bonus": 9,
           "phrase": "Vanishing in a black fog of vapor, he appears behind you and strikes stealthily.."
         },
         {
-          "bonus": 16,
+          "bonus": 12,
           "phrase": "Spinning like a tornado of dark murkiness, he strikes at you repeatedly with his impossibly hard fists.."
         },
         {
-          "bonus": 22,
+          "bonus": 16,
           "phrase": "Collapsing into a dark shadow, he reappears, sinking his fangs into your flesh!!"
         }
       ],
@@ -6908,16 +6903,16 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 15,
-      "experience_award": 8400,
+      "experience_award": 4550,
       "gold": {
         "randint": [
           42,
           72
         ]
       },
-      "weapon_bonus": 9,
+      "weapon_bonus": 6,
       "to_hit_bonus": 0,
-      "armor_class": 24,
+      "armor_class": 21,
       "armor_name": "icy blue battle armor",
       "strength": 26,
       "dexterity": 17,
@@ -6925,7 +6920,7 @@
       "intelligence": 16,
       "wisdom": 12,
       "charisma": 12,
-      "hit_points": 160,
+      "hit_points": 230,
       "can_paralyze": false,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -6944,28 +6939,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 9,
-      "number_of_hd": 9,
+      "number_of_hd": 6,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 6,
+          "bonus": 4,
           "phrase": "It swings its greataxe with great might and skill.."
         },
         {
-          "bonus": 7,
+          "bonus": 5,
           "phrase": "It strikes at you with a heavy fist, followed by an axe swing!"
         },
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "It swings its axe with both hands for a mighty blow."
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It stomps the ground with a foot, stumbling you, and comes down with a mighty axe blow!"
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "It grabs you with a crushing fist, and makes another swing!"
         }
       ],
@@ -6985,7 +6980,7 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 15,
-      "experience_award": 8500,
+      "experience_award": 4650,
       "gold": {
         "randint": [
           38,
@@ -7002,7 +6997,7 @@
       "intelligence": 14,
       "wisdom": 12,
       "charisma": 14,
-      "hit_points": 162,
+      "hit_points": 225,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -7021,8 +7016,8 @@
         "Phantasm"
       ],
       "quantum_energy": false,
-      "hit_dice": 9,
-      "number_of_hd": 8,
+      "hit_dice": 8,
+      "number_of_hd": 5,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
@@ -7070,14 +7065,14 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 16,
-      "experience_award": 9300,
+      "experience_award": 5050,
       "gold": {
         "randint": [
           44,
           76
         ]
       },
-      "weapon_bonus": 6,
+      "weapon_bonus": 5,
       "to_hit_bonus": 3,
       "armor_class": 19,
       "armor_name": "Quantum chainmail shirt",
@@ -7087,7 +7082,7 @@
       "intelligence": 19,
       "wisdom": 19,
       "charisma": 18,
-      "hit_points": 160,
+      "hit_points": 245,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -7120,50 +7115,50 @@
       ],
       "quantum_energy": true,
       "hit_dice": 9,
-      "number_of_hd": 9,
+      "number_of_hd": 7,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "He deftly swings his gleaming staff!"
         },
         {
-          "bonus": 10,
+          "bonus": 8,
           "phrase": "He swings his staff with a time-slowing effect! You are unable to dodge.."
         },
         {
-          "bonus": 12,
+          "bonus": 9,
           "phrase": "He cuts at you with a long, shining, steel dagger!"
         },
         {
-          "bonus": 13,
+          "bonus": 10,
           "phrase": "He slices and swings in a deadly combination!!"
         },
         {
-          "bonus": 15,
+          "bonus": 11,
           "phrase": "He slams the ground with his staff, sending crippling shock-waves through you!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 16,
+          "bonus": 12,
           "phrase": "With a flick of his wrist, a cone of fire is unleashed and rushes at you with roaring, searing heat!"
         },
         {
-          "bonus": 16,
+          "bonus": 12,
           "phrase": "A storm of ice and hail encircles you within a frigid wind of Wyrdness!"
         },
         {
-          "bonus": 20,
+          "bonus": 15,
           "phrase": "Wyrd, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
         },
         {
-          "bonus": 24,
+          "bonus": 18,
           "phrase": "Pounding the ground with a fist, you are knocked off your feet, as a torrent of hot flames approaches!"
         },
         {
-          "bonus": 44,
+          "bonus": 33,
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
@@ -7182,14 +7177,14 @@
       "him_her_it": "it",
       "a_an": "a",
       "level": 11,
-      "experience_award": 7800,
+      "experience_award": 4250,
       "gold": {
         "randint": [
           32,
           56
         ]
       },
-      "weapon_bonus": 8,
+      "weapon_bonus": 5,
       "to_hit_bonus": 0,
       "armor_class": 21,
       "armor_name": "hard exoskeleton",
@@ -7199,7 +7194,7 @@
       "intelligence": 12,
       "wisdom": 13,
       "charisma": 14,
-      "hit_points": 165,
+      "hit_points": 240,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -7218,28 +7213,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 9,
+      "number_of_hd": 6,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "It swings an arcing Quantum Axe with great power and precision."
         },
         {
-          "bonus": 13,
+          "bonus": 8,
           "phrase": "It thrusts toward you with a heavy, trident spear."
         },
         {
-          "bonus": 14,
+          "bonus": 9,
           "phrase": "It strikes in combination; an electrified Quantum Axe in its right hand, followed by its Warhammer in the left!"
         },
         {
-          "bonus": 16,
+          "bonus": 10,
           "phrase": "It whips its Quantum chain, and the powerful arcflash rocks your internals with deadly concussive force!"
         },
         {
-          "bonus": 35,
+          "bonus": 22,
           "phrase": "It circles its Quantum chain menacingly as it suddenly shoots forth, with great speed and precision. You feel the heat and power of its arcflash!"
         }
       ],
@@ -7259,15 +7254,15 @@
       "him_her_it": "it",
       "a_an": "an",
       "level": 17,
-      "experience_award": 10200,
+      "experience_award": 5550,
       "gold": {
         "randint": [
           48,
           82
         ]
       },
-      "weapon_bonus": 0,
-      "to_hit_bonus": 3,
+      "weapon_bonus": 4,
+      "to_hit_bonus": 4,
       "armor_class": 21,
       "armor_name": "thick, black scales",
       "strength": 27,
@@ -7276,7 +7271,7 @@
       "intelligence": 16,
       "wisdom": 14,
       "charisma": 21,
-      "hit_points": 200,
+      "hit_points": 350,
       "can_paralyze": false,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -7293,28 +7288,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 10,
+      "number_of_hd": 6,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "It swings its jagged tail.."
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "It bites and claws at you with frightening power!"
         },
         {
-          "bonus": 14,
+          "bonus": 9,
           "phrase": "It hisses with evil, swings its jagged tail, then spins to follow up with a terrible bite!"
         },
         {
-          "bonus": 16,
+          "bonus": 10,
           "phrase": "Roaring with hate, it bites and claws at you, followed by a swing of its jagged tail!"
         },
         {
-          "bonus": 45,
+          "bonus": 29,
           "phrase": "It rears up and blasts you with acid from its foul innards!"
         }
       ],
@@ -7334,15 +7329,15 @@
       "him_her_it": "it",
       "a_an": "an",
       "level": 17,
-      "experience_award": 10400,
+      "experience_award": 5650,
       "gold": {
         "randint": [
           55,
           88
         ]
       },
-      "weapon_bonus": 0,
-      "to_hit_bonus": 2,
+      "weapon_bonus": 4,
+      "to_hit_bonus": 4,
       "armor_class": 21,
       "armor_name": "green, scaly skin",
       "strength": 25,
@@ -7351,7 +7346,7 @@
       "intelligence": 16,
       "wisdom": 14,
       "charisma": 21,
-      "hit_points": 205,
+      "hit_points": 365,
       "can_paralyze": false,
       "paralyze_turns": 1,
       "can_poison": true,
@@ -7368,28 +7363,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 10,
+      "number_of_hd": 7,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "It swings its scaly tail.."
         },
         {
-          "bonus": 8,
+          "bonus": 6,
           "phrase": "It bites and claws at you with terrible speed and power!"
         },
         {
-          "bonus": 10,
+          "bonus": 7,
           "phrase": "It roars hatefully, swings its jagged tail, then bites with its razor-sharp teeth!"
         },
         {
-          "bonus": 12,
+          "bonus": 9,
           "phrase": "With a bellowing roar, it bites and strikes at you with its front claws!"
         },
         {
-          "bonus": 18,
+          "bonus": 13,
           "phrase": "Roaring with hate, it bites and claws at you, followed by a swing of its jagged tail!"
         }
       ],
@@ -7409,15 +7404,15 @@
       "him_her_it": "it",
       "a_an": "an",
       "level": 18,
-      "experience_award": 11200,
+      "experience_award": 6100,
       "gold": {
         "randint": [
           60,
           85
         ]
       },
-      "weapon_bonus": 0,
-      "to_hit_bonus": 0,
+      "weapon_bonus": 4,
+      "to_hit_bonus": 4,
       "armor_class": 20,
       "armor_name": "blue, scaly skin",
       "strength": 25,
@@ -7426,7 +7421,7 @@
       "intelligence": 14,
       "wisdom": 16,
       "charisma": 17,
-      "hit_points": 215,
+      "hit_points": 400,
       "can_paralyze": false,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -7445,28 +7440,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 11,
-      "number_of_hd": 10,
+      "number_of_hd": 7,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "It swings its spiked and scaly tail.."
         },
         {
-          "bonus": 14,
+          "bonus": 9,
           "phrase": "It bites and claws at you with terrible speed and power!"
         },
         {
-          "bonus": 16,
+          "bonus": 10,
           "phrase": "It roars hatefully, swings its jagged tail, then bites with its razor-sharp teeth!"
         },
         {
-          "bonus": 18,
+          "bonus": 12,
           "phrase": "With a bellowing roar, it bites and strikes at you with its front claws!"
         },
         {
-          "bonus": 40,
+          "bonus": 26,
           "phrase": "Drawing a deep breath, it releases a storm of electrical energy from deep within!"
         }
       ],
@@ -7486,15 +7481,15 @@
       "him_her_it": "it",
       "a_an": "an",
       "level": 18,
-      "experience_award": 11600,
+      "experience_award": 6300,
       "gold": {
         "randint": [
           55,
           95
         ]
       },
-      "weapon_bonus": 0,
-      "to_hit_bonus": 0,
+      "weapon_bonus": 4,
+      "to_hit_bonus": 4,
       "armor_class": 20,
       "armor_name": "thick, red scales",
       "strength": 26,
@@ -7503,7 +7498,7 @@
       "intelligence": 18,
       "wisdom": 18,
       "charisma": 19,
-      "hit_points": 225,
+      "hit_points": 420,
       "can_paralyze": false,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -7524,28 +7519,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 12,
-      "number_of_hd": 10,
+      "number_of_hd": 6,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 8,
+          "bonus": 5,
           "phrase": "It whips its heavy, spiked tail.."
         },
         {
-          "bonus": 10,
+          "bonus": 6,
           "phrase": "It bites and claws at you with terrible speed and power!"
         },
         {
-          "bonus": 11,
+          "bonus": 7,
           "phrase": "It roars hatefully, swings its huge tail, then bites with its razor-sharp teeth!"
         },
         {
-          "bonus": 12,
+          "bonus": 8,
           "phrase": "With a bellowing roar, it bites and strikes at you with both of its front claws!"
         },
         {
-          "bonus": 48,
+          "bonus": 30,
           "phrase": "Drawing a deep breath, it releases a column of hot flames from deep within!!"
         }
       ],
@@ -7565,14 +7560,14 @@
       "him_her_it": "him",
       "a_an": "a",
       "level": 19,
-      "experience_award": 12400,
+      "experience_award": 6750,
       "gold": {
         "randint": [
           55,
           95
         ]
       },
-      "weapon_bonus": 6,
+      "weapon_bonus": 5,
       "to_hit_bonus": 4,
       "armor_class": 20,
       "armor_name": "Quantum chainmail shirt",
@@ -7582,7 +7577,7 @@
       "intelligence": 19,
       "wisdom": 20,
       "charisma": 18,
-      "hit_points": 200,
+      "hit_points": 370,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -7605,50 +7600,50 @@
       ],
       "quantum_energy": true,
       "hit_dice": 11,
-      "number_of_hd": 9,
+      "number_of_hd": 8,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 10,
+          "bonus": 8,
           "phrase": "He deftly swings his gleaming staff!"
         },
         {
-          "bonus": 12,
+          "bonus": 10,
           "phrase": "He swings his staff with a time-slowing effect! You are unable to dodge.."
         },
         {
-          "bonus": 12,
+          "bonus": 10,
           "phrase": "He cuts at you with a long, shining, steel dagger!"
         },
         {
-          "bonus": 13,
+          "bonus": 11,
           "phrase": "He slices and swings in a deadly combination!!"
         },
         {
-          "bonus": 15,
+          "bonus": 13,
           "phrase": "He slams the ground with his staff, sending crippling shock-waves through you!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 16,
+          "bonus": 13,
           "phrase": "With a flick of his wrist, a cone of fire is unleashed and rushes at you with roaring, searing heat!"
         },
         {
-          "bonus": 16,
+          "bonus": 13,
           "phrase": "A storm of ice and hail encircles you within a frigid wind of Wyrdness!"
         },
         {
-          "bonus": 20,
+          "bonus": 17,
           "phrase": "Wyrd, arcing lightning courses through his body, illuminating his skeleton for a brief moment, before shooting toward you!"
         },
         {
-          "bonus": 25,
+          "bonus": 21,
           "phrase": "Pounding the ground with a fist, you are knocked off your feet, as a torrent of hot flames approaches!"
         },
         {
-          "bonus": 50,
+          "bonus": 42,
           "phrase": "Clapping his hands with a thundering arcflash, a jagged bolt of white-hot lightning shoots toward you!"
         }
       ],
@@ -7667,15 +7662,15 @@
       "him_her_it": "it",
       "a_an": "an",
       "level": 19,
-      "experience_award": 12800,
+      "experience_award": 6950,
       "gold": {
         "randint": [
           115,
           195
         ]
       },
-      "weapon_bonus": 0,
-      "to_hit_bonus": 0,
+      "weapon_bonus": 3,
+      "to_hit_bonus": 4,
       "armor_class": 23,
       "armor_name": "thick, chromatic scales",
       "strength": 28,
@@ -7684,7 +7679,7 @@
       "intelligence": 18,
       "wisdom": 18,
       "charisma": 20,
-      "hit_points": 245,
+      "hit_points": 465,
       "can_paralyze": false,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -7705,28 +7700,28 @@
       ],
       "quantum_energy": false,
       "hit_dice": 12,
-      "number_of_hd": 12,
+      "number_of_hd": 7,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 12,
+          "bonus": 7,
           "phrase": "It whips its heavy, spiked tail.."
         },
         {
-          "bonus": 14,
+          "bonus": 8,
           "phrase": "It bites and claws at you with terrible speed and power!"
         },
         {
-          "bonus": 15,
+          "bonus": 9,
           "phrase": "It roars hatefully, swings its huge tail, then bites with its razor-sharp teeth!"
         },
         {
-          "bonus": 16,
+          "bonus": 9,
           "phrase": "With a bellowing roar, it bites and strikes at you with both of its front claws!"
         },
         {
-          "bonus": 52,
+          "bonus": 30,
           "phrase": "Drawing a deep breath, it releases a column of hot flames from deep within!!"
         }
       ],
@@ -7826,8 +7821,8 @@
           2500
         ]
       },
-      "weapon_bonus": 0,
-      "to_hit_bonus": 5,
+      "weapon_bonus": 6,
+      "to_hit_bonus": 6,
       "armor_class": 22,
       "armor_name": "unnaturally hard, alabaster flesh",
       "strength": 30,
@@ -7836,7 +7831,7 @@
       "intelligence": 20,
       "wisdom": 20,
       "charisma": 30,
-      "hit_points": 1950,
+      "hit_points": 2450,
       "can_paralyze": true,
       "paralyze_turns": 2,
       "can_poison": true,
@@ -7851,7 +7846,7 @@
       "resistances": [],
       "quantum_energy": true,
       "hit_dice": 10,
-      "number_of_hd": 4,
+      "number_of_hd": 7,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
@@ -7922,8 +7917,8 @@
           520
         ]
       },
-      "weapon_bonus": 4,
-      "to_hit_bonus": 4,
+      "weapon_bonus": 6,
+      "to_hit_bonus": 6,
       "armor_class": {
         "randint": [
           20,
@@ -7939,8 +7934,8 @@
       "charisma": 14,
       "hit_points": {
         "randint": [
-          580,
-          680
+          430,
+          520
         ]
       },
       "can_paralyze": true,
@@ -7955,7 +7950,7 @@
       "resistances": [],
       "quantum_energy": false,
       "hit_dice": 10,
-      "number_of_hd": 3,
+      "number_of_hd": 8,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
@@ -7995,8 +7990,8 @@
           620
         ]
       },
-      "weapon_bonus": 4,
-      "to_hit_bonus": 4,
+      "weapon_bonus": 5,
+      "to_hit_bonus": 6,
       "armor_class": {
         "randint": [
           19,
@@ -8012,8 +8007,8 @@
       "charisma": 22,
       "hit_points": {
         "randint": [
-          620,
-          740
+          460,
+          550
         ]
       },
       "can_paralyze": false,
@@ -8028,7 +8023,7 @@
       "resistances": [],
       "quantum_energy": true,
       "hit_dice": 10,
-      "number_of_hd": 3,
+      "number_of_hd": 8,
       "multi_attack": false,
       "lesser_multi_attack": true,
       "attacks": [
@@ -8073,8 +8068,8 @@
           700
         ]
       },
-      "weapon_bonus": 5,
-      "to_hit_bonus": 4,
+      "weapon_bonus": 6,
+      "to_hit_bonus": 7,
       "armor_class": {
         "randint": [
           21,
@@ -8090,8 +8085,8 @@
       "charisma": 12,
       "hit_points": {
         "randint": [
-          820,
-          960
+          560,
+          660
         ]
       },
       "can_paralyze": false,
@@ -8106,22 +8101,22 @@
       "resistances": [],
       "quantum_energy": true,
       "hit_dice": 12,
-      "number_of_hd": 3,
+      "number_of_hd": 9,
       "multi_attack": false,
       "lesser_multi_attack": true,
       "attacks": [
         {
-          "bonus": 13,
+          "bonus": 10,
           "phrase": "A chained basalt fist hammers downward like a falling portcullis!"
         },
         {
-          "bonus": 16,
+          "bonus": 13,
           "phrase": "The Wyrd Colossus drives both stone gauntlets together in a crushing shockwave!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 20,
+          "bonus": 16,
           "phrase": "Its cracked amethyst chest core detonates in a directional pulse of raw Wyrd force!"
         }
       ],
@@ -8148,7 +8143,7 @@
         ]
       },
       "weapon_bonus": 5,
-      "to_hit_bonus": 5,
+      "to_hit_bonus": 7,
       "armor_class": {
         "randint": [
           21,
@@ -8164,8 +8159,8 @@
       "charisma": 14,
       "hit_points": {
         "randint": [
-          920,
-          1080
+          660,
+          770
         ]
       },
       "can_paralyze": false,
@@ -8180,20 +8175,20 @@
       "resistances": [],
       "quantum_energy": false,
       "hit_dice": 12,
-      "number_of_hd": 3,
+      "number_of_hd": 10,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 14,
+          "bonus": 11,
           "phrase": "It swings a colossal iron-bound femur maul in a bone-shattering arc!"
         },
         {
-          "bonus": 16,
+          "bonus": 13,
           "phrase": "Chained skulls clatter as the Bone Behemoth tramples forward!"
         },
         {
-          "bonus": 18,
+          "bonus": 14,
           "phrase": "It brings its spiked ossuary hammer crashing down upon your helm!"
         }
       ],
@@ -8221,7 +8216,7 @@
         ]
       },
       "weapon_bonus": 6,
-      "to_hit_bonus": 5,
+      "to_hit_bonus": 8,
       "armor_class": {
         "randint": [
           22,
@@ -8237,8 +8232,8 @@
       "charisma": 24,
       "hit_points": {
         "randint": [
-          1080,
-          1240
+          720,
+          830
         ]
       },
       "can_paralyze": false,
@@ -8253,26 +8248,26 @@
       "resistances": [],
       "quantum_energy": true,
       "hit_dice": 12,
-      "number_of_hd": 3,
+      "number_of_hd": 9,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 15,
+          "bonus": 12,
           "phrase": "The Ash Autokrator sweeps his jagged cinder-glaive in a blistering imperial arc!"
         },
         {
-          "bonus": 17,
+          "bonus": 13,
           "phrase": "Sparks erupt from his blackened pauldrons as he thrusts straight for your heart!"
         },
         {
-          "bonus": 19,
+          "bonus": 15,
           "phrase": "With cold sovereign fury, he cleaves downward in a roaring storm of ash and iron!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 24,
+          "bonus": 19,
           "phrase": "He slams his glaive butt onto the stone, unleashing a suffocating wave of Wyrd cinders!"
         }
       ],
@@ -8299,7 +8294,7 @@
         ]
       },
       "weapon_bonus": 6,
-      "to_hit_bonus": 5,
+      "to_hit_bonus": 8,
       "armor_class": {
         "randint": [
           22,
@@ -8315,8 +8310,8 @@
       "charisma": 22,
       "hit_points": {
         "randint": [
-          1180,
-          1360
+          820,
+          940
         ]
       },
       "can_paralyze": false,
@@ -8331,26 +8326,26 @@
       "resistances": [],
       "quantum_energy": true,
       "hit_dice": 12,
-      "number_of_hd": 4,
+      "number_of_hd": 10,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [
         {
-          "bonus": 15,
+          "bonus": 11,
           "phrase": "The Deep Wyrm coils and strikes with jaws lined in volcanic fangs!"
         },
         {
-          "bonus": 17,
+          "bonus": 12,
           "phrase": "Its armored serpentine tail whips across the sanctum flagstones!"
         },
         {
-          "bonus": 19,
+          "bonus": 14,
           "phrase": "Obsidian claws rake down with terrifying subterranean weight!"
         }
       ],
       "quantum_attacks": [
         {
-          "bonus": 26,
+          "bonus": 19,
           "phrase": "Violet-red furnace light swells in its throat before erupting in a searing torrent of abyssal fire!"
         }
       ],
@@ -8376,8 +8371,8 @@
           3800
         ]
       },
-      "weapon_bonus": 6,
-      "to_hit_bonus": 6,
+      "weapon_bonus": 7,
+      "to_hit_bonus": 8,
       "armor_class": 23,
       "armor_name": "resonant obsidian vestments of silence",
       "strength": 30,
@@ -8386,7 +8381,7 @@
       "intelligence": 28,
       "wisdom": 28,
       "charisma": 28,
-      "hit_points": 2550,
+      "hit_points": 1950,
       "can_paralyze": true,
       "paralyze_turns": 1,
       "can_poison": false,
@@ -8401,7 +8396,7 @@
       "resistances": [],
       "quantum_energy": true,
       "hit_dice": 12,
-      "number_of_hd": 4,
+      "number_of_hd": 9,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [

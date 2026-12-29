@@ -171,7 +171,11 @@ class Item:
         if self.item_type == "Armor":
             extra = f" {self.armor_bonus:+d}" if self.armor_bonus else ""
             return f"{self.name} (AC {self.ac}{extra}){cond_tag}"
-        if self.item_type in ("Shields", "Boots"):
+        if self.item_type == "Shields":
+            return f"{self.name} (AC {self.ac:+d}){cond_tag}"
+        if self.item_type == "Boots":
+            if self.stealth:
+                return f"{self.name} (AC {self.ac:+d}, Stealth {self.stealth:+d}){cond_tag}"
             return f"{self.name} (AC {self.ac:+d}){cond_tag}"
         if self.item_type == "Cloaks":
             return f"{self.name} (Stealth {self.stealth:+d})"
@@ -649,6 +653,7 @@ class MonsterInstance:
     bounty_id: str = ""
     bounty_rank: str = ""
     bounty_title: str = ""
+    escalated_warden: bool = False
 
     @property
     def is_doppelganger(self) -> bool:
@@ -969,6 +974,14 @@ class PlayerState:
     floor_camps_used: dict[str, int] = field(default_factory=dict)
     # Transient Round-1 `-2 AC` penalty when caught unawares during a dungeon camp ambush
     caught_unawares_turns: int = 0
+    # Transient `+2 To-Hit` bonus on the hero's very first opening strike after winning Stealth Awareness
+    opening_ambush_bonus: int = 0
+    # Exploration step accumulator for Ring of Regeneration (pulses every 4 steps out of combat, every turn in combat)
+    regen_step_counter: int = 0
+    # Campaign-wide registry of unique named boss epithets/names already used (prevents repeats)
+    used_boss_names: list[str] = field(default_factory=list)
+    # True once Act I companions have warmly parted at Jenna's hearth upon descending into Act II (Depth 21+)
+    act1_companions_retired: bool = False
 
     # Derived properties (always in sync — prevents stale DEX->AC bugs!)
     @property
@@ -1078,8 +1091,33 @@ class PlayerState:
 
     @property
     def stealth(self) -> int:
+        """Total hero stealth from Cloak, Boots (e.g. Elven Boots, Ancestral Footsteps), and Shrine blessings."""
         shrine_st = int(self.shrine_blessing.get("stealth", 0)) if isinstance(self.shrine_blessing, dict) else 0
-        return self.cloak.stealth + shrine_st
+        return self.cloak.stealth + self.boots.stealth + shrine_st
+
+    def stat_qu_bonus(self) -> int:
+        """Bonus Maximum Quantum Units driven by Intelligence & Wisdom so Wyrdness casters scale from Depth 1."""
+        int_mod = max(0, self.intelligence_modifier)
+        wis_mod = max(0, self.wisdom_modifier)
+        if int_mod == 0 and wis_mod == 0:
+            return 0
+        return int_mod + (wis_mod // 2) + ((int_mod + wis_mod) * max(0, int(self.level) - 1)) // 4
+
+    def effective_max_ability_score(self) -> int:
+        """Level-up ability augmentation cap (20 through Lv 23, rising +1 every 4 veteran levels up to 30)."""
+        return min(30, 20 + max(0, (int(self.level) - 20) // 4))
+
+    def recalculate_max_qu(self, data: GameData) -> int:
+        """Recompute maximum_quantum_units from level_table + stat_qu_bonus(); returns delta applied."""
+        row = data.level_row(self.level)
+        new_max = max(1, int(row["max_qu"]) + self.stat_qu_bonus())
+        delta = new_max - int(self.maximum_quantum_units)
+        self.maximum_quantum_units = new_max
+        if delta > 0:
+            self.quantum_units = min(self.maximum_quantum_units, self.quantum_units + delta)
+        else:
+            self.quantum_units = min(self.maximum_quantum_units, self.quantum_units)
+        return delta
 
     @property
     def wyrd_sight(self) -> float:
@@ -1116,7 +1154,7 @@ class PlayerState:
 
     @property
     def max_protection_effect_uses(self) -> int:
-        return max(1, self.quantum_level + self.constitution_modifier)
+        return max(3, self.quantum_level + self.constitution_modifier + max(0, self.wisdom_modifier))
 
     def effective_protection_max_turns(self) -> int:
         """Total turn duration for the active protection/bracing buff (explicit duration or QLv+CON fallback)."""
@@ -1315,11 +1353,12 @@ class PlayerState:
         *,
         skip_poison: bool = False,
         skip_necrotic: bool = False,
+        in_combat: bool = True,
     ) -> list[tuple[str, str]]:
         """Execute Sauengard's exact end-of-turn status order.
 
         Strict order:
-        1. Ring of Regeneration (suppressed while Necrotic!)
+        1. Ring of Regeneration (suppressed while Necrotic; pulses every combat round, every 4 exploration steps)
         2. Potion of Strength duration
         3. Quantum Strength duration
         4. Protection from Evil duration
@@ -1332,14 +1371,23 @@ class PlayerState:
 
         # 1. Ring of Regeneration (Necrosis suppresses passive regeneration until cleansed)
         if self.hit_points < self.maximum_hit_points and self.ring_of_reg.regenerate > 0:
-            if self.necrotic:
-                logs.append(("status", "Necrotic rot suppresses your Ring of Regeneration."))
-            else:
-                before = self.hit_points
-                self.hit_points = min(self.maximum_hit_points, self.hit_points + self.ring_of_reg.regenerate)
-                gained = self.hit_points - before
-                if gained > 0:
-                    logs.append(("heal", f"Your Ring of Regeneration restores {gained} HP."))
+            should_pulse = in_combat
+            if not in_combat:
+                self.regen_step_counter += 1
+                if self.regen_step_counter >= 4:
+                    self.regen_step_counter = 0
+                    should_pulse = True
+            if should_pulse:
+                if self.necrotic:
+                    logs.append(("status", "Necrotic rot suppresses your Ring of Regeneration."))
+                else:
+                    before = self.hit_points
+                    self.hit_points = min(self.maximum_hit_points, self.hit_points + self.ring_of_reg.regenerate)
+                    gained = self.hit_points - before
+                    if gained > 0:
+                        logs.append(("heal", f"Your Ring of Regeneration restores {gained} HP."))
+        else:
+            self.regen_step_counter = 0
 
         # 2. Potion of Strength duration
         if self.potion_of_strength_effect:
@@ -1531,6 +1579,9 @@ class PlayerState:
             allies=create_default_allies(data),
             appearance=app_cfg,
         )
+        # Apply INT/WIS stat-driven Quantum Units bonus from Level 1 so Wyrdness Savants feel distinct immediately
+        player.recalculate_max_qu(data)
+        player.quantum_units = player.maximum_quantum_units
         if "CampKit" in data.items:
             from sauengard.core.inventory import sync_legacy_views
 
@@ -1688,6 +1739,9 @@ class PlayerState:
             "merchant_restock_day": int(self.merchant_restock_day),
             "delve_turns_since_restock": int(self.delve_turns_since_restock),
             "floor_camps_used": {str(k): int(v) for k, v in self.floor_camps_used.items()},
+            "regen_step_counter": int(self.regen_step_counter),
+            "used_boss_names": list(self.used_boss_names),
+            "act1_companions_retired": bool(self.act1_companions_retired),
         }
 
     @classmethod
@@ -1723,6 +1777,13 @@ class PlayerState:
             else {}
         )
         d["caught_unawares_turns"] = 0
+        d["opening_ambush_bonus"] = 0
+        d["regen_step_counter"] = int(d.get("regen_step_counter", 0))
+        raw_boss_names = d.get("used_boss_names")
+        d["used_boss_names"] = (
+            [str(n) for n in raw_boss_names] if isinstance(raw_boss_names, list) else []
+        )
+        d["act1_companions_retired"] = bool(d.get("act1_companions_retired", False))
         d["poison_dmg"] = int(d.get("poison_dmg", 0))
         d["poison_max_turns"] = int(d.get("poison_max_turns", 0))
         d["necrotic_dmg"] = int(d.get("necrotic_dmg", 0))

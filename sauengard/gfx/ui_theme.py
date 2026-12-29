@@ -291,6 +291,36 @@ _SEMANTIC_RED_WORDS: frozenset[str] = frozenset({
 })
 _RICH_GREEN = (102, 236, 134)
 _RICH_RED = (248, 76, 84)
+_RICH_PEWTER = (142, 148, 162)
+
+# Tabletop dice-roll parenthetical detector (e.g. "(18 vs AC 14, d20:12)", "(Stealth d20:15+2 DEX+2 Stealth = 19 vs DC 13)")
+_TABLETOP_MATH_CUES = (
+    "d20",
+    "d100",
+    "1d",
+    "vs AC",
+    "vs DC",
+    " vs ",
+    "Stealth",
+    "Ambush",
+    "Opening Strike",
+    "natural ",
+    "poisoned",
+    " DEX",
+    "DEX+",
+    "DEX-",
+    " WIS",
+    " Acu",
+    " Evil",
+    "Risk",
+    "DC ",
+    "AC ",
+)
+
+
+def _is_tabletop_math_inner(inner: str) -> bool:
+    """Return True when parenthetical text holds tabletop dice/roll math for Weathered Pewter tinting."""
+    return any(cue in inner for cue in _TABLETOP_MATH_CUES)
 
 
 def draw_rich_line(
@@ -300,37 +330,67 @@ def draw_rich_line(
     default_color: tuple[int, int, int],
     pos: tuple[int, int],
 ) -> None:
-    """Render a line of text with automatic green/red highlights for key positive/negative words.
+    """Render a line of text with semantic green/red highlights and Weathered Pewter tabletop math.
 
     Preserves pure plain-text strings in the core engine while giving Chronicle & Outcome
-    modals immediate visual clarity (e.g., `INCREASES!` in emerald green, `DECREASES!` in red).
+    modals immediate visual clarity:
+    - Key positive/negative words (`INCREASES!`, `POISONED!`, etc.) pop in emerald/crimson.
+    - Parenthetical dice-roll math — including parentheticals wrapped across Chronicle lines
+      (`(d20:14+3 DEX ...` / `... vs DC 16)`) — renders inline in Weathered Pewter `(142, 148, 162)`.
     """
     import re
 
-    tokens = re.findall(r"\S+|\s+", text)
-    if not tokens:
+    # Match (a) complete parenthetical `(...)`, (b) wrapped closing tail `^[^()]*\)`, or (c) wrapped opening head `\([^()]*$`
+    segments = re.split(r"(\([^()]+\)|^[^()]*\)|\([^()]*$)", text)
+    if not segments:
         return
-    # Fast path when no uppercase semantic token appears on this line
+
+    def _is_pewter_seg(seg: str) -> bool:
+        if seg.startswith("(") and seg.endswith(")"):
+            return _is_tabletop_math_inner(seg[1:-1])
+        if seg.startswith("(") and ")" not in seg:
+            return _is_tabletop_math_inner(seg[1:])
+        if seg.endswith(")") and "(" not in seg:
+            return _is_tabletop_math_inner(seg[:-1])
+        return False
+
+    # Fast path when neither tabletop math parentheticals nor uppercase semantic words appear
     has_rich = False
-    for tok in tokens:
-        if tok in _SEMANTIC_GREEN_WORDS or tok in _SEMANTIC_RED_WORDS:
+    for seg in segments:
+        if not seg:
+            continue
+        if _is_pewter_seg(seg):
             has_rich = True
+            break
+        for tok in re.findall(r"\S+", seg):
+            if tok in _SEMANTIC_GREEN_WORDS or tok in _SEMANTIC_RED_WORDS:
+                has_rich = True
+                break
+        if has_rich:
             break
     if not has_rich:
         surface.blit(font.render(text, True, default_color), pos)
         return
 
     cx, cy = pos
-    for tok in tokens:
-        if tok in _SEMANTIC_GREEN_WORDS:
-            col = _RICH_GREEN
-        elif tok in _SEMANTIC_RED_WORDS:
-            col = _RICH_RED
-        else:
-            col = default_color
-        seg = font.render(tok, True, col)
-        surface.blit(seg, (cx, cy))
-        cx += seg.get_width()
+    for seg in segments:
+        if not seg:
+            continue
+        if _is_pewter_seg(seg):
+            rendered = font.render(seg, True, _RICH_PEWTER)
+            surface.blit(rendered, (cx, cy))
+            cx += rendered.get_width()
+            continue
+        for tok in re.findall(r"\S+|\s+", seg):
+            if tok in _SEMANTIC_GREEN_WORDS:
+                col = _RICH_GREEN
+            elif tok in _SEMANTIC_RED_WORDS:
+                col = _RICH_RED
+            else:
+                col = default_color
+            rendered = font.render(tok, True, col)
+            surface.blit(rendered, (cx, cy))
+            cx += rendered.get_width()
 
 
 _STONE_PANEL_CACHE: dict[tuple[int, int, tuple[int, int, int]], pygame.Surface] = {}

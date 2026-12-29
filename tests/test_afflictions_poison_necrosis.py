@@ -161,7 +161,7 @@ def test_poison_applies_minus_two_to_hit_on_melee_and_extra_attack() -> None:
     p.apply_poison(3, 3)
     dmg_pois, evs_pois = player_melee(p, m, _ScriptedRoller([14, 14]))
     assert dmg_pois == 0
-    assert any("[poisoned -2]" in getattr(e, "text", "") for e in evs_pois)
+    assert any("poisoned -2" in getattr(e, "text", "") for e in evs_pois)
 
     # Poisoned hero with d20=16 + 1 - 2 = 15 >= 15 -> HIT
     dmg_pois_hit, _ = player_melee(p, m, _ScriptedRoller([16]))

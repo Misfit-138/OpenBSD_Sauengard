@@ -213,8 +213,9 @@ def pit_archetype_for_floor(level: int, world_seed: int) -> str:
 def procedural_grid_size(level: int, *, in_pit: bool = False) -> tuple[int, int]:
     """Return progressively larger (width, height) as the player descends deeper.
 
-    Main floors (Levels 1..19): 46x46 on Level 1, growing by +2x+2 every single level
-    deeper up to 82x82 on Level 19 (Level 2 = 48x48, Level 10 = 64x64, Level 19 = 82x82).
+    Main floors (Levels 1..16): 46x46 on Level 1, growing by +2x+2 every level up to 76x76 on Level 16.
+    Fellowship Sanctums (Levels 17..19): sprawling 92x92, 96x96, and 100x100 grand halls shared with
+    the reunited party before Queen Jannbrielle's Level 20 Throne Chamber!
     Putrid Pits (Levels 1..19): 32x32 below Level 1, growing by +1x+1 per depth up to 50x50.
     """
     raw_lvl = max(1, int(level))
@@ -227,6 +228,12 @@ def procedural_grid_size(level: int, *, in_pit: bool = False) -> tuple[int, int]
     if in_pit:
         side = 32 + (lvl - 1)
         return (side, side)
+    if lvl == 17:
+        return (92, 92)
+    if lvl == 18:
+        return (96, 96)
+    if lvl == 19:
+        return (100, 100)
     side = 46 + (lvl - 1) * 2
     return (side, side)
 
@@ -412,7 +419,7 @@ def _generate_procedural_floor(
     grid = [["*" for _ in range(width)] for _ in range(height)]
 
     # 1. Carve non-overlapping chambers sized to keep corridors claustrophobic across progressively larger maps
-    target_rooms = min(72, max(16, (width * height) // 90))
+    target_rooms = min(96, max(16, (width * height) // 95))
     rooms: list[Room] = []
     attempts = target_rooms * 18
     for _ in range(attempts):
@@ -552,6 +559,17 @@ def _generate_procedural_floor(
         free_rooms.remove(sikira_room)
         sikira_room.stock_type = "special"
         landmarks["encounter_sikira"] = _claim_tile(sikira_room, ".")
+
+    party_floor = int(milestones.get("party_reunion_floor", 17))
+    if level == party_floor and free_rooms:
+        # Place Tor'Bron, Magnus & Vozzbozz on an early-to-mid room (~25% from staircase toward exit)
+        # so the Fellowship unites quickly upon descending into Depth 17 and shares 4 epic levels together!
+        target_x = (stair_pos[0] * 3 + exit_pos[0]) // 4
+        target_y = (stair_pos[1] * 3 + exit_pos[1]) // 4
+        party_room = min(free_rooms, key=lambda r: abs(r.center[0] - target_x) + abs(r.center[1] - target_y))
+        free_rooms.remove(party_room)
+        party_room.stock_type = "special"
+        landmarks["encounter_the_party"] = _claim_tile(party_room, ".")
 
     # Structural dungeon backbone (always present on their depth tiers)
     backbone_slots: list[tuple[str, str]] = [

@@ -120,18 +120,41 @@ class GameData:
         return path.read_text(encoding="utf-8", errors="replace").strip()
 
     def level_row_for_xp(self, xp: int) -> dict[str, Any]:
-        """Return the highest level_table row whose min_xp <= xp."""
-        best = self.rules["level_table"][0]
-        for row in self.rules["level_table"]:
+        """Return the highest level_table row (or endless extrapolated row past Lv 30) whose min_xp <= xp."""
+        table = self.rules["level_table"]
+        best = table[0]
+        for row in table:
             if xp >= int(row["min_xp"]):
                 best = row
+        last = table[-1]
+        if xp >= int(last["min_xp"]):
+            lvl = int(last["level"])
+            while True:
+                nxt = self.level_row(lvl + 1)
+                if xp < int(nxt["min_xp"]):
+                    break
+                best = nxt
+                lvl += 1
         return best
 
     def level_row(self, level: int) -> dict[str, Any]:
-        """Return the level_table row for a specific level (clamped 1..20)."""
+        """Return the level_table row for any level >= 1, extrapolating smoothly past Level 30."""
         table = self.rules["level_table"]
-        idx = max(0, min(level - 1, len(table) - 1))
-        return table[idx]
+        lvl = max(1, int(level))
+        if lvl <= len(table):
+            return table[lvl - 1]
+        last = table[-1]
+        base_lvl = int(last["level"])
+        extra = lvl - base_lvl
+        # Smooth quadratic XP cadence matching endless Shattered Depths scaling (185k + 20k per level past 30)
+        min_xp = int(last["min_xp"]) + extra * 185_000 + (extra * (extra - 1) // 2) * 20_000
+        return {
+            "level": lvl,
+            "min_xp": min_xp,
+            "quantum_level": int(last["quantum_level"]),
+            "max_qu": int(last["max_qu"]) + extra * 5,
+            "acumen": int(last["acumen"]) + (extra // 4),
+        }
 
 
 _CACHED_DATA: GameData | None = None

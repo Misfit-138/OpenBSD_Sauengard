@@ -227,19 +227,20 @@ def _spell_protection_from_evil(player: PlayerState, monster: MonsterInstance | 
             failure_kind="fizzle",
             events=[LogEvent("Your focus wavers (rolled 1)—Protection from Evil fails!", "warning")],
         )
+    ac_ward = 3 if player.quantum_level >= 4 else 2
     player.protection_effect = True
     player.protection_effect_uses = -1
     player.protection_effect_value = max(int(player.protection_effect_value), 1 + player.acumen)
     player.protection_max_turns = 0
-    player.protection_ac_bonus = 0
+    player.protection_ac_bonus = max(int(player.protection_ac_bonus), ac_ward)
     player.protection_source = ""
     return SpellResult(
         events=[
             LogEvent(
-                f"Wyrd protective probabilities shimmer around you (+{player.protection_effect_value} Protection from Evil)!",
+                f"Wyrd protective probabilities shimmer around you (+{ac_ward} AC, +{player.protection_effect_value} Save Ward)!",
                 "quantum",
             ),
-            CombatFxEvent("spell", "player", player.protection_effect_value, _vfx_color(meta), "PROT/EVIL"),
+            CombatFxEvent("spell", "player", player.protection_effect_value, _vfx_color(meta), f"+{ac_ward} AC WARD"),
         ]
     )
 
@@ -721,21 +722,22 @@ def _direct_offensive(
     crit = 2 if (q_roll == 20 or vulnerable) else 1
     res = _resistance_bonus(monster, tag)
     n_val = custom_n(crit) if custom_n else (player.level + player.acumen) * crit
-    bonus = rng.roll(player.acumen, player.hit_dice)
+    int_res = max(0, player.intelligence_modifier)
+    bonus = rng.roll(player.acumen, player.hit_dice) + (int_res * 2)
 
     events: list[LogEvent | CombatFxEvent] = []
     if crit == 2:
         events.append(LogEvent(f"CRITICAL QUANTUM SURGE on {meta['name']}!", "quantum"))
 
     if mode == "ac":
-        attack_total = player.base_dc + player.wisdom_modifier + player.acumen
+        attack_total = player.base_dc + player.wisdom_modifier + int_res + player.acumen
         target_ac = monster.armor_class + res
         full_hit = (q_roll == 20 and nat20_auto_hits) or (attack_total >= target_ac)
         events.append(LogEvent(f"{meta['name']} (Power {attack_total} vs AC {target_ac}, Focus d20={q_roll})", "quantum"))
     else:
         vuln_dc = player.acumen if (vulnerable and vuln_adds_dc) else 0
         lvl_adv = _level_advantage(player, monster) if use_lvl_adv else 0
-        player_dc = player.base_dc + player.acumen + player.wisdom_modifier + vuln_dc + lvl_adv
+        player_dc = player.base_dc + player.acumen + player.wisdom_modifier + (int_res // 2) + vuln_dc + lvl_adv
         if save_stat == "INT_ROUND":
             m_mod = round((monster.intelligence - 10) / 2)
         else:

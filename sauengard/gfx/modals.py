@@ -2096,6 +2096,8 @@ class ModalRenderer:
             parts.append(f"Watch II +{assess['watch2_mod']}%")
         if int(assess.get("watch_mod", 0)) != 0:
             parts.append(f"{assess.get('watch_name', 'Watch')} {assess['watch_mod']:+d}%")
+        if int(assess.get("stealth_mod", 0)) != 0:
+            parts.append(f"Stealth {assess['stealth_mod']:+d}%")
         bd_txt = "  •  ".join(parts)
         bd_s = self.fonts.micro.render(bd_txt, True, (194, 184, 168))
         surface.blit(bd_s, (risk_r.x + 10, risk_r.centery - bd_s.get_height() // 2))

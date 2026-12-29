@@ -5,6 +5,7 @@
     "boss_clue_2_floor": 10,
     "sikira_floor": 12,
     "boss_clue_3_floor": 15,
+    "party_reunion_floor": 17,
     "forced_portal_floors": {
       "6": "boss_hint_1",
       "11": "boss_hint_2",

@@ -107,6 +107,7 @@ def test_combat_bar_focus_and_grimoire_tier_spell_navigation() -> None:
         if app.engine.mode == GameMode.PROMPT:
             app._defer_prompt_timer = 0.0
             app.handle_event(_key(pygame.K_RETURN))
+    app.combat_anim.update(2.0)
     app.render_frame()
 
     assert app.engine.mode == GameMode.COMBAT

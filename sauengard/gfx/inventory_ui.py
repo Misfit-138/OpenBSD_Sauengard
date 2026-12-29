@@ -2153,8 +2153,13 @@ class InventoryOverlay:
                 lines.append((f"• {aff_line}", QUANTUM_BRIGHT if (item.prefix_id and item.suffix_id) else EMERALD_OK, self.fonts.micro))
         elif item.item_type == "Armor":
             lines.append((f"Armor Class: +{item.ac + item.armor_bonus}  (Base {item.ac}, Bonus +{item.armor_bonus})", TEXT_BONE, self.fonts.small))
-        elif item.item_type in ("Shields", "Boots"):
+        elif item.item_type == "Shields":
             lines.append((f"Armor Class: +{item.ac}", TEXT_BONE, self.fonts.small))
+        elif item.item_type == "Boots":
+            boot_bits = [f"Armor Class: +{item.ac}"]
+            if item.stealth:
+                boot_bits.append(f"Stealth +{item.stealth}")
+            lines.append(("   |   ".join(boot_bits), TEXT_BONE, self.fonts.small))
         elif item.item_type == "Cloaks":
             cloak_bits = [f"Stealth +{item.stealth}"]
             if item.ac:

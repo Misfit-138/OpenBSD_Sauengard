@@ -779,14 +779,15 @@ class GameHUD:
         )
         y += gear_h + 4
 
+        bts_tag = f"+{p.boots.ac} AC +{p.boots.stealth} Stl" if p.boots.stealth > 0 else f"+{p.boots.ac} AC"
         _gear_slot(
             x,
             y,
             half_w,
             "BTS",
             p.boots.name,
-            f"+{p.boots.ac} AC",
-            highlight=(p.boots.ac > 0),
+            bts_tag,
+            highlight=(p.boots.ac > 0 or p.boots.stealth > 0),
             wear_penalty=p.boots.wear_penalty,
         )
         _gear_slot(x + half_w + 6, y, w - half_w - 6, "CLK", p.cloak.name, f"+{p.cloak.stealth} Stl", highlight=(p.cloak.stealth > 0))

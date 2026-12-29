@@ -398,6 +398,8 @@ class DungeonRenderer:
         used: set[tuple[int, int]] = {p_tile}
         if m_tile is not None:
             used.add(m_tile)
+        if floor.level == 20 and floor.handcrafted:
+            used.add((26, 8))  # Keep Queen Jannbrielle's Bone-and-Iron Throne clear for crisp semicircle formation
 
         # Ensure we always have enough distinct walkable trail slots behind the hero
         clean_trail = [t for t in self._hero_trail if t not in used and floor.is_walkable(t[0], t[1])]
@@ -1082,6 +1084,10 @@ class DungeonRenderer:
                 # shaded smoothly pixel-by-pixel by `_draw_claustrophobic_lightmap` (zero square edges!).
                 if not in_vis:
                     surface.blit(dim_overlay, (sx, sy))
+
+        # 1b. Handcrafted Depth 20 Climax: Queen Jannbrielle's Octagonal Obsidian Throne Chamber set dressing
+        if floor.level == 20 and floor.handcrafted and not floor.is_pit:
+            self._draw_queen_throne_chamber_decor(surface, viewport, floor, visible, explored, local_lights)
 
         # 2. Track every visible interactive/occupant tile so mouse hover only shows a gold selection square
         #    when something besides bare dungeon floor (monster, fountain, chest, stairs, satchel, shadow) sits beneath it!
@@ -2935,6 +2941,156 @@ class DungeonRenderer:
         self._automap_folio_cache[key] = folio
         return folio
 
+    def _draw_queen_throne_chamber_decor(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        floor: DungeonFloor,
+        visible: set[tuple[int, int]],
+        explored: set[tuple[int, int]],
+        local_lights: list[tuple[int, int, float, tuple[int, int, int], int]],
+    ) -> None:
+        """Render architectural set dressing for Queen Jannbrielle's Octagonal Obsidian Throne Chamber (Depth 20)."""
+        ts = self.assets.tile_size
+        seen = visible | explored
+        t = self._time
+
+        # 1. Dimly glowing circular threshold at (18, 8) where The Long Hallway opens into the Throne Chamber
+        if (18, 8) in seen:
+            sx, sy = self.tile_to_screen(viewport, 18, 8)
+            cx, cy = sx + ts // 2, sy + ts // 2
+            in_v = (18, 8) in visible
+            pulse = 0.72 + 0.28 * math.sin(t * 2.4)
+            ov = pygame.Surface((ts + 16, ts + 16), pygame.SRCALPHA)
+            ocx, ocy = (ts + 16) // 2, (ts + 16) // 2
+            a_outer = int((68 if in_v else 26) * pulse)
+            a_ring = int((165 if in_v else 65) * pulse)
+            pygame.draw.circle(ov, (148, 88, 188, a_outer), (ocx, ocy), ts // 2 + 2)
+            pygame.draw.circle(ov, (206, 148, 236, a_ring), (ocx, ocy), ts // 2 - 4, 2)
+            pygame.draw.circle(ov, (186, 62, 82, int(a_ring * 0.65)), (ocx, ocy), ts // 2 - 11, 1)
+            surface.blit(ov, (cx - ocx, cy - ocy))
+            if in_v:
+                local_lights.append((cx, cy, ts * 2.0, (162, 108, 206), int(38 * pulse)))
+
+        # 2. Raised obsidian stone dais spanning (24..26, 6..10) beneath Queen Jannbrielle & her Throne
+        dais_seen = any((dx, dy) in seen for dx in range(24, 27) for dy in range(6, 11))
+        if dais_seen:
+            dsx, dsy = self.tile_to_screen(viewport, 24, 6)
+            dw, dh = ts * 3, ts * 5
+            dais_ov = pygame.Surface((dw + 12, dh + 12), pygame.SRCALPHA)
+            # Soft cast drop-shadow on the western lip so the dais visibly rises above the chamber floor
+            pygame.draw.rect(dais_ov, (6, 4, 9, 138), (0, 6, dw + 6, dh + 4), border_radius=5)
+            # Dark hammered-obsidian step face with subtle bevel highlight
+            pygame.draw.rect(dais_ov, (34, 30, 38, 152), (6, 2, dw, dh), border_radius=4)
+            pygame.draw.rect(dais_ov, (84, 72, 92, 165), (6, 2, dw, dh), 2, border_radius=4)
+            pygame.draw.rect(dais_ov, (132, 98, 62, 128), (11, 7, dw - 10, dh - 10), 1, border_radius=3)
+            # Clip cleanly to explored/visible area by drawing over viewport
+            surface.blit(dais_ov, (dsx - 6, dsy - 2))
+
+        # 3. Weathered crimson ceremonial runner leading straight from the threshold (19, 8) to the Throne (25, 8)
+        for rx in range(19, 26):
+            if (rx, 8) not in seen:
+                continue
+            sx, sy = self.tile_to_screen(viewport, rx, 8)
+            in_v = (rx, 8) in visible
+            band_h = int(ts * 0.56)
+            by = sy + (ts - band_h) // 2
+            ov = pygame.Surface((ts, band_h), pygame.SRCALPHA)
+            a_base = 178 if in_v else 82
+            a_trim = 185 if in_v else 74
+            ov.fill((86, 20, 26, a_base))
+            # Tarnished antique-gold brocade rails along top & bottom edges
+            pygame.draw.line(ov, (164, 132, 72, a_trim), (0, 3), (ts, 3), 2)
+            pygame.draw.line(ov, (164, 132, 72, a_trim), (0, band_h - 4), (ts, band_h - 4), 2)
+            # Subtle central dark-velvet diamond motif
+            mid_y = band_h // 2
+            pygame.draw.polygon(
+                ov,
+                (118, 32, 38, int(a_base * 0.72)),
+                [(ts // 2, mid_y - 7), (ts // 2 + 9, mid_y), (ts // 2, mid_y + 7), (ts // 2 - 9, mid_y)],
+            )
+            if rx == 19:
+                # Weathered fringe on the western hem
+                for fy in range(4, band_h - 4, 4):
+                    pygame.draw.line(ov, (164, 132, 72, a_trim), (0, fy), (4, fy), 1)
+            surface.blit(ov, (sx, by))
+
+        # 4. Etched obsidian Wyrdness sigil circle at the central clash point (22, 8)
+        if (22, 8) in seen:
+            sx, sy = self.tile_to_screen(viewport, 22, 8)
+            cx, cy = sx + ts // 2, sy + ts // 2
+            in_v = (22, 8) in visible
+            pulse = 0.75 + 0.25 * math.sin(t * 1.9 + 0.7)
+            rad = int(ts * 1.28)
+            ov = pygame.Surface((rad * 2 + 8, rad * 2 + 8), pygame.SRCALPHA)
+            oc = rad + 4
+            c_ring = (176, 86, 118, int((92 if in_v else 34) * pulse))
+            c_inner = (138, 102, 188, int((76 if in_v else 28) * pulse))
+            pygame.draw.circle(ov, c_ring, (oc, oc), rad, 2)
+            pygame.draw.circle(ov, c_inner, (oc, oc), int(rad * 0.74), 1)
+            for k in range(8):
+                ang = k * (math.pi / 4.0)
+                x1 = oc + int(round(math.cos(ang) * rad * 0.74))
+                y1 = oc + int(round(math.sin(ang) * rad * 0.74))
+                x2 = oc + int(round(math.cos(ang) * rad))
+                y2 = oc + int(round(math.sin(ang) * rad))
+                pygame.draw.line(ov, c_ring, (x1, y1), (x2, y2), 1)
+            surface.blit(ov, (cx - oc, cy - oc))
+
+        # 5. Grimdark Bone-and-Iron Throne prop behind Queen Jannbrielle at (26, 8)
+        if (26, 8) in seen:
+            sx, sy = self.tile_to_screen(viewport, 26, 8)
+            in_v = (26, 8) in visible
+            throne_spr = self.assets.get_prop("throne")
+            if throne_spr is not None:
+                # Subtle crimson regal halo behind the obsidian throne
+                if in_v:
+                    pulse = 0.78 + 0.22 * math.sin(t * 2.1)
+                    local_lights.append((sx + ts // 2, sy + ts // 2, ts * 2.4, (192, 68, 86), int(46 * pulse)))
+                surface.blit(throne_spr, (sx, sy - 4))
+                if not in_v:
+                    dim = pygame.Surface((ts, ts), pygame.SRCALPHA)
+                    dim.fill((8, 7, 13, 155))
+                    surface.blit(dim, (sx, sy))
+
+        # 6. Four flickering wrought-iron flame braziers at the octagonal inner alcoves
+        for idx, (bx, by) in enumerate(((20, 5), (20, 11), (26, 5), (26, 11))):
+            if (bx, by) not in seen:
+                continue
+            sx, sy = self.tile_to_screen(viewport, bx, by)
+            cx, cy = sx + ts // 2, sy + ts // 2
+            in_v = (bx, by) in visible
+            flick = 0.80 + 0.20 * math.sin(t * 7.2 + idx * 1.9) + 0.08 * math.cos(t * 13.5 + idx)
+            # Ground shadow + hammered-iron tripod bowl
+            b_ov = pygame.Surface((ts, ts), pygame.SRCALPHA)
+            bc = ts // 2
+            pygame.draw.ellipse(b_ov, (6, 4, 8, 125), (bc - 15, bc + 5, 30, 12))
+            pygame.draw.line(b_ov, (38, 36, 42, 235), (bc - 9, bc + 9), (bc - 5, bc - 1), 3)
+            pygame.draw.line(b_ov, (38, 36, 42, 235), (bc + 9, bc + 9), (bc + 5, bc - 1), 3)
+            pygame.draw.line(b_ov, (28, 26, 32, 235), (bc, bc + 11), (bc, bc), 3)
+            pygame.draw.ellipse(b_ov, (52, 46, 54, 248), (bc - 13, bc - 8, 26, 12))
+            pygame.draw.ellipse(b_ov, (112, 96, 82, 225), (bc - 13, bc - 8, 26, 12), 1)
+            # Glowing ember bed & layered leaping flame tongues
+            if in_v:
+                fh = int(round(15 * flick))
+                sway = int(round(math.sin(t * 9.0 + idx * 2.3) * 2.2))
+                pygame.draw.ellipse(b_ov, (218, 72, 34, 235), (bc - 9, bc - 6, 18, 7))
+                pygame.draw.polygon(
+                    b_ov,
+                    (238, 96, 36, 225),
+                    [(bc - 8, bc - 4), (bc + sway, bc - 6 - fh), (bc + 8, bc - 4)],
+                )
+                pygame.draw.polygon(
+                    b_ov,
+                    (255, 194, 78, 238),
+                    [(bc - 4, bc - 4), (bc + sway // 2, bc - 5 - int(fh * 0.72)), (bc + 4, bc - 4)],
+                )
+                pygame.draw.circle(b_ov, (255, 244, 196, 220), (bc, bc - 6), 3)
+                local_lights.append((cx, cy - 4, ts * 2.85, (242, 132, 54), int(64 * flick)))
+            else:
+                pygame.draw.ellipse(b_ov, (112, 42, 24, 120), (bc - 8, bc - 5, 16, 6))
+            surface.blit(b_ov, (sx, sy))
+
     def _draw_automap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> int:
         """Render the Tab-toggled smoked-vellum Delver's Survey dungeon automap (disabled in uncharted Pits)."""
         assert engine.floor is not None and engine.player is not None
@@ -2963,8 +3119,10 @@ class DungeonRenderer:
             surface.blit(msg, (box.centerx - msg.get_width() // 2, box.centery - msg.get_height() // 2))
             return box.bottom
 
-        # Crisp compact folio dimensions harmonized with the 30%-smaller Fieldenberg parchment map (~214-232px wide)
-        cell = max(3, min(6, 204 // max(floor.width, floor.height)))
+        # Crisp compact folio dimensions harmonized with the Fieldenberg parchment map (~200-232px wide,
+        # scaling cleanly down to 2px/tile for sprawling 92x92-100x100 Fellowship Sanctums!)
+        max_dim = max(floor.width, floor.height)
+        cell = 2 if max_dim >= 85 else max(3, min(6, 204 // max_dim))
         mw, mh = floor.width * cell, floor.height * cell
         pad_x = 11
         header_h = 25

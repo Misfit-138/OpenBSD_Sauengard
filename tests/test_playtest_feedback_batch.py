@@ -604,7 +604,7 @@ def test_tiered_victory_audio_and_left_panel_gold_slain() -> None:
             p.experience = 290  # Next kill crosses Level 2 threshold (300 XP)
         else:
             p.level = 20
-            p.experience = 999999  # Max level so routine kills test pure victory SFX without level-up
+            p.experience = eng.data.level_row(20)["min_xp"]  # Keep at Lv 20 so routine kills test pure victory SFX without level-up
         p.maximum_hit_points = 100
         p.hit_points = max(1, int(100 * start_hp_frac))
         intro_evs = eng._start_encounter(kind, monster_id=monster_id)
@@ -2268,10 +2268,11 @@ def test_field_kit_bracing_ac_and_exact_six_turn_duration() -> None:
     # Case 2: Missing HP & QU -> message reports actual restored HP and QU
     p.hit_points = max(1, p.maximum_hit_points - 5)
     p.quantum_units = max(0, p.maximum_quantum_units - 1)
+    expected_hp_gain = min(5, max(4, round(p.maximum_hit_points * 0.30)))
     eng._prompt_fallen_adventurer("level 1 fallen adventurer B")
     eng.respond("salvage")
     assert eng.current_prompt is not None
-    assert "+4 HP restored" in eng.current_prompt.body
+    assert f"+{expected_hp_gain} HP restored" in eng.current_prompt.body
     assert "+1 QU restored" in eng.current_prompt.body
     assert p.armor_class == base_ac + 1
     assert p.effective_protection_remaining() == 6

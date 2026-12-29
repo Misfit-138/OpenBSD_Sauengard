@@ -402,6 +402,15 @@ class GameEngine:
             in_pit=p.in_a_pit,
             cleared_room_ids=cleared,
         )
+        # Legacy-save safety net: if a hero reaches Depth 20 without meeting the party on Depth 17, stage them in the Hallway!
+        if (
+            self.floor.level == 20
+            and not self.floor.is_pit
+            and "encounter_the_party" not in p.discovered_interactives
+            and not p.act1_companions_retired
+            and "encounter_the_party" not in self.floor.landmarks
+        ):
+            self.floor.landmarks["encounter_the_party"] = (7, 8)
         self._ensure_bounty_targets_on_floor(self.floor)
         self._ensure_crimson_ghost_on_floor(self.floor)
         self.pursuer = None
@@ -1530,6 +1539,25 @@ class GameEngine:
         self._reset_session_state()
         overflowed_gear = reconcile_grids_from_legacy(self.player)
         migrated_cons = migrate_legacy_consumables_to_pack(self.data, self.player)
+        # v1.0 save compatibility: smoothly convert legacy Lv 20 max_qu=1000 saves & backfill Stealth on saved boots
+        if not self.player.is_playtest and self.player.maximum_quantum_units >= 999:
+            ratio = (
+                self.player.quantum_units / float(self.player.maximum_quantum_units)
+                if self.player.maximum_quantum_units > 0
+                else 1.0
+            )
+            self.player.recalculate_max_qu(self.data)
+            self.player.quantum_units = max(0, min(self.player.maximum_quantum_units, int(round(self.player.maximum_quantum_units * ratio))))
+        for it in (
+            [self.player.boots]
+            + list(self.player.pack.get("Boots", []))
+            + [e.item for e in (self.player.pack_grid.entries if self.player.pack_grid else []) if e.item.item_type == "Boots"]
+            + [e.item for e in (self.player.stash_grid.entries if self.player.stash_grid else []) if e.item.item_type == "Boots"]
+        ):
+            if it.id in self.data.items and it.stealth == 0:
+                cat_st = int(self.data.items[it.id].get("stealth", 0))
+                if cat_st > 0:
+                    it.stealth = cat_st
         self._load_current_floor()
         self.town = self.data.town(self.player.town_id)
 
@@ -3534,10 +3562,34 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return self._finish([])
 
+    def _maybe_retire_act1_companions_for_act2(self) -> list[LogEvent]:
+        """Warmly part ways with the Act I Fellowship when descending into Act II (Depth 21+), returning to solo delving."""
+        assert self.player is not None
+        p = self.player
+        if p.dungeon_level < 21 or not p.queen_slain or p.act1_companions_retired:
+            return []
+        if not p.has_allies():
+            p.act1_companions_retired = True
+            return []
+        p.act1_companions_retired = True
+        p.sikira_ally = False
+        p.torbron_ally = False
+        p.magnus_ally = False
+        p.vozzbozz_ally = False
+        return [
+            LogEvent(
+                "At the obsidian threshold of Depth 21, your companions lower their weapons — their blood-oath against Queen Jannbrielle fulfilled. "
+                "Tor'Bron and Magnus raise a farewell salute toward Jenna's hearth, Si'Kira inclines her pale head in quiet respect, and Vozzbozz murmurs: "
+                "'The Deaf One's Sanctum is a trial meant for the Bearer of the Wyrd Sword alone.' You descend into the silence solo.",
+                "lore",
+            )
+        ]
+
     def enter_dungeon(self) -> StepResult:
         """Leave Fieldenberg and enter (or re-enter via portal) the current dungeon floor."""
         assert self.player is not None
         p = self.player
+        farewell_events = self._maybe_retire_act1_companions_for_act2()
         p.in_town = False
         reentering = p.town_portal_exists
         p.town_portal_exists = False
@@ -3547,7 +3599,7 @@ class GameEngine:
             self._update_fov()
         self.mode = GameMode.EXPLORING
 
-        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = list(farewell_events)
         music = "pit" if p.in_a_pit else "dungeon"
         events.append(AudioEvent("music", music, loop=True))
 
@@ -3575,11 +3627,12 @@ class GameEngine:
         """Descend from a revealed cliffside stairway beside the Black Mountain Crypt straight to that floor's ancient stairway."""
         assert self.player is not None
         p = self.player
+        p.dungeon_level = max(1, int(level))
+        farewell_events = self._maybe_retire_act1_companions_for_act2()
         p.in_town = False
         p.in_a_pit = False
         p.town_portal_exists = False
         p.first_descent_done = True
-        p.dungeon_level = max(1, int(level))
         floor = self._load_current_floor()
         landing = floor.landmarks.get("town_staircase", floor.landmarks["staircase"])
         p.x, p.y = landing
@@ -3587,6 +3640,7 @@ class GameEngine:
         self.mode = GameMode.EXPLORING
         self.current_location_note = self._describe_floor_tile(floor, p.x, p.y)
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            *farewell_events,
             AudioEvent("sfx", "stairs_descend", loop=False),
             AudioEvent("music", "dungeon", loop=True),
             LogEvent(
@@ -5256,8 +5310,8 @@ class GameEngine:
         landmark_events, triggered_combat_or_prompt = self._handle_landmarks(floor, nx, ny)
         events.extend(landmark_events)
 
-        # 3. End-of-turn ticks (regen, buff decay, poison/necrosis DoT)
-        for cat, msg in p.apply_end_of_turn_ticks():
+        # 3. End-of-turn ticks (regen every 4 exploration steps, buff decay, poison/necrosis DoT)
+        for cat, msg in p.apply_end_of_turn_ticks(in_combat=False):
             events.append(LogEvent(msg, cat))
         if p.hit_points <= 0:
             events.extend(self._begin_death_saves())
@@ -5301,7 +5355,7 @@ class GameEngine:
             return self._finish([])
         p = self.player
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [LogEvent("You pause and listen to the dripping dark...", "info")]
-        for cat, msg in p.apply_end_of_turn_ticks():
+        for cat, msg in p.apply_end_of_turn_ticks(in_combat=False):
             events.append(LogEvent(msg, cat))
         if p.hit_points <= 0:
             events.extend(self._begin_death_saves())
@@ -5434,9 +5488,17 @@ class GameEngine:
             depth_dc = max(0, floor.level - 1) // shake_div
             r = self.rng.d20()
             dc = self.pursuer["shake_dc"] + max(0, m.wisdom_modifier) + depth_dc
-            if r == 20 or (r != 1 and (r + p.dexterity_modifier + p.stealth) >= dc):
+            tot = r + p.dexterity_modifier + p.stealth
+            st_bit = f"{p.stealth:+d} Stealth" if p.stealth else ""
+            if r == 20 or (r != 1 and tot >= dc):
                 self.pursuer = None
-                return [LogEvent("You slip around a dark bend and lose the stalking footsteps behind you!", "info")]
+                return [
+                    LogEvent(
+                        f"You slip around a dark bend and lose the stalking footsteps behind you! "
+                        f"(Stealth d20:{r}{p.dexterity_modifier:+d} DEX{st_bit} = {tot} vs DC {dc})",
+                        "info",
+                    )
+                ]
 
         # Pursuer advances 1 tile along shortest 8-way path toward the player (no corner-cutting)
         cur_pos = self.pursuer["pos"]
@@ -5456,6 +5518,7 @@ class GameEngine:
         """Re-engage combat with the pursuing monster, preserving its exact wounded HP!"""
         assert self.player is not None and self.pursuer is not None
         p = self.player
+        p.opening_ambush_bonus = 0
         m: MonsterInstance = self.pursuer["monster"]
         m_pos = self.pursuer["pos"]
         self.active_pursuer_room_id = self.pursuer.get("guardian_room_id")
@@ -5507,18 +5570,8 @@ class GameEngine:
         if roll != 1:
             return []
 
-        # Stealth awareness roll (OSR perk for Elven Cloak / DEX)
-        dc = int(self.data.rules["osr_encounters"]["stealth_awareness_dc"])
-        aware_roll = self.rng.d20() + p.stealth + p.dexterity_modifier
-        stealth_bonus = 4 if aware_roll >= dc else 0
-        warn = (
-            "Your keen senses catch heavy footsteps in the dark before it spots you! (+4 Initiative)"
-            if stealth_bonus > 0
-            else "Something emerges silently from the darkness!"
-        )
-        return [LogEvent(warn, "warning")] + self._start_encounter(
-            "regular", stealth_bonus=stealth_bonus
-        )
+        # Contested Stealth Awareness vs the spawned monster's WIS + depth runs inside _start_encounter
+        return self._start_encounter("regular", stealth_bonus=0)
 
     # -----------------------------------------------------------------------
     # Landmarks & Interactive Dungeon Events
@@ -5813,11 +5866,22 @@ class GameEngine:
                         if p.sikira_ally
                         else ""
                     )
-                    intro = (
-                        f"Due east, Tor'Bron, Magnus, and Vozzbozz emerge from the torchlit haze!\n"
-                        f"'Well met, {p.name},' says Vozzbozz.{sikira_line}\n\n"
-                        + self.data.read_lore_file("encounter_the_party.txt")
-                    )
+                    party_txt = self.data.read_lore_file("encounter_the_party.txt")
+                    if floor.level < 20:
+                        lead_in = (
+                            f"Out of the vaulted granite gloom of Depth {floor.level}, Tor'Bron, Magnus, and Vozzbozz stride forward with steel drawn!\n"
+                            f"'Well met, {p.name},' says Vozzbozz.{sikira_line}\n\n"
+                        )
+                        party_txt = party_txt.replace(
+                            "This tunnel will bring us to her lair.",
+                            "These outer granite sanctums lead down to her lair.",
+                        )
+                    else:
+                        lead_in = (
+                            f"Due east, Tor'Bron, Magnus, and Vozzbozz emerge from the torchlit haze!\n"
+                            f"'Well met, {p.name},' says Vozzbozz.{sikira_line}\n\n"
+                        )
+                    intro = lead_in + party_txt
                     events.append(LogEvent("Tor'Bron, Magnus, and Vozzbozz join your party!", "lore"))
                     events.extend(self._queue_cutscene("party_reunion", custom_body=intro, after=lambda: [AudioEvent("music", "dungeon", loop=True)]))
                     triggered = True
@@ -8840,7 +8904,7 @@ class GameEngine:
             if self.mode == GameMode.COMBAT:
                 self._record_combat_ticker(events)
         else:
-            for cat, msg in p.apply_end_of_turn_ticks():
+            for cat, msg in p.apply_end_of_turn_ticks(in_combat=False):
                 events.append(LogEvent(msg, cat))
             if p.hit_points <= 0:
                 events.extend(self._begin_death_saves())
@@ -8867,7 +8931,7 @@ class GameEngine:
         fail_body = "\n".join(e.text for e in res.events if isinstance(e, LogEvent))
 
         if self.mode == GameMode.EXPLORING:
-            for cat, msg in p.apply_end_of_turn_ticks():
+            for cat, msg in p.apply_end_of_turn_ticks(in_combat=False):
                 events.append(LogEvent(msg, cat))
             if p.hit_points <= 0:
                 events.extend(self._begin_death_saves())
@@ -9044,7 +9108,11 @@ class GameEngine:
         keeper = watch_keeper if (watch_keeper == "solo" or watch_keeper in active_ids) else "solo"
         k_name, watch_mod, blocks_surprise_ac, bonus_qu, k_perk = self._CAMP_WATCH_SPECS[keeper]
 
-        raw_pct = site_base + depth_mod + smoke_mod + watch2_mod + watch_mod
+        # Grounded Stealth Camp Concealment: Stealth >= 2 modestly masks camp traces (-4%..max -10%),
+        # while the 15% floor guarantees dungeon camping always carries genuine OSR peril.
+        stealth_mod = -min(10, int(p.stealth) * 2) if int(p.stealth) >= 2 else 0
+
+        raw_pct = site_base + depth_mod + smoke_mod + watch2_mod + watch_mod + stealth_mod
         ambush_pct = max(15, min(85, raw_pct))
 
         if ambush_pct <= 24:
@@ -9091,6 +9159,7 @@ class GameEngine:
             "watch_keeper": keeper,
             "watch_name": k_name,
             "watch_mod": watch_mod,
+            "stealth_mod": stealth_mod,
             "watch_perk": k_perk,
             "blocks_surprise_ac": blocks_surprise_ac,
             "bonus_qu": bonus_qu,
@@ -9327,7 +9396,7 @@ class GameEngine:
                     _build_and_set_prompt()
                     return [
                         AudioEvent("sfx", "camp_ambush", loop=False),
-                        LogEvent(f"CAMP AMBUSH (Watch I: rolled {roll} <= {thresh}%) — {m_name} strikes!", "danger"),
+                        LogEvent(f"CAMP AMBUSH — {m_name} strikes out of the dark! (Watch I d100:{roll} vs {thresh}% Ambush Risk)", "danger"),
                     ]
 
                 # SAFE Watch I! (+50% HP/QU/Allies)
@@ -9343,7 +9412,7 @@ class GameEngine:
                 _build_and_set_prompt()
                 return [
                     AudioEvent("sfx", "spell_heal", loop=False),
-                    LogEvent(f"Camp Watch I safe (rolled {roll} > {thresh}%): +{hp_g} HP, +{qu_g} QU (+4h).", "heal"),
+                    LogEvent(f"Camp Watch I safe: +{hp_g} HP, +{qu_g} QU (+4h) (d100:{roll} vs {thresh}% Ambush Risk).", "heal"),
                 ]
 
             if choice == "rest2" and phase == "watch1_safe":
@@ -9377,7 +9446,7 @@ class GameEngine:
                     _build_and_set_prompt()
                     return [
                         AudioEvent("sfx", "camp_ambush", loop=False),
-                        LogEvent(f"CAMP AMBUSH (Watch II: rolled {roll} <= {thresh}%) — {m_name} strikes!", "danger"),
+                        LogEvent(f"CAMP AMBUSH — {m_name} strikes out of the dark! (Watch II d100:{roll} vs {thresh}% Ambush Risk)", "danger"),
                     ]
 
                 # SAFE Watch II -> Full 100% Restore!
@@ -9391,7 +9460,7 @@ class GameEngine:
                 _build_and_set_prompt()
                 return [
                     AudioEvent("sfx", "spell_heal", loop=False),
-                    LogEvent(f"Camp Watch II safe (rolled {roll} > {thresh}%): Full 100% HP, QU & companions restored (+8h total).", "heal"),
+                    LogEvent(f"Camp Watch II safe: Full 100% HP, QU & companions restored (+8h total) (d100:{roll} vs {thresh}% Ambush Risk).", "heal"),
                 ]
 
             if choice == "engage_ambush" and phase == "ambush":
@@ -9460,12 +9529,18 @@ class GameEngine:
             if not opening_note and monster.bounty_title:
                 opening_note = f"YOUR QUARRY STANDS BEFORE YOU! ({monster.bounty_title})"
         elif monster.boss_kind == "exit":
-            card_title = f"STAIRWAY GUARDIAN: {monster.name}"
+            card_title = f"STAIRWAY GUARDIAN: {monster.display_name} ({monster.name})"
             if not opening_note:
-                opening_note = (
-                    "THE WAY DOWN IS BARRED! A dreaded stairway guardian rises before the stairwell "
-                    "to the deeper dark—none descend without spilling blood!"
-                )
+                if getattr(monster, "escalated_warden", False):
+                    opening_note = (
+                        "THE QUIET SLAUGHTER ABOVE HAS DRAWN A DEEPER PREDATOR UP THE STAIR! "
+                        f"{monster.display_name} bars the descent — none pass without spilling blood!"
+                    )
+                else:
+                    opening_note = (
+                        f"THE WAY DOWN IS BARRED! {monster.display_name} rises before the stairwell "
+                        "to the deeper dark — none descend without spilling blood!"
+                    )
         elif monster.boss_kind == "king":
             card_title = f"THRONE MONARCH: {monster.display_name}"
             if not opening_note:
@@ -10136,7 +10211,10 @@ class GameEngine:
                 f"Challenge Lv {monster.level}, AC {monster.armor_class})!"
             )
         elif monster.boss_kind == "exit":
-            enc_header = f"STAIRWAY GUARDIAN: {monster.name} bars the descent! (Challenge Lv {monster.level}, AC {monster.armor_class})"
+            enc_header = (
+                f"STAIRWAY GUARDIAN: {monster.display_name} ({monster.name}) bars the descent! "
+                f"(Challenge Lv {monster.level}, AC {monster.armor_class})"
+            )
         elif monster.boss_kind == "king":
             enc_header = f"THRONE MONARCH: {monster.display_name} rises in fury! (Challenge Lv {monster.level}, AC {monster.armor_class})"
         elif monster.boss_kind == "prophet":
@@ -10144,6 +10222,8 @@ class GameEngine:
         else:
             enc_header = f"ENCOUNTER: {monster.display_name} (Challenge Lv {monster.level}, AC {monster.armor_class})!"
         events.append(LogEvent(enc_header, "encounter"))
+        if getattr(monster, "escalated_warden", False):
+            events.append(LogEvent("The quiet slaughter above has drawn a deeper predator up the stair...", "warning"))
         if intro_desc:
             events.append(LogEvent(intro_desc, "lore"))
 
@@ -10198,9 +10278,43 @@ class GameEngine:
             return events
 
         # Standard hostile encounter (or instant campfire ambush strike!)
+        p.opening_ambush_bonus = 0
+        opening_note = ""
+        if (
+            spawn_kind == "regular"
+            and not monster.is_boss
+            and not monster.bounty_id
+            and not camp_ambush
+            and stealth_bonus == 0
+        ):
+            depth_num = self.floor.level if self.floor is not None else p.dungeon_level
+            depth_dc = max(0, int(depth_num)) // 3
+            dc = 12 + max(0, monster.wisdom_modifier) + depth_dc
+            raw_d20 = self.rng.d20()
+            tot = raw_d20 + p.dexterity_modifier + p.stealth
+            st_bit = f"{p.stealth:+d} Stealth" if p.stealth else ""
+            won_stealth = (raw_d20 == 20) or (raw_d20 != 1 and tot >= dc)
+            if won_stealth:
+                stealth_bonus = 4
+                p.opening_ambush_bonus = 2
+                opening_note = (
+                    f"You slip unseen through the gloom — +4 Initiative & +2 Opening Strike! "
+                    f"(Stealth d20:{raw_d20}{p.dexterity_modifier:+d} DEX{st_bit} = {tot} vs DC {dc})"
+                )
+                events.append(LogEvent(opening_note, "initiative"))
+            else:
+                events.append(
+                    LogEvent(
+                        f"{monster.named_ref.capitalize()} catches your movement in the dark! "
+                        f"(Stealth d20:{raw_d20}{p.dexterity_modifier:+d} DEX{st_bit} = {tot} vs DC {dc})",
+                        "info",
+                    )
+                )
+
         self._present_encounter_intro(
             monster,
             stealth_bonus=stealth_bonus,
+            opening_note=opening_note,
             intro_text=intro_desc,
             camp_ambush=camp_ambush,
             caught_unawares=caught_unawares,
@@ -11035,16 +11149,17 @@ class GameEngine:
         """Present the level-up Ability Augmentation drawer letting the player permanently boost one core stat."""
         assert self.player is not None
         p = self.player
+        stat_cap = p.effective_max_ability_score()
         stats = ("strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma")
         options = [
             PromptOption(
                 str(i),
                 (
                     f"{s.capitalize()} ({getattr(p, s)} -> {getattr(p, s) + 1})"
-                    if getattr(p, s) < 20
+                    if getattr(p, s) < stat_cap
                     else f"{s.capitalize()} ({getattr(p, s)} — MAX)"
                 ),
-                enabled=(getattr(p, s) < 20),
+                enabled=(getattr(p, s) < stat_cap),
             )
             for i, s in enumerate(stats, start=1)
         ]
@@ -11060,7 +11175,7 @@ class GameEngine:
             body=(
                 "Your understanding of Quantum Wyrdness and battle deepens.\n"
                 f"Attribute Points Remaining to Spend: {rem}\n\n"
-                "Choose an attribute to raise by +1 (max 20):"
+                f"Choose an attribute to raise by +1 (max {stat_cap}):"
             ),
             options=options,
             context={"points_remaining": rem},
@@ -11071,8 +11186,8 @@ class GameEngine:
                 idx = int(choice) - 1
                 if 0 <= idx < len(stats):
                     stat = stats[idx]
-                    if getattr(p, stat) < 20:
-                        old_v, new_v, con_b = p.apply_ability_delta(stat, 1)
+                    if getattr(p, stat) < stat_cap:
+                        old_v, new_v, con_b = p.apply_ability_delta(stat, 1, max_cap=stat_cap)
                         self._pending_augment_points = max(0, self._pending_augment_points - 1)
                         self._clear_prompt()
                         if not p.in_town:
@@ -11080,8 +11195,17 @@ class GameEngine:
                         logs = [LogEvent(f"Augmented {stat.capitalize()}: {old_v} -> {new_v}!", "quantum")]
                         if con_b:
                             logs.append(LogEvent("Increased Constitution raised your Max HP and restored you to full health!", "heal"))
+                        if stat in ("intelligence", "wisdom"):
+                            qu_delta = p.recalculate_max_qu(self.data)
+                            if qu_delta > 0:
+                                logs.append(
+                                    LogEvent(
+                                        f"Deepened {stat.capitalize()} expanded your Quantum reserve by +{qu_delta} Max QU ({p.maximum_quantum_units} total)!",
+                                        "quantum",
+                                    )
+                                )
                         return logs
-            return [LogEvent("Select an attribute below 20.", "warning")]
+            return [LogEvent(f"Select an attribute below {stat_cap}.", "warning")]
 
         self._set_prompt(prompt, _handle, return_mode=(GameMode.TOWN if p.in_town else GameMode.EXPLORING))
         return []

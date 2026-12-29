@@ -1,7 +1,8 @@
 # GEMINI.md — Sauengard Graphical Upgrade Rules
 
 ## Project Identity & First Principles
-- **Game:** Sauengard — a grimdark, eerie, haunting graphical spiritual successor to *Telengard* and *Eye of the Beholder* built in Python 3 + `pygame-ce`.
+- **Game:** Sauengard — a **visually stunning**, grimdark, eerie, haunting graphical spiritual successor to *Telengard* and *Eye of the Beholder* built in Python 3 + `pygame-ce`.
+- **Visual Craftsmanship Standard ("Visually Stunning"):** Every frame — dungeon, town, menus, tokens, lighting, and animation — should feel handcrafted, painterly, atmospheric, and physically believable (never flat, stiff, banded, or programmer-art).
 - **Tone & Lore:** Preserve 100% of existing lore (`text/*.txt`), **Wyrdness** terminology (never rename to generic "magic" or "mana", and lean into *Wyrdness* over gratuitous new "Quantum" coinages while preserving existing iconic Quantum Wyrdness mechanics), heavy-metal monster roster, and oppressive dungeon atmosphere. Never introduce cutesy or JRPG aesthetics.
 - **Distinctive Voice, Instant Clarity ("Grounded Iron, Strange Wyrdness"):**
   1. **Readability never bends to flavor:** Core combat math and glanceable HUD readouts (`HP`, `AC`, `Lv`, `QU`, `GP`, `Elven`, `Melee`, `Evade`, `Heal`, `Str`, `Anti`, `Elix`, `Reprieve`) remain scannable in under half a second.

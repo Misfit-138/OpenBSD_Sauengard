@@ -1828,21 +1828,48 @@ class ModalRenderer:
             if hero_seated is None:
                 hero_seated = self.assets.get_player_sprite(player, size=hsz, direction="se", idle_frame=1)
 
-            # Prop equipped shield slightly behind/beside the hero's bedroll if carrying one
+            # Prop equipped shield & weapon together as a grounded gear pile leaning naturally against the left end of the bedroll!
+            # Drawn BEFORE the seated hero so the bedroll and hero's hand sit naturally in front (zero boot/foot overlap!).
             shd = getattr(player, "shield", None)
-            if shd is not None and getattr(shd, "id", "NoShield") != "NoShield":
-                shd_sz = max(34, int(round(dh * 0.16)))
+            has_shd = shd is not None and getattr(shd, "id", "NoShield") != "NoShield"
+            if has_shd:
+                shd_sz = max(36, int(round(dh * 0.165)))
                 shd_icon = self.assets.get_item_icon(shd.id, shd_sz, shd_sz)
                 if shd_icon is not None:
-                    shd_rot = pygame.transform.rotozoom(shd_icon, 10.0, 1.0)
-                    shd_x = hero_cx - int(hsz * 0.42) - shd_rot.get_width() // 2
-                    shd_y = hero_foot_y - shd_rot.get_height() - 2
-                    shd_sh = self._get_camp_contact_shadow(shd_rot.get_width() + 6, 10, peak_alpha=155)
-                    scene.blit(shd_sh, (shd_x + shd_rot.get_width() // 2 - shd_sh.get_width() // 2, hero_foot_y - 6))
-                    scene.blit(shd_rot, (shd_x, shd_y))
+                    sb = shd_icon.get_bounding_rect(min_alpha=24)
+                    s_trim = shd_icon.subsurface(sb).copy() if (sb.width > 4 and sb.height > 4) else shd_icon.copy()
+                    shd_rot = pygame.transform.rotozoom(s_trim, 9.0, 1.0)
+                    srb = shd_rot.get_bounding_rect(min_alpha=24)
+                    shd_fin = shd_rot.subsurface(srb).copy() if (srb.width > 4 and srb.height > 4) else shd_rot
+                    shd_fin.fill((250, 234, 214, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                    shd_cx = hero_cx - int(hsz * 0.44)
+                    shd_fy = hero_foot_y - 3
+                    shd_sh = self._get_camp_contact_shadow(max(24, int(shd_fin.get_width() * 0.92)), 9, peak_alpha=165)
+                    scene.blit(shd_sh, (shd_cx - shd_sh.get_width() // 2, shd_fy - shd_sh.get_height() // 2))
+                    scene.blit(shd_fin, (shd_cx - shd_fin.get_width() // 2, shd_fy - shd_fin.get_height() + 1))
 
-            # Draw the seated hero
-            hero_rect = _blit_hearth_figure(
+            wpn = getattr(player, "wielded_weapon", None)
+            if wpn is not None and getattr(wpn, "id", "BareFists") != "BareFists":
+                wpn_h = max(52, int(round(dh * 0.26)))
+                wpn_w = max(26, int(round(wpn_h * 0.58)))
+                wpn_icon = self.assets.get_item_icon(wpn.id, wpn_w, wpn_h)
+                if wpn_icon is not None:
+                    wb = wpn_icon.get_bounding_rect(min_alpha=24)
+                    w_trim = wpn_icon.subsurface(wb).copy() if (wb.width > 4 and wb.height > 4) else wpn_icon.copy()
+                    # Lean weapon naturally back against the bedroll/shield (~14 deg) so the hilt/blade/head rises clearly
+                    # above the shield rim while the butt/tip plants firmly on the flagstones!
+                    wpn_rot = pygame.transform.rotozoom(w_trim, 14.0, 1.0)
+                    wrb = wpn_rot.get_bounding_rect(min_alpha=24)
+                    wpn_fin = wpn_rot.subsurface(wrb).copy() if (wrb.width > 4 and wrb.height > 4) else wpn_rot
+                    wpn_fin.fill((252, 236, 214, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                    wpn_cx = hero_cx - int(hsz * (0.37 if has_shd else 0.36))
+                    wpn_fy = hero_foot_y - 4
+                    w_sh = self._get_camp_contact_shadow(max(18, int(wpn_fin.get_width() * 0.72)), 8, peak_alpha=155)
+                    scene.blit(w_sh, (wpn_cx - w_sh.get_width() // 2, wpn_fy - w_sh.get_height() // 2))
+                    scene.blit(wpn_fin, (wpn_cx - wpn_fin.get_width() // 2, wpn_fy - wpn_fin.get_height() + 1))
+
+            # Draw the seated hero cleanly in front of the leaning shield & weapon
+            _blit_hearth_figure(
                 hero_seated,
                 hero_cx,
                 hero_foot_y,
@@ -1850,28 +1877,6 @@ class ModalRenderer:
                 warmth=1.08,
                 breath_px=math.sin(t * 1.6) * 1.0,
             )
-
-            # Lay the hero's actual equipped weapon nearly flat on the flagstones within arm's reach (never sticking vertically off a boot!)
-            wpn = getattr(player, "wielded_weapon", None)
-            if wpn is not None and getattr(wpn, "id", "BareFists") != "BareFists":
-                wpn_h = max(42, int(round(dh * 0.21)))
-                wpn_w = max(22, int(round(wpn_h * 0.56)))
-                wpn_icon = self.assets.get_item_icon(wpn.id, wpn_w, wpn_h)
-                if wpn_icon is not None:
-                    # Trim transparent margin before laying the blade low along the stone floor (~74 deg horizontal rest)
-                    wb = wpn_icon.get_bounding_rect(min_alpha=24)
-                    w_trim = wpn_icon.subsurface(wb).copy() if (wb.width > 4 and wb.height > 4) else wpn_icon.copy()
-                    # Foreshorten vertical thickness slightly to match the low floor perspective plane
-                    wpn_rot = pygame.transform.rotozoom(w_trim, 74.0, 1.0)
-                    rw, rh = wpn_rot.get_size()
-                    wpn_flat = pygame.transform.smoothscale(wpn_rot, (rw, max(12, int(round(rh * 0.68)))))
-                    wpn_flat.fill((255, 234, 206, 255), special_flags=pygame.BLEND_RGBA_MULT)
-                    fw, fh = wpn_flat.get_size()
-                    wx = hero_cx - int(fw * 0.12)
-                    wy = hero_foot_y - fh + 3
-                    w_sh = self._get_camp_contact_shadow(max(30, int(fw * 0.92)), max(7, int(fh * 0.45)), peak_alpha=155)
-                    scene.blit(w_sh, (wx + fw // 2 - w_sh.get_width() // 2, hero_foot_y - w_sh.get_height() // 2 + 2))
-                    scene.blit(wpn_flat, (wx, wy))
 
             # Subtle 'UNWATCHED' muted warning whisper badge in the top-left of diorama when camping alone / unwatched
             if watch_keeper == "solo":

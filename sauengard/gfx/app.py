@@ -961,6 +961,7 @@ class SauengardApp:
             and str(self.engine.current_prompt.context.get("phase", "")) != "ambush"
         )
         self.audio.set_looping_sfx("camp_fire" if camp_fire_on else None, volume_scale=0.65)
+        self.audio.set_music_duck(self.engine.mode == GameMode.COMBAT)
         self.hud.update(dt)
 
         # Fire staggered combat & trailing-companion SFX cleanly in sequence

@@ -194,6 +194,7 @@
     "monster_ice": "assets/sfx/monster_ice.ogg",
     "monster_acid": "assets/sfx/monster_acid.ogg",
     "monster_shriek": "assets/sfx/monster_shriek.ogg",
+    "cultist_shriek": "assets/sfx/cultist_shriek.ogg",
     "status_poison": "assets/sfx/status_poison.ogg",
     "status_necrotic": "assets/sfx/status_necrotic.ogg",
     "status_paralyze": "assets/sfx/status_paralyze.ogg",

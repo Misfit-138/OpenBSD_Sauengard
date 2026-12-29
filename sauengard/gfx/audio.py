@@ -55,6 +55,7 @@ class AudioManager:
 
         self._ready: bool = False
         self._current_music_id: str | None = None
+        self._music_ducked: bool = False
         self._sfx_cache: dict[str, pygame.mixer.Sound] = {}
         self._loop_sfx_channel: pygame.mixer.Channel | None = None
         self._loop_sfx_id: str | None = None
@@ -71,6 +72,36 @@ class AudioManager:
         except pygame.error:
             # Headless environment or missing audio device — degrade silently
             self._ready = False
+
+    def _effective_music_gain(self) -> float:
+        """Perceptual music bus curve (M2) + gentle -3 dB combat ducking (M3).
+
+        Maps the user's [0.0, 1.0] Music slider smoothly via `(level ** 1.8) * 0.42`
+        so 50-65% sits naturally beneath SFX instead of crowding usable range into 1-12%.
+        """
+        lvl = max(0.0, min(1.0, float(self.music_volume)))
+        if lvl <= 0.0:
+            return 0.0
+        gain = (lvl ** 1.8) * 0.42
+        if self._music_ducked:
+            gain *= 0.708  # -3.0 dB automatic combat ducking
+        return max(0.0, min(1.0, gain))
+
+    def _apply_music_volume(self) -> None:
+        """Push the current effective music gain to pygame.mixer.music."""
+        if self._ready and not self.muted:
+            try:
+                pygame.mixer.music.set_volume(self._effective_music_gain())
+            except pygame.error:
+                pass
+
+    def set_music_duck(self, ducked: bool) -> None:
+        """Toggle gentle -3 dB automatic music ducking during active combat (M3)."""
+        flag = bool(ducked)
+        if flag == self._music_ducked:
+            return
+        self._music_ducked = flag
+        self._apply_music_volume()
 
     def _load_volume_settings(self) -> None:
         """Restore persisted Music & Sound FX slider levels if present."""
@@ -100,11 +131,7 @@ class AudioManager:
     def set_music_volume(self, level: float, *, persist: bool = True) -> float:
         """Set background music volume in [0.0, 1.0] and apply immediately."""
         self.music_volume = max(0.0, min(1.0, float(level)))
-        if self._ready and not self.muted:
-            try:
-                pygame.mixer.music.set_volume(self.music_volume)
-            except pygame.error:
-                pass
+        self._apply_music_volume()
         if persist:
             self._save_volume_settings()
         return self.music_volume
@@ -163,7 +190,7 @@ class AudioManager:
             return
         try:
             pygame.mixer.music.load(str(path))
-            pygame.mixer.music.set_volume(self.music_volume)
+            pygame.mixer.music.set_volume(self._effective_music_gain())
             pygame.mixer.music.play(-1 if loop else 0)
         except pygame.error:
             pass

@@ -273,3 +273,83 @@ def test_camp_death_saves_and_pit_fall_sfx_wiring() -> None:
     audio.set_looping_sfx(None)
     assert audio._loop_sfx_id is None
 
+
+def test_waves12_sfx_cultist_shriek_and_music_bus_m2_m3() -> None:
+    """Verify Wave 1 & 2 OGGs, cultist_shriek combat routing, and AudioManager M2/M3 music bus."""
+    import math
+    from sauengard.core.combat import pick_monster_attack_sfx
+    from sauengard.gfx.audio import AudioManager
+
+    data = load_game_data()
+    tracks = data.rules.get("audio_tracks", {})
+
+    # 1. All 16 Wave 1 & 2 upgraded/new SFX + sword_miss are registered and valid OggS files
+    for key in (
+        "sword_crit",
+        "sword_miss",
+        "mace_hit",
+        "monster_hit",
+        "monster_bite",
+        "monster_tail",
+        "monster_acid",
+        "monster_shriek",
+        "cultist_shriek",
+        "gold_coins",
+        "equip_gear",
+        "chest_open",
+        "scroll_read",
+        "potion_drink",
+        "weapon_swap",
+        "forge_hone",
+        "forge_repair",
+    ):
+        assert tracks.get(key) == f"assets/sfx/{key}.ogg"
+        p = data.root / tracks[key]
+        assert _is_valid_audio_file(p), f"Invalid SFX: {p}"
+        assert p.read_bytes()[:4] == b"OggS"
+
+    # 2. Cultist & Cult Fanatic shriek/cry-out attacks route to cultist_shriek; non-cultists keep monster_shriek
+    assert (
+        pick_monster_attack_sfx(
+            "Crying out with insane hatred, he swings his scimitar!",
+            monster_id="CultFanatic",
+            monster_name="Cult Fanatic",
+        )
+        == "cultist_shriek"
+    )
+    assert (
+        pick_monster_attack_sfx(
+            "Crying out with insane hatred, he raises his scimitar with both hands in a mighty blow!",
+            monster_id="Cultist",
+            monster_name="Cultist",
+        )
+        == "cultist_shriek"
+    )
+    assert (
+        pick_monster_attack_sfx(
+            "It raises its spear and thrusts forward with a shriek..",
+            monster_id="WingedKobold",
+            monster_name="Winged Kobold",
+        )
+        == "monster_shriek"
+    )
+    assert pick_monster_attack_sfx("A banshee shriek pierces your mind!") == "monster_shriek"
+
+    # 3. AudioManager M2 perceptual music curve + M3 automatic -3 dB combat ducking
+    audio = AudioManager(data)
+    audio.set_music_volume(0.0, persist=False)
+    assert audio._effective_music_gain() == 0.0
+
+    audio.set_music_volume(0.55, persist=False)
+    audio.set_music_duck(False)
+    expected_base = (0.55 ** 1.8) * 0.42
+    assert math.isclose(audio._effective_music_gain(), expected_base, rel_tol=1e-4)
+
+    audio.set_music_duck(True)
+    assert math.isclose(audio._effective_music_gain(), expected_base * 0.708, rel_tol=1e-4)
+
+    audio.set_music_volume(1.0, persist=False)
+    audio.set_music_duck(False)
+    assert math.isclose(audio._effective_music_gain(), 0.42, rel_tol=1e-4)
+
+

@@ -102,12 +102,22 @@ def test_camp_kit_economy_reprieve_pricing_and_small_batch_restock() -> None:
     ok_over, _, _ = engine.merchant_buy_camp_kit(merchant="tavern")
     assert ok_over is False
 
-    # Advancing to the next dawn restocks all small-batch shelves cleanly!
-    p.advance_to_dawn()
-    refreshed = engine.ensure_merchant_stock()
-    assert refreshed is True
+    # Even at full HP & QU, a hero with gold can Rent a Room at the Tavern to sleep until Dawn & restock shelves!
+    p.hit_points = p.maximum_hit_points
+    p.quantum_units = p.maximum_quantum_units
+    p.gold = 186
+    engine.open_tavern()
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "tavern"
+    room_opt = engine.current_prompt.options[0]
+    assert room_opt.key == "r" and room_opt.enabled is True
+    assert "dawn" in room_opt.detail.lower()
+    cost = engine._tavern_room_cost(p)
+    engine.respond("r")
+    assert p.gold == 186 - cost
+    assert p.time_of_day_label() == "Dawn"
     assert engine.merchant_stock_left("jahns:town_portals") == 2
     assert engine.merchant_stock_left("fieldenberg:camp_kits") == 3
+    engine.respond("e")
 
 
 def test_two_watch_osr_camp_recovery_smoke_and_ambush_teeth() -> None:

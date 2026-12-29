@@ -3756,6 +3756,7 @@ class GameEngine:
         else:
             lead = "Jenna wipes down the scarred oak bar as hearthlight flickers across weary patrons."
 
+        can_rent = needs_rest or (p.gold >= cost)
         if mercy_cot:
             room_label = "Rest by the Hearth (0 GP — Jenna's Mercy)"
             room_detail = (
@@ -3765,10 +3766,20 @@ class GameEngine:
             )
         elif active_allies:
             room_label = f"Rent Rooms for Party ({cost} GP)"
-            room_detail = "Full HP, QU, cure afflictions & rally companions"
+            if needs_rest:
+                room_detail = "Full HP, QU, cure afflictions, rally companions • Sleep until Dawn"
+            elif p.gold >= cost:
+                room_detail = "Party is hale — sleep until Dawn & restock town shops"
+            else:
+                room_detail = f"Party is hale (need {cost} GP to sleep until Dawn)"
         else:
             room_label = f"Rent a Room ({cost} GP)"
-            room_detail = "Full HP, QU & cure afflictions"
+            if needs_rest:
+                room_detail = "Full HP, QU & cure afflictions • Sleep until Dawn"
+            elif p.gold >= cost:
+                room_detail = "Already hale — sleep until Dawn & restock town shops"
+            else:
+                room_detail = f"Already hale (need {cost} GP to sleep until Dawn)"
 
         kit_stock = self.merchant_stock_left("fieldenberg:camp_kits")
         kit_cap = self.merchant_stock_cap("fieldenberg:camp_kits")
@@ -3792,7 +3803,7 @@ class GameEngine:
             portrait="portrait.jenna",
             context={"backdrop": "tavern"},
             options=[
-                PromptOption("r", room_label, enabled=needs_rest, detail=room_detail),
+                PromptOption("r", room_label, enabled=can_rent, detail=room_detail),
                 PromptOption("k", kit_lbl, enabled=(kit_stock > 0 and p.gold >= kit_cost), detail=kit_detail),
                 PromptOption("t", "Talk to Jenna", enabled=True),
                 PromptOption("b", "Sit at the Bar (Tor'Bron, Magnus, Vozzbozz, Si'Kira)", enabled=True),
@@ -3808,8 +3819,13 @@ class GameEngine:
                 self._show_tavern_menu(status_note=msg)
                 return evs if ok else [LogEvent(msg, "warning")]
             if choice == "r":
-                if not needs_rest:
-                    return [LogEvent("You and your companions are already rested and hale—keep your coin." if active_allies else "You are already rested and hale—keep your coin.", "info")]
+                if not can_rent:
+                    return [LogEvent(
+                        f"You and your companions are already rested and hale, and a night's stay costs {cost} GP."
+                        if active_allies
+                        else f"You are already rested and hale, and a room for the night costs {cost} GP.",
+                        "info",
+                    )]
                 paid_coin = p.gold >= cost
                 if paid_coin:
                     p.gold -= cost
@@ -3825,20 +3841,32 @@ class GameEngine:
                 p.quantum_strength_uses = 0
                 p.clear_protection_effect()
                 p.advance_to_dawn()
-                self.ensure_merchant_stock()
+                refreshed = self.ensure_merchant_stock()
 
                 ally_names = self._format_ally_names(active_allies)
+                restock_note = " Village merchants have restocked their shelves." if refreshed else ""
                 if paid_coin:
-                    if ally_names:
+                    if not needs_rest:
+                        if ally_names:
+                            rest_msg = (
+                                f"Jenna sets out hot venison stew and turns down warm beds upstairs. {ally_names} trade "
+                                f"quiet stories beside the hearth before turning in—dawn breaks crisp over Fieldenberg.{restock_note}"
+                            )
+                        else:
+                            rest_msg = (
+                                "You turn in beneath heavy wool blankets upstairs while hearth-smoke curls past the "
+                                f"rafters. Dawn breaks crisp over Fieldenberg.{restock_note}"
+                            )
+                    elif ally_names:
                         rest_msg = (
                             f"Jenna sets out hot venison stew and turns down warm beds upstairs. {ally_names} trade "
                             "quiet stories beside the hearth before turning in—by dawn, your HP, Quantum Units, "
-                            "afflictions, and companions are fully restored!"
+                            f"afflictions, and companions are fully restored!{restock_note}"
                         )
                     else:
                         rest_msg = (
                             "You sleep deeply beneath heavy wool blankets upstairs while hearth-smoke curls past the "
-                            "rafters. HP, Quantum Units, and all afflictions fully restored!"
+                            f"rafters. HP, Quantum Units, and all afflictions fully restored!{restock_note}"
                         )
                     sfx_ev = AudioEvent("sfx", "gold_coins", loop=False)
                 else:
@@ -3846,13 +3874,13 @@ class GameEngine:
                         rest_msg = (
                             f"Seeing your empty purse and battered company, Jenna waves off the coin and banks up the "
                             f"hearth. You and {ally_names} rest on wool blankets beside the embers—'Pay me when you "
-                            "climb back out alive,' she murmurs. Full HP, QU, afflictions, and companions restored!"
+                            f"climb back out alive,' she murmurs. Full HP, QU, afflictions, and companions restored!{restock_note}"
                         )
                     else:
                         rest_msg = (
                             "Seeing your empty purse and bruised face, Jenna waves off the coin and points to a warm "
                             "cot beside the hearth. 'Pay me when you climb back out alive.' HP, Quantum Units, and "
-                            "all afflictions fully restored!"
+                            f"all afflictions fully restored!{restock_note}"
                         )
                     sfx_ev = AudioEvent("sfx", "spell_heal", loop=False)
 

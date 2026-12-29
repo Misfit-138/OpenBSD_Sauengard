@@ -1519,7 +1519,7 @@ class GameEngine:
         return []
 
     def interact_town_critter(self, critter_id: str) -> StepResult:
-        """Interact with an outdoor town critter (e.g. pet Barnaby the tavern hound or greet a perched raven)."""
+        """Interact with an outdoor town critter (e.g. pet Shannon the tavern hound or greet a perched raven)."""
         if self.player is None:
             return self._finish([])
         cr = self.town.critter_by_id(critter_id)
@@ -1837,13 +1837,13 @@ class GameEngine:
             if choice in ("village", "v"):
                 if p.dungeon_level >= 6:
                     pool = [
-                        "\"The nights have grown colder since the mist started spilling out of the Crypt. Even Barnaby sleeps closer to the Inn door now—though Lucino's forge fire keeps everyone's spirits up.\"",
+                        "\"The nights have grown colder since the mist started spilling out of the Crypt. Even Shannon sleeps closer to the Inn door now—though Lucino's forge fire keeps everyone's spirits up.\"",
                         "\"Jahns says the water in the square well still tastes pure, thank the stars. Everyone in Fieldenberg knows your name now—just promise you'll come back up those stairs.\"",
                     ]
                 else:
                     pool = [
                         "\"Fieldenberg's a rough little mountain hamlet, but it has a warm heart. Jenna shares extra stew with the folk who lost everything in Tinbar, and Lucino fixes broken hinges for free between forging blades.\"",
-                        "\"You've met Barnaby by the Inn porch, haven't you? That old hound walked all the way up from the valley with the first refugees. Give him a scratch behind the ears—it brings good luck before a delve.\"",
+                        "\"You've met Shannon by the Inn porch, haven't you? That old hound walked all the way up from the valley with the first refugees. Give him a scratch behind the ears—it brings good luck before a delve.\"",
                     ]
                 line = self._pick_fresh_line("maren_village", pool)
                 self._prompt_refugee_dialogue(reply_note=line)
@@ -10136,7 +10136,7 @@ class GameEngine:
             AudioEvent("sfx", "victory_stinger", loop=False),
             LogEvent(
                 f"TRIUMPH IN FIELDENBERG! As {p.name} and companions step into the square bearing the Wyrd Sword, "
-                "townsfolk, Jenna, tavern patrons, Barnaby, and the mountain ravens rush out in wild celebration!",
+                "townsfolk, Jenna, tavern patrons, Shannon, and the mountain ravens rush out in wild celebration!",
                 "quantum",
             ),
             LogEvent(
@@ -10655,7 +10655,7 @@ class GameEngine:
             self.pending_town_celebration = True
             events.append(AudioEvent("sfx", "victory_boss", loop=False))
             events.append(AudioEvent("music", "town", loop=True))
-            events.append(LogEvent("Fieldenberg erupts in jubilant celebration! Townsfolk, Jenna, bar patrons, Barnaby, and the ravens rush to greet you!", "victory"))
+            events.append(LogEvent("Fieldenberg erupts in jubilant celebration! Townsfolk, Jenna, bar patrons, Shannon, and the ravens rush to greet you!", "victory"))
             return self._finish(events)
 
         if action == "trigger_queen_demise":

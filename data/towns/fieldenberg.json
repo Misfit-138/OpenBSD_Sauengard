@@ -955,7 +955,7 @@
       ],
       "chat_lines": [
         "Si'Kira leans effortlessly against the damp timber shadows beside the Inn. \"Fieldenberg smells of pine resin and mutton stew—better than the rot below. When you step back through the gate, I'll be right at your flank.\"",
-        "\"That shaggy hound Barnaby knows every footstep in the square,\" Si'Kira murmurs with a rare, faint smile. \"Good instincts. We could use more of those down in the Catacombs.\"",
+        "\"That shaggy hound Shannon knows every footstep in the square,\" Si'Kira murmurs with a rare, faint smile. \"Good instincts. We could use more of those down in the Catacombs.\"",
         "Si'Kira tests the balance of her dark steel blade. \"Stock your potions with Jahns and check your cloak. The deeper halls don't forgive loud footsteps.\""
       ]
     },
@@ -1031,9 +1031,9 @@
   ],
   "critters": [
     {
-      "id": "barnaby_hound",
+      "id": "shannon_hound",
       "kind": "hound",
-      "name": "Barnaby",
+      "name": "Shannon",
       "subtitle": "Old Tavern Hound of the Slumbering Bear — Click to pet",
       "sprite": "critter_hound",
       "x": 10,
@@ -1049,8 +1049,8 @@
       "react_sfx": "hound_happy",
       "interact_sfx": "hound_happy",
       "interact_lines": [
-        "You crouch beside the Inn steps and scratch Barnaby behind his shaggy ears. His tail thumps warmly against the wool mat.",
-        "Barnaby lets out a low, contented huff and leans his greying muzzle into your gauntlet.",
+        "You crouch beside the Inn steps and scratch Shannon behind his shaggy ears. His tail thumps warmly against the wool mat.",
+        "Shannon lets out a low, contented huff and leans his greying muzzle into your gauntlet.",
         "The old tavern hound blinks drowsily up at you—smelling faintly of hearth-smoke and Jenna's stew."
       ],
       "bark_lines": [

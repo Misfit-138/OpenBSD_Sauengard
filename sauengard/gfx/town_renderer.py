@@ -420,7 +420,7 @@ class TownRenderer:
         return self.assets.get_town_sprite(base_sprite, max_w, max_h, flip_x=fallback_flip_x)
 
     def trigger_victory_celebration(self, engine: GameEngine) -> None:
-        """Launch the exuberant Fieldenberg victory rush: all NPCs, Jenna, bar patrons, Barnaby, companions, & ravens!"""
+        """Launch the exuberant Fieldenberg victory rush: all NPCs, Jenna, bar patrons, Shannon, companions, & ravens!"""
         if engine.player is None:
             return
         p = engine.player
@@ -642,7 +642,7 @@ class TownRenderer:
                 "hop_seed": 4.2 + pidx * 1.13,
             })
 
-        # 4. Mobilize Barnaby the Hound bounding eagerly toward the hero's boots!
+        # 4. Mobilize Shannon the Hound bounding eagerly toward the hero's boots!
         for cr in town.critters:
             if cr.kind == "hound":
                 target = _claim_slot(prefer_inner=True)
@@ -1006,7 +1006,7 @@ class TownRenderer:
                         self._bark_cooldowns[bkey] = self._rng.uniform(18.0, 26.0)
                         break
 
-        # 3. Wildlife proximity reactions (Barnaby tail-thump & whisper, ravens flutter briefly then relax back on perch)
+        # 3. Wildlife proximity reactions (Shannon tail-thump & whisper, ravens flutter briefly then relax back on perch)
         for cr in town.active_critters(p.dungeon_level):
             dist = math.hypot(self.visual_x - cr.x, self.visual_y - cr.y)
             if dist <= 2.6:
@@ -1169,7 +1169,7 @@ class TownRenderer:
                 at = (spot.x, spot.y) if spot is not None else (p.town_x, p.town_y)
                 return at, "ally", ally
 
-        # 4. Interactive town wildlife (e.g. Barnaby the Tavern Hound, perched ravens)
+        # 4. Interactive town wildlife (e.g. Shannon the Tavern Hound, perched ravens)
         for rect, cr in reversed(self._critter_rects):
             if rect.collidepoint(pos):
                 return (cr.x, cr.y), "critter", cr
@@ -3519,7 +3519,7 @@ class TownRenderer:
         flip_x: bool,
         reacting: bool,
     ) -> None:
-        """Animate Barnaby's shaggy tail wagging & thumping against his burlap mat with subtle dust puffs."""
+        """Animate Shannon's shaggy tail wagging & thumping against his burlap mat with subtle dust puffs."""
         wag_angle = 0.0
         thump_u: float | None = None
         thump_strength = 0.0
@@ -3595,7 +3595,7 @@ class TownRenderer:
                     pygame.draw.circle(dust_s, (218, 188, 142, da), (mx, my), 1 if thump_u > 0.45 else 2)
             surface.blit(dust_s, (tip_sx - dcx, tip_sy - dcy))
 
-        # 3. Rotate and blit Barnaby's own pivot-centered shaggy painted tail cleanly on his rump
+        # 3. Rotate and blit Shannon's own pivot-centered shaggy painted tail cleanly on his rump
         rot_angle = -wag_angle if flip_x else wag_angle
         rot_tail = pygame.transform.rotozoom(tail_spr, rot_angle, 1.0) if abs(rot_angle) > 0.35 else tail_spr
         surface.blit(rot_tail, (piv_sx - rot_tail.get_width() // 2, piv_sy - rot_tail.get_height() // 2))

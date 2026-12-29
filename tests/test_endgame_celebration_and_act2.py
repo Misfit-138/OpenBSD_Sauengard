@@ -1,7 +1,7 @@
 """Comprehensive tests for Wave 1-3:
 - End-to-end balance & magical weapon theft protection
-- 36 directional 4-view NPC, Jenna, bar patron, & Barnaby turnaround sprites
-- Live Fieldenberg Victory Celebration (rush, cheers, Barnaby, Jenna & patrons from Inn, soaring ravens, dispersal)
+- 36 directional 4-view NPC, Jenna, bar patron, & Shannon turnaround sprites
+- Live Fieldenberg Victory Celebration (rush, cheers, Shannon, Jenna & patrons from Inn, soaring ravens, dispersal)
 - Act II ("The Deaf One's Sanctum", Depths 21-25) -> Depth 25 The Deaf One boss -> Endless ("The Shattered Depths", Depths 26+)
 - Veteran Levels 21-30, +4/+5 Relic Drops, Abyssal Bounties, Depth 21 town ascent, & Save/Load persistence
 """
@@ -48,7 +48,7 @@ class _ScriptedRoller(DiceRoller):
 
 
 def test_all_36_directional_town_sprites_exist_and_load(monkeypatch) -> None:
-    """Every outdoor NPC, Jenna, male/female bar patron, and Barnaby hound has 4 crisp directional frames."""
+    """Every outdoor NPC, Jenna, male/female bar patron, and Shannon hound has 4 crisp directional frames."""
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     pygame.init()
@@ -76,7 +76,7 @@ def test_all_36_directional_town_sprites_exist_and_load(monkeypatch) -> None:
 
 
 def test_fieldenberg_victory_celebration_rush_cheers_and_dispersal(monkeypatch, tmp_path: Path) -> None:
-    """Victory celebration mobilizes all NPCs, Jenna + 4 bar patrons from the Inn, Barnaby, allies, and ravens."""
+    """Victory celebration mobilizes all NPCs, Jenna + 4 bar patrons from the Inn, Shannon, allies, and ravens."""
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     pygame.init()
@@ -102,11 +102,11 @@ def test_fieldenberg_victory_celebration_rush_cheers_and_dispersal(monkeypatch, 
     cel = tr._celebration
     assert cel is not None
     actor_ids = {a["id"] for a in cel["actors"]}
-    # All 5 outdoor NPCs + Jenna + 4 bar patrons + Barnaby the Hound
+    # All 5 outdoor NPCs + Jenna + 4 bar patrons + Shannon the Hound
     assert {"lucino", "jahns", "crypt_watchman", "tinbar_refugee", "oswin_peddler"} <= actor_ids
     assert "celebrate_jenna" in actor_ids
     assert {"patron_1", "patron_2", "patron_3", "patron_4"} <= actor_ids
-    assert "critter:barnaby_hound" in actor_ids
+    assert "critter:shannon_hound" in actor_ids
     # All 4 active companions assigned honor-guard slots
     assert len(cel["ally_slots"]) == 4
 

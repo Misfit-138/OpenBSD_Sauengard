@@ -279,7 +279,7 @@ def test_no_town_hotkeys_and_headless_town_rendering(monkeypatch: pytest.MonkeyP
 def test_wave1_sensory_footsteps_door_foley_wildlife_barks_and_depth_mood(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify Wave 1 sensory life: terrain footsteps, doorway foley, Barnaby/ravens, reactive barks, & positional SFX."""
+    """Verify Wave 1 sensory life: terrain footsteps, doorway foley, Shannon/ravens, reactive barks, & positional SFX."""
     from sauengard.core.events import AudioEvent
 
     eng = GameEngine(rng=DiceRoller(seed=77))
@@ -340,17 +340,17 @@ def test_wave1_sensory_footsteps_door_foley_wildlife_barks_and_depth_mood(
         assert eng.current_prompt is not None
         eng.respond(eng.current_prompt.options[-1].key)
 
-    # 3. Wildlife critters: Barnaby & Cairn Raven at Depth 1, plus Black Mountain Crypt Raven at Depth 5+
+    # 3. Wildlife critters: Shannon & Cairn Raven at Depth 1, plus Black Mountain Crypt Raven at Depth 5+
     depth1_ids = {c.id for c in eng.town.active_critters(depth=1)}
-    assert {"barnaby_hound", "cairn_raven"}.issubset(depth1_ids)
+    assert {"shannon_hound", "cairn_raven"}.issubset(depth1_ids)
     assert "crypt_raven" not in depth1_ids
     depth5_ids = {c.id for c in eng.town.active_critters(depth=5)}
     assert "crypt_raven" in depth5_ids
 
-    # Petting Barnaby emits hound_happy SFX + warm Chronicle prose
-    pet_res = eng.town_action("critter:barnaby_hound")
+    # Petting Shannon emits hound_happy SFX + warm Chronicle prose
+    pet_res = eng.town_action("critter:shannon_hound")
     assert any(isinstance(e, AudioEvent) and e.track_id == "hound_happy" for e in pet_res.events)
-    assert any("barnaby" in getattr(e, "text", "").lower() or "hound" in getattr(e, "text", "").lower() for e in pet_res.events)
+    assert any("shannon" in getattr(e, "text", "").lower() or "hound" in getattr(e, "text", "").lower() for e in pet_res.events)
 
     # 4. Headless TownRenderer: overhead reactive barks, positional ambient SFX, and Depth 11 Wyrd mood render cleanly
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
@@ -778,8 +778,8 @@ def test_hidden_cliffside_side_stairways_unlock_and_two_way_travel(monkeypatch) 
         pygame.quit()
 
 
-def test_barnaby_hound_tail_wag_and_thump_animation(monkeypatch) -> None:
-    """Barnaby's shaggy tail must wag and thump visibly against his mat when petted while his mat stays grounded."""
+def test_shannon_hound_tail_wag_and_thump_animation(monkeypatch) -> None:
+    """Shannon's shaggy tail must wag and thump visibly against his mat when petted while his mat stays grounded."""
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     import pygame
@@ -791,34 +791,34 @@ def test_barnaby_hound_tail_wag_and_thump_animation(monkeypatch) -> None:
         app.engine.new_game("DogPetter", world_seed=42, skip_intro=True)
         eng = app.engine
         assert eng.player is not None
-        barnaby = eng.town.critter_by_id("barnaby_hound")
-        assert barnaby is not None
+        shannon = eng.town.critter_by_id("shannon_hound")
+        assert shannon is not None
 
         # Verify layered hound assets are registered and load cleanly
         body = app.assets.get_town_sprite("critter_hound_body", 64, 42, flip_x=False)
         tail = app.assets.get_town_sprite("critter_hound_tail", 32, 32, flip_x=False)
         assert body is not None and tail is not None
 
-        eng.player.town_x, eng.player.town_y = barnaby.x + 2, barnaby.y + 1
+        eng.player.town_x, eng.player.town_y = shannon.x + 2, shannon.y + 1
         app.town_renderer.snap_to_player(eng)
         app.town_renderer._time = 3.0
 
         # 1. Resting frame (outside idle thump window)
-        app.town_renderer._critter_react_timers.pop(barnaby.id, None)
+        app.town_renderer._critter_react_timers.pop(shannon.id, None)
         app.render_frame()
-        crect_rest = next(r for r, c in app.town_renderer._critter_rects if c.id == barnaby.id)
+        crect_rest = next(r for r, c in app.town_renderer._critter_rects if c.id == shannon.id)
         crop_r = crect_rest.inflate(24, 16).clip(app.screen.get_rect())
         frame_rest = app.screen.subsurface(crop_r).copy()
 
         # 2. Peak wag frame after petting
-        app.town_renderer.trigger_critter_reaction(barnaby)
-        app.town_renderer._critter_react_timers[barnaby.id] = 2.4 * 0.90  # u = 0.10 (peak wag #1)
+        app.town_renderer.trigger_critter_reaction(shannon)
+        app.town_renderer._critter_react_timers[shannon.id] = 2.4 * 0.90  # u = 0.10 (peak wag #1)
         app.render_frame()
-        crect_wag = next(r for r, c in app.town_renderer._critter_rects if c.id == barnaby.id)
+        crect_wag = next(r for r, c in app.town_renderer._critter_rects if c.id == shannon.id)
         frame_wag = app.screen.subsurface(crop_r).copy()
 
         # 3. Mat-thump impact frame (u = 0.21)
-        app.town_renderer._critter_react_timers[barnaby.id] = 2.4 * 0.79
+        app.town_renderer._critter_react_timers[shannon.id] = 2.4 * 0.79
         app.render_frame()
         frame_thump = app.screen.subsurface(crop_r).copy()
 

@@ -19,6 +19,24 @@ _VORTEX_CACHE: dict[tuple[int, str], pygame.Surface] = {}
 _RADIAL_BURST_CACHE: dict[tuple[tuple[int, int, int], int], pygame.Surface] = {}
 _EMBER_SPRITE_CACHE: dict[tuple[tuple[int, int, int], int], pygame.Surface] = {}
 _ELLIPSE_MASK_CACHE: dict[tuple[int, int], pygame.Surface] = {}
+_POOL_ELLIPSE_CACHE: dict[tuple[tuple[int, int, int], int, int], pygame.Surface] = {}
+_RUNE_DAIS_CACHE: dict[tuple[str, int, int, int], pygame.Surface] = {}
+_PORTAL_CORE_CACHE: dict[tuple[int, int, int, int, tuple[int, int, int], int, int], pygame.Surface] = {}
+_PORTAL_LIP_CACHE: dict[tuple[int, int, int, int, tuple[int, int, int], int, int], pygame.Surface] = {}
+_PORTAL_FLAME_CACHE: dict[tuple[str, int, int, int, int, int, int], pygame.Surface] = {}
+_PORTAL_VORTEX_FRAME_CACHE: dict[tuple[str, int, int, int, int], pygame.Surface] = {}
+_DAIS_SHADOW_CACHE: dict[tuple[int, int], pygame.Surface] = {}
+_DAIS_GLOW_CACHE: dict[tuple[str, int, int, int], pygame.Surface] = {}
+
+
+def _evict_oldest(cache: dict, max_size: int, keep_size: int) -> None:
+    """Softly evict only the oldest entries instead of clearing the whole cache."""
+    if len(cache) <= max_size:
+        return
+    for k_old in list(cache.keys()):
+        cache.pop(k_old, None)
+        if len(cache) <= keep_size:
+            break
 
 
 def _blur_fast(surf: pygame.Surface, radius: int) -> pygame.Surface:
@@ -118,14 +136,17 @@ def draw_soft_ember(
     radius: int,
     alpha: int,
 ) -> None:
-    """Blit a soft radial-glow ember mote using additive blending (never looks like a hard polka dot)."""
+    """Blit a soft radial-glow ember mote using additive blending (zero per-frame surface copy)."""
     if alpha <= 6 or radius < 2:
         return
     spr = _get_ember_sprite(rgb, radius)
-    if alpha < 248:
-        spr = spr.copy()
-        spr.set_alpha(max(0, min(255, int(alpha))))
-    surface.blit(spr, (x - spr.get_width() // 2, y - spr.get_height() // 2), special_flags=pygame.BLEND_RGBA_ADD)
+    a = max(0, min(255, int(alpha)))
+    if a < 248:
+        spr.set_alpha(a)
+        surface.blit(spr, (x - spr.get_width() // 2, y - spr.get_height() // 2), special_flags=pygame.BLEND_RGBA_ADD)
+        spr.set_alpha(255)
+    else:
+        surface.blit(spr, (x - spr.get_width() // 2, y - spr.get_height() // 2), special_flags=pygame.BLEND_RGBA_ADD)
 
 
 def _get_ellipse_feather_mask(w: int, h: int) -> pygame.Surface:
@@ -214,9 +235,14 @@ def draw_portal_dais(
     dais_w = max(72, int(round(ts * 1.92)))
     dais_h = max(48, int(round(dais_w * (168.0 / 256.0))))
 
-    # Soft recessed stone ground shadow so the carved granite ring sits flush in the cobbles
-    sh = pygame.Surface((dais_w + 14, dais_h + 10), pygame.SRCALPHA)
-    pygame.draw.ellipse(sh, (5, 5, 9, 138), (2, 3, dais_w + 10, dais_h + 4))
+    # Soft recessed stone ground shadow so the carved granite ring sits flush in the cobbles (cached!)
+    sh_key = (dais_w, dais_h)
+    sh = _DAIS_SHADOW_CACHE.get(sh_key)
+    if sh is None:
+        sh = pygame.Surface((dais_w + 14, dais_h + 10), pygame.SRCALPHA)
+        pygame.draw.ellipse(sh, (5, 5, 9, 138), (2, 3, dais_w + 10, dais_h + 4))
+        _evict_oldest(_DAIS_SHADOW_CACHE, 24, 16)
+        _DAIS_SHADOW_CACHE[sh_key] = sh
     surface.blit(sh, (cx - sh.get_width() // 2, cy - sh.get_height() // 2 + 2))
 
     # Hand-painted carved granite rune ring sprite
@@ -233,6 +259,7 @@ def draw_portal_dais(
         return
 
     # Ignite the carved outer rune band + center pool with breathing sapphire/violet Wyrd luminescence!
+    # Cached across a smooth 16-frame cycle so zero per-frame box_blur runs during steady Town exploration.
     if palette == "violet":
         glow_rgb = (168, 96, 255)
         rune_rgb = (224, 178, 255)
@@ -240,38 +267,51 @@ def draw_portal_dais(
         glow_rgb = (68, 186, 255)
         rune_rgb = (176, 240, 255)
 
-    pulse = (0.76 + 0.24 * math.sin(time_s * 3.8)) * max(0.0, min(1.0, intensity))
-    gw, gh = dais_w + 26, dais_h + 20
-    glow_s = pygame.Surface((gw, gh), pygame.SRCALPHA)
-    gcx, gcy = gw // 2, gh // 2
+    k = max(0.0, min(1.0, intensity))
+    phase_idx = int((time_s * 11.2) % 16)
+    glow_key = (palette, dais_w, dais_h, phase_idx)
+    glow_s = _DAIS_GLOW_CACHE.get(glow_key)
+    if glow_s is None:
+        t_q = (phase_idx / 16.0) * (math.tau / 4.4)
+        pulse = 0.76 + 0.24 * math.sin(t_q * 4.4)
+        gw, gh = dais_w + 26, dais_h + 20
+        glow_s = pygame.Surface((gw, gh), pygame.SRCALPHA)
+        gcx, gcy = gw // 2, gh // 2
 
-    # Illuminated outer carved rune track (12 individual pulsing arcane rune nodes around the stone ring)
-    ring_rx = dais_w * 0.375
-    ring_ry = dais_h * 0.365
-    pygame.draw.ellipse(
-        glow_s,
-        (*glow_rgb, int(round(88 * pulse))),
-        (int(gcx - ring_rx), int(gcy - ring_ry), int(ring_rx * 2), int(ring_ry * 2)),
-        5,
-    )
-    for ri in range(12):
-        ang = ri * (math.tau / 12.0)
-        wave = 0.45 + 0.55 * math.sin(time_s * 4.4 - ri * 0.55)
-        rx_p = gcx + int(round(math.cos(ang) * ring_rx))
-        ry_p = gcy + int(round(math.sin(ang) * ring_ry))
-        a_n = max(12, min(255, int(round(190 * pulse * wave))))
-        pygame.draw.circle(glow_s, (*rune_rgb, a_n), (rx_p, ry_p), 3)
+        ring_rx = dais_w * 0.375
+        ring_ry = dais_h * 0.365
+        pygame.draw.ellipse(
+            glow_s,
+            (*glow_rgb, int(round(88 * pulse))),
+            (int(gcx - ring_rx), int(gcy - ring_ry), int(ring_rx * 2), int(ring_ry * 2)),
+            5,
+        )
+        for ri in range(12):
+            ang = ri * (math.tau / 12.0)
+            wave = 0.45 + 0.55 * math.sin(t_q * 4.4 - ri * 0.55)
+            rx_p = gcx + int(round(math.cos(ang) * ring_rx))
+            ry_p = gcy + int(round(math.sin(ang) * ring_ry))
+            a_n = max(12, min(255, int(round(190 * pulse * wave))))
+            pygame.draw.circle(glow_s, (*rune_rgb, a_n), (rx_p, ry_p), 3)
 
-    # Shimmering sapphire bounce-reflection on the inner stone medallion directly beneath the floating portal
-    in_rx = int(dais_w * 0.24)
-    in_ry = int(dais_h * 0.22)
-    pygame.draw.ellipse(
-        glow_s,
-        (*glow_rgb, int(round(112 * pulse))),
-        (gcx - in_rx, gcy - in_ry, in_rx * 2, in_ry * 2),
-    )
-    glow_s = _blur_fast(glow_s, 4)
-    surface.blit(glow_s, (cx - gcx, cy - gcy), special_flags=pygame.BLEND_RGBA_ADD)
+        in_rx = int(dais_w * 0.24)
+        in_ry = int(dais_h * 0.22)
+        pygame.draw.ellipse(
+            glow_s,
+            (*glow_rgb, int(round(112 * pulse))),
+            (gcx - in_rx, gcy - in_ry, in_rx * 2, in_ry * 2),
+        )
+        glow_s = _blur_fast(glow_s, 4)
+        _evict_oldest(_DAIS_GLOW_CACHE, 64, 48)
+        _DAIS_GLOW_CACHE[glow_key] = glow_s
+
+    gcx, gcy = glow_s.get_width() // 2, glow_s.get_height() // 2
+    if k < 0.98:
+        glow_s.set_alpha(max(0, min(255, int(round(255 * k)))))
+        surface.blit(glow_s, (cx - gcx, cy - gcy), special_flags=pygame.BLEND_RGBA_ADD)
+        glow_s.set_alpha(255)
+    else:
+        surface.blit(glow_s, (cx - gcx, cy - gcy), special_flags=pygame.BLEND_RGBA_ADD)
 
 
 def draw_ground_rune_circle(
@@ -299,63 +339,82 @@ def draw_ground_rune_circle(
 
     k = max(0.0, min(1.0, intensity))
 
-    # 1. Soft elliptical ground illumination pool under the sigil
-    pool_rad = max(32, int(round(rx * 1.45)))
-    pool_src = _get_radial_burst(pool_rgb, pool_rad)
-    pool_w = max(16, int(round(rx * 2.75)))
-    pool_h = max(10, int(round(ry * 2.75)))
-    pool = pygame.transform.smoothscale(pool_src, (pool_w, pool_h))
-    pool.set_alpha(max(0, min(255, int(round(125 * k)))))
+    # 1. Soft elliptical ground illumination pool under the sigil (cached — zero per-frame smoothscale!)
+    pool_w = max(16, ((int(round(rx * 2.75)) + 3) // 4) * 4)
+    pool_h = max(10, ((int(round(ry * 2.75)) + 3) // 4) * 4)
+    pool_key = (pool_rgb, pool_w, pool_h)
+    pool = _POOL_ELLIPSE_CACHE.get(pool_key)
+    if pool is None:
+        pool_rad = max(32, int(round(rx * 1.45)))
+        pool_src = _get_radial_burst(pool_rgb, pool_rad)
+        pool = pygame.transform.smoothscale(pool_src, (pool_w, pool_h))
+        _evict_oldest(_POOL_ELLIPSE_CACHE, 48, 32)
+        _POOL_ELLIPSE_CACHE[pool_key] = pool
+    pool_a = max(0, min(255, int(round(125 * k))))
+    pool.set_alpha(pool_a)
     surface.blit(pool, (cx - pool_w // 2, cy - pool_h // 2), special_flags=pygame.BLEND_RGBA_ADD)
+    pool.set_alpha(255)
 
-    pad = 24
-    w, h = rx * 2 + pad * 2, ry * 2 + pad * 2
-    gcx, gcy = w // 2, h // 2
-    layer = pygame.Surface((w, h), pygame.SRCALPHA)
+    # 2-4. Quantized 24-frame cached rune circle + hexagram + orbiting glyphs (exact same optical bloom, 0 box_blur/frame!)
+    q_rx = max(12, ((int(rx) + 1) // 2) * 2)
+    q_ry = max(8, ((int(ry) + 1) // 2) * 2)
+    phase_idx = int((time_s * 12.0) % 24)
+    rune_key = (palette, q_rx, q_ry, phase_idx)
+    rune_surf = _RUNE_DAIS_CACHE.get(rune_key)
+    if rune_surf is None:
+        pad = 24
+        w, h = q_rx * 2 + pad * 2, q_ry * 2 + pad * 2
+        gcx, gcy = w // 2, h // 2
+        layer = pygame.Surface((w, h), pygame.SRCALPHA)
+        t_q = (phase_idx / 24.0) * (math.tau / 1.15)
 
-    # 2. Concentric double rune tracks (outer sapphire + inner scroll-gold)
-    pygame.draw.ellipse(layer, (*outer_rgb, int(115 * k)), (gcx - rx, gcy - ry, rx * 2, ry * 2), 2)
-    irx, iry = max(4, int(rx * 0.78)), max(3, int(ry * 0.78))
-    pygame.draw.ellipse(layer, (*inner_rgb, int(135 * k)), (gcx - irx, gcy - iry, irx * 2, iry * 2), 2)
+        pygame.draw.ellipse(layer, (*outer_rgb, 115), (gcx - q_rx, gcy - q_ry, q_rx * 2, q_ry * 2), 2)
+        irx, iry = max(4, int(q_rx * 0.78)), max(3, int(q_ry * 0.78))
+        pygame.draw.ellipse(layer, (*inner_rgb, 135), (gcx - irx, gcy - iry, irx * 2, iry * 2), 2)
 
-    # 3. Counter-rotating inscribed occult hexagram (two interlocked gold triangles in isometric perspective)
-    hex_spin = -time_s * 0.85
-    hrx, hry = rx * 0.76, ry * 0.76
-    for tri in range(2):
-        pts_tri: list[tuple[int, int]] = []
-        base_a = hex_spin + tri * (math.pi / 3.0)
-        for v in range(3):
-            a = base_a + v * (math.tau / 3.0)
-            pts_tri.append((gcx + int(round(math.cos(a) * hrx)), gcy + int(round(math.sin(a) * hry))))
-        pygame.draw.polygon(layer, (*inner_rgb, int(88 * k)), pts_tri, 1)
+        hex_spin = -t_q * 0.85
+        hrx, hry = q_rx * 0.76, q_ry * 0.76
+        for tri in range(2):
+            pts_tri: list[tuple[int, int]] = []
+            base_a = hex_spin + tri * (math.pi / 3.0)
+            for v in range(3):
+                a = base_a + v * (math.tau / 3.0)
+                pts_tri.append((gcx + int(round(math.cos(a) * hrx)), gcy + int(round(math.sin(a) * hry))))
+            pygame.draw.polygon(layer, (*inner_rgb, 88), pts_tri, 1)
 
-    # 4. 12 orbiting carved angular rune glyphs nestled inside the outer track (never bicycle spokes!)
-    spin = time_s * 1.15
-    mid_rx, mid_ry = rx * 0.89, ry * 0.89
-    for i in range(12):
-        ang = spin + i * (math.tau / 12.0)
-        wave = 0.55 + 0.45 * math.sin(time_s * 5.2 + i * 0.85)
-        gx = gcx + math.cos(ang) * mid_rx
-        gy = gcy + math.sin(ang) * mid_ry
-        # Tangent & radial mini-vectors to sketch tiny angular Elder-style rune strokes
-        tx = -math.sin(ang) * max(2.2, rx * 0.055)
-        ty = math.cos(ang) * max(1.2, ry * 0.055)
-        nx = math.cos(ang) * max(2.5, rx * 0.075)
-        ny = math.sin(ang) * max(1.4, ry * 0.075)
-        col_g = inner_rgb if i % 2 == 0 else outer_rgb
-        ga = max(12, min(255, int(round(185 * k * wave))))
-        p0 = (int(gx - nx), int(gy - ny))
-        p1 = (int(gx + nx), int(gy + ny))
-        p2 = (int(gx + tx), int(gy + ty))
-        pygame.draw.line(layer, (*col_g, ga), p0, p1, 2)
-        if i % 3 != 2:
-            pygame.draw.line(layer, (*col_g, ga), p1, p2, 1)
+        spin = t_q * 1.15
+        mid_rx, mid_ry = q_rx * 0.89, q_ry * 0.89
+        for i in range(12):
+            ang = spin + i * (math.tau / 12.0)
+            wave = 0.55 + 0.45 * math.sin(t_q * 5.2 + i * 0.85)
+            gx = gcx + math.cos(ang) * mid_rx
+            gy = gcy + math.sin(ang) * mid_ry
+            tx = -math.sin(ang) * max(2.2, q_rx * 0.055)
+            ty = math.cos(ang) * max(1.2, q_ry * 0.055)
+            nx = math.cos(ang) * max(2.5, q_rx * 0.075)
+            ny = math.sin(ang) * max(1.4, q_ry * 0.075)
+            col_g = inner_rgb if i % 2 == 0 else outer_rgb
+            ga = max(12, min(255, int(round(185 * wave))))
+            p0 = (int(gx - nx), int(gy - ny))
+            p1 = (int(gx + nx), int(gy + ny))
+            p2 = (int(gx + tx), int(gy + ty))
+            pygame.draw.line(layer, (*col_g, ga), p0, p1, 2)
+            if i % 3 != 2:
+                pygame.draw.line(layer, (*col_g, ga), p1, p2, 1)
 
-    # Soft wide optical bloom + subtler crisp inscription pass
-    bloom = _blur_fast(layer, 5)
-    surface.blit(bloom, (cx - gcx, cy - gcy), special_flags=pygame.BLEND_RGBA_ADD)
-    soft_crisp = _blur_fast(layer, 1)
-    surface.blit(soft_crisp, (cx - gcx, cy - gcy), special_flags=pygame.BLEND_RGBA_ADD)
+        bloom = _blur_fast(layer, 5)
+        soft_crisp = _blur_fast(layer, 1)
+        rune_surf = bloom
+        rune_surf.blit(soft_crisp, (0, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        _evict_oldest(_RUNE_DAIS_CACHE, 96, 64)
+        _RUNE_DAIS_CACHE[rune_key] = rune_surf
+
+    if k < 0.98:
+        rune_surf.set_alpha(max(0, min(255, int(round(255 * k)))))
+        surface.blit(rune_surf, (cx - rune_surf.get_width() // 2, cy - rune_surf.get_height() // 2), special_flags=pygame.BLEND_RGBA_ADD)
+        rune_surf.set_alpha(255)
+    else:
+        surface.blit(rune_surf, (cx - rune_surf.get_width() // 2, cy - rune_surf.get_height() // 2), special_flags=pygame.BLEND_RGBA_ADD)
 
 
 def draw_volumetric_portal_rift(
@@ -404,16 +463,16 @@ def draw_volumetric_portal_rift(
         void_rgb = (5, 13, 32)
         spark_gold = (255, 222, 136)
 
-    # 1. Silky zero-banding atmospheric radial light spill onto the scene behind the rift
+    # 1. Silky zero-banding atmospheric radial light spill onto the scene behind the rift (zero .copy()!)
     halo_rad = max(48, int(round(max(rx, ry) * 2.25)))
     halo = _get_radial_burst(bloom_rgb, halo_rad)
-    halo_copy = halo.copy()
-    halo_copy.set_alpha(int(round(168 * k)))
+    halo.set_alpha(int(round(168 * k)))
     surface.blit(
-        halo_copy,
-        (cx - halo_copy.get_width() // 2, cy - halo_copy.get_height() // 2),
+        halo,
+        (cx - halo.get_width() // 2, cy - halo.get_height() // 2),
         special_flags=pygame.BLEND_RGBA_ADD,
     )
+    halo.set_alpha(255)
 
     # Local offscreen canvas sized generously for licking rim flames & orbiting sparks
     pad_x = max(26, int(round(28 * flame_scale)))
@@ -422,111 +481,152 @@ def draw_volumetric_portal_rift(
     ch = ry * 2 + pad_y * 2
     lcx, lcy = cw // 2, ch // 2
 
-    # 2. Deep midnight-indigo abyssal tear with subtly drifting interior stardust/embers
-    core_layer = pygame.Surface((cw, ch), pygame.SRCALPHA)
-    pygame.draw.ellipse(
-        core_layer,
-        (*void_rgb, int(round(234 * k))),
-        (lcx - rx, lcy - ry, rx * 2, ry * 2),
-    )
-    # Rich sapphire inner depth gradient so the dimensional window looks bottomless
-    inner_rx = max(2, int(rx * 0.88))
-    inner_ry = max(3, int(ry * 0.88))
-    pygame.draw.ellipse(
-        core_layer,
-        (void_rgb[0] + 10, void_rgb[1] + 28, min(255, void_rgb[2] + 68), int(round(148 * k))),
-        (lcx - inner_rx, lcy - inner_ry, inner_rx * 2, inner_ry * 2),
-    )
-    core_layer = _blur_fast(core_layer, max(3, int(round(3.0 * flame_scale))))
+    # 2. Cached blurred midnight-indigo abyssal tear (0 box_blur/frame!)
+    qk = max(1, min(16, int(round(k * 16))))
+    core_br = max(3, int(round(3.0 * flame_scale)))
+    core_key = (rx, ry, pad_x, pad_y, void_rgb, qk, core_br)
+    core_layer = _PORTAL_CORE_CACHE.get(core_key)
+    if core_layer is None:
+        core_layer = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        kf = qk / 16.0
+        pygame.draw.ellipse(
+            core_layer,
+            (*void_rgb, int(round(234 * kf))),
+            (lcx - rx, lcy - ry, rx * 2, ry * 2),
+        )
+        inner_rx = max(2, int(rx * 0.88))
+        inner_ry = max(3, int(ry * 0.88))
+        pygame.draw.ellipse(
+            core_layer,
+            (void_rgb[0] + 10, void_rgb[1] + 28, min(255, void_rgb[2] + 68), int(round(148 * kf))),
+            (lcx - inner_rx, lcy - inner_ry, inner_rx * 2, inner_ry * 2),
+        )
+        core_layer = _blur_fast(core_layer, core_br)
+        _evict_oldest(_PORTAL_CORE_CACHE, 64, 48)
+        _PORTAL_CORE_CACHE[core_key] = core_layer
     surface.blit(core_layer, (cx - lcx, cy - lcy))
 
-    # 3. Dual counter-rotating hand-painted plasma vortex textures feathered smoothly to the oval rift!
+    # 3. Dual counter-rotating hand-painted plasma vortex textures (cached at 6° steps -> 0 rotozoom/smoothscale/frame!)
     disc_sz = 192 if max(rx, ry) >= 64 else 128
     vortex_disc = _get_vortex_disc(assets, disc_sz, palette=palette)
     if vortex_disc is not None:
-        # Fill slightly beyond oval bounds and multiply by feathered elliptical mask so ZERO dark rim gap appears!
-        v_w1 = max(6, int(round(rx * 2.38)))
-        v_h1 = max(10, int(round(ry * 2.34)))
-        ang1 = -(time_s * 54.0 * spin_mult) % 360.0
-        rot1 = pygame.transform.rotozoom(vortex_disc, ang1, 1.0)
-        rcx1, rcy1 = rot1.get_width() // 2, rot1.get_height() // 2
         half1 = disc_sz // 2
-        sub1 = rot1.subsurface(pygame.Rect(rcx1 - half1, rcy1 - half1, disc_sz, disc_sz))
-        ov1 = pygame.transform.smoothscale(sub1, (v_w1, v_h1))
-
-        # Apply feathered elliptical mask matching the rift opening so swirled nebula fills edge-to-edge cleanly
-        mask1 = _get_ellipse_feather_mask(v_w1, v_h1)
-        if mask1.get_size() != (v_w1, v_h1):
-            mask1 = pygame.transform.smoothscale(mask1, (v_w1, v_h1))
-        ov1.blit(mask1, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        # Quantize oval size to 4px buckets so breathing frames share cached vortex ovals cleanly
+        v_w1 = max(8, ((int(round(rx * 2.38)) + 3) // 4) * 4)
+        v_h1 = max(12, ((int(round(ry * 2.34)) + 3) // 4) * 4)
+        q_ang1 = (int(round((-(time_s * 54.0 * spin_mult) % 360.0) / 6.0)) * 6) % 360
+        vk1 = (palette, disc_sz, q_ang1, v_w1, v_h1)
+        ov1 = _PORTAL_VORTEX_FRAME_CACHE.get(vk1)
+        if ov1 is None:
+            rot1 = pygame.transform.rotozoom(vortex_disc, float(q_ang1), 1.0)
+            rcx1, rcy1 = rot1.get_width() // 2, rot1.get_height() // 2
+            sub1 = rot1.subsurface(pygame.Rect(rcx1 - half1, rcy1 - half1, disc_sz, disc_sz))
+            ov1 = pygame.transform.smoothscale(sub1, (v_w1, v_h1))
+            mask1 = _get_ellipse_feather_mask(v_w1, v_h1)
+            if mask1.get_size() != (v_w1, v_h1):
+                mask1 = pygame.transform.smoothscale(mask1, (v_w1, v_h1))
+            ov1.blit(mask1, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            _evict_oldest(_PORTAL_VORTEX_FRAME_CACHE, 220, 160)
+            _PORTAL_VORTEX_FRAME_CACHE[vk1] = ov1
         ov1.set_alpha(int(round(240 * k)))
         surface.blit(ov1, (cx - v_w1 // 2, cy - v_h1 // 2), special_flags=pygame.BLEND_RGBA_ADD)
+        ov1.set_alpha(255)
 
-        # Second counter-rotating plasma layer for churning three-dimensional turbulence
-        v_w2 = max(4, int(round(rx * 1.92)))
-        v_h2 = max(8, int(round(ry * 1.96)))
-        ang2 = (time_s * 34.0 * spin_mult + 42.0) % 360.0
-        rot2 = pygame.transform.rotozoom(vortex_disc, ang2, 1.0)
-        rcx2, rcy2 = rot2.get_width() // 2, rot2.get_height() // 2
-        sub2 = rot2.subsurface(pygame.Rect(rcx2 - half1, rcy2 - half1, disc_sz, disc_sz))
-        ov2 = pygame.transform.smoothscale(sub2, (v_w2, v_h2))
-        mask2 = _get_ellipse_feather_mask(v_w2, v_h2)
-        if mask2.get_size() != (v_w2, v_h2):
-            mask2 = pygame.transform.smoothscale(mask2, (v_w2, v_h2))
-        ov2.blit(mask2, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        v_w2 = max(8, ((int(round(rx * 1.92)) + 3) // 4) * 4)
+        v_h2 = max(12, ((int(round(ry * 1.96)) + 3) // 4) * 4)
+        q_ang2 = (int(round(((time_s * 34.0 * spin_mult + 42.0) % 360.0) / 6.0)) * 6) % 360
+        vk2 = (palette, disc_sz, q_ang2, v_w2, v_h2)
+        ov2 = _PORTAL_VORTEX_FRAME_CACHE.get(vk2)
+        if ov2 is None:
+            rot2 = pygame.transform.rotozoom(vortex_disc, float(q_ang2), 1.0)
+            rcx2, rcy2 = rot2.get_width() // 2, rot2.get_height() // 2
+            sub2 = rot2.subsurface(pygame.Rect(rcx2 - half1, rcy2 - half1, disc_sz, disc_sz))
+            ov2 = pygame.transform.smoothscale(sub2, (v_w2, v_h2))
+            mask2 = _get_ellipse_feather_mask(v_w2, v_h2)
+            if mask2.get_size() != (v_w2, v_h2):
+                mask2 = pygame.transform.smoothscale(mask2, (v_w2, v_h2))
+            ov2.blit(mask2, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            _evict_oldest(_PORTAL_VORTEX_FRAME_CACHE, 220, 160)
+            _PORTAL_VORTEX_FRAME_CACHE[vk2] = ov2
         ov2.set_alpha(int(round(178 * k)))
         surface.blit(ov2, (cx - v_w2 // 2, cy - v_h2 // 2), special_flags=pygame.BLEND_RGBA_ADD)
+        ov2.set_alpha(255)
 
-    # 4. Soft-blurred roaring Diablo-1 blue-fire rim flames licking upward around the rift edge
-    flame_layer = pygame.Surface((cw, ch), pygame.SRCALPHA)
-    num_tongues = 26 if rx >= 36 else 18
-    rise_px = max(8.0, 16.5 * flame_scale)
-    for fi in range(num_tongues):
-        base_ang = fi * (math.tau / num_tongues) + math.sin(time_s * 2.1 + fi) * 0.06
-        bx = lcx + math.cos(base_ang) * rx * 0.96
-        by = lcy + math.sin(base_ang) * ry * 0.96
-        flick = 0.62 + 0.38 * math.sin(time_s * 11.5 + fi * 1.73)
-        plume_h = rise_px * (0.70 + 0.56 * flick)
-        sway = math.sin(time_s * 8.4 + fi * 2.1) * (3.4 * flame_scale)
-        nx = math.cos(base_ang)
-        ny = math.sin(base_ang)
-        tx_v, ty_v = -ny, nx
-        bw = max(3.2, (6.0 if rx >= 36 else 4.4) * flame_scale)
-        p_l = (int(bx - tx_v * bw), int(by - ty_v * bw))
-        p_r = (int(bx + tx_v * bw), int(by + ty_v * bw))
-        p_tip = (int(bx + nx * (4.8 * flame_scale) + sway), int(by + ny * (3.0 * flame_scale) - plume_h))
-        p_mid = (int(bx + nx * (2.4 * flame_scale) + sway * 0.45), int(by - plume_h * 0.50))
-        pygame.draw.polygon(flame_layer, (*flame_outer, int(round(150 * k * flick))), [p_l, p_tip, p_r])
-        pygame.draw.polygon(flame_layer, (*flame_mid, int(round(178 * k * flick))), [p_l, p_mid, p_r])
+    # 4. Cached 24-frame half-res soft-blurred roaring Diablo-1 blue-fire rim flames (0 box_blur/frame after warmup!)
+    flame_phase = int((time_s * 16.0) % 24)
+    flame_key = (palette, rx, ry, pad_x, pad_y, int(round(flame_scale * 10)), flame_phase)
+    flame_bloom = _PORTAL_FLAME_CACHE.get(flame_key)
+    if flame_bloom is None:
+        hw, hh = max(16, cw // 2), max(16, ch // 2)
+        hcx, hcy = hw // 2, hh // 2
+        hrx, hry = rx * 0.5, ry * 0.5
+        flame_half = pygame.Surface((hw, hh), pygame.SRCALPHA)
+        num_tongues = 22 if rx >= 36 else 16
+        rise_px = max(4.0, 8.25 * flame_scale)
+        t_f = (flame_phase / 24.0) * (math.tau / 2.1)
+        for fi in range(num_tongues):
+            base_ang = fi * (math.tau / num_tongues) + math.sin(t_f * 2.1 + fi) * 0.06
+            bx = hcx + math.cos(base_ang) * hrx * 0.96
+            by = hcy + math.sin(base_ang) * hry * 0.96
+            flick = 0.62 + 0.38 * math.sin(t_f * 10.5 + fi * 1.73)
+            plume_h = rise_px * (0.70 + 0.56 * flick)
+            sway = math.sin(t_f * 8.4 + fi * 2.1) * (1.7 * flame_scale)
+            nx = math.cos(base_ang)
+            ny = math.sin(base_ang)
+            tx_v, ty_v = -ny, nx
+            bw = max(1.8, (3.0 if rx >= 36 else 2.3) * flame_scale)
+            p_l = (int(bx - tx_v * bw), int(by - ty_v * bw))
+            p_r = (int(bx + tx_v * bw), int(by + ty_v * bw))
+            p_tip = (int(bx + nx * (2.4 * flame_scale) + sway), int(by + ny * (1.5 * flame_scale) - plume_h))
+            p_mid = (int(bx + nx * (1.2 * flame_scale) + sway * 0.45), int(by - plume_h * 0.50))
+            pygame.draw.polygon(flame_half, (*flame_outer, int(round(150 * flick))), [p_l, p_tip, p_r])
+            pygame.draw.polygon(flame_half, (*flame_mid, int(round(178 * flick))), [p_l, p_mid, p_r])
 
-    # Luminous breathing elliptical rim ring (soft-blurred — NO hard 1px vector outline!)
-    rim_w = max(3, int(round(4.5 * flame_scale)))
-    pygame.draw.ellipse(
-        flame_layer,
-        (*flame_mid, int(round(185 * k))),
-        (lcx - rx, lcy - ry, rx * 2, ry * 2),
-        rim_w,
-    )
-    # Soft white-hot inner fire lip (blurred gently so it glows organically instead of looking drawn in MS Paint)
-    lip_layer = pygame.Surface((cw, ch), pygame.SRCALPHA)
-    pygame.draw.ellipse(
-        lip_layer,
-        (*flame_core, int(round(155 * k))),
-        (lcx - rx, lcy - ry, rx * 2, ry * 2),
-        max(2, int(round(2.5 * flame_scale))),
-    )
-    flame_bloom = _blur_fast(flame_layer, max(4, int(round(5.0 * flame_scale))))
-    lip_bloom = _blur_fast(lip_layer, max(2, int(round(2.5 * flame_scale))))
-    surface.blit(flame_bloom, (cx - lcx, cy - lcy), special_flags=pygame.BLEND_RGBA_ADD)
+        rim_w_h = max(2, int(round(2.4 * flame_scale)))
+        pygame.draw.ellipse(
+            flame_half,
+            (*flame_mid, 185),
+            (int(hcx - hrx), int(hcy - hry), int(hrx * 2), int(hry * 2)),
+            rim_w_h,
+        )
+        flame_half_blur = _blur_fast(flame_half, max(2, int(round(2.5 * flame_scale))))
+        flame_bloom = pygame.transform.smoothscale(flame_half_blur, (cw, ch))
+        _evict_oldest(_PORTAL_FLAME_CACHE, 128, 96)
+        _PORTAL_FLAME_CACHE[flame_key] = flame_bloom
+    if k < 0.98:
+        flame_bloom.set_alpha(max(0, min(255, int(round(255 * k)))))
+        surface.blit(flame_bloom, (cx - lcx, cy - lcy), special_flags=pygame.BLEND_RGBA_ADD)
+        flame_bloom.set_alpha(255)
+    else:
+        surface.blit(flame_bloom, (cx - lcx, cy - lcy), special_flags=pygame.BLEND_RGBA_ADD)
+
+    # Cached blurred white-hot inner fire lip (0 box_blur/frame!)
+    lip_br = max(2, int(round(2.5 * flame_scale)))
+    lip_key = (rx, ry, pad_x, pad_y, flame_core, qk, lip_br)
+    lip_bloom = _PORTAL_LIP_CACHE.get(lip_key)
+    if lip_bloom is None:
+        lip_layer = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        kf = qk / 16.0
+        pygame.draw.ellipse(
+            lip_layer,
+            (*flame_core, int(round(155 * kf))),
+            (lcx - rx, lcy - ry, rx * 2, ry * 2),
+            max(2, int(round(2.5 * flame_scale))),
+        )
+        lip_bloom = _blur_fast(lip_layer, lip_br)
+        _evict_oldest(_PORTAL_LIP_CACHE, 64, 48)
+        _PORTAL_LIP_CACHE[lip_key] = lip_bloom
     surface.blit(lip_bloom, (cx - lcx, cy - lcy), special_flags=pygame.BLEND_RGBA_ADD)
 
-    # 5. Intermittent crackling Wyrd lightning arcs dancing along the fiery rim (softly bloomed)
-    arc_layer = pygame.Surface((cw, ch), pygame.SRCALPHA)
+    # 5. Intermittent crackling Wyrd lightning arcs (3-pass layered glow directly — 0 box_blur/frame!)
+    active_arcs: list[tuple[list[tuple[int, int]], int]] = []
     for ai in range(3):
         arc_phase = (time_s * 3.2 + ai * 1.37) % 1.0
         if arc_phase > 0.56:
             continue
         arc_a = int(round(math.sin((arc_phase / 0.56) * math.pi) * 210 * k))
+        if arc_a <= 12:
+            continue
         a_start = (math.floor(time_s * 3.2 + ai * 1.37) * 2.39 + ai * 2.1) % math.tau
         arc_pts: list[tuple[int, int]] = []
         for seg in range(7):
@@ -536,23 +636,30 @@ def draw_volumetric_portal_rift(
             ax = lcx + int(round(math.cos(aa) * (rx + jit)))
             ay = lcy + int(round(math.sin(aa) * (ry + jit)))
             arc_pts.append((ax, ay))
-        if len(arc_pts) >= 2 and arc_a > 12:
-            pygame.draw.lines(arc_layer, (*flame_mid, arc_a // 2), False, arc_pts, 3)
+        if len(arc_pts) >= 2:
+            active_arcs.append((arc_pts, arc_a))
+
+    if active_arcs or hovered:
+        arc_layer = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        for arc_pts, arc_a in active_arcs:
+            pygame.draw.lines(arc_layer, (*flame_outer, max(8, arc_a // 5)), False, arc_pts, 7)
+            pygame.draw.lines(arc_layer, (*flame_mid, max(12, arc_a // 2)), False, arc_pts, 3)
             pygame.draw.lines(arc_layer, (*flame_core, arc_a), False, arc_pts, 1)
-
-    # Refined golden-cyan hover halo when the player points at the standing portal in town
-    if hovered:
-        hov_a = int(round((155 + 60 * math.sin(time_s * 7.0)) * k))
-        pygame.draw.ellipse(
-            arc_layer,
-            (255, 228, 152, hov_a),
-            (lcx - rx - 4, lcy - ry - 4, (rx + 4) * 2, (ry + 4) * 2),
-            3,
-        )
-
-    arc_bloom = _blur_fast(arc_layer, 2)
-    surface.blit(arc_bloom, (cx - lcx, cy - lcy), special_flags=pygame.BLEND_RGBA_ADD)
-    surface.blit(arc_layer, (cx - lcx, cy - lcy), special_flags=pygame.BLEND_RGBA_ADD)
+        if hovered:
+            hov_a = int(round((155 + 60 * math.sin(time_s * 7.0)) * k))
+            pygame.draw.ellipse(
+                arc_layer,
+                (255, 228, 152, max(12, hov_a // 3)),
+                (lcx - rx - 6, lcy - ry - 6, (rx + 6) * 2, (ry + 6) * 2),
+                6,
+            )
+            pygame.draw.ellipse(
+                arc_layer,
+                (255, 228, 152, hov_a),
+                (lcx - rx - 4, lcy - ry - 4, (rx + 4) * 2, (ry + 4) * 2),
+                2,
+            )
+        surface.blit(arc_layer, (cx - lcx, cy - lcy), special_flags=pygame.BLEND_RGBA_ADD)
 
     # 6. Delicate soft-glowing sapphire & parchment-gold embers drifting gently upward (zero hard polka dots!)
     ember_cnt = 14 if rx >= 36 else 10

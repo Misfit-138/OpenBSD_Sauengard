@@ -1225,46 +1225,63 @@ class TownRenderer:
         core -> smoky burnt-sienna penumbra -> deep ember fade while portal/apothecary lights preserve
         their sapphire/violet hues.
         """
-        r = max(14, int(round(radius / 4.0)) * 4)
-        pa = max(6, min(140, int(round(peak_alpha / 4.0)) * 4))
-        qrgb = (rgb[0] & 0xFC, rgb[1] & 0xFC, rgb[2] & 0xFC)
+        r = max(16, int(round(radius / 8.0)) * 8)
+        pa = max(8, min(144, int(round(peak_alpha / 8.0)) * 8))
+        qrgb = (rgb[0] & 0xF8, rgb[1] & 0xF8, rgb[2] & 0xF8)
         key = (qrgb, r, pa)
         cached = self._light_cache.get(key)
         if cached is not None:
             return cached
-        if len(self._light_cache) > 96:
-            self._light_cache.clear()
+        if len(self._light_cache) > 256:
+            for k_old in list(self._light_cache.keys()):
+                self._light_cache.pop(k_old, None)
+                if len(self._light_cache) <= 192:
+                    break
 
         is_warm_fire = (qrgb[0] >= qrgb[1] + 18) and (qrgb[0] >= qrgb[2] + 35)
-        m_sz = 84
-        master = pygame.Surface((m_sz, m_sz), pygame.SRCALPHA)
-        half = (m_sz - 1) * 0.5
-        scale_f = pa / 255.0
-        px_arr = pygame.PixelArray(master)
-        for y in range(m_sz):
-            dy = (y - half) / half
-            dy2 = dy * dy
-            for x in range(m_sz):
-                dx = (x - half) / half
-                d2 = dx * dx + dy2
-                if d2 >= 1.0:
-                    continue
-                d = math.sqrt(d2)
-                fall = ((0.5 + 0.5 * math.cos(math.pi * d)) ** 1.45) * (1.0 / (1.0 + 1.85 * d2))
-                if is_warm_fire:
-                    t_cool = min(1.0, d * 1.25)
-                    cr = 255.0 * (1.0 - 0.14 * t_cool)
-                    cg = 204.0 * ((1.0 - t_cool) ** 1.35) + 76.0 * t_cool * (1.0 - 0.55 * t_cool)
-                    cb = 120.0 * ((1.0 - t_cool) ** 2.4)
-                else:
-                    cr, cg, cb = float(qrgb[0]), float(qrgb[1]), float(qrgb[2])
-                pr = max(0, min(255, int(round(cr * scale_f * fall))))
-                pg = max(0, min(255, int(round(cg * scale_f * fall))))
-                pb = max(0, min(255, int(round(cb * scale_f * fall))))
-                if pr > 0 or pg > 0 or pb > 0:
-                    px_arr[x, y] = (pr, pg, pb, 255)
-        del px_arr
+        master_attr = "_warm_light_master" if is_warm_fire else "_mono_light_master"
+        master = getattr(self, master_attr, None)
+        if master is None:
+            m_sz = 84
+            master = pygame.Surface((m_sz, m_sz), pygame.SRCALPHA)
+            half = (m_sz - 1) * 0.5
+            px_arr = pygame.PixelArray(master)
+            for y in range(m_sz):
+                dy = (y - half) / half
+                dy2 = dy * dy
+                for x in range(m_sz):
+                    dx = (x - half) / half
+                    d2 = dx * dx + dy2
+                    if d2 >= 1.0:
+                        continue
+                    d = math.sqrt(d2)
+                    fall = ((0.5 + 0.5 * math.cos(math.pi * d)) ** 1.45) * (1.0 / (1.0 + 1.85 * d2))
+                    if is_warm_fire:
+                        t_cool = min(1.0, d * 1.25)
+                        cr = 255.0 * (1.0 - 0.14 * t_cool)
+                        cg = 204.0 * ((1.0 - t_cool) ** 1.35) + 76.0 * t_cool * (1.0 - 0.55 * t_cool)
+                        cb = 120.0 * ((1.0 - t_cool) ** 2.4)
+                        pr = max(0, min(255, int(round(cr * fall))))
+                        pg = max(0, min(255, int(round(cg * fall))))
+                        pb = max(0, min(255, int(round(cb * fall))))
+                    else:
+                        v = max(0, min(255, int(round(255.0 * fall))))
+                        pr = pg = pb = v
+                    if pr > 0 or pg > 0 or pb > 0:
+                        px_arr[x, y] = (pr, pg, pb, 255)
+            del px_arr
+            setattr(self, master_attr, master)
+
         surf = pygame.transform.smoothscale(master, (r * 2, r * 2))
+        scale_f = pa / 255.0
+        if is_warm_fire:
+            mv = max(1, min(255, int(round(255.0 * scale_f))))
+            surf.fill((mv, mv, mv, 255), special_flags=pygame.BLEND_RGB_MULT)
+        else:
+            tr = max(0, min(255, int(round(qrgb[0] * scale_f))))
+            tg = max(0, min(255, int(round(qrgb[1] * scale_f))))
+            tb = max(0, min(255, int(round(qrgb[2] * scale_f))))
+            surf.fill((tr, tg, tb, 255), special_flags=pygame.BLEND_RGB_MULT)
         self._light_cache[key] = surf
         return surf
 
@@ -1495,7 +1512,10 @@ class TownRenderer:
 
         # 1. Continuous 1/4-res alpine twilight / moonlit shadow veil punched cleanly by every live light
         if veil_rgba[3] > 6:
-            lm = pygame.Surface((lw, lh), pygame.SRCALPHA)
+            lm = getattr(self, "_lm_scratch", None)
+            if lm is None or lm.get_size() != (lw, lh):
+                lm = pygame.Surface((lw, lh), pygame.SRCALPHA)
+                self._lm_scratch = lm
             lm.fill(veil_rgba)
             for lx, ly, lrad, _rgb, punch_str, _glow_a in light_sources:
                 if punch_str <= 0.02 or lrad <= 4.0:
@@ -1511,13 +1531,22 @@ class TownRenderer:
                      int(round((ly - viewport.top) / scale)) - punch.get_height() // 2),
                     special_flags=pygame.BLEND_RGBA_SUB,
                 )
-            scaled_lm = pygame.transform.smoothscale(lm, (vw, vh))
+            scaled_lm = getattr(self, "_lm_scaled_scratch", None)
+            if scaled_lm is None or scaled_lm.get_size() != (vw, vh):
+                scaled_lm = pygame.Surface((vw, vh), pygame.SRCALPHA)
+                self._lm_scaled_scratch = scaled_lm
+            pygame.transform.smoothscale(lm, (vw, vh), scaled_lm)
             surface.blit(scaled_lm, viewport.topleft)
 
-        # 2. Subtle directional sky tint wash (rose-amber Dawn, low golden Afternoon/Dusk, cool Morning overcast)
+        # 2. Subtle directional sky tint wash (reused surface — only refilled when color or viewport changes!)
         if sky_wash_rgba[3] > 2:
-            wash = pygame.Surface((vw, vh), pygame.SRCALPHA)
-            wash.fill(sky_wash_rgba)
+            wash = getattr(self, "_wash_scratch", None)
+            if wash is None or wash.get_size() != (vw, vh) or getattr(self, "_wash_rgba", None) != sky_wash_rgba:
+                if wash is None or wash.get_size() != (vw, vh):
+                    wash = pygame.Surface((vw, vh), pygame.SRCALPHA)
+                    self._wash_scratch = wash
+                wash.fill(sky_wash_rgba)
+                self._wash_rgba = sky_wash_rgba
             surface.blit(wash, viewport.topleft)
 
         # 3. Continuous 3-zone blackbody additive firelight / portal light pools (zero stepped rings!)
@@ -1545,10 +1574,9 @@ class TownRenderer:
 
         t = self._time
         ts = self.ts
-        breath = 0.94 + 0.06 * math.sin(t * 3.9)
         hover_bob = math.sin(t * 2.4) * 2.5
-        rx = max(24, int(round(ts * 0.56 * breath)))
-        ry = max(38, int(round(ts * 0.90 * breath)))
+        rx = max(24, int(round(ts * 0.56)) & ~1)
+        ry = max(38, int(round(ts * 0.90)) & ~1)
         py = int(round(cy - ts * 0.54 + hover_bob))
 
         # Cool sapphire-cyan ambient light spill across surrounding plaza cobblestones (continuous per-pixel!)
@@ -2050,17 +2078,18 @@ class TownRenderer:
         ptx, pty = town.portal_tile
         psx, psy = self.tile_to_screen(viewport, town, ptx, pty)
         pcx, pcy = psx + ts // 2, psy + ts // 2
-        draw_portal_dais(
-            surface,
-            self.assets,
-            pcx,
-            pcy,
-            ts,
-            self._time,
-            active=bool(p.town_portal_exists),
-            intensity=1.0,
-            palette="sapphire",
-        )
+        if viewport.inflate(ts * 4, ts * 4).collidepoint(pcx, pcy):
+            draw_portal_dais(
+                surface,
+                self.assets,
+                pcx,
+                pcy,
+                ts,
+                self._time,
+                active=bool(p.town_portal_exists),
+                intensity=1.0,
+                palette="sapphire",
+            )
 
         # 3. Point-and-click walking glides cleanly without drawing a floor breadcrumb dot trail
         _ = path_queue
@@ -2509,6 +2538,8 @@ class TownRenderer:
 
             elif kind == "portal":
                 if suppress_live_portal:
+                    continue
+                if not viewport.inflate(ts * 4, ts * 4).collidepoint(pcx, pcy):
                     continue
                 is_hov = (hover_kind == "portal")
                 self._portal_rect = self._draw_live_town_portal(surface, pcx, pcy, hovered=is_hov)

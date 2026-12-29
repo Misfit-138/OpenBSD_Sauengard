@@ -3608,6 +3608,7 @@ class GameEngine:
                 p.quantum_strength_effect = False
                 p.quantum_strength_uses = 0
                 p.clear_protection_effect()
+                p.advance_to_dawn()
 
                 ally_names = self._format_ally_names(active_allies)
                 if paid_coin:
@@ -5146,6 +5147,7 @@ class GameEngine:
             events.extend(self._tick_pursuit(moved_away=False))
             return self._finish(events)
         p.steps_since_wandering_check += 2  # Waiting draws wandering beasts faster
+        p.advance_world_time(5.5)  # +4.5 from end-of-turn tick = 10 in-game minutes passed while waiting
         events.extend(self._check_osr_wandering_monster(self.floor, noise=False))
         # If nothing interrupted your pause, re-present any interactive landmark beneath your feet
         # WITHOUT re-rolling initial entry hazards (pits, snapped elevators, teleporters)!
@@ -5885,15 +5887,17 @@ class GameEngine:
                 p.in_town = True
                 p.in_a_pit = False
                 self.pursuer = None
+                p.advance_world_time(12.0)
                 self.mode = GameMode.TOWN
                 self._place_in_town(self.town.building_by_action("dungeon").exit_tile if self.town.building_by_action("dungeon") else self.town.spawn_tile)
                 return [
                     AudioEvent("sfx", "stairs_descend", loop=False),
                     AudioEvent("music", "town", loop=True),
-                    LogEvent("You climb the obsidian passage back out into the cold pine air of Fieldenberg.", "lore"),
+                    LogEvent(f"You climb the obsidian passage back out into Fieldenberg ({p.time_of_day_label().lower()}).", "lore"),
                 ] + self._expire_shrine_blessing_on_town_return()
             p.dungeon_level = prev_lvl
             p.in_a_pit = False
+            p.advance_world_time(12.0)
             self.pursuer = None
             upper_floor = self._load_current_floor(update_fov=False)
             # Re-emerge directly at the upper floor's unsealed exit stairway!

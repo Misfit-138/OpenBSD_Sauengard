@@ -1060,6 +1060,18 @@ class ModalRenderer:
         else:
             border = BORDER_GOLD
 
+        title_low = (prompt.title or "").lower()
+        if any(k in title_low for k in ("slumbering bear", "tavern", "at the bar", "jenna")):
+            prompt_mood = "tavern"
+        elif any(k in title_low for k in ("lucino", "blacksmith", "forge", "anvil")):
+            prompt_mood = "forge"
+        elif any(k in title_low for k in ("jahns", "chemist", "apothecary")):
+            prompt_mood = "apothecary"
+        elif is_teleporter_event or is_cube_event or any(k in title_low for k in ("wyrd", "quantum", "obelisk", "mirror", "shrine")):
+            prompt_mood = "wyrd"
+        else:
+            prompt_mood = "candle"
+
         if is_bottom_dock:
             if aff_theme == "poison":
                 panel_bg = (12, 27, 15)
@@ -1079,6 +1091,7 @@ class ModalRenderer:
                 border_gold=border,
                 rim=frame_rim,
                 show_crest=False,
+                lighting_mood=prompt_mood,
             )
         elif has_scene_bg:
             draw_ornate_medieval_frame(
@@ -1089,6 +1102,7 @@ class ModalRenderer:
                 border_gold=border,
                 rim=frame_rim,
                 show_crest=True,
+                lighting_mood=prompt_mood,
             )
         else:
             if is_level_drop:
@@ -1105,6 +1119,7 @@ class ModalRenderer:
                 border_gold=border,
                 rim=frame_rim,
                 show_crest=True,
+                lighting_mood=prompt_mood,
             )
             if is_boss_enc or is_teleporter_event or is_cube_event:
                 # Extra gold inner trim around Bosses, Quantum Teleporter shifts, and Multicolored Cube events!

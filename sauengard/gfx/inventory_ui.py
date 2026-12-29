@@ -60,6 +60,7 @@ from sauengard.gfx.ui_theme import (
     FontSet,
     UIButton,
     draw_button,
+    draw_modal_backdrop,
     draw_ornate_medieval_frame,
     draw_text_shadow,
 )
@@ -1426,10 +1427,8 @@ class InventoryOverlay:
         p = engine.player
         pr = self.panel_rect
 
-        # Dim dungeon/town viewport subtly behind the ornate iron frame
-        dim = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
-        dim.fill((6, 5, 9, 172))
-        surface.blit(dim, viewport.topleft)
+        # Smooth optical edge-darkened dim vignette behind the ornate blackened-iron frame
+        draw_modal_backdrop(surface, viewport, alpha=176)
 
         draw_ornate_medieval_frame(
             surface,
@@ -1438,6 +1437,7 @@ class InventoryOverlay:
             alpha=246,
             border_gold=BORDER_GOLD,
             rim=16,
+            lighting_mood="candle",
         )
 
         # Header title + live stat badges
@@ -1542,6 +1542,95 @@ class InventoryOverlay:
             ):
                 self._draw_satchel_tooltip(surface, eff_pos)
 
+    def _get_paperdoll_alcove(self, width: int, height: int) -> pygame.Surface:
+        """Build and cache a recessed torchlit obsidian-stone niche behind the Gear Paper-Doll hero preview."""
+        import math
+
+        w, h = max(24, int(width)), max(24, int(height))
+        cache: dict[tuple[int, int], pygame.Surface] = getattr(self, "_alcove_cache", None)
+        if cache is None:
+            cache = {}
+            self._alcove_cache = cache
+        cached = cache.get((w, h))
+        if cached is not None:
+            return cached
+        if len(cache) > 12:
+            cache.clear()
+
+        mw, mh = 56, 72
+        master = pygame.Surface((mw, mh), pygame.SRCALPHA)
+        px_arr = pygame.PixelArray(master)
+        inv_w = 1.0 / max(1, mw - 1)
+        inv_h = 1.0 / max(1, mh - 1)
+        for y in range(mh):
+            ny = y * inv_h
+            for x in range(mw):
+                nx = x * inv_w
+                # Warm overhead torchlight spotlight centering on the armored hero silhouette
+                dx = (nx - 0.50) / 0.58
+                dy = (ny - 0.34) / 0.62
+                d2 = dx * dx + dy * dy
+                spot = 0.0
+                if d2 < 1.0:
+                    d = math.sqrt(d2)
+                    spot = ((0.5 + 0.5 * math.cos(math.pi * d)) ** 1.35) * (1.0 / (1.0 + 1.5 * d2))
+                # Subtle warm stone hearth bounce near the floor plane
+                fy = (ny - 0.78) / 0.24
+                fx = (nx - 0.50) / 0.48
+                f2 = fx * fx + fy * fy
+                floor_glow = 0.0
+                if f2 < 1.0:
+                    floor_glow = ((0.5 + 0.5 * math.cos(math.pi * math.sqrt(f2))) ** 1.5) * 0.45
+                r = min(255, int(round(11 + 42 * spot + 18 * floor_glow)))
+                g = min(255, int(round(9 + 28 * spot + 11 * floor_glow)))
+                b = min(255, int(round(14 + 14 * spot + 6 * floor_glow)))
+                px_arr[x, y] = (r, g, b, 255)
+        del px_arr
+        surf = pygame.transform.smoothscale(master, (w, h))
+        # Subtle recessed inner vignette along the alcove walls
+        for i in range(6):
+            va = int(round(42 * ((1.0 - i / 6.0) ** 1.5)))
+            pygame.draw.rect(surf, (4, 3, 6, va), pygame.Rect(i, i, w - 2 * i, h - 2 * i), 1)
+        cache[(w, h)] = surf
+        return surf
+
+    def _get_alcove_shadow(self, width: int, height: int) -> pygame.Surface:
+        """Build and cache a continuous feathered elliptical ground contact shadow for the Paper-Doll hero."""
+        import math
+
+        w, h = max(16, int(width)), max(8, int(height))
+        cache: dict[tuple[int, int], pygame.Surface] = getattr(self, "_alcove_shadow_cache", None)
+        if cache is None:
+            cache = {}
+            self._alcove_shadow_cache = cache
+        cached = cache.get((w, h))
+        if cached is not None:
+            return cached
+        if len(cache) > 12:
+            cache.clear()
+
+        mw, mh = 56, 20
+        master = pygame.Surface((mw, mh), pygame.SRCALPHA)
+        hx = (mw - 1) * 0.5
+        hy = (mh - 1) * 0.5
+        px_arr = pygame.PixelArray(master)
+        for y in range(mh):
+            dy = (y - hy) / hy
+            dy2 = dy * dy
+            for x in range(mw):
+                dx = (x - hx) / hx
+                d2 = dx * dx + dy2
+                if d2 >= 1.0:
+                    continue
+                fall = (0.5 + 0.5 * math.cos(math.pi * math.sqrt(d2))) ** 1.45
+                a = max(0, min(255, int(round(178.0 * fall))))
+                if a > 0:
+                    px_arr[x, y] = (4, 3, 7, a)
+        del px_arr
+        surf = pygame.transform.smoothscale(master, (w, h))
+        cache[(w, h)] = surf
+        return surf
+
     def _draw_paper_doll(
         self,
         surface: pygame.Surface,
@@ -1563,20 +1652,27 @@ class InventoryOverlay:
             pygame.draw.rect(surface, (13, 11, 16), chamber, border_radius=6)
             pygame.draw.rect(surface, (58, 49, 42), chamber, 1, border_radius=6)
 
-            # Live 3D hero sprite preview tucked neatly on the far left of the paper-doll panel if room allows
+            # Live 3D hero sprite preview tucked neatly inside a torchlit recessed iron-and-stone alcove
             hero_box_w = chamber.x - (self.panel_rect.x + 24)
             if hero_box_w >= 88:
+                alcove_r = pygame.Rect(self.panel_rect.x + 16, chamber.y, hero_box_w + 4, chamber.height)
+                alcove_surf = self._get_paperdoll_alcove(alcove_r.width, alcove_r.height)
+                surface.blit(alcove_surf, alcove_r.topleft)
+                pygame.draw.rect(surface, (58, 49, 42), alcove_r, 1, border_radius=6)
+
                 preview_sz = min(132, hero_box_w - 8, chamber.height - 28)
                 hero_spr = self.assets.get_player_sprite(p, size=preview_sz, direction="se")
-                hx = self.panel_rect.x + 18 + (hero_box_w - hero_spr.get_width()) // 2
-                hy = chamber.centery - hero_spr.get_height() // 2 - 8
-                # Soft torchlit floor oval beneath hero preview
-                sh = pygame.Surface((preview_sz, 24), pygame.SRCALPHA)
-                pygame.draw.ellipse(sh, (8, 6, 10, 150), (10, 4, preview_sz - 20, 16))
-                surface.blit(sh, (hx, hy + hero_spr.get_height() - 16))
+                hx = alcove_r.centerx - hero_spr.get_width() // 2
+                hy = alcove_r.centery - hero_spr.get_height() // 2 - 8
+                # Continuous feathered ground contact shadow beneath the hero's boots
+                sh_surf = self._get_alcove_shadow(max(36, int(preview_sz * 0.72)), max(12, int(preview_sz * 0.18)))
+                surface.blit(
+                    sh_surf,
+                    (alcove_r.centerx - sh_surf.get_width() // 2, hy + hero_spr.get_height() - sh_surf.get_height() // 2 - 4),
+                )
                 surface.blit(hero_spr, (hx, hy))
                 name_s = self.fonts.small_bold.render(f"{p.name} (Lv {p.level})", True, TEXT_GOLD)
-                surface.blit(name_s, (self.panel_rect.x + 18 + (hero_box_w - name_s.get_width()) // 2, chamber.bottom - 22))
+                surface.blit(name_s, (alcove_r.centerx - name_s.get_width() // 2, chamber.bottom - 22))
 
         render_slots: list[tuple[str, str, Item | None]] = [
             (skey, label, get_equipped_for_slot(p, skey)) for skey, _attr, _itype, label, _ph in EQUIP_SLOTS

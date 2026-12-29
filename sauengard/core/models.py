@@ -957,6 +957,9 @@ class PlayerState:
     is_playtest: bool = False
     invulnerable: bool = False
 
+    # Accelerated 24-hour surface world clock (total elapsed minutes; starts Day 1 at 9:00 AM alpine morning)
+    world_minutes: float = 540.0
+
     # Derived properties (always in sync — prevents stale DEX->AC bugs!)
     @property
     def strength_modifier(self) -> int:
@@ -1394,7 +1397,65 @@ class PlayerState:
                     self.clear_necrosis()
                     logs.append(("status", "The necrotic rot recedes from your flesh."))
 
+        # 7. Accelerated 24-hour world clock: each dungeon turn/round advances surface time ~4.5 in-game minutes
+        #    so emerging after a delve genuinely greets you with late afternoon, dusk, night, or fresh dawn.
+        self.advance_world_time(4.5)
+
         return logs
+
+    @property
+    def world_day(self) -> int:
+        """1-indexed in-game day counter derived from `world_minutes`."""
+        return int(max(0.0, float(self.world_minutes)) // 1440.0) + 1
+
+    @property
+    def time_of_day_hours(self) -> float:
+        """Continuous 24-hour clock value in [0.0, 24.0) (e.g. 18.5 = 6:30 PM Dusk)."""
+        return (max(0.0, float(self.world_minutes)) % 1440.0) / 60.0
+
+    def advance_world_time(self, minutes: float) -> None:
+        """Advance the surface 24-hour clock smoothly by `minutes` (ignores negative deltas)."""
+        if minutes > 0.0:
+            self.world_minutes = max(0.0, float(self.world_minutes)) + float(minutes)
+
+    def advance_to_dawn(self) -> None:
+        """Advance the clock overnight to the next crisp alpine dawn (6:30 AM), stepping at least 4 hours."""
+        cur = max(0.0, float(self.world_minutes))
+        dawn_min = 6.5 * 60.0  # 06:30 AM
+        day_base = (cur // 1440.0) * 1440.0
+        target = day_base + dawn_min
+        if target - cur < 240.0:
+            target += 1440.0
+        self.world_minutes = target
+
+    def time_of_day_label(self) -> str:
+        """Return a concise grimdark phase label for the current surface hour."""
+        h = self.time_of_day_hours
+        if 5.0 <= h < 7.5:
+            return "Dawn"
+        if 7.5 <= h < 11.5:
+            return "Morning"
+        if 11.5 <= h < 14.5:
+            return "Midday"
+        if 14.5 <= h < 17.5:
+            return "Afternoon"
+        if 17.5 <= h < 20.0:
+            return "Dusk"
+        if 20.0 <= h < 23.0:
+            return "Evening"
+        if h >= 23.0 or h < 3.0:
+            return "Midnight"
+        return "Pre-Dawn"
+
+    def formatted_world_clock(self) -> str:
+        """Format compact Day + 12-hour clock + phase string for town HUD banner (e.g. 'Day 1 · 6:45 PM · Dusk')."""
+        tot_m = int(round(max(0.0, float(self.world_minutes)))) % 1440
+        hh24, mm = divmod(tot_m, 60)
+        ampm = "AM" if hh24 < 12 else "PM"
+        hh12 = hh24 % 12
+        if hh12 == 0:
+            hh12 = 12
+        return f"Day {self.world_day} · {hh12}:{mm:02d} {ampm} · {self.time_of_day_label()}"
 
     @classmethod
     def create_new(
@@ -1596,6 +1657,7 @@ class PlayerState:
             "appearance": dict(self.appearance),
             "is_playtest": self.is_playtest,
             "invulnerable": self.invulnerable,
+            "world_minutes": float(self.world_minutes),
         }
 
     @classmethod
@@ -1615,6 +1677,7 @@ class PlayerState:
         )
         d.setdefault("is_playtest", False)
         d.setdefault("invulnerable", False)
+        d["world_minutes"] = float(d.get("world_minutes", 540.0))
         d["poison_dmg"] = int(d.get("poison_dmg", 0))
         d["poison_max_turns"] = int(d.get("poison_max_turns", 0))
         d["necrotic_dmg"] = int(d.get("necrotic_dmg", 0))

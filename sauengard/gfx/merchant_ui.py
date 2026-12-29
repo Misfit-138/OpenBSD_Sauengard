@@ -48,6 +48,7 @@ from sauengard.gfx.ui_theme import (
     FontSet,
     UIButton,
     draw_button,
+    draw_modal_backdrop,
     draw_ornate_medieval_frame,
     draw_text_shadow,
     wrap_text,
@@ -1203,11 +1204,14 @@ class MerchantOverlay:
         p = engine.player
         pr = self.panel_rect
 
-        # Subtle dim backdrop over Fieldenberg square
-        dim = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
-        dim.fill((6, 5, 9, 178))
-        surface.blit(dim, viewport.topleft)
+        # Smooth optical edge-darkened dim vignette over Fieldenberg square
+        draw_modal_backdrop(surface, viewport, alpha=182)
 
+        shop_mood = {
+            "blacksmith": "forge",
+            "chemist": "apothecary",
+            "curio_cart": "lantern",
+        }.get(self.merchant or "blacksmith", "candle")
         draw_ornate_medieval_frame(
             surface,
             pr,
@@ -1215,6 +1219,7 @@ class MerchantOverlay:
             alpha=248,
             border_gold=BORDER_GOLD,
             rim=16,
+            lighting_mood=shop_mood,
         )
 
         # 1. Top Merchant Portrait & Banter Banner

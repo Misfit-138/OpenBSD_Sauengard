@@ -11,6 +11,7 @@ Typography strategy (Windows, Linux, OpenBSD):
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from pathlib import Path
 
 import pygame
@@ -332,6 +333,43 @@ def draw_rich_line(
         cx += seg.get_width()
 
 
+_STONE_PANEL_CACHE: dict[tuple[int, int, tuple[int, int, int]], pygame.Surface] = {}
+
+
+def _get_shaded_stone_fill(width: int, height: int, bg: tuple[int, int, int]) -> pygame.Surface:
+    """Build and cache a smooth smoked-obsidian stone fill with subtle top candle sheen and recessed base."""
+    key = (max(4, int(width)), max(4, int(height)), bg)
+    cached = _STONE_PANEL_CACHE.get(key)
+    if cached is not None:
+        return cached
+    if len(_STONE_PANEL_CACHE) > 64:
+        _STONE_PANEL_CACHE.clear()
+
+    w, h = key[0], key[1]
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    br, bg_c, bb = bg
+    inv_h = 1.0 / max(1, h - 1)
+    for row in range(h):
+        t = row * inv_h
+        # Gentle warm candle sheen near top bezel tapering into deep smoked iron-obsidian at base
+        top_warm = max(0.0, 1.0 - t / 0.22) ** 1.4
+        bot_shade = max(0.0, (t - 0.65) / 0.35) ** 1.4
+        rr = max(0, min(255, int(round(br + 14.0 * top_warm - 5.0 * bot_shade))))
+        rg = max(0, min(255, int(round(bg_c + 10.0 * top_warm - 5.0 * bot_shade))))
+        rb = max(0, min(255, int(round(bb + 6.0 * top_warm - 4.0 * bot_shade))))
+        pygame.draw.line(surf, (rr, rg, rb, 255), (0, row), (w - 1, row))
+
+    # Subtle recessed edge vignette along left/right/bottom so sidebars feel carved in 3D stone
+    vig = min(10, w // 12, h // 12)
+    for i in range(vig):
+        va = int(round(28 * ((1.0 - i / max(1, vig)) ** 1.5)))
+        if va > 1:
+            pygame.draw.rect(surf, (4, 3, 6, va), pygame.Rect(i, i, w - 2 * i, h - 2 * i), 1)
+
+    _STONE_PANEL_CACHE[key] = surf
+    return surf
+
+
 def draw_stone_panel(
     surface: pygame.Surface,
     rect: pygame.Rect,
@@ -341,13 +379,20 @@ def draw_stone_panel(
     ornate: bool = False,
 ) -> None:
     """Draw a beveled dark-iron gothic stone panel with forged corner brackets and aged-brass rivets."""
-    # Outer recessed shadow
-    pygame.draw.rect(surface, bg, rect, border_radius=4)
-    # Subtle lighter top strip for stone bevel depth
-    if rect.height > 10:
-        top_strip = pygame.Rect(rect.x + 2, rect.y + 2, rect.width - 4, min(14, rect.height // 4))
-        tint = (min(255, bg[0] + 8), min(255, bg[1] + 7), min(255, bg[2] + 9))
-        pygame.draw.rect(surface, tint, top_strip, border_radius=2)
+    if rect.width <= 0 or rect.height <= 0:
+        return
+    # Smooth shaded smoked-obsidian interior (keeps HUD numbers and chronicle text razor-sharp)
+    fill_surf = _get_shaded_stone_fill(rect.width, rect.height, bg)
+    surface.blit(fill_surf, rect.topleft)
+    # Subtle warm top bevel reflection along upper iron lip
+    if rect.height > 10 and rect.width > 8:
+        pygame.draw.line(
+            surface,
+            (min(255, bg[0] + 24), min(255, bg[1] + 19), min(255, bg[2] + 15)),
+            (rect.x + 3, rect.y + 2),
+            (rect.right - 4, rect.y + 2),
+            1,
+        )
 
     # Outer border + recessed double bevel
     pygame.draw.rect(surface, border, rect, 2 if ornate else 1, border_radius=4)
@@ -708,6 +753,123 @@ def _draw_inner_gothic_filigree(
         pygame.draw.polygon(surface, bright, dia)
 
 
+_MENU_LIGHT_CACHE: dict[tuple[int, int, str], pygame.Surface] = {}
+_MODAL_BACKDROP_CACHE: dict[tuple[int, int, int], pygame.Surface] = {}
+
+
+def _get_menu_ambient_light(width: int, height: int, mood: str) -> pygame.Surface | None:
+    """Build and cache a continuous per-pixel venue ambient light wash for ornate modal interiors.
+
+    Supported moods:
+      - 'candle'     : Warm oil-lamp glow kissing the upper wrought-iron arch (Gear, Stash, Prompts, Bestiary)
+      - 'forge'      : Deep forge-ember glow rising from the lower-left hearth + warm portrait glint (Lucino)
+      - 'tavern'     : Cozy golden hearth-fire radiating gently from upper-center (The Slumbering Bear Inn)
+      - 'apothecary' : Subtle alchemical emerald-teal + violet alembic glow (Jahns — Quantum Chemist)
+      - 'lantern'    : Swaying warm brass hand-lantern wash near upper-left (Oswin's Curio Cart)
+      - 'wyrd'       : Restrained arcane violet-cyan shimmer (Grimoire, Teleporters, Cubes, Shrines)
+    """
+    if mood in ("", "static", "none") or width < 24 or height < 24:
+        return None
+    qw = max(24, int(round(width / 8.0)) * 8)
+    qh = max(24, int(round(height / 8.0)) * 8)
+    key = (qw, qh, mood)
+    cached = _MENU_LIGHT_CACHE.get(key)
+    if cached is not None:
+        return cached
+    if len(_MENU_LIGHT_CACHE) > 48:
+        _MENU_LIGHT_CACHE.clear()
+
+    # Each emitter: (norm_cx, norm_cy, radius_x, radius_y, rgb, peak_intensity_01)
+    emitters_map: dict[str, tuple[tuple[float, float, float, float, tuple[int, int, int], float], ...]] = {
+        "candle": (
+            (0.50, 0.04, 0.72, 0.56, (255, 178, 92), 0.145),
+        ),
+        "forge": (
+            (0.12, 0.92, 0.68, 0.66, (255, 108, 36), 0.215),
+            (0.14, 0.14, 0.42, 0.36, (255, 168, 72), 0.125),
+        ),
+        "tavern": (
+            (0.50, 0.08, 0.78, 0.62, (255, 174, 78), 0.185),
+            (0.86, 0.84, 0.46, 0.44, (238, 134, 54), 0.105),
+        ),
+        "apothecary": (
+            (0.16, 0.18, 0.56, 0.52, (74, 212, 168), 0.145),
+            (0.84, 0.82, 0.60, 0.56, (164, 96, 232), 0.155),
+        ),
+        "lantern": (
+            (0.20, 0.12, 0.64, 0.58, (255, 188, 92), 0.175),
+        ),
+        "wyrd": (
+            (0.50, 0.08, 0.72, 0.58, (158, 108, 246), 0.165),
+            (0.50, 0.94, 0.58, 0.42, (84, 198, 232), 0.100),
+        ),
+    }
+    emitters = emitters_map.get(mood, emitters_map["candle"])
+
+    # Compute on compact 72x48 continuous grid and smoothscale -> silky smooth, <1.5ms once
+    mw, mh = 72, 48
+    master = pygame.Surface((mw, mh), pygame.SRCALPHA)
+    px_arr = pygame.PixelArray(master)
+    inv_w = 1.0 / max(1, mw - 1)
+    inv_h = 1.0 / max(1, mh - 1)
+    for y in range(mh):
+        ny = y * inv_h
+        for x in range(mw):
+            nx = x * inv_w
+            ar = ag = ab = 0.0
+            for ecx, ecy, erx, ery, (cr, cg, cb), peak in emitters:
+                dx = (nx - ecx) / max(0.05, erx)
+                dy = (ny - ecy) / max(0.05, ery)
+                d2 = dx * dx + dy * dy
+                if d2 >= 1.0:
+                    continue
+                d = math.sqrt(d2)
+                fall = ((0.5 + 0.5 * math.cos(math.pi * d)) ** 1.4) * (1.0 / (1.0 + 1.6 * d2))
+                w_val = peak * fall
+                ar += cr * w_val
+                ag += cg * w_val
+                ab += cb * w_val
+            ir = max(0, min(255, int(round(ar))))
+            ig = max(0, min(255, int(round(ag))))
+            ib = max(0, min(255, int(round(ab))))
+            if ir > 0 or ig > 0 or ib > 0:
+                px_arr[x, y] = (ir, ig, ib, 255)
+    del px_arr
+
+    surf = pygame.transform.smoothscale(master, (qw, qh))
+    _MENU_LIGHT_CACHE[key] = surf
+    return surf
+
+
+def draw_modal_backdrop(surface: pygame.Surface, viewport: pygame.Rect, *, alpha: int = 176) -> None:
+    """Draw a smooth optical edge-darkened dim vignette behind open modals so iron frames sit forward in 3D."""
+    w, h = max(8, viewport.width), max(8, viewport.height)
+    qa = max(40, min(235, int(round(alpha / 8.0)) * 8))
+    key = (w, h, qa)
+    cached = _MODAL_BACKDROP_CACHE.get(key)
+    if cached is None:
+        if len(_MODAL_BACKDROP_CACHE) > 16:
+            _MODAL_BACKDROP_CACHE.clear()
+        mw, mh = 64, 40
+        master = pygame.Surface((mw, mh), pygame.SRCALPHA)
+        px_arr = pygame.PixelArray(master)
+        hx = (mw - 1) * 0.5
+        hy = (mh - 1) * 0.5
+        for y in range(mh):
+            dy = (y - hy) / hy
+            dy2 = dy * dy
+            for x in range(mw):
+                dx = (x - hx) / hx
+                d = min(1.35, math.sqrt(dx * dx + dy2))
+                # Slightly lighter center so world behind glass breathes; deep dark velvet corners
+                eff_a = max(0, min(245, int(round(qa * (0.76 + 0.34 * min(1.0, d * 0.85) ** 1.4)))))
+                px_arr[x, y] = (5, 4, 8, eff_a)
+        del px_arr
+        cached = pygame.transform.smoothscale(master, (w, h))
+        _MODAL_BACKDROP_CACHE[key] = cached
+    surface.blit(cached, viewport.topleft)
+
+
 def draw_ornate_medieval_frame(
     surface: pygame.Surface,
     rect: pygame.Rect,
@@ -717,8 +879,9 @@ def draw_ornate_medieval_frame(
     border_gold: tuple[int, int, int] = BORDER_GOLD,
     rim: int = 26,
     show_crest: bool = True,
+    lighting_mood: str = "candle",
 ) -> None:
-    """Draw an ornate grimdark medieval frame using translucent smoked-obsidian glass & 9-sliced gothic ironwork."""
+    """Draw an ornate grimdark medieval frame using translucent smoked-obsidian glass, live venue lighting & 9-sliced iron."""
     eff_rim = max(11, min(int(rim), rect.width // 4, rect.height // 3))
 
     # 1. Soft dark drop-shadow behind plaque (scales gently with translucency so background art breathes!)
@@ -731,6 +894,21 @@ def draw_ornate_medieval_frame(
     # 2. Translucent smoked-obsidian stone interior with subtle hearth glow & patina
     card = _get_smoked_obsidian_card(rect.width, rect.height, bg, alpha)
     surface.blit(card, rect.topleft)
+
+    # 2b. Continuous venue-matched ambient lighting with ultra-calm organic breathing (never strobes text!)
+    amb = _get_menu_ambient_light(rect.width, rect.height, lighting_mood)
+    if amb is not None:
+        t_sec = (pygame.time.get_ticks() / 1000.0) if pygame.get_init() else 0.0
+        breath = 0.86 + 0.14 * (0.65 * math.sin(t_sec * 1.9) + 0.35 * math.cos(t_sec * 3.3))
+        if abs(breath - 1.0) > 0.02:
+            mod_c = max(160, min(255, int(round(255 * breath))))
+            lit_layer = amb.copy()
+            lit_layer.fill((mod_c, mod_c, mod_c, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        else:
+            lit_layer = amb
+        if lit_layer.get_size() != rect.size:
+            lit_layer = pygame.transform.smoothscale(lit_layer, rect.size)
+        surface.blit(lit_layer, rect.topleft, special_flags=pygame.BLEND_RGB_ADD)
 
     # 3. Delicate inner gothic filigree corner scrollwork & tarnished moulding
     _draw_inner_gothic_filigree(surface, rect, border_gold)

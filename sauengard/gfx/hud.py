@@ -423,7 +423,7 @@ class GameHUD:
             if location_override:
                 loc = location_override
             elif p.in_town:
-                loc = "Town of Fieldenberg"
+                loc = f"Town of Fieldenberg  —  {p.formatted_world_clock()}"
             elif engine.floor is not None:
                 loc = f"{engine.floor.name}  ({p.x}, {p.y})" if not engine.floor.is_pit else engine.floor.name
             else:

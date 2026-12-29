@@ -111,8 +111,11 @@ class TownRenderer:
             for _ in range(42)
         ]
 
-        # Pre-baked radial light sprite cache, weathered town ground canvas, & parchment town map cache
-        self._light_cache: dict[tuple[tuple[int, int, int], int], pygame.Surface] = {}
+        # Pre-baked continuous radial light/punch/shadow/pop caches, weathered town ground, & parchment map cache
+        self._light_cache: dict[tuple[tuple[int, int, int], int, int], pygame.Surface] = {}
+        self._punch_cache: dict[tuple[int, int], pygame.Surface] = {}
+        self._shadow_cache: dict[tuple[int, int, int], pygame.Surface] = {}
+        self._entity_pop_cache: dict[tuple[int, int, int], tuple[pygame.Surface, pygame.Surface]] = {}
         self._ground_canvas: pygame.Surface | None = None
         self._ground_canvas_key: tuple[str, int, int, int] | None = None
         self._minimap_canvas: pygame.Surface | None = None
@@ -264,6 +267,10 @@ class TownRenderer:
 
         p = engine.player
         town = engine.town
+        # Accelerated 24-hour surface clock (~2.5 in-game min/real sec while freely exploring Fieldenberg)
+        from sauengard.core.events import GameMode
+        if engine.mode == GameMode.TOWN and dt > 0.0:
+            p.advance_world_time(min(dt, 0.25) * 2.5)
         if self._last_town_id != town.id:
             self.snap_to_player(engine, facing_dir="s")
             return 0.0
@@ -1206,29 +1213,325 @@ class TownRenderer:
             return town.nearest_walkable_door(bldg, (p.town_x, p.town_y), town_stage=st, unlocked_stairways=ust), "building", bldg
         return tile, "tile", None
 
-    def _get_radial_light(self, rgb: tuple[int, int, int], radius: int) -> pygame.Surface:
-        """Build and cache a smooth concentric additive light pool surface for town lanterns and doorways."""
-        r = max(16, int(radius))
-        key = (rgb, r)
+    def _get_radial_light(
+        self,
+        rgb: tuple[int, int, int],
+        radius: int,
+        peak_alpha: int = 86,
+    ) -> pygame.Surface:
+        """Build and cache a continuous per-pixel 3-zone blackbody firelight (or Wyrd) glow for BLEND_RGB_ADD.
+
+        Zero concentric circle banding: warm firelight transitions smoothly from incandescent amber
+        core -> smoky burnt-sienna penumbra -> deep ember fade while portal/apothecary lights preserve
+        their sapphire/violet hues.
+        """
+        r = max(14, int(round(radius / 4.0)) * 4)
+        pa = max(6, min(140, int(round(peak_alpha / 4.0)) * 4))
+        qrgb = (rgb[0] & 0xFC, rgb[1] & 0xFC, rgb[2] & 0xFC)
+        key = (qrgb, r, pa)
         cached = self._light_cache.get(key)
         if cached is not None:
             return cached
-        surf = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
-        steps = 16
-        for i in range(steps, 0, -1):
-            frac = i / float(steps)
-            cur_r = int(r * frac)
-            # Soft quadratic falloff for realistic warm torch/lantern pools
-            intensity = ((1.0 - frac) ** 1.45) * 0.42
-            col = (
-                int(min(255, rgb[0] * intensity)),
-                int(min(255, rgb[1] * intensity)),
-                int(min(255, rgb[2] * intensity)),
-                255,
-            )
-            pygame.draw.circle(surf, col, (r, r), cur_r)
+        if len(self._light_cache) > 96:
+            self._light_cache.clear()
+
+        is_warm_fire = (qrgb[0] >= qrgb[1] + 18) and (qrgb[0] >= qrgb[2] + 35)
+        m_sz = 84
+        master = pygame.Surface((m_sz, m_sz), pygame.SRCALPHA)
+        half = (m_sz - 1) * 0.5
+        scale_f = pa / 255.0
+        px_arr = pygame.PixelArray(master)
+        for y in range(m_sz):
+            dy = (y - half) / half
+            dy2 = dy * dy
+            for x in range(m_sz):
+                dx = (x - half) / half
+                d2 = dx * dx + dy2
+                if d2 >= 1.0:
+                    continue
+                d = math.sqrt(d2)
+                fall = ((0.5 + 0.5 * math.cos(math.pi * d)) ** 1.45) * (1.0 / (1.0 + 1.85 * d2))
+                if is_warm_fire:
+                    t_cool = min(1.0, d * 1.25)
+                    cr = 255.0 * (1.0 - 0.14 * t_cool)
+                    cg = 204.0 * ((1.0 - t_cool) ** 1.35) + 76.0 * t_cool * (1.0 - 0.55 * t_cool)
+                    cb = 120.0 * ((1.0 - t_cool) ** 2.4)
+                else:
+                    cr, cg, cb = float(qrgb[0]), float(qrgb[1]), float(qrgb[2])
+                pr = max(0, min(255, int(round(cr * scale_f * fall))))
+                pg = max(0, min(255, int(round(cg * scale_f * fall))))
+                pb = max(0, min(255, int(round(cb * scale_f * fall))))
+                if pr > 0 or pg > 0 or pb > 0:
+                    px_arr[x, y] = (pr, pg, pb, 255)
+        del px_arr
+        surf = pygame.transform.smoothscale(master, (r * 2, r * 2))
         self._light_cache[key] = surf
         return surf
+
+    def _get_radial_punch(self, radius: int, strength: int = 255) -> pygame.Surface:
+        """Build and cache a continuous per-pixel inverse-square lightmap punch (zero rings)."""
+        r = max(6, int(round(radius / 2.0)) * 2)
+        s = max(16, min(255, int(round(strength / 8.0)) * 8))
+        key = (r, s)
+        cached = self._punch_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._punch_cache) > 96:
+            self._punch_cache.clear()
+
+        master = getattr(self, "_punch_master", None)
+        if master is None:
+            m_sz = 96
+            master = pygame.Surface((m_sz, m_sz), pygame.SRCALPHA)
+            half = (m_sz - 1) * 0.5
+            inv_max = 1.0 / (1.0 - 1.0 / 6.2)
+            px_arr = pygame.PixelArray(master)
+            bayer = ((0.0, 0.5), (0.75, 0.25))
+            for y in range(m_sz):
+                dy = (y - half) / half
+                dy2 = dy * dy
+                brow = bayer[y & 1]
+                for x in range(m_sz):
+                    dx = (x - half) / half
+                    d2 = dx * dx + dy2
+                    if d2 >= 1.0:
+                        continue
+                    d = math.sqrt(d2)
+                    inv_sq = max(0.0, (1.0 / (1.0 + 5.2 * d2) - 1.0 / 6.2) * inv_max)
+                    cos_taper = 0.5 + 0.5 * math.cos(math.pi * d)
+                    val = min(1.0, (inv_sq * 0.60 + (cos_taper ** 1.35) * 0.52))
+                    a = max(0, min(255, int(val * 255.0 + brow[x & 1] - 0.35)))
+                    if a > 0:
+                        px_arr[x, y] = (0, 0, 0, a)
+            del px_arr
+            self._punch_master = master
+
+        surf = pygame.transform.smoothscale(master, (r * 2 + 2, r * 2 + 2))
+        if s < 255:
+            surf.fill((255, 255, 255, s), special_flags=pygame.BLEND_RGBA_MULT)
+        self._punch_cache[key] = surf
+        return surf
+
+    def _get_contact_shadow(self, w: int, h: int, peak_alpha: int = 152) -> pygame.Surface:
+        """Build and cache a continuous per-pixel feathered elliptical ground contact shadow."""
+        qw = max(12, int(round(w)) & ~1)
+        qh = max(6, int(round(h)) & ~1)
+        qa = max(16, min(224, int(round(peak_alpha / 8.0)) * 8))
+        key = (qw, qh, qa)
+        cached = self._shadow_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._shadow_cache) > 96:
+            self._shadow_cache.clear()
+
+        master = getattr(self, "_shadow_master", None)
+        if master is None:
+            mw, mh = 64, 24
+            master = pygame.Surface((mw, mh), pygame.SRCALPHA)
+            hx = (mw - 1) * 0.5
+            hy = (mh - 1) * 0.5
+            px_arr = pygame.PixelArray(master)
+            for y in range(mh):
+                dy = (y - hy) / hy
+                dy2 = dy * dy
+                for x in range(mw):
+                    dx = (x - hx) / hx
+                    d2 = dx * dx + dy2
+                    if d2 >= 1.0:
+                        continue
+                    d = math.sqrt(d2)
+                    fall = (0.5 + 0.5 * math.cos(math.pi * d)) ** 1.45
+                    a = max(0, min(255, int(round(255.0 * fall))))
+                    if a > 0:
+                        px_arr[x, y] = (4, 4, 8, a)
+            del px_arr
+            self._shadow_master = master
+
+        surf = pygame.transform.smoothscale(master, (qw, qh))
+        if qa < 255:
+            surf.fill((255, 255, 255, qa), special_flags=pygame.BLEND_RGBA_MULT)
+        self._shadow_cache[key] = surf
+        return surf
+
+    def _enhance_entity_pop(
+        self,
+        tok: pygame.Surface,
+        *,
+        lift: float = 1.11,
+        ao_alpha: int = 46,
+    ) -> pygame.Surface:
+        """Apply whisper-soft silhouette ambient occlusion and subtle top-down key-lift to town characters."""
+        lift_q = int(round(lift * 100))
+        ao_q = int(round(ao_alpha))
+        key = (id(tok), lift_q, ao_q)
+        cached = self._entity_pop_cache.get(key)
+        if cached is not None and cached[0] is tok:
+            return cached[1]
+        if len(self._entity_pop_cache) > 256:
+            self._entity_pop_cache.clear()
+
+        w, h = tok.get_size()
+        out = pygame.Surface((w + 4, h + 4), pygame.SRCALPHA)
+        if ao_q > 0 and w > 0 and h > 0:
+            mask = pygame.mask.from_surface(tok, 48)
+            sil = mask.to_surface(setcolor=(4, 4, 8, ao_q), unsetcolor=(0, 0, 0, 0))
+            out.blit(sil, (1, 2))
+            out.blit(sil, (3, 2))
+            out.blit(sil, (2, 1))
+            out.blit(sil, (2, 3))
+            sil_soft = mask.to_surface(setcolor=(4, 4, 8, max(10, ao_q // 2)), unsetcolor=(0, 0, 0, 0))
+            out.blit(sil_soft, (2, 4))
+
+        lit = tok.copy()
+        if lift > 1.005 and w > 0 and h > 0:
+            inv_h = 1.0 / max(1, h - 1)
+            extra = lift - 1.0
+            px_arr = pygame.PixelArray(lit)
+            for y in range(h):
+                yf = y * inv_h
+                top_weight = max(0.25, 1.0 - max(0.0, (yf - 0.15) * 0.85))
+                gr = 1.0 + extra * (1.06 * top_weight)
+                gg = 1.0 + extra * (1.02 * top_weight)
+                gb = 1.0 + extra * (0.94 * top_weight)
+                for x in range(w):
+                    r, g, b, a = lit.unmap_rgb(px_arr[x, y])
+                    if a < 20:
+                        continue
+                    px_arr[x, y] = (
+                        min(255, int(r * gr) + 2),
+                        min(255, int(g * gg) + 1),
+                        min(255, int(b * gb)),
+                        a,
+                    )
+            del px_arr
+
+        out.blit(lit, (2, 2))
+        self._entity_pop_cache[key] = (tok, out)
+        return out
+
+    @staticmethod
+    def _sample_daylight_profile(
+        hour: float,
+        depth: int,
+    ) -> tuple[tuple[int, int, int, int], float, tuple[int, int, int, int]]:
+        """Return smoothly interpolated `(veil_rgba, lantern_power, sky_wash_rgba)` for any 24h time.
+
+        All keyframes keep Sauengard's brooding alpine grimdark register — crisp overcast mountain
+        daylight at noon, rose-amber dawn, Tristram golden-violet dusk, and cobalt-indigo moonlit
+        night where street lanterns, braziers, tavern windows, and Lucino's forge blaze warmly.
+        """
+        h = float(hour) % 24.0
+        # (hour, veil_r, veil_g, veil_b, veil_a, lantern_power, wash_r, wash_g, wash_b, wash_a)
+        keyframes = (
+            (0.0, 6, 9, 24, 152, 1.00, 14, 24, 52, 10),     # Midnight — deep moonlit cobalt
+            (4.0, 9, 12, 28, 142, 0.96, 18, 22, 48, 8),     # Pre-Dawn
+            (6.2, 26, 18, 30, 74, 0.62, 224, 128, 92, 22),  # Dawn — rose-amber alpine mist
+            (8.5, 14, 18, 24, 24, 0.10, 218, 228, 242, 10), # Morning — crisp overcast mountain light
+            (12.5, 12, 16, 22, 14, 0.00, 228, 234, 242, 10),# Midday — brooding alpine overcast peak
+            (16.0, 22, 16, 22, 36, 0.30, 236, 154, 78, 18), # Late Afternoon — low amber sun slant
+            (18.5, 16, 13, 30, 100, 0.88, 214, 104, 62, 20),# Dusk — Tristram golden-violet twilight
+            (21.0, 7, 10, 26, 146, 1.00, 14, 24, 52, 10),   # Evening — lanterns & hearths dominate
+            (24.0, 6, 9, 24, 152, 1.00, 14, 24, 52, 10),    # Midnight wrap
+        )
+        k0 = keyframes[0]
+        k1 = keyframes[-1]
+        for idx in range(len(keyframes) - 1):
+            if keyframes[idx][0] <= h <= keyframes[idx + 1][0]:
+                k0 = keyframes[idx]
+                k1 = keyframes[idx + 1]
+                break
+        span = max(1e-4, k1[0] - k0[0])
+        u = (h - k0[0]) / span
+        # Smoothstep cosine interpolation -> zero abrupt color snaps at any minute
+        s = 0.5 - 0.5 * math.cos(math.pi * u)
+
+        def _lerp(i: int) -> float:
+            return k0[i] + (k1[i] - k0[i]) * s
+
+        vr, vg, vb, va = _lerp(1), _lerp(2), _lerp(3), _lerp(4)
+        lpow = max(0.0, min(1.0, _lerp(5)))
+        wr, wg, wb, wa = _lerp(6), _lerp(7), _lerp(8), _lerp(9)
+
+        # Depth-reactive Black Mountain dread subtly deepens twilight without hiding the 24h cycle
+        if depth >= 10:
+            va = min(176.0, va + 22.0)
+            vr = min(255.0, vr + 6.0)
+            vb = min(255.0, vb + 8.0)
+            lpow = min(1.0, lpow + 0.14)
+        elif depth >= 5:
+            va = min(168.0, va + 12.0)
+            vb = min(255.0, vb + 4.0)
+            lpow = min(1.0, lpow + 0.07)
+
+        veil_rgba = (
+            max(0, min(255, int(round(vr)))),
+            max(0, min(255, int(round(vg)))),
+            max(0, min(255, int(round(vb)))),
+            max(0, min(200, int(round(va)))),
+        )
+        wash_rgba = (
+            max(0, min(255, int(round(wr)))),
+            max(0, min(255, int(round(wg)))),
+            max(0, min(255, int(round(wb)))),
+            max(0, min(64, int(round(wa)))),
+        )
+        return veil_rgba, lpow, wash_rgba
+
+    def _draw_town_atmospheric_lightmap(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        veil_rgba: tuple[int, int, int, int],
+        sky_wash_rgba: tuple[int, int, int, int],
+        light_sources: list[tuple[int, int, float, tuple[int, int, int], float, int]],
+    ) -> None:
+        """Composite continuous 1/4-res twilight veil punched by real light pools + additive 3-zone glows.
+
+        Each light source tuple is `(screen_x, screen_y, radius_px, rgb, punch_strength_01, glow_peak_alpha)`.
+        """
+        vw, vh = max(8, viewport.width), max(8, viewport.height)
+        scale = 4
+        lw, lh = max(8, vw // scale), max(8, vh // scale)
+
+        # 1. Continuous 1/4-res alpine twilight / moonlit shadow veil punched cleanly by every live light
+        if veil_rgba[3] > 6:
+            lm = pygame.Surface((lw, lh), pygame.SRCALPHA)
+            lm.fill(veil_rgba)
+            for lx, ly, lrad, _rgb, punch_str, _glow_a in light_sources:
+                if punch_str <= 0.02 or lrad <= 4.0:
+                    continue
+                if lx + lrad < viewport.left or lx - lrad > viewport.right or ly + lrad < viewport.top or ly - lrad > viewport.bottom:
+                    continue
+                pr = max(6, int(round((lrad * 1.12) / scale)))
+                p_alpha = max(16, min(255, int(round(248 * punch_str))))
+                punch = self._get_radial_punch(pr, strength=p_alpha)
+                lm.blit(
+                    punch,
+                    (int(round((lx - viewport.left) / scale)) - punch.get_width() // 2,
+                     int(round((ly - viewport.top) / scale)) - punch.get_height() // 2),
+                    special_flags=pygame.BLEND_RGBA_SUB,
+                )
+            scaled_lm = pygame.transform.smoothscale(lm, (vw, vh))
+            surface.blit(scaled_lm, viewport.topleft)
+
+        # 2. Subtle directional sky tint wash (rose-amber Dawn, low golden Afternoon/Dusk, cool Morning overcast)
+        if sky_wash_rgba[3] > 2:
+            wash = pygame.Surface((vw, vh), pygame.SRCALPHA)
+            wash.fill(sky_wash_rgba)
+            surface.blit(wash, viewport.topleft)
+
+        # 3. Continuous 3-zone blackbody additive firelight / portal light pools (zero stepped rings!)
+        for lx, ly, lrad, rgb, _punch_str, glow_a in light_sources:
+            if glow_a < 6 or lrad <= 8.0:
+                continue
+            if lx + lrad < viewport.left or lx - lrad > viewport.right or ly + lrad < viewport.top or ly - lrad > viewport.bottom:
+                continue
+            glow = self._get_radial_light(rgb, int(round(lrad)), peak_alpha=glow_a)
+            surface.blit(
+                glow,
+                (lx - glow.get_width() // 2, ly - glow.get_height() // 2),
+                special_flags=pygame.BLEND_RGB_ADD,
+            )
 
     def _draw_live_town_portal(
         self,
@@ -1248,8 +1551,8 @@ class TownRenderer:
         ry = max(38, int(round(ts * 0.90 * breath)))
         py = int(round(cy - ts * 0.54 + hover_bob))
 
-        # Cool sapphire-cyan ambient light spill across surrounding plaza cobblestones
-        light = self._get_radial_light((64, 178, 255), int(ts * 2.65))
+        # Cool sapphire-cyan ambient light spill across surrounding plaza cobblestones (continuous per-pixel!)
+        light = self._get_radial_light((64, 178, 255), int(ts * 2.55), peak_alpha=72)
         surface.blit(light, (cx - light.get_width() // 2, cy - light.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
 
         # Delicate rising Wyrd-light filaments lifting off the carved granite dais into the base of the hovering rift
@@ -1287,22 +1590,34 @@ class TownRenderer:
             spin_mult=1.0,
         )
 
-    def _draw_street_lantern(self, surface: pygame.Surface, sx: int, sy: int) -> None:
-        """Render a grimdark wrought-iron Fieldenberg street lantern with flickering flame."""
+    def _draw_street_lantern(
+        self,
+        surface: pygame.Surface,
+        sx: int,
+        sy: int,
+        *,
+        lantern_power: float = 1.0,
+        town_lights: list[tuple[int, int, float, tuple[int, int, int], float, int]] | None = None,
+    ) -> None:
+        """Render a grimdark wrought-iron Fieldenberg street lantern that ignites organically from dusk to dawn."""
         ts = self.ts
         cx = sx + ts // 2
         base_y = sy + ts - 8
+        lp = max(0.0, min(1.0, float(lantern_power)))
         flicker = 0.88 + 0.12 * math.sin(self._time * 9.3 + sx * 0.11 + sy * 0.07)
 
-        # Warm light pool on cobbles
-        lrad = int(ts * (1.75 + 0.14 * flicker))
-        light = self._get_radial_light((255, 168, 72), lrad)
-        surface.blit(light, (cx - lrad, base_y - lrad - 12), special_flags=pygame.BLEND_RGB_ADD)
+        # Register continuous light pool for the atmospheric lightmap when lit
+        if lp > 0.06:
+            lrad = ts * (1.85 + 0.18 * flicker) * (0.65 + 0.35 * lp)
+            if town_lights is not None:
+                town_lights.append((cx + 6, base_y - 16, lrad, (255, 168, 72), 0.92 * lp, int(round(78 * lp * flicker))))
+            else:
+                light = self._get_radial_light((255, 168, 72), int(round(lrad)), peak_alpha=int(round(78 * lp * flicker)))
+                surface.blit(light, (cx - light.get_width() // 2, base_y - light.get_height() // 2 - 12), special_flags=pygame.BLEND_RGB_ADD)
 
-        # Ground contact shadow
-        sh = pygame.Surface((26, 10), pygame.SRCALPHA)
-        pygame.draw.ellipse(sh, (5, 5, 8, 130), (0, 0, 26, 10))
-        surface.blit(sh, (cx - 13, base_y - 5))
+        # Feathered ground contact shadow
+        sh = self._get_contact_shadow(30, 12, peak_alpha=144)
+        surface.blit(sh, (cx - sh.get_width() // 2, base_y - sh.get_height() // 2))
 
         # Wrought-iron post, crossbar, and lantern cage
         post_top = base_y - 48
@@ -1311,31 +1626,49 @@ class TownRenderer:
         pygame.draw.rect(surface, (26, 28, 32), (cx - 6, base_y - 4, 12, 5))
         # Curved iron arm
         pygame.draw.line(surface, (36, 38, 44), (cx, post_top + 4), (cx + 10, post_top + 4), 2)
-        # Lantern housing & warm amber glass
+        # Lantern housing & glass (cold smoked pane by day -> blazing amber flame at dusk/night)
         lx, ly = cx + 9, post_top + 7
         pygame.draw.polygon(surface, (32, 34, 40), [(lx - 5, ly), (lx + 5, ly), (lx, ly - 5)])
-        flame_col = (255, int(195 * flicker + 35), int(92 * flicker + 20))
-        pygame.draw.rect(surface, flame_col, (lx - 4, ly, 8, 10))
+        lit_col = (255, int(195 * flicker + 35), int(92 * flicker + 20))
+        day_col = (72, 78, 86)
+        glass_col = (
+            int(day_col[0] + (lit_col[0] - day_col[0]) * lp),
+            int(day_col[1] + (lit_col[1] - day_col[1]) * lp),
+            int(day_col[2] + (lit_col[2] - day_col[2]) * lp),
+        )
+        pygame.draw.rect(surface, glass_col, (lx - 4, ly, 8, 10))
         pygame.draw.rect(surface, (42, 40, 44), (lx - 4, ly, 8, 10), 1)
-        pygame.draw.circle(surface, (255, 245, 200), (lx, ly + 5), 2)
+        if lp > 0.25:
+            pygame.draw.circle(surface, (255, 245, 200), (lx, ly + 5), 2)
 
-    def _draw_brazier(self, surface: pygame.Surface, sx: int, sy: int) -> None:
+    def _draw_brazier(
+        self,
+        surface: pygame.Surface,
+        sx: int,
+        sy: int,
+        *,
+        lantern_power: float = 1.0,
+        town_lights: list[tuple[int, int, float, tuple[int, int, int], float, int]] | None = None,
+    ) -> None:
         """Render a flickering wrought-iron Fieldenberg plaza fire brazier with embers and warm floor spill."""
         ts = self.ts
         cx = sx + ts // 2
         base_y = sy + ts - 6
         t = self._time
         flick = 0.88 + 0.12 * math.sin(t * 11.4 + sx * 0.13)
+        # Brazier burns all day to keep the refugees warm, intensifying visually against dusk/night
+        b_pow = 0.45 + 0.55 * max(0.0, min(1.0, float(lantern_power)))
 
-        # Warm glowing orange-amber light pool on cobblestones & nearby refugee Maren
-        lrad = int(ts * (2.25 + 0.16 * flick))
-        light = self._get_radial_light((255, 146, 56), lrad)
-        surface.blit(light, (cx - lrad, base_y - lrad - 10), special_flags=pygame.BLEND_RGB_ADD)
+        lrad = ts * (2.35 + 0.18 * flick)
+        if town_lights is not None:
+            town_lights.append((cx, base_y - 12, lrad, (255, 146, 56), 0.96 * b_pow, int(round(88 * b_pow * flick))))
+        else:
+            light = self._get_radial_light((255, 146, 56), int(round(lrad)), peak_alpha=int(round(88 * b_pow * flick)))
+            surface.blit(light, (cx - light.get_width() // 2, base_y - light.get_height() // 2 - 10), special_flags=pygame.BLEND_RGB_ADD)
 
-        # Ground contact shadow
-        sh = pygame.Surface((38, 14), pygame.SRCALPHA)
-        pygame.draw.ellipse(sh, (5, 4, 8, 145), (0, 0, 38, 14))
-        surface.blit(sh, (cx - 19, base_y - 7))
+        # Feathered ground contact shadow
+        sh = self._get_contact_shadow(42, 16, peak_alpha=152)
+        surface.blit(sh, (cx - sh.get_width() // 2, base_y - sh.get_height() // 2))
 
         # Carved stone base & splayed wrought-iron tripod legs
         pygame.draw.ellipse(surface, (48, 46, 44), (cx - 14, base_y - 8, 28, 10))
@@ -1732,7 +2065,9 @@ class TownRenderer:
         # 3. Point-and-click walking glides cleanly without drawing a floor breadcrumb dot trail
         _ = path_queue
 
-        # 4. Warm building & scenic cottage light pools on cobblestones (additive ground spill; skipped under construction)
+        # 4. Sample accelerated 24-hour alpine daylight/dusk/night profile & collect all live light pools
+        veil_rgba, lantern_power, sky_wash_rgba = self._sample_daylight_profile(p.time_of_day_hours, p.dungeon_level)
+        town_lights: list[tuple[int, int, float, tuple[int, int, int], float, int]] = []
         st = p.town_expansion_stage
         ust = p.unlocked_town_stairways
         for b in town.buildings:
@@ -1742,24 +2077,33 @@ class TownRenderer:
                 or b.is_under_construction(st)
             ):
                 continue
+            # Forge & Apothecary keep subtle hearth/alchemical light even at noon; Tavern/Cairns blaze at dusk/night
+            if b.action == "blacksmith":
+                b_pow = 0.42 + 0.58 * lantern_power
+            elif b.action == "chemist":
+                b_pow = 0.34 + 0.66 * lantern_power
+            else:
+                b_pow = 0.14 + 0.86 * lantern_power
+            if b_pow <= 0.08:
+                continue
             lx = b.x + b.w * b.light_offset_tiles[0]
             ly = b.y + b.h * b.light_offset_tiles[1]
             lsx, lsy = self.tile_to_screen(viewport, town, lx, ly)
             flick = 0.90 + 0.10 * math.sin(self._time * 7.2 + b.x * 0.9)
-            rad = int(ts * (2.65 if b.w >= 3 else 1.65) * flick)
-            light = self._get_radial_light(b.light_rgb, rad)
-            surface.blit(light, (lsx - rad, lsy - rad), special_flags=pygame.BLEND_RGB_ADD)
+            rad = ts * (2.85 if b.w >= 3 else 1.85) * flick * (0.76 + 0.24 * b_pow)
+            town_lights.append((lsx, lsy, rad, b.light_rgb, 0.94 * b_pow, int(round(88 * b_pow * flick))))
 
         for pr in town.props:
             if not pr.is_unlocked(st) or pr.kind not in ("cottage_slate", "cottage_woodcutter"):
+                continue
+            if lantern_power <= 0.08:
                 continue
             lx = pr.x + pr.w * (0.42 if pr.flip_x else 0.58)
             ly = pr.y + pr.h * 0.88
             lsx, lsy = self.tile_to_screen(viewport, town, lx, ly)
             flick = 0.92 + 0.08 * math.sin(self._time * 5.8 + pr.x * 1.1 + pr.y * 0.7)
-            rad = int(ts * 1.75 * flick)
-            light = self._get_radial_light((245, 168, 76), rad)
-            surface.blit(light, (lsx - rad, lsy - rad), special_flags=pygame.BLEND_RGB_ADD)
+            rad = ts * 1.95 * flick * (0.70 + 0.30 * lantern_power)
+            town_lights.append((lsx, lsy, rad, (245, 168, 76), 0.86 * lantern_power, int(round(74 * lantern_power * flick))))
 
         # 5. Y-depth-sorted render queue: Buildings, Props (Cottages, Pines & Lanterns), Portal, NPCs, Wildlife, Allies, Hero
         hover_tile, hover_kind, hover_obj = hover_info if hover_info is not None else (None, "none", None)
@@ -1836,12 +2180,11 @@ class TownRenderer:
                 foot_bottom = fy0 + b.h * ts + b.render_offset_y_px
                 is_hov = (hover_kind == "building" and hover_obj is b)
 
-                # Grounded foundation shadow
-                sh_w = int(max(ts, b.w * ts * 1.06))
-                sh_h = int(max(18, b.h * ts * 0.42))
-                sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
-                pygame.draw.ellipse(sh, (4, 4, 8, 138), (0, 0, sh_w, sh_h))
-                surface.blit(sh, (foot_cx - sh_w // 2, foot_bottom - sh_h + 6))
+                # Feathered grounded foundation shadow
+                sh_w = int(max(ts, b.w * ts * 1.12))
+                sh_h = int(max(20, b.h * ts * 0.46))
+                sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=156)
+                surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 8))
 
                 if spr is not None:
                     dx = foot_cx - spr.get_width() // 2
@@ -2060,9 +2403,9 @@ class TownRenderer:
                 pr = obj
                 psx_p, psy_p = self.tile_to_screen(viewport, town, pr.x, pr.y)
                 if pr.kind == "lantern":
-                    self._draw_street_lantern(surface, psx_p, psy_p)
+                    self._draw_street_lantern(surface, psx_p, psy_p, lantern_power=lantern_power, town_lights=town_lights)
                 elif pr.kind == "brazier":
-                    self._draw_brazier(surface, psx_p, psy_p)
+                    self._draw_brazier(surface, psx_p, psy_p, lantern_power=lantern_power, town_lights=town_lights)
                 elif pr.kind == "mountain_peak":
                     mw = int(round(ts * 6.4 * pr.scale))
                     mh = int(round(ts * 3.8 * pr.scale))
@@ -2169,6 +2512,7 @@ class TownRenderer:
                     continue
                 is_hov = (hover_kind == "portal")
                 self._portal_rect = self._draw_live_town_portal(surface, pcx, pcy, hovered=is_hov)
+                town_lights.append((pcx, pcy - int(ts * 0.25), ts * 2.85, (72, 186, 255), 0.98, 72))
                 if self._portal_rect.colliderect(viewport):
                     nameplate_queue.append((
                         pcx,
@@ -2201,19 +2545,19 @@ class TownRenderer:
                     npc_facing = "w" if npc.facing_left else "s"
                 npc_face_left = npc_facing in ("w", "nw", "sw")
                 if npc.id == "crypt_watchman":
-                    # Warm flickering halo from Bramwell's raised iron lantern-staff
+                    # Warm flickering halo from Bramwell's raised iron lantern-staff (punches through dusk/night!)
                     flick = 0.88 + 0.12 * math.sin(self._time * 8.6 + 1.4)
-                    lrad = int(ts * 1.35 * flick)
-                    light = self._get_radial_light((255, 174, 78), lrad)
+                    nl_pow = 0.22 + 0.78 * lantern_power
+                    lrad = ts * 1.65 * flick
                     lx_off = int(ts * (0.74 if npc_face_left else 0.26))
-                    surface.blit(light, (nsx + lx_off - lrad, nsy - 4 - lrad), special_flags=pygame.BLEND_RGB_ADD)
+                    town_lights.append((nsx + lx_off, nsy - 4, lrad, (255, 174, 78), 0.90 * nl_pow, int(round(76 * nl_pow * flick))))
                 elif npc.id == "oswin_peddler":
                     # Soft amber lantern glow from Oswin's brass hand-lantern
                     flick = 0.90 + 0.10 * math.sin(self._time * 7.8 + 2.3)
-                    lrad = int(ts * 1.10 * flick)
-                    light = self._get_radial_light((255, 186, 86), lrad)
+                    nl_pow = 0.20 + 0.80 * lantern_power
+                    lrad = ts * 1.45 * flick
                     lx_off = int(ts * (0.28 if npc_face_left else 0.72))
-                    surface.blit(light, (nsx + lx_off - lrad, nsy + 8 - lrad), special_flags=pygame.BLEND_RGB_ADD)
+                    town_lights.append((nsx + lx_off, nsy + 8, lrad, (255, 186, 86), 0.86 * nl_pow, int(round(68 * nl_pow * flick))))
                 spr = self._get_town_4dir_sprite(
                     npc.sprite,
                     npc_facing,
@@ -2221,13 +2565,13 @@ class TownRenderer:
                     int(round(ts * npc_height_scale)),
                     fallback_flip_x=npc.facing_left,
                 )
-                sh = pygame.Surface((int(ts * 0.56), int(ts * 0.19)), pygame.SRCALPHA)
-                pygame.draw.ellipse(sh, (6, 4, 10, 134), (0, 0, sh.get_width(), sh.get_height()))
-                surface.blit(sh, (nsx + (ts - sh.get_width()) // 2, nsy + ts - sh.get_height() - 3))
+                sh = self._get_contact_shadow(int(ts * 0.64), int(ts * 0.22), peak_alpha=152)
+                surface.blit(sh, (nsx + (ts - sh.get_width()) // 2, nsy + ts - sh.get_height() - 2))
                 if spr is not None:
                     dx = nsx + (ts - spr.get_width()) // 2
                     dy = nsy + ts - spr.get_height() + 2
-                    surface.blit(spr, (dx, dy))
+                    spr_pop = self._enhance_entity_pop(spr, lift=1.10, ao_alpha=46)
+                    surface.blit(spr_pop, (dx - 2, dy - 2))
                     nrect = pygame.Rect(dx - 4, dy - 4, spr.get_width() + 8, spr.get_height() + 8)
                     dir_sign = -1 if npc_face_left else 1
                     mouth_x = dx + spr.get_width() // 2 + dir_sign * 4
@@ -2273,14 +2617,12 @@ class TownRenderer:
 
                 if actor.get("npc_id") == "crypt_watchman":
                     flick = 0.88 + 0.12 * math.sin(self._time * 8.6 + 1.4)
-                    lrad = int(ts * 1.35 * flick)
-                    light = self._get_radial_light((255, 174, 78), lrad)
-                    surface.blit(light, (asx + ts // 2 - lrad, asy - 4 - lrad), special_flags=pygame.BLEND_RGB_ADD)
+                    nl_pow = 0.22 + 0.78 * lantern_power
+                    town_lights.append((asx + ts // 2, asy - 4, ts * 1.65 * flick, (255, 174, 78), 0.90 * nl_pow, int(round(76 * nl_pow * flick))))
                 elif actor.get("npc_id") == "oswin_peddler":
                     flick = 0.90 + 0.10 * math.sin(self._time * 7.8 + 2.3)
-                    lrad = int(ts * 1.10 * flick)
-                    light = self._get_radial_light((255, 186, 86), lrad)
-                    surface.blit(light, (asx + ts // 2 - lrad, asy + 8 - lrad), special_flags=pygame.BLEND_RGB_ADD)
+                    nl_pow = 0.20 + 0.80 * lantern_power
+                    town_lights.append((asx + ts // 2, asy + 8, ts * 1.45 * flick, (255, 186, 86), 0.86 * nl_pow, int(round(68 * nl_pow * flick))))
 
                 if a_kind == "hound":
                     mw = int(round(ts * 1.18))
@@ -2289,15 +2631,15 @@ class TownRenderer:
                     mw = int(round(ts * 1.18))
                     mh = int(round(ts * float(actor.get("height_scale", 1.20))))
                 spr = self._get_town_4dir_sprite(str(actor["sprite"]), a_facing, mw, mh, fallback_flip_x=a_left)
-                sh_w = int(ts * (0.64 if a_kind == "hound" else 0.56))
-                sh_h = int(ts * 0.19)
-                sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
-                pygame.draw.ellipse(sh, (6, 4, 10, 134), (0, 0, sh_w, sh_h))
-                surface.blit(sh, (asx + (ts - sh_w) // 2, asy + ts - sh_h - 3))
+                sh_w = int(ts * (0.70 if a_kind == "hound" else 0.64))
+                sh_h = int(ts * 0.22)
+                sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=152)
+                surface.blit(sh, (asx + (ts - sh.get_width()) // 2, asy + ts - sh.get_height() - 2))
                 if spr is not None:
                     dx = asx + (ts - spr.get_width()) // 2 + sway_x
                     dy = asy + ts - spr.get_height() + 2 + bob_y
-                    surface.blit(spr, (dx, dy))
+                    spr_pop = self._enhance_entity_pop(spr, lift=1.10, ao_alpha=46)
+                    surface.blit(spr_pop, (dx - 2, dy - 2))
                     dir_sign = -1 if a_left else 1
                     mouth_x = dx + spr.get_width() // 2 + dir_sign * 4
                     mouth_y = dy + int(spr.get_height() * (0.34 if a_kind == "hound" else 0.22))
@@ -2458,14 +2800,14 @@ class TownRenderer:
                 a_flip = self._ally_facing_left.get(ally.id, spot.facing_left if spot is not None else self.facing_left)
                 a_wf = int(self._ally_walk_phase.get(ally.id, 0.0)) % 4
                 spr = self.assets.get_ally_sprite(ally.id, flip_x=a_flip, direction=a_dir, walk_frame=a_wf)
-                sh_scale = 0.66 if ally.id in ("magnus", "torbron") else 0.56
-                sh = pygame.Surface((int(ts * sh_scale), int(ts * 0.19)), pygame.SRCALPHA)
-                pygame.draw.ellipse(sh, (6, 4, 10, 128), (0, 0, sh.get_width(), sh.get_height()))
-                surface.blit(sh, (asx + (ts - sh.get_width()) // 2, asy + ts - sh.get_height() - 3))
+                sh_scale = 0.72 if ally.id in ("magnus", "torbron") else 0.62
+                sh = self._get_contact_shadow(int(ts * sh_scale), int(ts * 0.22), peak_alpha=152)
+                surface.blit(sh, (asx + (ts - sh.get_width()) // 2, asy + ts - sh.get_height() - 2))
                 foot_pad = int(round(spr.get_height() * (16.0 / 224.0)))
                 dx = asx + (ts - spr.get_width()) // 2
                 dy = asy + ts - spr.get_height() + foot_pad - 2
-                surface.blit(spr, (dx, dy))
+                spr_pop = self._enhance_entity_pop(spr, lift=1.12, ao_alpha=48)
+                surface.blit(spr_pop, (dx - 2, dy - 2))
                 a_sign = -1 if a_flip else 1
                 a_head_top = dy + int(round(spr.get_height() * 0.10))
                 a_mouth_x = dx + spr.get_width() // 2 + a_sign * 4
@@ -2490,13 +2832,23 @@ class TownRenderer:
                 bx, by = self._wall_bump_offset_px()
                 wf = self.current_walk_frame(engine)
                 p_tok = self.assets.get_player_sprite(p, direction=self.facing_dir, walk_frame=wf)
-                sh = pygame.Surface((int(ts * 0.64), int(ts * 0.21)), pygame.SRCALPHA)
-                pygame.draw.ellipse(sh, (6, 4, 10, 138), (0, 0, sh.get_width(), sh.get_height()))
-                surface.blit(sh, (hsx + (ts - sh.get_width()) // 2 + bx, hsy + ts - sh.get_height() - 3 + by))
+                sh = self._get_contact_shadow(int(ts * 0.68), int(ts * 0.22), peak_alpha=158)
+                surface.blit(sh, (hsx + (ts - sh.get_width()) // 2 + bx, hsy + ts - sh.get_height() - 2 + by))
+                p_pop = self._enhance_entity_pop(p_tok, lift=1.13, ao_alpha=50)
                 surface.blit(
-                    p_tok,
-                    (hsx + (ts - p_tok.get_width()) // 2 + bx, hsy + ts - p_tok.get_height() + by),
+                    p_pop,
+                    (hsx + (ts - p_tok.get_width()) // 2 + bx - 2, hsy + ts - p_tok.get_height() + by - 2),
                 )
+                # Gentle personal lantern/ambient visibility cushion so the hero stays crisp in pine outskirts at midnight
+                if lantern_power > 0.12:
+                    town_lights.append((
+                        hsx + ts // 2 + bx,
+                        hsy + ts // 2 + by,
+                        ts * 2.25,
+                        (242, 178, 102),
+                        0.58 * lantern_power,
+                        int(round(26 * lantern_power)),
+                    ))
                 if hero_aura_fx is not None:
                     from sauengard.gfx.renderer import draw_hero_aura_fx
                     draw_hero_aura_fx(
@@ -2511,14 +2863,17 @@ class TownRenderer:
                 p_my = hsy + ts - int(p_tok.get_height() * 0.72) + by
                 self._draw_cold_breath_plume(surface, p_mx, p_my, p_sign, phase_seed=0.7)
 
-        # 5b. Subtle cold alpine breath plumes on outdoor NPCs & relaxing companions (using mouth anchors)
+        # 5b. Continuous 24-hour alpine daylight/dusk/night lightmap + 3-zone blackbody firelight pools (zero rings!)
+        self._draw_town_atmospheric_lightmap(surface, viewport, veil_rgba, sky_wash_rgba, town_lights)
+
+        # 5c. Subtle cold alpine breath plumes on outdoor NPCs & relaxing companions (using mouth anchors)
         for sp_key, (mx_a, my_a, _ht, d_sign) in speaker_anchors.items():
             if sp_key.startswith("critter:"):
                 continue
             seed_val = sum(ord(ch) for ch in sp_key) * 0.37
             self._draw_cold_breath_plume(surface, mx_a, my_a, d_sign, phase_seed=seed_val)
 
-        # 5c. Audio-synced golden-orange anvil sparks & carpentry pine sawdust specks
+        # 5d. Audio-synced golden-orange anvil sparks & carpentry pine sawdust specks
         for sp in self._forge_sparks:
             ssx, ssy = self.tile_to_screen(viewport, town, sp["x"], sp["y"])
             if not viewport.collidepoint((ssx, ssy)):
@@ -2535,7 +2890,7 @@ class TownRenderer:
                 pygame.draw.circle(dot, scol, (3, 3), 2 if life > 0.45 else 1)
                 surface.blit(dot, (ssx - 3, ssy - 3))
 
-        # 5d. Warm golden celebratory lantern-embers drifting upward during post-victory town cheer
+        # 5e. Warm golden celebratory lantern-embers drifting upward during post-victory town cheer
         for em in self._celebration_embers:
             esx, esy = self.tile_to_screen(viewport, town, em["x"], em["y"])
             if not viewport.collidepoint((esx, esy)):
@@ -2550,23 +2905,19 @@ class TownRenderer:
                 pygame.draw.circle(edot, ecol, (4, 4), 2)
                 surface.blit(edot, (esx - 4, esy - 4))
 
-        # 6. Depth-reactive Fieldenberg twilight mood veil + fine alpine snow flurries
+        # 6. Fine drifting alpine snow flurries / cold mountain dust motes (catch twilight & lantern mood)
         depth = p.dungeon_level
-        if depth >= 5:
-            mood_veil = pygame.Surface(viewport.size, pygame.SRCALPHA)
-            if depth >= 10:
-                mood_veil.fill((22, 12, 34, 34))
-            else:
-                mood_veil.fill((14, 18, 30, 20))
-            surface.blit(mood_veil, viewport.topleft)
-
-        # Fine drifting alpine snow flurries / cold mountain dust motes
         snow_surf = pygame.Surface(viewport.size, pygame.SRCALPHA)
         vw, vh = max(1, viewport.width), max(1, viewport.height)
         for ux, uy, vy, vx, rad, alpha in self._snow_flakes:
             fx = int((ux * vw + self._time * vx + math.sin(self._time * 1.1 + uy * 9.0) * 14.0) % vw)
             fy = int((uy * vh + self._time * vy) % vh)
-            scol = (196, 232, 224, alpha) if (depth >= 10 and rad == 2) else (218, 226, 236, alpha)
+            if depth >= 10 and rad == 2:
+                scol = (196, 232, 224, alpha)
+            elif lantern_power > 0.5:
+                scol = (192, 206, 230, int(alpha * 0.85))
+            else:
+                scol = (218, 226, 236, alpha)
             pygame.draw.circle(snow_surf, scol, (fx, fy), rad)
         surface.blit(snow_surf, viewport.topleft)
 

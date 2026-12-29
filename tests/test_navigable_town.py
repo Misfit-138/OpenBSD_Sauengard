@@ -1008,5 +1008,94 @@ def test_emerging_from_cliffside_stairs_faces_forward(monkeypatch: pytest.Monkey
         pygame.quit()
 
 
+def test_accelerated_24h_world_clock_town_and_menu_lighting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify 24h world clock advances through dungeon delves & town idling, wakes at dawn after Inn rest, and drives smooth town/menu lighting."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.core.models import PlayerState
+    from sauengard.gfx.app import SauengardApp
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app.splash_active = False
+        app._consume_result(app.engine.new_game("ClockHero", skip_intro=True))
+        p = app.engine.player
+        assert p is not None
+        assert p.world_day == 1
+        assert abs(p.time_of_day_hours - 9.0) < 0.05
+        assert p.time_of_day_label() == "Morning"
+
+        # 1. Surface idling gently advances the accelerated 24-hour clock
+        t0 = p.world_minutes
+        app.update(0.20)
+        assert p.world_minutes > t0
+
+        # 2. Save/Load round-trip preserves exact world_minutes
+        p.world_minutes = 18.5 * 60.0  # 6:30 PM Dusk
+        restored = PlayerState.from_dict(p.to_dict())
+        assert abs(restored.world_minutes - 18.5 * 60.0) < 1e-4
+        assert restored.time_of_day_label() == "Dusk"
+
+        # 3. Delving into the dungeon and spending turns advances surface time noticeably
+        app._consume_result(app.engine.town_action("dungeon"))
+        while app.engine.mode == GameMode.CUTSCENE:
+            app._consume_result(app.engine.dismiss_cutscene())
+        before_delve = p.world_minutes
+        for _ in range(12):
+            app._consume_result(app.engine.wait_turn())
+            if app.engine.mode != GameMode.EXPLORING:
+                break
+        assert p.world_minutes > before_delve + 20.0
+
+        # Climb back up into Fieldenberg (adds stair travel time)
+        app.engine.mode = GameMode.EXPLORING
+        app.engine._prompt_town_staircase()
+        app._consume_result(app.engine.respond("a"))
+        assert app.engine.mode == GameMode.TOWN
+
+        # 4. Compare live Midday vs Midnight renders in Fieldenberg (midnight has deeper moonlit twilight shadows)
+        p.world_minutes = 12.5 * 60.0
+        app.render_frame()
+        midday_px = app.screen.subsurface(app.viewport).copy()
+
+        p.world_minutes = 0.5 * 60.0  # 12:30 AM Midnight
+        app.render_frame()
+        midnight_px = app.screen.subsurface(app.viewport).copy()
+
+        def mean_lum(s: pygame.Surface) -> float:
+            w, h = s.get_size()
+            tot = cnt = 0.0
+            for yy in range(0, h, 8):
+                for xx in range(0, w, 8):
+                    c = s.get_at((xx, yy))
+                    tot += 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+                    cnt += 1.0
+            return tot / max(1.0, cnt)
+
+        assert mean_lum(midday_px) > mean_lum(midnight_px) + 12.0
+
+        # 5. Resting at The Slumbering Bear Inn advances overnight to crisp 6:30 AM Dawn
+        p.hit_points = max(1, p.maximum_hit_points - 4)
+        app._consume_result(app.engine.town_action("tavern"))
+        app._consume_result(app.engine.respond("r"))
+        assert p.time_of_day_label() == "Dawn"
+        assert abs(p.time_of_day_hours - 6.5) < 0.05
+        app._consume_result(app.engine.respond("e"))
+
+        # 6. Venue-matched lighting on Gear (Paper-Doll alcove), Blacksmith (forge), and Chemist (apothecary) renders cleanly
+        app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_i, mod=0, unicode="i"))
+        app.render_frame()
+        app.inventory_ui.close(app.engine)
+
+        app.merchant_ui.open_merchant("blacksmith")
+        app.render_frame()
+        app.merchant_ui.open_merchant("chemist")
+        app.render_frame()
+        app.merchant_ui.close(app.engine)
+    finally:
+        pygame.quit()
+
+
 
 

@@ -1639,19 +1639,20 @@ class ModalRenderer:
         else:
             scene.fill((18, 15, 21))
 
-        # Exact normalized anchors on each 16:9 (960x540) painted biome backdrop:
+        # Exact normalized anchors on each 16:9 (960x540) open-floor biome backdrop:
         # (fire_x, fire_y, arch_cx, arch_floor_y, sentry_x, sentry_y)
+        # All 5 open-floor backdrops share one unified ~15-deg eye-level floor plane with zero side furniture!
         _SCENE_ANCHORS: dict[str, tuple[float, float, float, float, float, float]] = {
-            "camp_telengard_l1":     (0.50, 0.79, 0.50, 0.61, 0.64, 0.69),
-            "camp_catacombs":        (0.50, 0.82, 0.50, 0.63, 0.64, 0.71),
-            "camp_ironstone":        (0.50, 0.82, 0.50, 0.63, 0.64, 0.71),
-            "camp_dwarf_tunnels":    (0.50, 0.80, 0.50, 0.61, 0.65, 0.69),
-            "camp_deep_realms":      (0.60, 0.79, 0.57, 0.59, 0.73, 0.68),
-            "camp_granite_obsidian": (0.50, 0.82, 0.50, 0.64, 0.63, 0.71),
+            "camp_telengard_l1":     (0.50, 0.65, 0.50, 0.53, 0.64, 0.59),
+            "camp_ironstone":        (0.50, 0.65, 0.50, 0.53, 0.64, 0.59),
+            "camp_catacombs":        (0.50, 0.68, 0.50, 0.57, 0.64, 0.62),
+            "camp_dwarf_tunnels":    (0.50, 0.66, 0.50, 0.58, 0.64, 0.63),
+            "camp_deep_realms":      (0.50, 0.70, 0.50, 0.58, 0.65, 0.63),
+            "camp_granite_obsidian": (0.50, 0.70, 0.50, 0.58, 0.64, 0.63),
         }
         a_fx, a_fy, a_ax, a_ay, a_sx, a_sy = _SCENE_ANCHORS.get(
             backdrop_key,
-            (0.50, 0.81, 0.50, 0.62, 0.64, 0.70),
+            (0.50, 0.68, 0.50, 0.57, 0.64, 0.62),
         )
 
         # Map 16:9 source coordinates through the exact aspect-cover crop used by `get_scene_backdrop`
@@ -1663,70 +1664,34 @@ class ModalRenderer:
 
         def _map_bg(nx: float, ny: float) -> tuple[int, int]:
             px = max(8, min(dw - 8, int(round(nx * cov_sw - cov_cx))))
-            py = max(8, min(dh - 6, int(round(ny * cov_sh - cov_cy))))
+            py = max(8, min(dh - 4, int(round(ny * cov_sh - cov_cy))))
             return (px, py)
 
         fx, fy = _map_bg(a_fx, a_fy)
         arch_x, arch_floor_y = _map_bg(a_ax, a_ay)
         sentry_x, sentry_foot_y = _map_bg(a_sx, a_sy)
 
-        # Continuous photorealistic premultiplied blackbody firelight bloom (ZERO concentric rings!)
-        glow_r = int(min(dw, dh) * 0.74)
+        # Continuous photorealistic premultiplied blackbody firelight bloom pooling across the flat flagstones
+        glow_r = int(min(dw, dh) * 0.76)
         base_col = (
-            int(round(125 * flicker * fire_power)),
-            int(round((34 if is_ambush else 64) * flicker * fire_power)),
+            int(round(122 * flicker * fire_power)),
+            int(round((34 if is_ambush else 62) * flicker * fire_power)),
             int(round((22 if is_ambush else 16) * flicker * fire_power)),
         )
         glow_surf = self._get_camp_radial_glow(glow_r, base_col, power=2.3)
-        scene.blit(glow_surf, (fx - glow_r, fy - int(glow_r * 1.08)), special_flags=pygame.BLEND_RGB_ADD)
+        scene.blit(glow_surf, (fx - glow_r, fy - int(glow_r * 1.04)), special_flags=pygame.BLEND_RGB_ADD)
 
         # Warm tight hearthstone hot-core glow right on the logs & coals
-        core_r = int(min(dw, dh) * 0.24)
+        core_r = int(min(dw, dh) * 0.20)
         core_col = (
-            int(round(115 * flicker * fire_power)),
-            int(round(58 * flicker * fire_power)),
+            int(round(112 * flicker * fire_power)),
+            int(round(56 * flicker * fire_power)),
             int(round(16 * flicker * fire_power)),
         )
         core_glow = self._get_camp_radial_glow(core_r, core_col, power=1.9)
         scene.blit(core_glow, (fx - core_r, fy - core_r), special_flags=pygame.BLEND_RGB_ADD)
 
-        # On Ambush: grounded, perspective-scaled monster striding forward out of the receding corridor mouth!
-        if is_ambush and ambush_mid:
-            low_id = ambush_mid.lower()
-            # Respect real creature stature + corridor perspective depth (~10-12ft back in the archway)
-            if any(k in low_id for k in ("dwarf", "goblin", "kobold", "troglodyte", "wasp")):
-                h_frac = 0.245
-            elif any(k in low_id for k in ("giant", "ogre", "troll", "minotaur", "cyclops", "dragon", "behemoth", "colossus", "wyvern", "leviathan", "gojira")):
-                h_frac = 0.405
-            else:
-                h_frac = 0.315
-
-            # Subtle forward stride step along the receding tunnel floor toward the firelight
-            stride_y = int(round(dh * 0.045 + math.sin(t * 4.5) * 2.0))
-            mon_foot_y = min(fy - 26, arch_floor_y + stride_y)
-            mon_cx = arch_x
-
-            # Soft crimson menace glow deep inside the tunnel throat behind the ambusher
-            arch_r = int(dh * 0.30)
-            arch_glow = self._get_camp_radial_glow(arch_r, (118, 22, 26), power=2.3)
-            scene.blit(arch_glow, (mon_cx - arch_r, mon_foot_y - int(dh * 0.16) - arch_r), special_flags=pygame.BLEND_RGB_ADD)
-
-            mon_sz = max(62, int(round(dh * h_frac)))
-            raw_mon = self.assets.get_monster_sprite(ambush_mid, size=mon_sz)
-            # Trim transparent padding so the monster's boots/feet lock EXACTLY onto the stone corridor floor!
-            mb = raw_mon.get_bounding_rect(min_alpha=24)
-            mon_spr = raw_mon.subsurface(mb).copy() if (mb.width > 4 and mb.height > 4) else raw_mon.copy()
-            mw, mh = mon_spr.get_size()
-
-            # Slightly shadow upper-back of ambusher emerging from corridor darkness, warmed at feet by campfire
-            mon_spr.fill((236, 212, 206, 255), special_flags=pygame.BLEND_RGBA_MULT)
-
-            # Grounded elliptical contact shadow directly beneath the ambusher's boots on the corridor flagstones
-            sh_m = self._get_camp_contact_shadow(max(30, int(mw * 0.78)), max(10, int(mw * 0.20)), peak_alpha=195)
-            scene.blit(sh_m, (mon_cx - sh_m.get_width() // 2, mon_foot_y - sh_m.get_height() // 2))
-            scene.blit(mon_spr, (mon_cx - mw // 2, mon_foot_y - mh + 2))
-
-        # Helper to blit a figure (resting or on watch) with tight bottom-grounded contact shadow & fire warmth
+        # Helper to blit a character firmly grounded on the flat stone floor with dual-layer contact occlusion
         def _blit_hearth_figure(
             spr: pygame.Surface,
             cx: int,
@@ -1740,13 +1705,18 @@ class ModalRenderer:
             trimmed = spr.subsurface(mb).copy() if (mb.width > 4 and mb.height > 4) else spr.copy()
             sw, sh = trimmed.get_size()
 
-            # Grounded floor contact shadow wide enough for seated bedroll / boots
-            sh_w = max(44, int(sw * (0.58 if on_watch else 0.84)))
-            sh_h = max(12, int(sh * (0.14 if on_watch else 0.19)))
-            sh_s = self._get_camp_contact_shadow(sh_w, sh_h, peak_alpha=178)
-            scene.blit(sh_s, (cx - sh_s.get_width() // 2, foot_y - sh_s.get_height() // 2 - 1))
+            # Dual-layer flat-floor contact shadow: wide soft ambient drop + tight dark seam right under boots & bedroll!
+            broad_w = max(46, int(sw * (0.64 if on_watch else 0.96)))
+            broad_h = max(13, int(sh * (0.14 if on_watch else 0.22)))
+            broad_sh = self._get_camp_contact_shadow(broad_w, broad_h, peak_alpha=155)
+            scene.blit(broad_sh, (cx - broad_w // 2, foot_y - int(broad_h * 0.58)))
 
-            # Subtle warm firelight warmth masked STRICTLY to opaque pixels
+            seam_w = max(34, int(sw * (0.48 if on_watch else 0.84)))
+            seam_h = max(8, int(sh * (0.08 if on_watch else 0.12)))
+            seam_sh = self._get_camp_contact_shadow(seam_w, seam_h, peak_alpha=215)
+            scene.blit(seam_sh, (cx - seam_w // 2, foot_y - int(seam_h * 0.56)))
+
+            # Warm firelight color grade masked strictly to opaque figure pixels
             lit_spr = trimmed
             g_mul = int(255 - (22 - 10 * flicker) * warmth)
             b_mul = int(255 - (46 - 12 * flicker) * warmth)
@@ -1770,15 +1740,43 @@ class ModalRenderer:
                 scene.blit(w_txt, (px + 5, py + 2))
             return drawn_rect
 
-        # 3b. Dynamic Resting Campers (Seated/Reclining) + Active Companion Sentry Upright at the Archway!
+        # 3a. BACK ROW (Behind the central fire plane): Ambushing Monster + Upright Companion Sentry
+        if is_ambush and ambush_mid:
+            low_id = ambush_mid.lower()
+            if any(k in low_id for k in ("dwarf", "goblin", "kobold", "troglodyte", "wasp")):
+                h_frac = 0.23
+            elif any(k in low_id for k in ("giant", "ogre", "troll", "minotaur", "cyclops", "dragon", "behemoth", "colossus", "wyvern", "leviathan", "gojira")):
+                h_frac = 0.39
+            else:
+                h_frac = 0.30
+
+            stride_y = int(round(dh * 0.032 + math.sin(t * 4.5) * 1.5))
+            mon_foot_y = min(fy - 18, arch_floor_y + stride_y)
+            mon_cx = arch_x
+
+            arch_r = int(dh * 0.28)
+            arch_glow = self._get_camp_radial_glow(arch_r, (118, 22, 26), power=2.3)
+            scene.blit(arch_glow, (mon_cx - arch_r, mon_foot_y - int(dh * 0.15) - arch_r), special_flags=pygame.BLEND_RGB_ADD)
+
+            mon_sz = max(58, int(round(dh * h_frac)))
+            raw_mon = self.assets.get_monster_sprite(ambush_mid, size=mon_sz)
+            mb = raw_mon.get_bounding_rect(min_alpha=24)
+            mon_spr = raw_mon.subsurface(mb).copy() if (mb.width > 4 and mb.height > 4) else raw_mon.copy()
+            mw, mh = mon_spr.get_size()
+            mon_spr.fill((236, 212, 206, 255), special_flags=pygame.BLEND_RGBA_MULT)
+
+            sh_m = self._get_camp_contact_shadow(max(30, int(mw * 0.84)), max(9, int(mw * 0.20)), peak_alpha=205)
+            scene.blit(sh_m, (mon_cx - sh_m.get_width() // 2, mon_foot_y - sh_m.get_height() // 2))
+            scene.blit(mon_spr, (mon_cx - mw // 2, mon_foot_y - mh + 1))
+
+        active_by_id: dict[str, Any] = {}
         if player is not None:
             active_allies = [a for a in player.active_allies() if a.hit_points > 0]
             active_by_id = {a.id: a for a in active_allies}
-
-            # 1) Active Companion ON WATCH stands upright & armed near the dark corridor archway (NEVER solo!)
+            # Active Companion ON WATCH stands solidly with both boots on flat open stone beside the archway pillar
             if watch_keeper != "solo" and watch_keeper in active_by_id:
-                sentry_hf = 0.31 if watch_keeper == "magnus" else (0.39 if watch_keeper == "torbron" else 0.355)
-                sentry_sz = max(72, int(round(dh * sentry_hf)))
+                sentry_hf = 0.29 if watch_keeper == "magnus" else (0.37 if watch_keeper == "torbron" else 0.34)
+                sentry_sz = max(68, int(round(dh * sentry_hf)))
                 sentry_dir = "sw" if sentry_x >= arch_x else "se"
                 sentry_spr = self.assets.get_ally_sprite(watch_keeper, size=sentry_sz, direction=sentry_dir)
                 _blit_hearth_figure(
@@ -1787,115 +1785,16 @@ class ModalRenderer:
                     sentry_foot_y,
                     on_watch=True,
                     warmth=0.72,
-                    breath_px=math.sin(t * 2.1) * 0.8,
+                    breath_px=math.sin(t * 2.1) * 0.6,
                 )
 
-            # 2) Non-watch Companions seated/reclining comfortably around the left & right flanks of the hearth!
-            # (ally_id, x_frac, y_frac, size_frac, phase_offset)
-            seated_ally_slots = [
-                ("vozzbozz", 0.22, 0.80, 0.35, 0.4),
-                ("torbron",  0.12, 0.90, 0.41, 1.3),
-                ("sikira",   0.85, 0.88, 0.37, 2.2),
-                ("magnus",   0.71, 0.92, 0.34, 3.1),
-            ]
-            for aid, xf, yf, sf, ph in seated_ally_slots:
-                if aid not in active_by_id or aid == watch_keeper:
-                    continue
-                asz = max(76, int(round(dh * sf)))
-                aspr = self.assets.get_camp_seated_ally(aid, size=asz)
-                if aspr is None:
-                    aspr = self.assets.get_ally_sprite(aid, size=asz, direction="se" if xf < 0.5 else "sw")
-                ax_pos = int(round(dw * xf))
-                # Gently shift right-side campers slightly right when fire is offset right (Deep Realms)
-                if backdrop_key == "camp_deep_realms" and xf > 0.65:
-                    ax_pos = min(dw - asz // 3, ax_pos + int(dw * 0.05))
-                _blit_hearth_figure(
-                    aspr,
-                    ax_pos,
-                    int(round(dh * yf)),
-                    on_watch=False,
-                    warmth=1.0,
-                    breath_px=math.sin(t * 1.45 + ph) * 0.9,
-                )
-
-            # 3) Primary Hero SEATED/RECLINING on their bedroll beside the hearth with armor tier matched!
-            # Solo hero sleeps unwatched (NO `ON WATCH` pill!), weapon & shield propped within arm's reach!
-            hero_xf = 0.34 if backdrop_key != "camp_deep_realms" else 0.40
-            hero_cx = int(round(dw * hero_xf))
-            hero_foot_y = int(round(dh * 0.94))
-            hsz = max(112, int(round(dh * 0.44)))
-            hero_seated = self.assets.get_camp_seated_hero(player, size=hsz)
-            if hero_seated is None:
-                hero_seated = self.assets.get_player_sprite(player, size=hsz, direction="se", idle_frame=1)
-
-            # Prop equipped shield & weapon together as a grounded gear pile leaning naturally against the left end of the bedroll!
-            # Drawn BEFORE the seated hero so the bedroll and hero's hand sit naturally in front (zero boot/foot overlap!).
-            shd = getattr(player, "shield", None)
-            has_shd = shd is not None and getattr(shd, "id", "NoShield") != "NoShield"
-            if has_shd:
-                shd_sz = max(36, int(round(dh * 0.165)))
-                shd_icon = self.assets.get_item_icon(shd.id, shd_sz, shd_sz)
-                if shd_icon is not None:
-                    sb = shd_icon.get_bounding_rect(min_alpha=24)
-                    s_trim = shd_icon.subsurface(sb).copy() if (sb.width > 4 and sb.height > 4) else shd_icon.copy()
-                    shd_rot = pygame.transform.rotozoom(s_trim, 9.0, 1.0)
-                    srb = shd_rot.get_bounding_rect(min_alpha=24)
-                    shd_fin = shd_rot.subsurface(srb).copy() if (srb.width > 4 and srb.height > 4) else shd_rot
-                    shd_fin.fill((250, 234, 214, 255), special_flags=pygame.BLEND_RGBA_MULT)
-                    shd_cx = hero_cx - int(hsz * 0.44)
-                    shd_fy = hero_foot_y - 3
-                    shd_sh = self._get_camp_contact_shadow(max(24, int(shd_fin.get_width() * 0.92)), 9, peak_alpha=165)
-                    scene.blit(shd_sh, (shd_cx - shd_sh.get_width() // 2, shd_fy - shd_sh.get_height() // 2))
-                    scene.blit(shd_fin, (shd_cx - shd_fin.get_width() // 2, shd_fy - shd_fin.get_height() + 1))
-
-            wpn = getattr(player, "wielded_weapon", None)
-            if wpn is not None and getattr(wpn, "id", "BareFists") != "BareFists":
-                wpn_h = max(52, int(round(dh * 0.26)))
-                wpn_w = max(26, int(round(wpn_h * 0.58)))
-                wpn_icon = self.assets.get_item_icon(wpn.id, wpn_w, wpn_h)
-                if wpn_icon is not None:
-                    wb = wpn_icon.get_bounding_rect(min_alpha=24)
-                    w_trim = wpn_icon.subsurface(wb).copy() if (wb.width > 4 and wb.height > 4) else wpn_icon.copy()
-                    # Lean weapon naturally back against the bedroll/shield (~14 deg) so the hilt/blade/head rises clearly
-                    # above the shield rim while the butt/tip plants firmly on the flagstones!
-                    wpn_rot = pygame.transform.rotozoom(w_trim, 14.0, 1.0)
-                    wrb = wpn_rot.get_bounding_rect(min_alpha=24)
-                    wpn_fin = wpn_rot.subsurface(wrb).copy() if (wrb.width > 4 and wrb.height > 4) else wpn_rot
-                    wpn_fin.fill((252, 236, 214, 255), special_flags=pygame.BLEND_RGBA_MULT)
-                    wpn_cx = hero_cx - int(hsz * (0.37 if has_shd else 0.36))
-                    wpn_fy = hero_foot_y - 4
-                    w_sh = self._get_camp_contact_shadow(max(18, int(wpn_fin.get_width() * 0.72)), 8, peak_alpha=155)
-                    scene.blit(w_sh, (wpn_cx - w_sh.get_width() // 2, wpn_fy - w_sh.get_height() // 2))
-                    scene.blit(wpn_fin, (wpn_cx - wpn_fin.get_width() // 2, wpn_fy - wpn_fin.get_height() + 1))
-
-            # Draw the seated hero cleanly in front of the leaning shield & weapon
-            _blit_hearth_figure(
-                hero_seated,
-                hero_cx,
-                hero_foot_y,
-                on_watch=False,
-                warmth=1.08,
-                breath_px=math.sin(t * 1.6) * 1.0,
-            )
-
-            # Subtle 'UNWATCHED' muted warning whisper badge in the top-left of diorama when camping alone / unwatched
-            if watch_keeper == "solo":
-                uw_txt = self.fonts.micro.render("UNWATCHED • NO SENTRY AT ARCHWAY", True, (236, 178, 126))
-                uw_w = uw_txt.get_width() + 12
-                uw_h = uw_txt.get_height() + 4
-                uw_pill = pygame.Surface((uw_w, uw_h), pygame.SRCALPHA)
-                pygame.draw.rect(uw_pill, (22, 12, 10, 198), (0, 0, uw_w, uw_h), border_radius=4)
-                pygame.draw.rect(uw_pill, (196, 118, 72, 210), (0, 0, uw_w, uw_h), 1, border_radius=4)
-                scene.blit(uw_pill, (10, 32))
-                scene.blit(uw_txt, (16, 34))
-
-        # 3c. Live Organic Campfire Flames, Rising Embers & Curling Woodsmoke Nestled Directly on the Painted Logs
+        # 3b. CENTRAL CAMPFIRE PLANE (Smoke, Flames & Rising Embers — naturally between back archway & foreground campers!)
         for s_i in range(6):
             age = (t * 0.26 + s_i / 6.0) % 1.0
-            sx = fx + int(math.sin(t * 1.3 + s_i * 1.9) * (6 + age * 16))
-            sy = fy - 12 - int(age * dh * 0.44)
-            s_rad = int(8 + age * 20)
-            s_alpha = int(max(0.0, math.sin(age * math.pi) * (24 if not is_ambush else 34)))
+            sx = fx + int(math.sin(t * 1.3 + s_i * 1.9) * (5 + age * 14))
+            sy = fy - 10 - int(age * dh * 0.42)
+            s_rad = int(7 + age * 18)
+            s_alpha = int(max(0.0, math.sin(age * math.pi) * (22 if not is_ambush else 32)))
             if s_alpha > 2:
                 sm = pygame.Surface((s_rad * 2, s_rad * 2), pygame.SRCALPHA)
                 pygame.draw.circle(sm, (142, 132, 128, s_alpha), (s_rad, s_rad), s_rad)
@@ -1903,16 +1802,16 @@ class ModalRenderer:
 
         f_surf = pygame.Surface((dw, dh), pygame.SRCALPHA)
         tongues = (
-            (-9, 0.68, 1.4, (226, 76, 18, 150)),
-            (9, 0.64, 2.7, (222, 82, 20, 145)),
-            (-4, 0.92, 0.6, (246, 138, 34, 180)),
-            (4, 0.85, 3.8, (248, 152, 42, 175)),
-            (0, 0.58, 1.9, (255, 224, 138, 205)),
+            (-7, 0.66, 1.4, (226, 76, 18, 150)),
+            (7, 0.62, 2.7, (222, 82, 20, 145)),
+            (-3, 0.90, 0.6, (246, 138, 34, 180)),
+            (3, 0.84, 3.8, (248, 152, 42, 175)),
+            (0, 0.56, 1.9, (255, 224, 138, 205)),
         )
         for ox, h_mul, ph, fcol in tongues:
-            fh = max(9, int(26 * fire_power * h_mul * (0.86 + 0.18 * math.sin(t * 9.2 + ph))))
-            fw = max(5, int(12 * fire_power * h_mul))
-            sw = int(math.sin(t * 7.8 + ph) * 3.0)
+            fh = max(8, int(22 * fire_power * h_mul * (0.86 + 0.18 * math.sin(t * 9.2 + ph))))
+            fw = max(4, int(10 * fire_power * h_mul))
+            sw = int(math.sin(t * 7.8 + ph) * 2.5)
             bx = fx + ox
             by = fy + 2
             pts = [
@@ -1927,11 +1826,11 @@ class ModalRenderer:
             pygame.draw.polygon(f_surf, fcol, pts)
         scene.blit(f_surf, (0, 0))
 
-        for e_i in range(16):
+        for e_i in range(14):
             age = (t * (0.45 + (e_i % 5) * 0.08) + e_i * 0.173) % 1.0
-            ex = fx + int(math.sin(e_i * 2.7 + t * 2.2) * (9 + age * 24))
-            ey = fy - 8 - int(age * dh * 0.56)
-            ea = int(max(0.0, (1.0 - age) * 230))
+            ex = fx + int(math.sin(e_i * 2.7 + t * 2.2) * (7 + age * 20))
+            ey = fy - 6 - int(age * dh * 0.52)
+            ea = int(max(0.0, (1.0 - age) * 225))
             if ea > 12:
                 er = 2 if age < 0.42 else 1
                 ecol = (255, 108, 64, ea) if is_ambush else (255, 196, 88, ea)
@@ -1939,14 +1838,75 @@ class ModalRenderer:
                 pygame.draw.circle(sp, ecol, (er + 1, er + 1), er)
                 scene.blit(sp, (ex - er - 1, ey - er - 1))
 
+        # 3c. FOREGROUND SEMICIRCLE OF RESTING CAMPERS ON THE OPEN FLAT STONE FLOOR (strictly depth-sorted back-to-front!)
+        # Zero benches, zero crates, zero fire-stone overlap, and zero pasted 2D weapon/shield UI icons!
+        if player is not None:
+            camper_draws: list[tuple[int, int, pygame.Surface, float, float]] = []
+
+            # Companions seated cleanly on open flagstones around the semicircular hearth arc
+            # (ally_id, src_nx, src_ny, size_frac, breath_phase)
+            seated_ally_slots = [
+                ("vozzbozz", 0.25, 0.70, 0.30, 0.4),
+                ("magnus",   0.75, 0.71, 0.30, 3.1),
+                ("torbron",  0.14, 0.785, 0.365, 1.3),
+                ("sikira",   0.85, 0.78, 0.345, 2.2),
+            ]
+            for aid, snx, sny, sf, ph in seated_ally_slots:
+                if aid not in active_by_id or aid == watch_keeper:
+                    continue
+                asz = max(72, int(round(dh * sf)))
+                aspr = self.assets.get_camp_seated_ally(aid, size=asz)
+                if aspr is None:
+                    aspr = self.assets.get_ally_sprite(aid, size=asz, direction="se" if snx < 0.5 else "sw")
+                cx_p, fy_p = _map_bg(snx, sny)
+                camper_draws.append((fy_p, cx_p, aspr, 0.96, math.sin(t * 1.45 + ph) * 0.7))
+
+            # Primary Hero seated comfortably on open flat flagstones well to the left of the small central fire ring
+            is_solo_camp = (len(active_by_id) == 0)
+            hero_nx = 0.33 if is_solo_camp else 0.35
+            hero_ny = 0.775 if is_solo_camp else 0.785
+            hcx, hfy = _map_bg(hero_nx, hero_ny)
+            hsz = max(108, int(round(dh * 0.385)))
+            hero_seated = self.assets.get_camp_seated_hero(player, size=hsz)
+            if hero_seated is None:
+                hero_seated = self.assets.get_player_sprite(player, size=hsz, direction="se", idle_frame=1)
+            camper_draws.append((hfy, hcx, hero_seated, 1.06, math.sin(t * 1.6) * 0.8))
+
+            # Draw strictly back-to-front by floor contact Y for true 3D occlusion
+            camper_draws.sort(key=lambda item: item[0])
+            for fy_p, cx_p, cspr, warm_k, br_px in camper_draws:
+                _blit_hearth_figure(
+                    cspr,
+                    cx_p,
+                    fy_p,
+                    on_watch=False,
+                    warmth=warm_k,
+                    breath_px=br_px,
+                )
+
+            # Subtle 'UNWATCHED' muted warning whisper badge in the top-left when camping alone / unwatched
+            if watch_keeper == "solo":
+                uw_txt = self.fonts.micro.render("UNWATCHED • NO SENTRY AT ARCHWAY", True, (236, 178, 126))
+                uw_w = uw_txt.get_width() + 12
+                uw_h = uw_txt.get_height() + 4
+                uw_pill = pygame.Surface((uw_w, uw_h), pygame.SRCALPHA)
+                pygame.draw.rect(uw_pill, (22, 12, 10, 198), (0, 0, uw_w, uw_h), border_radius=4)
+                pygame.draw.rect(uw_pill, (196, 118, 72, 210), (0, 0, uw_w, uw_h), 1, border_radius=4)
+                scene.blit(uw_pill, (10, 32))
+                scene.blit(uw_txt, (16, 34))
+
         # Subtle dark atmospheric border vignette around diorama edges
         for vi in range(10):
             va = int(round(68 * ((1.0 - vi / 10.0) ** 1.45)))
             pygame.draw.rect(scene, (5, 4, 8, va), pygame.Rect(vi, vi, dw - 2 * vi, dh - 2 * vi), 1)
 
-        # Top-Left & Top-Right in-diorama atmospheric vitals / clock pills
+        # Top-Left & Top-Right in-diorama atmospheric vitals / quiet loadout / clock pills
         if player is not None:
-            v_txt = f"HP {player.hit_points}/{player.maximum_hit_points}  •  QU {player.quantum_units}/{player.maximum_quantum_units}  •  Camp Kits: {kits_left}"
+            wpn_nm = getattr(getattr(player, "wielded_weapon", None), "name", "")
+            shd = getattr(player, "shield", None)
+            shd_nm = getattr(shd, "name", "") if (shd is not None and getattr(shd, "id", "NoShield") != "NoShield") else ""
+            gear_seg = f"  •  {wpn_nm}" + (f" + {shd_nm}" if shd_nm else "") if wpn_nm else ""
+            v_txt = f"HP {player.hit_points}/{player.maximum_hit_points}  •  QU {player.quantum_units}/{player.maximum_quantum_units}  •  Kits: {kits_left}{gear_seg}"
             vs = self.fonts.micro.render(v_txt, True, (236, 224, 202))
             vp_r = pygame.Rect(8, 8, vs.get_width() + 14, vs.get_height() + 6)
             vp_bg = pygame.Surface(vp_r.size, pygame.SRCALPHA)

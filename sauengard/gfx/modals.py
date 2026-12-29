@@ -1851,20 +1851,27 @@ class ModalRenderer:
                 breath_px=math.sin(t * 1.6) * 1.0,
             )
 
-            # Prop the hero's actual equipped weapon diagonally against their knee/bedroll within instant reach!
+            # Lay the hero's actual equipped weapon nearly flat on the flagstones within arm's reach (never sticking vertically off a boot!)
             wpn = getattr(player, "wielded_weapon", None)
             if wpn is not None and getattr(wpn, "id", "BareFists") != "BareFists":
-                wpn_h = max(44, int(round(dh * 0.22)))
-                wpn_w = max(24, int(round(wpn_h * 0.56)))
+                wpn_h = max(42, int(round(dh * 0.21)))
+                wpn_w = max(22, int(round(wpn_h * 0.56)))
                 wpn_icon = self.assets.get_item_icon(wpn.id, wpn_w, wpn_h)
                 if wpn_icon is not None:
-                    wpn_rot = pygame.transform.rotozoom(wpn_icon, -28.0, 1.0)
-                    wpn_rot.fill((255, 236, 212, 255), special_flags=pygame.BLEND_RGBA_MULT)
-                    wx = hero_rect.right - int(wpn_rot.get_width() * 0.48)
-                    wy = hero_foot_y - wpn_rot.get_height() + 4
-                    w_sh = self._get_camp_contact_shadow(max(24, int(wpn_rot.get_width() * 0.72)), 9, peak_alpha=140)
-                    scene.blit(w_sh, (wx + wpn_rot.get_width() // 2 - w_sh.get_width() // 2, hero_foot_y - 4))
-                    scene.blit(wpn_rot, (wx, wy))
+                    # Trim transparent margin before laying the blade low along the stone floor (~74 deg horizontal rest)
+                    wb = wpn_icon.get_bounding_rect(min_alpha=24)
+                    w_trim = wpn_icon.subsurface(wb).copy() if (wb.width > 4 and wb.height > 4) else wpn_icon.copy()
+                    # Foreshorten vertical thickness slightly to match the low floor perspective plane
+                    wpn_rot = pygame.transform.rotozoom(w_trim, 74.0, 1.0)
+                    rw, rh = wpn_rot.get_size()
+                    wpn_flat = pygame.transform.smoothscale(wpn_rot, (rw, max(12, int(round(rh * 0.68)))))
+                    wpn_flat.fill((255, 234, 206, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                    fw, fh = wpn_flat.get_size()
+                    wx = hero_cx - int(fw * 0.12)
+                    wy = hero_foot_y - fh + 3
+                    w_sh = self._get_camp_contact_shadow(max(30, int(fw * 0.92)), max(7, int(fh * 0.45)), peak_alpha=155)
+                    scene.blit(w_sh, (wx + fw // 2 - w_sh.get_width() // 2, hero_foot_y - w_sh.get_height() // 2 + 2))
+                    scene.blit(wpn_flat, (wx, wy))
 
             # Subtle 'UNWATCHED' muted warning whisper badge in the top-left of diorama when camping alone / unwatched
             if watch_keeper == "solo":

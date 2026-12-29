@@ -8904,14 +8904,14 @@ class GameEngine:
     _CAMP_BANTER: dict[str, tuple[str, ...]] = {
         "sikira": (
             "\"Keep the flame low,\" Si'Kira whispers, peering past the archway. \"Light travels farther down wet stone than you think.\"",
-            "\"You sleep. My eyes were bred for tunnels blacker than this,\" Si'Kira murmurs, arrow nocked at the dark mouth.",
+            "\"You sleep. My eyes were bred for tunnels blacker than this,\" Si'Kira murmurs, Elven blade drawn at the dark mouth.",
         ),
         "magnus": (
-            "\"Keep your hand near the hilt, lad. Stone echoes funny this deep,\" Magnus grunts, watching the black archway.",
+            "\"Keep your hand near the hilt, lad. Stone echoes funny this deep,\" Magnus grunts, axe resting ready at the archway.",
             "\"Dwarven masonry holds the chill, but these hearthstones'll keep the frost off our bones,\" Magnus rumbles.",
         ),
         "torbron": (
-            "\"Let something step out of that dark,\" Tor'Bron growls, axe lifted at the archway threshold. \"I welcome the warmth.\"",
+            "\"Let something step out of that dark,\" Tor'Bron growls, greatsword lifted at the archway threshold. \"I welcome the warmth.\"",
             "\"Rest while the embers last. Nothing good walks these halls after midnight,\" Tor'Bron mutters.",
         ),
         "vozzbozz": (

@@ -2222,7 +2222,7 @@ def apply_found_item_auto(
         if player.ring_of_reg.regenerate < cap:
             player.ring_of_reg.regenerate += 1
             return False, [LogEvent(f"Another Ring of Regeneration merges into yours (+{player.ring_of_reg.regenerate} HP/turn)!", "loot")]
-        return False, [LogEvent("You found a Ring of Regeneration, but your fused ring is already at peak resonance.", "info")]
+        return False, [LogEvent("You found another Ring of Regeneration, but your fused ring is already at peak resonance.", "info")]
 
     # Permanently fused Ring of Protection
     if item.item_type == "Rings of Protection":
@@ -2233,7 +2233,7 @@ def apply_found_item_auto(
         if player.ring_of_prot.protect < cap:
             player.ring_of_prot.protect += 1
             return False, [LogEvent(f"Another Ring of Protection merges into yours (+{player.ring_of_prot.protect} Protection)!", "loot")]
-        return False, [LogEvent("You found a Ring of Protection, but your fused ring is already at peak resonance.", "info")]
+        return False, [LogEvent("You found another Ring of Protection, but your fused ring is already at peak resonance.", "info")]
 
     # Tiered Equipment Upgrades (+1/+2/+3): prompt when strictly better (or a different equal-tier weapon),
     # otherwise stow cleanly in the 10x4 spatial pack (or overflow to the floor satchel if full)!
@@ -2270,6 +2270,38 @@ def apply_found_item_auto(
     return False, []
 
 
+def _player_already_owns(player: PlayerState, item: Item) -> bool:
+    """Return True if the player already owns an equal-or-better copy of `item` (equipped or in pack)."""
+    owned: list[Item] = [
+        player.wielded_weapon,
+        player.armor,
+        player.shield,
+        player.boots,
+        player.cloak,
+    ]
+    if player.swap_weapon is not None:
+        owned.append(player.swap_weapon)
+    owned.extend(entry.item for entry in player.pack_grid.entries)
+    for cur in owned:
+        if cur.name == item.name:
+            return True
+        if item.id and cur.id == item.id and item.enchant_tier <= cur.enchant_tier:
+            return True
+    return False
+
+
+def _duplicate_article(a_an: str) -> str:
+    """Convert 'a' / 'an' / 'a set of' / 'a pair of' into natural 'another ...' phrasing."""
+    s = (a_an or "").strip()
+    if s.lower() in ("", "a", "an"):
+        return "another"
+    if s.lower().startswith("a "):
+        return f"another {s[2:]}"
+    if s.lower().startswith("an "):
+        return f"another {s[3:]}"
+    return f"another {s}"
+
+
 def _stow_in_pack(
     player: PlayerState,
     item: Item,
@@ -2279,13 +2311,15 @@ def _stow_in_pack(
     """Stow looted gear in the `10x4` spatial pack (or collect into `overflow` for the floor satchel when full)."""
     from sauengard.core.inventory import sync_legacy_views
 
+    article = _duplicate_article(item.a_an) if _player_already_owns(player, item) else item.a_an
+    lead = f"Found {article} {item.name}" if article else f"Found {item.name}"
     if player.pack_grid.add_auto(item) is not None:
         sync_legacy_views(player)
-        return [LogEvent(f"Found {item.a_an} {item.name} — stowed in your pack.", "loot")]
+        return [LogEvent(f"{lead} — stowed in your pack.", "loot")]
     if overflow is not None:
         overflow.append(item)
-        return [LogEvent(f"Found {item.a_an} {item.name} — pack full, left in an abandoned satchel nearby!", "warning")]
-    return [LogEvent(f"Found {item.a_an} {item.name}, but your 10x4 pack has no room!", "warning")]
+        return [LogEvent(f"{lead} — pack full, left in an abandoned satchel nearby!", "warning")]
+    return [LogEvent(f"{lead}, but your 10x4 pack has no room!", "warning")]
 
 
 def equip_found_item(

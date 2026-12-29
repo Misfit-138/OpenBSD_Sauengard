@@ -527,3 +527,40 @@ def test_iron_safe_animation_sfx_and_four_color_loot_glow() -> None:
                 app.render_frame()
 
 
+def test_duplicate_loot_uses_another_wording(tmp_path: Path) -> None:
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=31), save_dir=tmp_path)
+    engine.new_game("Sera", world_seed=31, skip_intro=True)
+    assert engine.player is not None
+    p = engine.player
+
+    # 1. Equip first Elven Cloak -> finding a second says "Found another Elven Cloak — stowed in your pack."
+    c1 = Item.from_catalog(data, "ElvenCloak")
+    needs_prompt, _ = apply_found_item_auto(p, c1)
+    assert needs_prompt is True
+    equip_found_item(p, c1, accept=True)
+
+    c2 = Item.from_catalog(data, "ElvenCloak")
+    needs_prompt2, logs2 = apply_found_item_auto(p, c2)
+    assert needs_prompt2 is False
+    assert logs2[0].text == "Found another Elven Cloak — stowed in your pack."
+
+    # 2. Boots ("a pair of") -> "Found another pair of Elven Boots — stowed in your pack."
+    b1 = Item.from_catalog(data, "ElvenBoots")
+    equip_found_item(p, b1, accept=True)
+    b2 = Item.from_catalog(data, "ElvenBoots")
+    _, logs_b = apply_found_item_auto(p, b2)
+    assert logs_b[0].text == "Found another pair of Elven Boots — stowed in your pack."
+
+    # 3. Armor ("a set of") -> "Found another set of Leather Armor — stowed in your pack."
+    a1 = Item.from_catalog(data, "LeatherArmor")
+    equip_found_item(p, a1, accept=True)
+    a2 = Item.from_catalog(data, "LeatherArmor")
+    _, logs_a = apply_found_item_auto(p, a2)
+    assert logs_a[0].text == "Found another set of Leather Armor — stowed in your pack."
+
+    # 4. Non-duplicate lower-tier item you don't own keeps normal 'a'/'an' phrasing
+    p.armor = Item.from_catalog(data, "ScaleMail")
+    stud = Item.from_catalog(data, "StuddedLeatherArmor")
+    _, logs_stud = apply_found_item_auto(p, stud)
+    assert logs_stud[0].text == "Found a set of Studded Leather Armor — stowed in your pack."

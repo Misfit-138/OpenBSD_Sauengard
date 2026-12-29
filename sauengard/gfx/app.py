@@ -444,7 +444,7 @@ class SauengardApp:
             and self.engine.current_prompt.kind == "combat_victory"
         ):
             off_dur = self.combat_anim.total_offensive_duration()
-            kill_dur = max(0.66, min(1.05, off_dur + 0.30))
+            kill_dur = max(0.98, min(1.16, off_dur + 0.56))
             kill_seq = getattr(self, "_death_anim_seq", 0) + 1
             self._death_anim_seq = kill_seq
             death_seed = ((kill_seq * 73856093) ^ (m_tile[0] * 19349663) ^ (m_tile[1] * 83492791) ^ len(pre_monster.id)) & 0x7FFFFFFF

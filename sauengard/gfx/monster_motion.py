@@ -670,6 +670,75 @@ def slice_biped_segments(clean_tok: pygame.Surface, *, segments: int = 2) -> dic
     return data
 
 
+def slice_ragdoll_biped(clean_tok: pygame.Surface) -> dict[str, Any]:
+    """Slice any shadow-stripped biped (compact goblin to towering giant) into 3 ragdoll joints:
+    `legs` (feet/knees/hips) + `torso` (waist/chest/shoulders) + `head` (neck/head/crown).
+
+    Uses soft feathered vertical overlaps at both waist (~58% down) and neck (~27% down) so
+    bending knees, jackknifing the waist, and whipping the head never tear open transparent seams.
+    """
+    cache_key = (id(clean_tok), 99)
+    cached = _BIPED_SLICE_CACHE.get(cache_key)
+    if cached is not None and cached[0] is clean_tok:
+        return cached[1]
+
+    w, h = clean_tok.get_size()
+    bb = clean_tok.get_bounding_rect(min_alpha=24)
+    if bb.width < 4 or bb.height < 12:
+        bb = pygame.Rect(0, 0, w, h)
+    top_y = bb.top
+    bot_y = bb.bottom
+    vis_h = max(12, bot_y - top_y)
+    cx = float(bb.centerx)
+
+    ov_hip = max(3, min(8, int(round(vis_h * 0.065))))
+    ov_neck = max(2, min(6, int(round(vis_h * 0.050))))
+
+    neck_y = max(top_y + 4, min(bot_y - 10, top_y + int(round(vis_h * 0.27))))
+    hip_y = max(neck_y + 6, min(bot_y - 5, top_y + int(round(vis_h * 0.58))))
+
+    # 1. Legs / lower body (feet -> hip + overlap)
+    lg_y0 = max(0, hip_y - ov_hip)
+    lg_h = max(2, bot_y - lg_y0)
+    legs_raw = clean_tok.subsurface(pygame.Rect(0, lg_y0, w, lg_h)).copy()
+    legs = _feather_slice_edges(legs_raw, top_feather=min(ov_hip, lg_h // 3))
+
+    # 2. Mid torso / chest / arms (neck - overlap -> hip + overlap)
+    tr_y0 = max(0, neck_y - ov_neck)
+    tr_y1 = min(h, hip_y + ov_hip)
+    tr_h = max(2, tr_y1 - tr_y0)
+    torso_raw = clean_tok.subsurface(pygame.Rect(0, tr_y0, w, tr_h)).copy()
+    torso = _feather_slice_edges(
+        torso_raw,
+        top_feather=min(ov_neck, tr_h // 3),
+        bot_feather=min(ov_hip, tr_h // 3),
+    )
+
+    # 3. Head / upper shoulders (top -> neck + overlap)
+    hd_y1 = min(h, neck_y + ov_neck)
+    hd_h = max(2, hd_y1 - top_y)
+    head_raw = clean_tok.subsurface(pygame.Rect(0, top_y, w, hd_h)).copy()
+    head = _feather_slice_edges(head_raw, bot_feather=min(ov_neck, hd_h // 3))
+
+    data = {
+        "vis_h": vis_h,
+        "vis_w": max(8, bb.width),
+        "cx": cx,
+        "legs": legs,
+        "legs_foot": (cx, float(bot_y - lg_y0)),
+        "legs_hip": (cx, float(hip_y - lg_y0)),
+        "torso": torso,
+        "torso_hip": (cx, float(hip_y - tr_y0)),
+        "torso_neck": (cx, float(neck_y - tr_y0)),
+        "head": head,
+        "head_neck": (cx, float(neck_y - top_y)),
+    }
+    if len(_BIPED_SLICE_CACHE) >= 96:
+        _BIPED_SLICE_CACHE.clear()
+    _BIPED_SLICE_CACHE[cache_key] = (clean_tok, data)
+    return data
+
+
 def _rotate_screen_vec(vx: float, vy: float, angle_deg: float) -> tuple[float, float]:
     """Rotate a 2D screen-space vector (+y down) matching pygame.transform.rotozoom(angle_deg)."""
     rad = math.radians(angle_deg)
@@ -785,72 +854,98 @@ def _render_biped_collapse(
     death_seed: int,
     keep_fallen: bool = False,
 ) -> None:
-    """Render an articulated 2-segment or 3-segment gravity-driven biped collapse.
+    """Render an articulated 3-joint gravity-driven ragdoll collapse for ALL bipeds (Goblin -> Giant).
 
-    Phases (over active motion `c = min(1.0, u / 0.80)`, with smooth tail fade across `u = 0.72..1.00`):
-      1. Initial Buckle (0%..25%): knees/legs squash downward first with subtle stagger & limp head-dip.
-      2. Waist Fold & Gravity Fall (20%..80%): upper torso folds ahead of the legs under cubic-like
-         gravity (`t^2.65`) while legs crumple underneath at a shallower angle — zero stiff chess-piece tip.
-      3. Dead-Weight Impact & Settle (80%..100%): vertical impact flatten, critically damped heavy thud
-         (no cartoony bounce), 2..4px momentum slide, dynamic floor shadow, and ground dust/debris puff.
+    Phases (over active motion `c = min(1.0, u / 0.72)`, holding solid on the stone through `u = 0.84`
+    before a smooth tail fade across `u = 0.84..1.00`, unless `keep_fallen=True`):
+      1. Muscle Failure / Knee-Drop (0%..28%): knees collapse straight downward (`legs_sy` compresses to
+         ~0.56 with slight knee splay) while torso hunches limp and head dips forward.
+      2. Gravity Waist-Fold & Grounded Crumple (20%..78%): readable quadratic-gravity acceleration
+         (`fall_t^1.90`); legs fold all the way down flat/crumpled on the stone (ZERO airborne kick-up),
+         torso jackknifes ahead at a natural 14-20 deg waist bend, and head/shoulders lag behind with
+         secondary momentum before whipping down onto the flagstones right after chest impact.
+      3. Dead-Weight Impact, Settle & Hold (78%..100% + solid rest): critically damped vertical flatten,
+         3..5px slide across the floor, dynamic floor-pinned shadow, and dust/pebble puff at contact.
     """
     var = _death_variation(death_seed, flip_x)
     fall_dir = var["fall_dir"]
 
     bb_raw = clean_tok.get_bounding_rect(min_alpha=24)
     vis_h = max(12, bb_raw.height if bb_raw.height > 0 else clean_tok.get_height())
-    # Hybrid slicing: tall giant bipeds (>= 70px opaque height) get 3-segment knee+hip articulation;
-    # smaller humanoids (< 70px) get crisp 2-segment hip articulation to preserve pixel clarity.
-    seg_count = 3 if vis_h >= 70 else 2
-    segs = slice_biped_segments(clean_tok, segments=seg_count)
+    segs = slice_ragdoll_biped(clean_tok)
 
-    # Active physical collapse finishes at u = 0.80 (~0.52..0.62s), then fades out smoothly (unless keep_fallen=True!)
-    c = min(1.0, u / 0.80)
-    fade_start = 0.68 if heavy else 0.64
+    # Active physical collapse runs across u = 0.00..0.72, then the slumped corpse rests SOLID on the stone
+    # through u = 0.84 so the player clearly registers the dead-weight impact & dust settle before fade-out!
+    c = min(1.0, u / 0.72)
+    fade_start = 0.85 if heavy else 0.83
     if keep_fallen:
         fade_a = 255
     else:
         fade_a = 255 if u < fade_start else int(round(255.0 * (max(0.0, 1.0 - (u - fade_start) / (1.0 - fade_start)) ** 1.35)))
 
-    # Phase 1: Initial Buckle (0.00 .. 0.25) — knees buckle downward with slight stagger before tipping
-    buckle = _smoothstep(0.0, 0.25, c)
-    # Phase 2: Waist Fold & Gravity Fall (0.20 .. 0.80) — overlapping end of buckle!
-    fall_t = max(0.0, min(1.0, (c - 0.20) / 0.60))
-    g_torso = fall_t ** (2.75 if heavy else 2.55)  # Strong ease-in gravity acceleration
-    g_legs = fall_t ** (2.25 if heavy else 2.05)   # Legs crumple slightly behind the waist fold
-    # Phase 3: Dead-Weight Impact & Settle (0.80 .. 1.00) — flatten + critically damped heavy thud + slide
-    settle_t = max(0.0, min(1.0, (c - 0.80) / 0.20))
-    # Critically damped impact squash (peaks at contact, decays smoothly to rest with zero rubber bounce!)
-    imp_pulse = math.sin(settle_t * math.pi) * math.exp(-3.4 * settle_t) if settle_t > 0.0 else 0.0
+    # Phase 1: Immediate Heavy Knee-Drop (0.00 .. 0.28) — knees buckle straight downward before full fall
+    buckle = _smoothstep(0.0, 0.28, c)
+    # Phase 2: Gravity Fall & Waist Jackknife (0.18 .. 0.78) — smooth readable acceleration (not a 5-frame snap!)
+    fall_t = max(0.0, min(1.0, (c - 0.18) / 0.60))
+    g_torso = fall_t ** (2.05 if heavy else 1.88)
+    g_legs = fall_t ** (1.72 if heavy else 1.58)
+    # Phase 3: Dead-Weight Impact & Critically Damped Settle (0.78 .. 1.00)
+    settle_t = max(0.0, min(1.0, (c - 0.78) / 0.22))
+    imp_pulse = math.sin(settle_t * math.pi) * math.exp(-3.8 * settle_t) if settle_t > 0.0 else 0.0
     slide_ease = 1.0 - (1.0 - settle_t) ** 2 if settle_t > 0.0 else 0.0
 
-    # Foot pivot starts on the sprite's exact standing boot pixel row (zero pop from Phase 0!),
-    # then settles smoothly flush onto the tile's stone ground plane (`anchor_bot - 2`) as the body falls.
+    # Secondary head/shoulders whip: lags behind the torso during free-fall, then snaps onto the stone
+    # ~55ms after chest impact and settles into a limp downward droop!
+    head_fall_t = max(0.0, min(1.0, (c - 0.24) / 0.64))
+    g_head = head_fall_t ** (2.15 if heavy else 1.98)
+    head_settle_t = max(0.0, min(1.0, (c - 0.86) / 0.14))
+    head_imp_pulse = math.sin(head_settle_t * math.pi) * math.exp(-3.6 * head_settle_t) if head_settle_t > 0.0 else 0.0
+
+    # Foot pivot begins flush with standing boots (zero pop from Phase 0), then settles onto tile ground plane
     bottom_pad = max(0, clean_tok.get_height() - (bb_raw.bottom if bb_raw.height > 0 else clean_tok.get_height()))
     standing_foot_y = float(anchor_bot - bottom_pad)
     settled_ground_y = float(anchor_bot - 2)
-    stagger_x = fall_dir * (3.2 if heavy else 2.4) * var["stagger_mul"] * math.sin(buckle * math.pi * 0.85) * (1.0 - g_legs * 0.5)
-    slide_px = fall_dir * (var["slide_px"] * (1.25 if heavy else 1.0)) * slide_ease
-    # Feet stay planted under the hit (zero unnatural backward slide toward the attacker), carrying slightly in fall_dir
-    foot_x = float(anchor_cx) + fall_dir * (vis_h * 0.04) * g_legs + stagger_x + slide_px
+    stagger_x = fall_dir * (3.2 if heavy else 2.4) * var["stagger_mul"] * math.sin(buckle * math.pi * 0.85) * (1.0 - g_legs * 0.6)
+    slide_px = fall_dir * ((var["slide_px"] + 1.0) * (1.25 if heavy else 1.0)) * slide_ease
+    foot_x = float(anchor_cx) + fall_dir * (vis_h * 0.03) * g_legs + stagger_x + slide_px
     ground_y = standing_foot_y * (1.0 - g_legs) + settled_ground_y * g_legs
-    # Impact compress pushes body ~1.5..2px firmly into the flagstones on dead-weight hit
-    thud_dy = imp_pulse * (2.5 if heavy else 1.8)
+    thud_dy = imp_pulse * (2.6 if heavy else 1.9)
 
-    # Final target angles (signed so positive fall_dir (+1 = right) rotates CW = negative pygame degrees!)
-    torso_target = (88.0 if heavy else 86.0) + var["torso_jitter"]
-    leg_target = (46.0 if heavy else 44.0) + var["leg_jitter"]
+    # Grounded target angles (signed: fall_dir=+1 rotates CW = negative pygame degrees):
+    # - Legs compress vertically during knee-drop, then fold ALL THE WAY down onto the stone (~80..84 deg)
+    #   while foreshortening `leg_sx` inward (~0.54) so wide-stance sprites (Orc, Goblin, Gnoll) bring
+    #   both boots together flat on the flagstones instead of levering the back foot up into midair!
+    # - Torso jackknifes cleanly ahead (~90..94 deg) -> natural bent-waist crumpled ragdoll posture!
+    # - Head lags behind mid-fall then whips down onto the floor (~96..103 deg limp neck droop).
+    leg_target = (82.0 if heavy else 80.0) + var["leg_jitter"] * 0.55
+    torso_target = (91.0 if heavy else 89.0) + var["torso_jitter"] * 0.80
+    head_target = torso_target + 7.5 + var["torso_jitter"] * 0.45
 
-    # Torso starts with a slight limp dip during buckle (6..9 deg) before gravity snaps it to the floor
-    torso_deg = -fall_dir * (7.5 * buckle * (1.0 - g_torso * 0.4) + torso_target * g_torso)
-    # Impact flatten squashes the fallen torso perpendicular to the floor (along its local width when horizontal!)
-    torso_imp_sx = 1.0 - imp_pulse * (0.13 if heavy else 0.10)
+    leg_deg = -fall_dir * (leg_target * g_legs)
+    # Strong vertical knee-collapse drop during buckle (0.58), relaxing slightly along the floor (0.76) as legs lay flat
+    leg_sy = 1.0 - 0.42 * buckle * (1.0 - 0.42 * g_legs) - 0.06 * imp_pulse
+    # Splay knees outward slightly (+12%) during upright buckle, then foreshorten stance width inward (0.52)
+    # as the body rolls onto its side/front so neither foot sticks up in the air!
+    leg_sx = (1.0 + 0.12 * buckle * (1.0 - g_legs)) * (1.0 - 0.48 * g_legs)
+
+    # Torso hunches forward noticeably (~14 deg) during knee-drop, then accelerates into the floor
+    torso_hunch = 14.0 * buckle * (1.0 - g_torso * 0.85)
+    torso_deg = -fall_dir * (torso_hunch + torso_target * g_torso)
+    # Subtle side-roll foreshortening + dead-weight impact flatten perpendicular to the stone floor
+    torso_imp_sx = (1.0 - 0.16 * g_torso) * (1.0 - imp_pulse * (0.14 if heavy else 0.11))
     torso_imp_sy = 1.0 + imp_pulse * (0.06 if heavy else 0.05)
 
-    # Build articulated segment sprites into a local scratch buffer so we can clamp to ground plane cleanly
-    # and compute the exact composite bounding box for the floor-pinned dynamic shadow!
-    comp_w = max(240, int(vis_h * 3.0))
-    comp_h = max(220, int(vis_h * 2.5))
+    # Head pitches forward slightly during unconscious knee-drop, lags behind the falling chest due to inertia,
+    # then whips down onto the stone right after chest impact!
+    head_droop_buckle = 9.0 * buckle * (1.0 - g_head)
+    head_inertia_lag = -16.0 * math.sin(fall_t * math.pi) * (1.0 - head_settle_t)
+    head_deg = -fall_dir * (head_droop_buckle + head_target * g_head + head_inertia_lag)
+    head_imp_sx = 1.0 - head_imp_pulse * (0.12 if heavy else 0.09)
+    head_imp_sy = 1.0 + head_imp_pulse * (0.05 if heavy else 0.04)
+
+    # Build articulated ragdoll composite in local scratch buffer for exact ground-plane clamping & dynamic shadow
+    comp_w = max(240, int(vis_h * 3.2))
+    comp_h = max(220, int(vis_h * 2.6))
     comp = pygame.Surface((comp_w, comp_h), pygame.SRCALPHA)
     ccx = comp_w // 2
     cbot = int(comp_h * 0.72)
@@ -858,103 +953,64 @@ def _render_biped_collapse(
     local_foot_x = ccx + (foot_x - anchor_cx)
     local_foot_y = float(cbot) + thud_dy
 
-    if segs["mode"] == 3:
-        # --- 3-SEGMENT GIANT BIPED: Shins drop to knees -> Thighs crumple -> Torso jackknifes to floor ---
-        shin_deg = -fall_dir * ((52.0 + var["leg_jitter"] * 0.7) * g_legs)
-        thigh_deg = -fall_dir * ((24.0 + var["leg_jitter"] * 0.5) * g_legs)
-        # Knees buckle downward vertically during Phase 1 before folding
-        shin_sy = 1.0 - 0.18 * buckle * (1.0 - 0.35 * g_legs) - 0.06 * imp_pulse
-        shin_sx = 1.0 + 0.06 * buckle
-        thigh_sy = 1.0 - 0.22 * buckle * (1.0 - 0.20 * g_legs) - 0.08 * imp_pulse
-        thigh_sx = 1.0 + 0.08 * buckle
+    # 1. Legs / Knees (pivoted at boots, compressed & folded flat onto the stone floor)
+    legs_rot, lx, ly, world_hip = _prepare_pivoted_segment(
+        segs["legs"],
+        segs["legs_foot"],
+        (local_foot_x, local_foot_y),
+        angle_deg=leg_deg,
+        scale_x=leg_sx,
+        scale_y=leg_sy,
+        local_child=segs["legs_hip"],
+    )
+    assert world_hip is not None
+    hip_x, hip_y = world_hip
+    # Pull crumpled pelvis smoothly down to rest flush on the flagstones as the body collapses
+    hip_rest_y = local_foot_y - max(4.0, vis_h * 0.085)
+    hip_y = hip_y * (1.0 - 0.55 * g_torso) + hip_rest_y * (0.55 * g_torso)
+    hip_x += fall_dir * (vis_h * 0.03) * g_torso
 
-        shin_rot, sx, sy, world_knee = _prepare_pivoted_segment(
-            segs["shin"],
-            segs["shin_foot"],
-            (local_foot_x, local_foot_y),
-            angle_deg=shin_deg,
-            scale_x=shin_sx,
-            scale_y=shin_sy,
-            local_child=segs["shin_knee"],
-        )
-        assert world_knee is not None
-        # Pull knee slightly down toward ground plane as legs crumple under full body weight
-        knee_x, knee_y = world_knee
-        knee_y = knee_y * (1.0 - 0.35 * g_legs) + (local_foot_y - 4.0) * (0.35 * g_legs)
+    # 2. Mid Torso / Chest / Arms (hinged at pelvis/waist, jackknifing ahead of the folded legs)
+    torso_rot, tx, ty, world_neck = _prepare_pivoted_segment(
+        segs["torso"],
+        segs["torso_hip"],
+        (hip_x, hip_y),
+        angle_deg=torso_deg,
+        scale_x=torso_imp_sx,
+        scale_y=torso_imp_sy,
+        local_child=segs["torso_neck"],
+    )
+    assert world_neck is not None
+    neck_x, neck_y = world_neck
+    # Pull fallen shoulders/neck gently flush onto the ground plane at full rest
+    neck_rest_y = local_foot_y - max(4.0, vis_h * 0.08)
+    neck_y = neck_y * (1.0 - 0.35 * g_head) + neck_rest_y * (0.35 * g_head)
 
-        thigh_rot, tx, ty, world_hip = _prepare_pivoted_segment(
-            segs["thigh"],
-            segs["thigh_knee"],
-            (knee_x, knee_y),
-            angle_deg=thigh_deg,
-            scale_x=thigh_sx,
-            scale_y=thigh_sy,
-            local_child=segs["thigh_hip"],
-        )
-        assert world_hip is not None
-        hip_x, hip_y = world_hip
-        # Pull hip smoothly down onto the stone plane so the corpse lies flat, never hovering!
-        hip_rest_y = local_foot_y - max(6.0, vis_h * 0.10)
-        hip_y = hip_y * (1.0 - 0.62 * g_torso) + hip_rest_y * (0.62 * g_torso)
-        hip_x += fall_dir * (vis_h * 0.05) * g_torso
+    # 3. Head / Crown (hinged at neck, lagging during free-fall and slapping down onto stone last!)
+    head_rot, hx, hy, _ = _prepare_pivoted_segment(
+        segs["head"],
+        segs["head_neck"],
+        (neck_x, neck_y),
+        angle_deg=head_deg,
+        scale_x=head_imp_sx,
+        scale_y=head_imp_sy,
+    )
 
-        upper_rot, ux, uy, _ = _prepare_pivoted_segment(
-            segs["upper"],
-            segs["upper_hip"],
-            (hip_x, hip_y),
-            angle_deg=torso_deg,
-            scale_x=torso_imp_sx,
-            scale_y=torso_imp_sy,
-        )
-        # Painter's order: shins behind thighs, upper torso cleanly overlapping hip joint on top
-        comp.blit(shin_rot, (sx, sy))
-        comp.blit(thigh_rot, (tx, ty))
-        comp.blit(upper_rot, (ux, uy))
-        impact_local_x = hip_x + fall_dir * (vis_h * 0.36)
-    else:
-        # --- 2-SEGMENT STANDARD BIPED: Lower body buckles & folds -> Upper torso jackknifes ahead ---
-        leg_deg = -fall_dir * (leg_target * g_legs)
-        leg_sy = 1.0 - 0.24 * buckle * (1.0 - 0.15 * g_legs) - 0.08 * imp_pulse
-        leg_sx = 1.0 + 0.07 * buckle
+    # Painter's order: crumpled legs underneath -> torso overlapping waist -> head overlapping neck/shoulders
+    comp.blit(legs_rot, (lx, ly))
+    comp.blit(torso_rot, (tx, ty))
+    comp.blit(head_rot, (hx, hy))
+    impact_local_x = neck_x + fall_dir * (vis_h * 0.14)
 
-        lower_rot, lx, ly, world_hip = _prepare_pivoted_segment(
-            segs["lower"],
-            segs["lower_foot"],
-            (local_foot_x, local_foot_y),
-            angle_deg=leg_deg,
-            scale_x=leg_sx,
-            scale_y=leg_sy,
-            local_child=segs["lower_hip"],
-        )
-        assert world_hip is not None
-        hip_x, hip_y = world_hip
-        hip_rest_y = local_foot_y - max(5.0, vis_h * 0.11)
-        hip_y = hip_y * (1.0 - 0.58 * g_torso) + hip_rest_y * (0.58 * g_torso)
-        hip_x += fall_dir * (vis_h * 0.05) * g_torso
-
-        upper_rot, ux, uy, _ = _prepare_pivoted_segment(
-            segs["upper"],
-            segs["upper_hip"],
-            (hip_x, hip_y),
-            angle_deg=torso_deg,
-            scale_x=torso_imp_sx,
-            scale_y=torso_imp_sy,
-        )
-        comp.blit(lower_rot, (lx, ly))
-        comp.blit(upper_rot, (ux, uy))
-        impact_local_x = hip_x + fall_dir * (vis_h * 0.34)
-
-    # Ground-plane clamping: guarantee the lowest opaque pixel of the collapsed body NEVER drops awkwardly
-    # below the tile ground plane OR hovers above it after impact!
+    # Ground-plane clamping: guarantee the lowest opaque pixel rests flush on the tile's stone plane
     cbb = comp.get_bounding_rect(min_alpha=24)
     y_adjust = 0.0
     if cbb.height > 0:
         max_bot = cbot + (3 if heavy else 2)
         if cbb.bottom > max_bot:
             y_adjust = float(max_bot - cbb.bottom)
-        elif g_torso > 0.65 and cbb.bottom < cbot - 1:
-            # Settle any tiny residual gap onto the flagstones as the torso lands
-            pull = _smoothstep(0.65, 1.0, g_torso)
+        elif g_torso > 0.55 and cbb.bottom < cbot - 1:
+            pull = _smoothstep(0.55, 1.0, g_torso)
             y_adjust = float(cbot - cbb.bottom) * pull
 
     blit_cx = anchor_cx - ccx
@@ -966,40 +1022,43 @@ def _render_biped_collapse(
         if cbb.width > 0 and cbb.height > 0:
             sh_cx = blit_cx + cbb.centerx + int(round(fall_dir * g_sh * 3.0))
             sh_cy = int(round(base_sh_y * (1.0 - g_sh) + (blit_cy + cbb.bottom - 2) * g_sh))
-            sh_rx = max(base_sh_rx, int(round(base_sh_rx * (1.0 - g_sh) + (cbb.width * 0.48) * g_sh)))
+            sh_rx = max(base_sh_rx, int(round(base_sh_rx * (1.0 - g_sh) + (cbb.width * 0.50) * g_sh)))
         else:
             sh_cx = anchor_cx + int(round(fall_dir * g_sh * (vis_h * 0.28)))
             sh_cy = base_sh_y
             sh_rx = int(round(base_sh_rx + g_sh * max(6.0, vis_h * 0.38 - base_sh_rx)))
-        sh_ry = int(round(base_sh_ry * (1.0 + g_sh * (0.22 if heavy else 0.16))))
-        sh_alpha = int(round((152.0 + 44.0 * g_sh) * ((fade_a / 255.0) ** 1.25)))
+        sh_ry = int(round(base_sh_ry * (1.0 + g_sh * (0.24 if heavy else 0.18))))
+        sh_alpha = int(round((152.0 + 48.0 * g_sh) * ((fade_a / 255.0) ** 1.25)))
         _draw_dynamic_ground_shadow(surface, sh_cx, sh_cy, sh_rx, sh_ry, sh_alpha)
 
         if fade_a < 255:
             comp.set_alpha(max(0, fade_a))
         surface.blit(comp, (blit_cx, blit_cy))
 
-    # Soft painterly ground-contact dust cloud & stone-debris specks right when the upper torso slams the floor (c >= 0.79)!
-    if c >= 0.79 and not keep_fallen:
-        du = min(1.0, (u - 0.63) / 0.37)
+    # Soft painterly ground-contact dust cloud & stone-debris specks right when the torso slams the floor (c >= 0.76)!
+    if c >= 0.76 and not keep_fallen:
+        du = min(1.0, (u - 0.54) / 0.46)
         if du > 0.0:
-            da = int(round((185 if heavy else 145) * ((1.0 - du) ** 1.15)))
+            da = int(round((190 if heavy else 155) * ((1.0 - du) ** 1.15)))
             ov = pygame.Surface((220, 220), pygame.SRCALPHA)
             ocx, ocy = 110, 148
             imp_x = ocx + int(round(impact_local_x - ccx))
-            # Soft filled ground-haze plume (zero harsh wireframe outline!)
+            # Soft blurred ground-haze dust puffs first, then crisp tiny hopping stone-debris specks on top
             rx = int(round((14 if heavy else 10) + du * (36 if heavy else 20)))
             ry = int(round((5 if heavy else 3) + du * (12 if heavy else 7)))
-            pygame.draw.ellipse(ov, (168, 154, 134, max(0, int(da * 0.26))), (imp_x - rx, ocy - ry, rx * 2, ry * 2))
+            pygame.draw.ellipse(ov, (168, 154, 134, max(0, int(da * 0.28))), (imp_x - rx, ocy - ry, rx * 2, ry * 2))
             n_puffs = 9 if heavy else 6
             for k in range(n_puffs):
                 spread = ((k - (n_puffs - 1) * 0.5) / max(1.0, (n_puffs - 1) * 0.5))
                 px = imp_x + int(round(spread * ((14 if heavy else 8) + du * (26 if heavy else 16)) + fall_dir * du * 6.0))
                 py = ocy - int(round(2 + du * ((15 if heavy else 9) + (k % 3) * 4)))
                 pr = int((5 if heavy else 3) + du * (6 if heavy else 3))
-                pygame.draw.circle(ov, (152, 142, 126, max(0, int(da * 0.42))), (px, py), pr)
+                pygame.draw.circle(ov, (152, 142, 126, max(0, int(da * 0.44))), (px, py), pr)
+            if hasattr(pygame.transform, "box_blur"):
+                ov = pygame.transform.box_blur(ov, 3 if heavy else 2)
+            for k in range(n_puffs):
                 if k % 2 == 0:
-                    # Tiny stone-debris grit speck hopping off the flagstones
+                    spread = ((k - (n_puffs - 1) * 0.5) / max(1.0, (n_puffs - 1) * 0.5))
                     gx = imp_x + int(round(spread * (10 + du * (30 if heavy else 18)) + fall_dir * du * 9.0))
                     gy = ocy - int(round(max(0.0, math.sin(du * math.pi) * (10 if heavy else 6))))
                     pygame.draw.circle(ov, (198, 184, 158, max(0, int(da * 0.80))), (gx, gy), 1 if not heavy else 2)
@@ -1792,11 +1851,11 @@ def render_monster_death_collapse(
     base_sh_ry = max(4, int(round(ts * 0.095)))
     base_sh_y = anchor_bot - 5
 
-    # Phase 0 (0.00..0.16): crisp impact flash & stagger recoil while the player's killing swing lands!
+    # Phase 0 (0.00..0.10): crisp impact flash & stagger recoil while the killing blow lands!
     phase0_end = (
-        0.16
+        0.10
         if profile in ("warrior_fall", "colossal_topple", "rot_collapse", "bandage_unravel", "cultist_fall", "shatter_bones", "ichor_burst")
-        else 0.22
+        else 0.18
     )
     if f < phase0_end:
         p0 = f / phase0_end

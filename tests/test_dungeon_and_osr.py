@@ -188,12 +188,23 @@ def test_pit_passages_prose_and_iron_cage_prompt() -> None:
     assert "mouth of the pit" in engine.current_location_note
     assert "where you fell" not in engine.current_location_note
 
-    # Verify every listed passage in current_location_note matches real walkability in the Pit!
+    # Verify location prose matches real Pit room archways (or corridor exits) — never legacy 'Passages:' inside rooms!
     px, py = engine.player.x, engine.player.y
-    for dname, dx, dy in (("North", 0, -1), ("South", 0, 1), ("East", 1, 0), ("West", -1, 0)):
-        walkable = engine.floor.is_walkable(px + dx, py + dy)
-        passages_part = engine.current_location_note.split("Passages: ", 1)[1].split(".", 1)[0]
-        assert (dname in passages_part) == walkable, f"Passage mismatch for {dname} at Pit ({px}, {py})"
+    assert "Passages:" not in engine.current_location_note
+    assert "Uncharted Pit" in engine.current_location_note
+    pit_room = engine.floor.room_at(px, py)
+    if pit_room is not None:
+        # Standing inside a Pit chamber describes archways or gloom, never interior floor tiles as passages
+        assert any(
+            k in engine.current_location_note.lower()
+            for k in ("archway", "recede into gloom", "enclose the chamber")
+        ), f"Unexpected pit chamber prose: {engine.current_location_note}"
+    else:
+        for dname, dx, dy in (("North", 0, -1), ("South", 0, 1), ("East", 1, 0), ("West", -1, 0)):
+            walkable = engine.floor.is_walkable(px + dx, py + dy)
+            assert (dname in engine.current_location_note) == walkable, (
+                f"Corridor mismatch for {dname} at Pit ({px}, {py}): {engine.current_location_note}"
+            )
 
     # Trigger Pit Iron Cage with INT=1 (forces DC 9 fail) — must show explanation prompt, never silent teleport!
     engine.player.intelligence = 1
@@ -1007,3 +1018,74 @@ def test_fallen_adventurer_journal_resets_across_runs_and_points_accurately() ->
     assert "TORN JOURNAL:" not in eng.current_prompt.body, "Stale journal from Run 1 must NOT leak into Run 2!"
     eng.respond("read")
     assert eng.current_prompt is not None and "somewhere to the southwest" in eng.current_prompt.body
+
+
+def test_room_aware_and_fog_honest_navigation_prose() -> None:
+    """Rooms report real perimeter archways (filtered by fog of war) and never call corners corridors; corridors report exact shape."""
+    from sauengard.core.dungeon_gen import DungeonFloor, Room, describe_location
+
+    data = load_game_data()
+    # Build a clean 15x15 synthetic test floor:
+    # - One 7x7 large room at (2..8, 2..8) with ONLY two real perimeter archways: North at (5, 1) and East at (9, 5)
+    # - A corridor running East from (9, 5) -> (11, 5), bending South to (11, 8), branching West to (10, 7) dead end
+    w, h = 15, 15
+    grid = [["*" for _ in range(w)] for _ in range(h)]
+    for ry in range(2, 9):
+        for rx in range(2, 9):
+            grid[ry][rx] = "."
+    # North archway & dead-end alcove above it
+    grid[1][5] = "."
+    # East archway -> straight corridor (9,5), (10,5) -> bend (11,5) -> south (11,6), (11,7) T-junction -> (10,7) & (11,8)
+    for cx, cy in ((9, 5), (10, 5), (11, 5), (11, 6), (11, 7), (10, 7), (11, 8)):
+        grid[cy][cx] = "."
+    # Crossroads at (11, 7) if we also open (12, 7)
+    grid[7][12] = "."
+
+    room = Room(room_id=1, x=2, y=2, w=7, h=7, stock_type="empty")
+    fl = DungeonFloor(
+        level=1,
+        biome_id="catacombs",
+        name="The Fieldenberg Catacombs",
+        casual_name="Catacombs",
+        intro="",
+        width=w,
+        height=h,
+        grid=grid,
+        rooms=[room],
+    )
+
+    # 1. Inside the room — center, wall, AND corner all describe the room + ONLY real archways (North & East)!
+    for rx, ry in ((5, 5), (2, 5), (2, 8)):
+        txt = describe_location(data, fl, rx, ry)
+        assert "corridor" not in txt.lower(), f"Room tile ({rx},{ry}) falsely called a corridor: {txt}"
+        assert "Passages:" not in txt
+        assert "Archways lead out to the North and East." in txt, f"Unexpected room prose at ({rx},{ry}): {txt}"
+        assert "South" not in txt and "West" not in txt
+
+    # 2. Fog-of-war honesty (2A): standing in the SW corner with only local tiles seen must NOT spoil North or East archways!
+    sw_known = {(tx, ty) for tx in range(2, 5) for ty in range(6, 9)}
+    txt_dark = describe_location(data, fl, 2, 8, known_tiles=sw_known)
+    assert "recede into gloom" in txt_dark
+    assert "North" not in txt_dark and "East" not in txt_dark
+
+    # Reveal only the North archway threshold -> lists North while noting far walls fade into darkness (doesn't spoil East!)
+    north_known = sw_known | {(5, 2)}
+    txt_partial = describe_location(data, fl, 2, 8, known_tiles=north_known)
+    assert "An archway opens to the North; the far walls fade into darkness." in txt_partial
+    assert "East" not in txt_partial
+
+    # Reveal both North & East thresholds -> lists both cleanly with no unseen hint
+    both_known = north_known | {(8, 5)}
+    txt_full = describe_location(data, fl, 2, 8, known_tiles=both_known)
+    assert "Archways lead out to the North and East." in txt_full
+    assert "darkness" not in txt_full and "shadows" not in txt_full
+
+    # 3. Corridors report exact geometry cleanly
+    assert "The only passage leads South." in describe_location(data, fl, 5, 1)  # dead end
+    assert "The passage runs East and West." in describe_location(data, fl, 10, 5)  # straight corridor
+    assert "The passage bends South and West." in describe_location(data, fl, 11, 5)  # bend
+    assert "A four-way crossroads branches North, South, East, and West." in describe_location(data, fl, 11, 7)
+    # Close east arm to verify 3-way T-junction
+    fl.grid[7][12] = "*"
+    assert "A shadowed junction branches North, South, and West." in describe_location(data, fl, 11, 7)
+

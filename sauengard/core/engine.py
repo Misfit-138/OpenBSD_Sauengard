@@ -299,7 +299,7 @@ class GameEngine:
         # Always keep the Location Banner synchronized with the player's actual floor & tile
         # (prevents stale Catacombs passages after dropping into a Pit, fighting, or teleporting!)
         if self.player is not None and not self.player.in_town and self.floor is not None:
-            self.current_location_note = describe_location(self.data, self.floor, self.player.x, self.player.y)
+            self.current_location_note = self._describe_floor_tile(self.floor, self.player.x, self.player.y)
         else:
             self.current_location_note = ""
             if self.player is not None and self.player.in_town:
@@ -1233,6 +1233,16 @@ class GameEngine:
         if self.player is None or self.floor is None or self.floor.is_pit:
             return set(self.visible_tiles)
         return {tuple(pt) for pt in self.player.explored_tiles.get(self.floor.floor_key, [])}
+
+    def _describe_floor_tile(self, floor: DungeonFloor, x: int, y: int) -> str:
+        """Describe `(x, y)` on `floor` using only tiles discovered or currently in Wyrd-Sight."""
+        if self.floor is not None and floor.floor_key == self.floor.floor_key:
+            known = self.explored_set() | self.visible_tiles
+        elif self.player is not None and not floor.is_pit:
+            known = {tuple(pt) for pt in self.player.explored_tiles.get(floor.floor_key, [])}
+        else:
+            known = set(self.visible_tiles)
+        return describe_location(self.data, floor, x, y, known_tiles=known)
 
     def can_step_direction(self, direction: str) -> bool:
         """Return True if the player can currently step 1 tile in `direction` without hitting a wall/corner."""
@@ -3391,7 +3401,7 @@ class GameEngine:
         else:
             events.append(LogEvent(floor.intro, "lore"))
 
-        self.current_location_note = describe_location(self.data, floor, p.x, p.y)
+        self.current_location_note = self._describe_floor_tile(floor, p.x, p.y)
         return self._finish(events)
 
     def enter_side_stairway(self, level: int) -> StepResult:
@@ -3408,7 +3418,7 @@ class GameEngine:
         p.x, p.y = landing
         self._update_fov()
         self.mode = GameMode.EXPLORING
-        self.current_location_note = describe_location(self.data, floor, p.x, p.y)
+        self.current_location_note = self._describe_floor_tile(floor, p.x, p.y)
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [
             AudioEvent("sfx", "stairs_descend", loop=False),
             AudioEvent("music", "dungeon", loop=True),
@@ -5096,7 +5106,7 @@ class GameEngine:
             events.extend(self._collect_identified_monster_sightings())
             events.extend(self._collect_misty_shadow_sightings())
 
-        self.current_location_note = describe_location(self.data, floor, p.x, p.y)
+        self.current_location_note = self._describe_floor_tile(floor, p.x, p.y)
         return self._finish(events)
 
     def wait_turn(self) -> StepResult:
@@ -6746,7 +6756,7 @@ class GameEngine:
             "source_label": source_label,
         }
 
-        loc_summary = describe_location(self.data, new_floor, p.x, p.y)
+        loc_summary = self._describe_floor_tile(new_floor, p.x, p.y)
         self.current_location_note = loc_summary
 
         if level_delta > 0:
@@ -8345,7 +8355,7 @@ class GameEngine:
         main_floor = self._load_current_floor(update_fov=False)
         p.x, p.y = self._pit_proximity_exit_tile(main_floor)
         self._update_fov()
-        self.current_location_note = describe_location(self.data, main_floor, p.x, p.y)
+        self.current_location_note = self._describe_floor_tile(main_floor, p.x, p.y)
         if via_rope:
             rappelled = f"level {p.dungeon_level} pit rappelled" in p.discovered_interactives
             msg = (

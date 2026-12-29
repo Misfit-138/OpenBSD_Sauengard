@@ -1217,25 +1217,148 @@ def verify_connectivity(floor: DungeonFloor, start: tuple[int, int], target: tup
     return False
 
 
-def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> str:
-    """Generate a concise grimdark room/corridor description for (x, y)."""
+def _format_dir_list(dirs: list[str]) -> str:
+    """Format 1–4 compass directions as natural prose ('North', 'North and East', 'North, East, and West')."""
+    if not dirs:
+        return ""
+    if len(dirs) == 1:
+        return dirs[0]
+    if len(dirs) == 2:
+        return f"{dirs[0]} and {dirs[1]}"
+    return f"{', '.join(dirs[:-1])}, and {dirs[-1]}"
+
+
+def _room_perimeter_exits(
+    floor: DungeonFloor,
+    room: Room,
+    known_tiles: set[tuple[int, int]] | None,
+) -> tuple[list[str], bool]:
+    """Scan a room's four outer walls for actual corridor openings/archways.
+
+    When `known_tiles` is provided (fog-of-war / Wyrd-Sight honesty), only openings whose
+    threshold or doorway tile has been seen/explored are listed; unseen openings flip
+    `has_unseen = True` so large dark chambers never spoil hidden exits across the gloom.
+    """
+    x0, y0 = room.x, room.y
+    x1, y1 = room.x + room.w - 1, room.y + room.h - 1
+    sides: tuple[tuple[str, list[tuple[tuple[int, int], tuple[int, int]]]], ...] = (
+        ("North", [((rx, y0 - 1), (rx, y0)) for rx in range(x0, x1 + 1)]),
+        ("South", [((rx, y1 + 1), (rx, y1)) for rx in range(x0, x1 + 1)]),
+        ("East", [((x1 + 1, ry), (x1, ry)) for ry in range(y0, y1 + 1)]),
+        ("West", [((x0 - 1, ry), (x0, ry)) for ry in range(y0, y1 + 1)]),
+    )
+    known_dirs: list[str] = []
+    has_unseen = False
+    for dname, pairs in sides:
+        saw_open = False
+        saw_known_open = False
+        for outside, inside in pairs:
+            if floor.is_walkable(outside[0], outside[1]) and floor.is_walkable(inside[0], inside[1]):
+                saw_open = True
+                if known_tiles is None or outside in known_tiles or inside in known_tiles:
+                    saw_known_open = True
+                    break
+        if saw_known_open:
+            known_dirs.append(dname)
+        elif saw_open:
+            has_unseen = True
+    return known_dirs, has_unseen
+
+
+def _in_open_chamber_fallback(floor: DungeonFloor, x: int, y: int) -> bool:
+    """Fallback room check for handcrafted floors without `Room` metadata: True if (x, y) sits in any 2x2 open block."""
+    for ox in (-1, 0):
+        for oy in (-1, 0):
+            if (
+                floor.is_walkable(x + ox, y + oy)
+                and floor.is_walkable(x + ox + 1, y + oy)
+                and floor.is_walkable(x + ox, y + oy + 1)
+                and floor.is_walkable(x + ox + 1, y + oy + 1)
+            ):
+                return True
+    return False
+
+
+def describe_location(
+    data: GameData,
+    floor: DungeonFloor,
+    x: int,
+    y: int,
+    *,
+    known_tiles: set[tuple[int, int]] | None = None,
+) -> str:
+    """Generate concise, room-aware grimdark OSR navigation prose for `(x, y)`.
+
+    Inside a room (`floor.room_at(x, y)`), keeps chamber prose stable even in corners and
+    lists only real perimeter archways rather than interior floor tiles (filtering to seen/
+    explored openings whenever `known_tiles` is supplied). Outside rooms, distinguishes dead
+    ends, straight corridors, bends, T-junctions, and four-way crossroads cleanly.
+    """
     _, biome_cfg = data.biome_for_floor(floor.level, in_pit=floor.is_pit)
     pit_acfg = PIT_ARCHETYPES.get(floor.pit_archetype) if floor.is_pit else None
     exits = [
         name for name, dx, dy in (("North", 0, -1), ("South", 0, 1), ("East", 1, 0), ("West", -1, 0))
         if floor.is_walkable(x + dx, y + dy)
     ]
-    wall_count = 4 - len(exits)
-    if wall_count == 3:
-        shape = "You stand at a dead end."
-    elif wall_count == 2:
-        shape = pit_acfg["corridor_phrase"] if pit_acfg else biome_cfg["corridor_phrase"]
-    elif wall_count == 1:
-        shape = "You are in a shadowed chamber."
-    else:
-        shape = pit_acfg["atrium_phrase"] if pit_acfg else biome_cfg["large_atrium_phrase"]
 
-    exit_text = ", ".join(exits) if exits else "none"
+    room = floor.room_at(x, y)
+    if room is not None:
+        is_large = (room.w * room.h >= 25) or (room.w >= 6) or (room.h >= 6)
+        if pit_acfg is not None:
+            shape = pit_acfg["atrium_phrase"]
+        elif is_large:
+            shape = biome_cfg["large_atrium_phrase"]
+        else:
+            shape = "You are in a shadowed chamber."
+
+        known_dirs, has_unseen = _room_perimeter_exits(floor, room, known_tiles)
+        if len(known_dirs) == 1:
+            if has_unseen:
+                nav_sentence = f"An archway opens to the {known_dirs[0]}; the far walls fade into darkness."
+            else:
+                nav_sentence = f"A single archway opens to the {known_dirs[0]}."
+        elif len(known_dirs) >= 2:
+            if has_unseen:
+                nav_sentence = (
+                    f"Archways lead out to the {_format_dir_list(known_dirs)}; "
+                    "deeper shadows cling to the far walls."
+                )
+            else:
+                nav_sentence = f"Archways lead out to the {_format_dir_list(known_dirs)}."
+        else:
+            if has_unseen:
+                nav_sentence = "The chamber walls recede into gloom beyond your torchlight."
+            else:
+                nav_sentence = "Solid stone walls enclose the chamber on all sides."
+    elif (not floor.rooms) and _in_open_chamber_fallback(floor, x, y):
+        # Handcrafted floors without explicit Room rectangles: still describe open chambers cleanly.
+        shape = pit_acfg["atrium_phrase"] if pit_acfg else biome_cfg["large_atrium_phrase"]
+        nav_sentence = (
+            f"Open space stretches to the {_format_dir_list(exits)}."
+            if exits
+            else "Solid stone walls enclose you on all sides."
+        )
+    else:
+        # True hallway / corridor / junction geometry
+        corridor_prose = pit_acfg["corridor_phrase"] if pit_acfg else biome_cfg["corridor_phrase"]
+        if len(exits) == 1:
+            shape = "You stand at a dead end."
+            nav_sentence = f"The only passage leads {exits[0]}."
+        elif len(exits) == 2:
+            shape = corridor_prose
+            is_straight = (set(exits) == {"North", "South"}) or (set(exits) == {"East", "West"})
+            verb = "runs" if is_straight else "bends"
+            nav_sentence = f"The passage {verb} {exits[0]} and {exits[1]}."
+        elif len(exits) == 3:
+            shape = corridor_prose
+            nav_sentence = f"A shadowed junction branches {_format_dir_list(exits)}."
+        elif len(exits) == 4:
+            shape = corridor_prose
+            nav_sentence = f"A four-way crossroads branches {_format_dir_list(exits)}."
+        else:
+            shape = "You are hemmed in by solid stone."
+            nav_sentence = ""
+
     extras: list[str] = []
     if floor.landmarks.get("staircase") == (x, y):
         if floor.level == 1:
@@ -1279,6 +1402,9 @@ def describe_location(data: GameData, floor: DungeonFloor, x: int, y: int) -> st
         extras.append(f"A cold draft rises from an adjacent archway where {down_phrase}!")
 
     coord_label = f"({x}, {y})" if not floor.is_pit else "Uncharted Pit"
-    parts = [f"[{floor.name} {coord_label}] {shape} Passages: {exit_text}."]
+    lead = f"[{floor.name} {coord_label}] {shape}"
+    if nav_sentence:
+        lead = f"{lead} {nav_sentence}"
+    parts = [lead]
     parts.extend(extras)
     return " ".join(parts)

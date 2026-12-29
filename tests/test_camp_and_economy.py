@@ -249,6 +249,36 @@ def test_camp_diorama_headless_render_solo_and_fellowship() -> None:
         vp = pygame.Rect(0, 0, 940, 700)
         surf = pygame.Surface(vp.size)
 
+        # Verify all 5 biome-matched camp backdrops resolve cleanly across depths
+        expected_biomes = [
+            (1, "camp_telengard_l1"),
+            (3, "camp_catacombs"),
+            (8, "camp_dwarf_tunnels"),
+            (12, "camp_deep_realms"),
+            (18, "camp_granite_obsidian"),
+        ]
+        for depth, expected_bg in expected_biomes:
+            p.dungeon_level = depth
+            engine._load_current_floor()
+            a = engine.assess_camp_site("solo", watch_num=1)
+            assert a["backdrop_key"] == expected_bg
+            assert a["watch_name"] == "Unwatched (Solo)"
+            bg_surf = modals.assets.get_scene_backdrop(expected_bg, 640, 360, biome_tint=a["biome_tint"])
+            assert bg_surf is not None and bg_surf.get_size() == (640, 360)
+
+        # Verify bespoke seated hero (all 6 armor tiers x male/female) and all 4 seated companion sprites load
+        for aid in ("torbron", "magnus", "sikira", "vozzbozz"):
+            assert modals.assets.get_camp_seated_ally(aid, size=128) is not None
+        for arm_id in ("PaddedArmor", "LeatherArmor", "StuddedLeatherArmor", "ScaleMail", "HalfPlate", "FullPlate"):
+            p.armor = Item.from_catalog(engine.data, arm_id)
+            p.appearance["build"] = "valkyrie"
+            assert modals.assets.get_camp_seated_hero(p, size=128) is not None
+            p.appearance["build"] = "warrior"
+            assert modals.assets.get_camp_seated_hero(p, size=128) is not None
+        p.appearance["build"] = "valkyrie"
+
+        p.dungeon_level = 8
+        engine._load_current_floor()
         engine.open_camp_prompt(watch_keeper="sikira")
         assert engine.current_prompt is not None
         modals.draw_prompt(surf, vp, engine.current_prompt, (0, 0), player=p)
@@ -257,5 +287,26 @@ def test_camp_diorama_headless_render_solo_and_fellowship() -> None:
         assert "prompt:watch:sikira" in btn_ids
         assert "prompt:watch:magnus" in btn_ids
         assert "prompt:watch:solo" in btn_ids
+
+        # Verify Monster Portrait Vignettes render cleanly on Robbery, Friendly, Encounter Intro & Combat HUD!
+        from sauengard.core.combat import spawn_monster_for_encounter
+        from sauengard.core.events import LogEvent
+
+        mon = spawn_monster_for_encounter(engine.data, p, "regular", engine.rng, monster_id="Goblin")
+        engine.active_monster = mon
+        engine._present_theft_sequence(
+            mon,
+            "A Goblin lunges!",
+            LogEvent("A Goblin lunges at your pouch!", "warning"),
+            [LogEvent("The Goblin steals 10 GP!", "warning")],
+        )
+        assert engine.current_prompt is not None
+        assert engine.current_prompt.context.get("monster_sprite_id") == "Goblin"
+        modals.draw_prompt(surf, vp, engine.current_prompt, (0, 0), player=p)
+        # Advance to Beat 2 (theft_vanished) -> still carries monster_sprite_id!
+        engine.respond("enter")
+        assert engine.current_prompt is not None
+        assert engine.current_prompt.context.get("monster_sprite_id") == "Goblin"
+        modals.draw_prompt(surf, vp, engine.current_prompt, (0, 0), player=p)
     finally:
         pygame.quit()

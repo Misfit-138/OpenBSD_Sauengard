@@ -8894,7 +8894,7 @@ class GameEngine:
 
     _CAMP_WATCH_SPECS: dict[str, tuple[str, int, bool, int, str]] = {
         # keeper_id -> (display_name, ambush_mod_pct, blocks_surprise_ac, bonus_qu, short_perk)
-        "solo": ("Solo Watch", 0, False, 0, "No bonus (-2 AC if ambushed)"),
+        "solo": ("Unwatched (Solo)", 0, False, 0, "No sentry • sleeping unwatched (-2 AC if ambushed)"),
         "sikira": ("Si'Kira", -12, False, 0, "-12% ambush (darkvision scout)"),
         "magnus": ("Magnus", -6, True, 0, "-6% ambush • blocks -2 AC surprise"),
         "torbron": ("Tor'Bron", -6, True, 0, "-6% ambush • blocks -2 AC surprise"),
@@ -8904,23 +8904,23 @@ class GameEngine:
     _CAMP_BANTER: dict[str, tuple[str, ...]] = {
         "sikira": (
             "\"Keep the flame low,\" Si'Kira whispers, peering past the archway. \"Light travels farther down wet stone than you think.\"",
-            "\"You sleep. My eyes were bred for tunnels blacker than this,\" Si'Kira murmurs, arrow nocked across her knee.",
+            "\"You sleep. My eyes were bred for tunnels blacker than this,\" Si'Kira murmurs, arrow nocked at the dark mouth.",
         ),
         "magnus": (
-            "\"Keep your hand near the hilt, lad. Stone echoes funny this deep,\" Magnus grunts, honing his axe-edge by the coals.",
+            "\"Keep your hand near the hilt, lad. Stone echoes funny this deep,\" Magnus grunts, watching the black archway.",
             "\"Dwarven masonry holds the chill, but these hearthstones'll keep the frost off our bones,\" Magnus rumbles.",
         ),
         "torbron": (
-            "\"Let something step out of that dark,\" Tor'Bron growls, resting his greataxe across broad knees. \"I welcome the warmth.\"",
-            "\"Eat while the embers last. Nothing good walks these halls after midnight,\" Tor'Bron mutters.",
+            "\"Let something step out of that dark,\" Tor'Bron growls, axe lifted at the archway threshold. \"I welcome the warmth.\"",
+            "\"Rest while the embers last. Nothing good walks these halls after midnight,\" Tor'Bron mutters.",
         ),
         "vozzbozz": (
             "\"I have drawn a salt-and-ash sigil across the threshold,\" VozzBozz murmurs. \"If wyrd-things cross it, the sparks will hiss.\"",
             "\"Breathe slow by the hearth, friend—the Wyrdness mends fastest when iron is still,\" VozzBozz says softly.",
         ),
         "solo": (
-            "The little fire snaps against the cold flagstones while shadows press tight around the archway behind your back.",
-            "Woodsmoke curls into the vaulted ceiling. Somewhere far down the black corridor, loose grit skitters across stone.",
+            "With no sentry at the archway, you curl beside the embers with steel at arm's reach, sleeping light against the dark.",
+            "Unwatched, you rest beside the low coals while woodsmoke curls toward the dark tunnel mouth behind your back.",
         ),
     }
 
@@ -9003,7 +9003,27 @@ class GameEngine:
         else:
             risk_tier = "EXTREME"
 
-        backdrop_key = "camp_ironstone" if (p.dungeon_level <= 4 and not p.in_a_pit) else "camp_catacombs"
+        # Match the campfire chamber's walls, arches, and flagstones to the EXACT current dungeon level & biome!
+        biome_id, _ = self.data.biome_for_floor(p.dungeon_level, in_pit=bool(p.in_a_pit or fl.is_pit))
+        if p.in_a_pit or fl.is_pit or biome_id == "pit":
+            backdrop_key = "camp_deep_realms"
+            biome_tint = "pit"
+        elif p.dungeon_level == 1 and biome_id == "catacombs":
+            backdrop_key = "camp_telengard_l1"
+            biome_tint = ""
+        elif biome_id == "catacombs":
+            backdrop_key = "camp_catacombs"
+            biome_tint = ""
+        elif biome_id == "dwarf_tunnels":
+            backdrop_key = "camp_dwarf_tunnels"
+            biome_tint = ""
+        elif biome_id == "deep_realms":
+            backdrop_key = "camp_deep_realms"
+            biome_tint = ""
+        else:
+            backdrop_key = "camp_granite_obsidian"
+            biome_tint = biome_id
+
         banter_pool = self._CAMP_BANTER.get(keeper, self._CAMP_BANTER["solo"])
         banter_idx = (p.x * 7 + p.y * 13 + p.dungeon_level + watch_num) % len(banter_pool)
 
@@ -9024,6 +9044,8 @@ class GameEngine:
             "ambush_pct": ambush_pct,
             "risk_tier": risk_tier,
             "backdrop_key": backdrop_key,
+            "biome_id": biome_id,
+            "biome_tint": biome_tint,
             "banter": banter_pool[banter_idx],
             "watch_num": watch_num,
         }
@@ -9183,6 +9205,7 @@ class GameEngine:
                 "ambush_monster_id": state["ambush_monster_id"],
                 "ambush_monster_name": state["ambush_monster_name"],
                 "backdrop": assess["backdrop_key"],
+                "biome_tint": assess.get("biome_tint", ""),
             }
             prompt = PendingPrompt(
                 kind="camp_diorama",
@@ -9433,6 +9456,9 @@ class GameEngine:
                 "traits_line": traits_line,
                 "is_boss": monster.is_boss,
                 "boss_kind": monster.boss_kind,
+                "monster_sprite_id": monster.id,
+                "monster_is_bounty": bool(monster.bounty_id),
+                "monster_mimic": getattr(monster, "mimic_form", None),
             },
         )
 
@@ -9484,7 +9510,13 @@ class GameEngine:
                 body=init_log.text,
                 options=[PromptOption("enter", "Continue")],
                 allow_cancel=False,
-                context={"dock": "bottom", "danger": True},
+                context={
+                    "dock": "bottom",
+                    "danger": True,
+                    "monster_sprite_id": monster.id,
+                    "monster_is_bounty": bool(monster.bounty_id),
+                    "monster_mimic": getattr(monster, "mimic_form", None),
+                },
             )
 
             def _resolve_monster_opening(_c2: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
@@ -9787,7 +9819,7 @@ class GameEngine:
             body=beat1_body,
             options=[PromptOption("enter", "Continue")],
             allow_cancel=False,
-            context={"dock": "bottom"},
+            context={"dock": "bottom", "monster_sprite_id": monster.id},
         )
 
         def _on_spot_continue(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
@@ -9801,7 +9833,7 @@ class GameEngine:
                 body=vanish_body,
                 options=[PromptOption("enter", "Continue")],
                 allow_cancel=False,
-                context={"dock": "bottom"},
+                context={"dock": "bottom", "monster_sprite_id": monster.id},
             )
 
             def _on_vanish_continue(_c2: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
@@ -10100,7 +10132,7 @@ class GameEngine:
                 body=friendly_body,
                 options=[PromptOption("enter", "Continue")],
                 allow_cancel=False,
-                context={"dock": "bottom"},
+                context={"dock": "bottom", "monster_sprite_id": monster.id},
             )
 
             def _clear_peaceful(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:

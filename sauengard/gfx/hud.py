@@ -881,16 +881,21 @@ class GameHUD:
             from sauengard.core.models import BODY_ARCHETYPE_WEAKNESS_HINT
 
             m = engine.active_monster
+            port_sz = 74
+            port_gap = 10
+            hdr_w = max(96, w - 20 - port_sz - port_gap)
             m_inner_w = max(120, w - 20)
             hdr_txt = f"{m.display_name}{'  [UNDEAD]' if m.undead else ''}"
-            hdr_lines = wrap_text(hdr_txt, self.fonts.body_bold, m_inner_w)
-            raw_rows: list[tuple[str, tuple[int, int, int]]] = []
+            hdr_lines = wrap_text(hdr_txt, self.fonts.body_bold, hdr_w)
+            side_rows: list[tuple[str, tuple[int, int, int]]] = []
             if getattr(m, "bounty_id", ""):
-                b_sub = f"{m.bounty_title or m.name}  •  Bounty Target"
-                raw_rows.append((b_sub, TEXT_GOLD))
-            raw_rows.append(
-                (f"Challenge Lv {m.level}   •   AC {m.armor_class}   •   {m.number_of_hd}d{m.hit_dice}", TEXT_BONE)
-            )
+                b_sub = f"{m.bounty_title or m.name}  •  Bounty"
+                for wln in wrap_text(b_sub, self.fonts.micro, hdr_w):
+                    side_rows.append((wln, TEXT_GOLD))
+            for wln in wrap_text(f"Lv {m.level}  •  AC {m.armor_class}  •  {m.number_of_hd}d{m.hit_dice}", self.fonts.small, hdr_w):
+                side_rows.append((wln, TEXT_BONE))
+
+            raw_rows: list[tuple[str, tuple[int, int, int]]] = []
             body_hint = BODY_ARCHETYPE_WEAKNESS_HINT.get(m.body_archetype, "")
             body_txt = f"Body: {m.body_archetype_label}" + (f"  •  {body_hint}" if body_hint else "")
             raw_rows.append((body_txt, (218, 194, 144)))
@@ -916,17 +921,68 @@ class GameHUD:
                     wrapped_rows.append((wln, rcol))
 
             hdr_line_h = 20
+            side_line_h = 17
             row_line_h = 18
+            top_block_h = max(port_sz, len(hdr_lines) * hdr_line_h + 2 + len(side_rows) * side_line_h)
             show_cg_bar = (m.id == "CrimsonGhost" and m.max_hit_points > 0)
             bar_block_h = 26 if show_cg_bar else 0
-            plate_h = 14 + len(hdr_lines) * hdr_line_h + 4 + bar_block_h + len(wrapped_rows) * row_line_h + 6
+            plate_h = 16 + top_block_h + 6 + bar_block_h + len(wrapped_rows) * row_line_h + 6
             plate = pygame.Rect(x, y, w, plate_h)
-            draw_stone_panel(surface, plate, bg=(36, 15, 20), border=BLOOD_BRIGHT, ornate=True)
-            my = y + 7
+            draw_stone_panel(surface, plate, bg=(34, 15, 20), border=BLOOD_BRIGHT, ornate=True)
+
+            # Framed grimdark Monster Portrait Vignette (top-left of Enemy Combat Card)
+            p_rect = pygame.Rect(x + 10, y + 8, port_sz, port_sz)
+            pygame.draw.rect(surface, (16, 11, 16), p_rect, border_radius=5)
+            # Subtle warm crimson/ember halo behind creature silhouette
+            halo = pygame.Surface((port_sz, port_sz), pygame.SRCALPHA)
+            hc = port_sz // 2
+            for rr, aa in ((int(port_sz * 0.44), 26), (int(port_sz * 0.30), 34), (int(port_sz * 0.18), 42)):
+                pygame.draw.circle(halo, (192, 46, 54, aa), (hc, hc + 4), rr)
+            surface.blit(halo, p_rect.topleft)
+
+            # Pick Doppelgänger shifted likeness if active, else the monster's painted grimdark sprite
+            mon_art: pygame.Surface | None = None
+            if isinstance(mimic, dict):
+                mk = str(mimic.get("kind", ""))
+                if mk == "player":
+                    mon_art = self.assets.get_player_sprite(p, size=port_sz - 6, direction="se")
+                elif mk == "ally" and mimic.get("ally_id"):
+                    mon_art = self.assets.get_ally_sprite(str(mimic["ally_id"]), size=port_sz - 6, direction="se")
+                elif mk == "monster" and mimic.get("monster_id"):
+                    mon_art = self.assets.get_monster_sprite(str(mimic["monster_id"]), size=port_sz - 6)
+            if mon_art is None:
+                mon_art = self.assets.get_monster_sprite(m.id, size=port_sz - 4)
+            if mon_art is not None:
+                mb = mon_art.get_bounding_rect(min_alpha=24)
+                trimmed = mon_art.subsurface(mb) if (mb.width > 4 and mb.height > 4) else mon_art
+                tw, th = trimmed.get_size()
+                fit_s = min((port_sz - 10) / max(1, tw), (port_sz - 10) / max(1, th))
+                fw, fh = max(1, int(round(tw * fit_s))), max(1, int(round(th * fit_s)))
+                scaled_m = pygame.transform.smoothscale(trimmed, (fw, fh))
+                # Soft floor contact shadow inside vignette
+                sh_r = pygame.Rect(p_rect.centerx - fw // 2, p_rect.bottom - 11, max(18, fw), 7)
+                sh_s = pygame.Surface(sh_r.size, pygame.SRCALPHA)
+                pygame.draw.ellipse(sh_s, (0, 0, 0, 145), sh_s.get_rect())
+                surface.blit(sh_s, sh_r.topleft)
+                surface.blit(scaled_m, (p_rect.centerx - fw // 2, p_rect.bottom - 6 - fh))
+
+            # Oil-quenched blackened-iron frame + crimson/bounty inner rim
+            border_c = TEXT_GOLD if getattr(m, "bounty_id", "") else (186, 62, 68)
+            pygame.draw.rect(surface, (42, 40, 46), p_rect, 2, border_radius=5)
+            pygame.draw.rect(surface, border_c, p_rect.inflate(-2, -2), 1, border_radius=4)
+
+            # Right-side header next to portrait vignette
+            tx = p_rect.right + port_gap
+            ty = y + 8
             for hln in hdr_lines:
-                draw_text_shadow(surface, self.fonts.body_bold, hln, BLOOD_BRIGHT, (x + 10, my))
-                my += hdr_line_h
-            my += 4
+                draw_text_shadow(surface, self.fonts.body_bold, hln, BLOOD_BRIGHT, (tx, ty))
+                ty += hdr_line_h
+            ty += 2
+            for stxt, scol in side_rows:
+                surface.blit(self.fonts.small.render(stxt, True, scol), (tx, ty))
+                ty += side_line_h
+
+            my = y + 8 + top_block_h + 6
             if show_cg_bar:
                 pct = max(0, min(100, int(round((m.hit_points / float(max(1, m.max_hit_points))) * 100.0))))
                 is_surge = (

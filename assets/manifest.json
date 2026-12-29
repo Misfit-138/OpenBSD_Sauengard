@@ -168,7 +168,11 @@
     "blacksmith": "assets/backdrops/blacksmith.png",
     "chemist": "assets/backdrops/chemist.png",
     "camp_ironstone": "assets/backdrops/camp_ironstone.png",
-    "camp_catacombs": "assets/backdrops/camp_catacombs.png"
+    "camp_catacombs": "assets/backdrops/camp_catacombs.png",
+    "camp_telengard_l1": "assets/backdrops/camp_telengard_l1.png",
+    "camp_dwarf_tunnels": "assets/backdrops/camp_dwarf_tunnels.png",
+    "camp_deep_realms": "assets/backdrops/camp_deep_realms.png",
+    "camp_granite_obsidian": "assets/backdrops/camp_granite_obsidian.png"
   },
   "voice_dir": "assets/voice",
   "monster_attacks": {

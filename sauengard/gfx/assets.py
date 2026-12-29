@@ -193,10 +193,22 @@ class AssetManager:
         self._image_cache[cache_key] = surf
         return surf
 
-    def get_scene_backdrop(self, scene_id: str, width: int, height: int) -> pygame.Surface | None:
-        """Load and aspect-cover a full-richness painted scene backdrop (e.g. Campfire Diorama) without dark veil."""
+    def get_scene_backdrop(
+        self,
+        scene_id: str,
+        width: int,
+        height: int,
+        *,
+        biome_tint: str = "",
+    ) -> pygame.Surface | None:
+        """Load and aspect-cover a full-richness painted scene backdrop (e.g. Campfire Diorama) without dark veil.
+
+        Optional `biome_tint` applies a gentle multiplicative/additive stone grade so deep sanctum
+        sub-biomes (`deaf_one_sanctum`, `long_hallway`, `shattered_depths`, `pit`) faithfully echo
+        their exact floor stone hue from `biomes.json`.
+        """
         w, h = max(1, int(width)), max(1, int(height))
-        cache_key = (f"scene_backdrop:{scene_id}", w, h)
+        cache_key = (f"scene_backdrop:{scene_id}:{biome_tint}", w, h)
         if cache_key in self._image_cache:
             return self._image_cache[cache_key]
 
@@ -214,6 +226,73 @@ class AssetManager:
         crop_y = (sh - h) // 2
         surf = pygame.Surface((w, h))
         surf.blit(scaled, (0, 0), (crop_x, crop_y, w, h))
+
+        # Subtle stone hue grading for deep sanctum variants sharing the granite/obsidian architecture
+        _TINTS: dict[str, tuple[tuple[int, int, int], tuple[int, int, int]]] = {
+            "granite_sanctums": ((244, 228, 246), (10, 4, 10)),
+            "long_hallway": ((255, 224, 224), (16, 4, 5)),
+            "deaf_one_sanctum": ((222, 214, 255), (8, 5, 22)),
+            "shattered_depths": ((248, 218, 236), (14, 4, 12)),
+            "pit": ((226, 242, 206), (6, 12, 4)),
+        }
+        if biome_tint in _TINTS:
+            mul_col, add_col = _TINTS[biome_tint]
+            surf.fill(mul_col, special_flags=pygame.BLEND_RGB_MULT)
+            surf.fill(add_col, special_flags=pygame.BLEND_RGB_ADD)
+
+        self._image_cache[cache_key] = surf
+        return surf
+
+    def get_camp_seated_hero(self, player: Any, size: int = 136) -> pygame.Surface | None:
+        """Load the bespoke seated/reclining campfire sprite matching the hero's build and equipped armor tier."""
+        sz = max(32, int(size))
+        app = getattr(player, "appearance", {}) or {}
+        build = str(app.get("build", "")).lower()
+        portrait = str(app.get("portrait", "")).lower()
+        is_female = ("valkyrie" in build) or ("female" in build) or ("valkyrie" in portrait)
+        gender = "female" if is_female else "male"
+
+        armor_id = str(getattr(getattr(player, "armor", None), "id", "") or "").lower()
+        if "fullplate" in armor_id or "full_plate" in armor_id:
+            tier = "full_plate"
+        elif "halfplate" in armor_id or "half_plate" in armor_id:
+            tier = "half_plate"
+        elif "scale" in armor_id or "chain" in armor_id:
+            tier = "scale"
+        elif "studded" in armor_id:
+            tier = "studded"
+        elif "padded" in armor_id:
+            tier = "padded"
+        else:
+            tier = "leather"
+
+        rel = f"assets/sprites/camp/hero_{gender}_{tier}.png"
+        cache_key = (f"camp_seated:{rel}", sz, sz)
+        if cache_key in self._image_cache:
+            return self._image_cache[cache_key]
+
+        raw = self._try_load_png(rel)
+        if raw is None:
+            self._image_cache[cache_key] = None
+            return None
+        surf = pygame.transform.smoothscale(raw, (sz, sz)).convert_alpha()
+        self._image_cache[cache_key] = surf
+        return surf
+
+    def get_camp_seated_ally(self, ally_id: str, size: int = 128) -> pygame.Surface | None:
+        """Load the bespoke seated/reclining campfire sprite for an active companion (`torbron`, `magnus`, `sikira`, `vozzbozz`)."""
+        sz = max(32, int(size))
+        aid = str(ally_id).lower().strip()
+        rel = f"assets/sprites/camp/ally_{aid}.png"
+        cache_key = (f"camp_seated:{rel}", sz, sz)
+        if cache_key in self._image_cache:
+            return self._image_cache[cache_key]
+
+        raw = self._try_load_png(rel)
+        if raw is None:
+            self._image_cache[cache_key] = None
+            return None
+        surf = pygame.transform.smoothscale(raw, (sz, sz)).convert_alpha()
         self._image_cache[cache_key] = surf
         return surf
 

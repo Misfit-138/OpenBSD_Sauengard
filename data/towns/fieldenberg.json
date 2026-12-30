@@ -250,14 +250,14 @@
         48
       ],
       "light_offset_tiles": [
-        0.55,
-        0.65
+        0.66,
+        0.7
       ],
-      "render_scale": 1.18,
-      "render_offset_y_px": 14,
+      "render_scale": 1.48,
+      "render_offset_y_px": 20,
       "chimney_offset_tiles": [
-        0.68,
-        0.12
+        0.642,
+        0.174
       ],
       "enter_sfx": "door_blacksmith",
       "ambient_sfx": "ambient_forge_clink"

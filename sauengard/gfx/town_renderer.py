@@ -1146,15 +1146,15 @@ class TownRenderer:
             for b in town.buildings:
                 if b.action == "blacksmith" and b.is_unlocked(p.unlocked_town_stairways, town_stage=st):
                     self._spawn_forge_sparks(b)
-                    bx = b.x + b.w * 0.625
-                    by = b.y + b.h * 0.74
+                    bx = b.x + b.w * 0.80
+                    by = b.y + b.h * 0.76
                     dist_f = math.hypot(self.visual_x - bx, self.visual_y - by)
-                    # Distance-attenuated anvil clink when within earshot (throttled lightly so it stays musical)
+                    # Distance-attenuated single anvil clink synchronized strictly to Frame 3 impact!
                     clink_cd = float(getattr(self, "_lucino_clink_cd", 0.0))
                     if dist_f <= 7.5 and clink_cd <= 0.0:
                         falloff = max(0.0, 1.0 - (dist_f / 7.5))
                         self._pending_ambient_sfx.append(("ambient_forge_clink", 0.14 + 0.28 * (falloff ** 1.15)))
-                        self._lucino_clink_cd = 1.15
+                        self._lucino_clink_cd = 0.95
                     break
         if hasattr(self, "_lucino_clink_cd") and self._lucino_clink_cd > 0.0:
             self._lucino_clink_cd = max(0.0, self._lucino_clink_cd - dt)
@@ -1172,7 +1172,8 @@ class TownRenderer:
                 sfx_id = b.active_ambient_sfx(st)
                 if not sfx_id:
                     continue
-                if b.action == "blacksmith" and (lucino_celebrating or float(getattr(self, "_lucino_clink_cd", 0.0)) > 0.0):
+                # Blacksmith anvil clinks are driven strictly by Lucino's Frame 3 hammer impact above (zero off-beat clinks!)
+                if b.action == "blacksmith":
                     continue
                 bx = b.x + b.w * 0.5
                 by = b.y + b.h * 0.5
@@ -1196,8 +1197,8 @@ class TownRenderer:
     def _spawn_forge_sparks(self, bldg: TownBuilding) -> None:
         """Emit a crisp burst of golden-orange hammer sparks directly off Lucino's iron anvil face."""
         if bldg.action == "blacksmith":
-            origin_x = float(bldg.x) + bldg.w * 0.625
-            origin_y = float(bldg.y) + bldg.h * 0.74
+            origin_x = float(bldg.x) + bldg.w * 0.80
+            origin_y = float(bldg.y) + bldg.h * 0.76
         else:
             origin_x = float(bldg.x) + bldg.w * 0.46
             origin_y = float(bldg.y) + bldg.h * 0.76
@@ -2365,12 +2366,13 @@ class TownRenderer:
                         h_sheet = self.assets.get_town_sprite_raw("npc_lucino_hammer_4f")
                         if h_sheet is not None:
                             h_frame, h_impact = sample_lucino_forge_frame(self._time)
-                            l_h = max(44, int(round(spr.get_height() * 0.315)))
+                            # Lock Lucino directly to Fieldenberg tile/Hero scale (~62px body vs 65px Male Hero)
+                            l_h = max(44, int(round(ts * 1.41)))
                             l_spr = render_lucino_hammer_frame(h_sheet, l_h, h_frame)
-                            anvil_px = dx + int(round(spr.get_width() * 0.636))
-                            anvil_py = dy + int(round(spr.get_height() * 0.760))
-                            lx = anvil_px - int(round(l_spr.get_width() * 0.635))
-                            ly = anvil_py - int(round(l_spr.get_height() * 0.609))
+                            anvil_px = dx + int(round(spr.get_width() * 0.797))
+                            anvil_py = dy + int(round(spr.get_height() * 0.737))
+                            lx = anvil_px - int(round(l_spr.get_width() * 0.632))
+                            ly = anvil_py - int(round(l_spr.get_height() * 0.606))
                             # Grounded shadow beneath Lucino's boots on the forge flagstones
                             l_sh = self._get_contact_shadow(int(l_spr.get_width() * 0.48), int(ts * 0.19), peak_alpha=136)
                             surface.blit(l_sh, (lx + int(l_spr.get_width() * 0.19), ly + l_spr.get_height() - l_sh.get_height() - 1))
@@ -3754,7 +3756,7 @@ class TownRenderer:
             elif b.id == "slumbering_bear_inn":
                 self._draw_map_pitched_roof(map_surf, br.inflate(-2, -2), (188, 118, 64), (140, 78, 42), chimney=True)
             elif b.id == "lucinos_blacksmith":
-                self._draw_map_pitched_roof(map_surf, br.inflate(-2, -2), (108, 94, 86), (70, 58, 54), chimney=True)
+                self._draw_map_pitched_roof(map_surf, br.inflate(-2, -2), (126, 78, 60), (84, 50, 38), chimney=True)
                 # Tiny warm ember dot at the smithy hearth
                 pygame.draw.circle(map_surf, (218, 106, 44), (br.centerx, br.bottom - 5), 2)
             elif b.id == "forge_annex":

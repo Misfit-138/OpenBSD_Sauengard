@@ -334,24 +334,26 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
         assert all(eng.town.is_walkable(tx, ty, town_stage=0) for tx, ty in jahns_npc.talk_tiles)
         assert all(eng.town.is_walkable(tx, ty, town_stage=0) for tx, ty in jahns_bldg.door_tiles)
 
-        # Verify long Latin monument titles ("Jam parce sepulto" & front epitaph) stay strictly inside the modal frame
-        for test_y in (28, 30):
+        # Verify long Latin monument titles ("Jam parce sepulto" & front epitaph) and Poe offering buttons stay strictly inside the modal frame
+        for test_y, with_offering in ((28, False), (30, True)):
             p.town_x, p.town_y = 13, test_y
+            p.poe_offering_ready = with_offering
             eng.town_action("cemetery_poe_monument")
             assert eng.current_prompt is not None
             m_surf = pygame.Surface((960, 680), pygame.SRCALPHA)
             m_vp = pygame.Rect(0, 0, 960, 680)
             app.modals.draw_prompt(m_surf, m_vp, eng.current_prompt, (0, 0), player=p)
             # Outer gold frame is at most box_w=656 + 2*rim(22) = 700px wide centered at x=480 -> [130..830]
-            # Confirm zero bright title/text pixels leaked outside the frame (left < 115 or right >= 845)!
+            # Confirm zero bright title/button pixels leaked outside the frame (left < 115 or right >= 845)!
             leaked = 0
             for yy in range(0, 680):
                 for xx in (*range(0, 115), *range(845, 960)):
                     c = m_surf.get_at((xx, yy))
                     if c.r > 80 or c.g > 80 or c.b > 80:
                         leaked += 1
-            assert leaked == 0, f"Prompt header overflowed outside modal frame ({leaked} px) for town_y={test_y}"
+            assert leaked == 0, f"Prompt header/buttons overflowed outside modal frame ({leaked} px) for town_y={test_y}, offering={with_offering}"
             eng.respond("leave")
+        p.poe_offering_ready = False
 
         # Verify Greek epitaph ("ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ") renders real classical Greek glyphs (never tofu squares!)
         for fnt in (app.fonts.heading, app.fonts.body, app.fonts.small):

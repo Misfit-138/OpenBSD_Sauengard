@@ -1387,6 +1387,42 @@ def draw_button(
         # Subtle warm torch-amber iron focus border so keyboard / controller selection reads unmistakably
         pygame.draw.rect(surface, (208, 176, 128), btn.rect.inflate(-4, -4), 1, border_radius=2)
 
+    def _draw_fitted_label(area_x: int, area_w: int) -> None:
+        if fonts.small_bold.size(btn.label)[0] <= area_w:
+            lbl_font = fonts.small_bold
+            lbl_surf = lbl_font.render(btn.label, True, fg)
+            tx = area_x + max(0, (area_w - lbl_surf.get_width()) // 2)
+            ty = btn.rect.centery - lbl_surf.get_height() // 2
+            draw_text_shadow(surface, lbl_font, btn.label, fg, (tx, ty))
+            return
+        if fonts.micro.size(btn.label)[0] <= area_w:
+            lbl_font = fonts.micro
+            lbl_surf = lbl_font.render(btn.label, True, fg)
+            tx = area_x + max(0, (area_w - lbl_surf.get_width()) // 2)
+            ty = btn.rect.centery - lbl_surf.get_height() // 2
+            draw_text_shadow(surface, lbl_font, btn.label, fg, (tx, ty))
+            return
+        # Still wider than available button interior: try clean 2-line wrap if height permits, else trim with ellipsis
+        if btn.rect.height >= 34:
+            wrapped = wrap_text(btn.label, fonts.micro, area_w)
+            if len(wrapped) == 2 and all(fonts.micro.size(ln)[0] <= area_w for ln in wrapped):
+                lh = fonts.micro.get_height()
+                tot_h = lh * 2
+                y0 = btn.rect.centery - tot_h // 2
+                for i, ln in enumerate(wrapped):
+                    lw = fonts.micro.size(ln)[0]
+                    tx = area_x + max(0, (area_w - lw) // 2)
+                    draw_text_shadow(surface, fonts.micro, ln, fg, (tx, y0 + i * lh))
+                return
+        trimmed = btn.label
+        while len(trimmed) > 3 and fonts.micro.size(trimmed + "…")[0] > area_w:
+            trimmed = trimmed[:-1].rstrip()
+        final_txt = (trimmed + "…") if trimmed != btn.label else trimmed
+        lbl_surf = fonts.micro.render(final_txt, True, fg)
+        tx = area_x + max(0, (area_w - lbl_surf.get_width()) // 2)
+        ty = btn.rect.centery - lbl_surf.get_height() // 2
+        draw_text_shadow(surface, fonts.micro, final_txt, fg, (tx, ty))
+
     if btn.hotkey:
         compact = (btn.rect.width <= 120)
         hk_col = (222, 194, 150) if hovered else (TEXT_GOLD if btn.enabled else (88, 82, 88))
@@ -1411,18 +1447,11 @@ def draw_button(
 
         avail_x = cap_rect.right + (4 if compact else 8)
         avail_w = max(24, btn.rect.right - avail_x - (4 if compact else 10))
-        lbl_font = fonts.small_bold if fonts.small_bold.size(btn.label)[0] <= avail_w else fonts.micro
-        lbl_surf = lbl_font.render(btn.label, True, fg)
-        tx = avail_x + max(0, (avail_w - lbl_surf.get_width()) // 2)
-        ty = btn.rect.centery - lbl_surf.get_height() // 2
-        draw_text_shadow(surface, lbl_font, btn.label, fg, (tx, ty))
+        _draw_fitted_label(avail_x, avail_w)
     else:
+        avail_x = btn.rect.x + 12
         avail_w = max(24, btn.rect.width - 24)
-        lbl_font = fonts.small_bold if fonts.small_bold.size(btn.label)[0] <= avail_w else fonts.micro
-        lbl_surf = lbl_font.render(btn.label, True, fg)
-        tx = btn.rect.centerx - lbl_surf.get_width() // 2
-        ty = btn.rect.centery - lbl_surf.get_height() // 2
-        draw_text_shadow(surface, lbl_font, btn.label, fg, (tx, ty))
+        _draw_fitted_label(avail_x, avail_w)
 
 
 def wrap_text(text: str, font: pygame.font.Font, max_width: int) -> list[str]:

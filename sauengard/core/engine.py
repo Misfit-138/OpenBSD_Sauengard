@@ -2455,13 +2455,13 @@ class GameEngine:
                 opts.append(
                     PromptOption(
                         "amontillado",
-                        "Raise the Glass — Amontillado's Edge (A sip of cellar fire: +2 Init & +1 Hit)",
+                        "Raise the Glass — Amontillado's Edge (+2 Init, +1 Hit)",
                     )
                 )
                 opts.append(
                     PromptOption(
                         "masque",
-                        "Take One Crimson Rose — Masque of the Red Death (Holds pestilence & venom at bay)",
+                        "Take a Crimson Rose — Masque of the Red Death (Venom/Rot Ward)",
                     )
                 )
             opts.extend([

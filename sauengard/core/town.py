@@ -365,6 +365,14 @@ class TownMap:
                 continue
             self._blocked.add((npc.x, npc.y))
         for pr in self.props:
+            if pr.kind == "cemetery_gate" and pr.w >= 3:
+                # Both outer stone gate pillars & wall wings are solid; only the center archway is walkable!
+                mid_x = pr.x + pr.w // 2
+                for py in range(pr.y, pr.y + pr.h):
+                    for px in range(pr.x, pr.x + pr.w):
+                        if px != mid_x:
+                            self._blocked.add((px, py))
+                continue
             if not pr.blocking:
                 continue
             if pr.min_town_stage > 0:

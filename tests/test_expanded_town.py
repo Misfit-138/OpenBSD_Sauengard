@@ -598,5 +598,14 @@ def test_cemetery_full_modal_clicks_doors_and_live_raven_perch(monkeypatch) -> N
     app.town_renderer._cemetery_raven_state["perch"] = "morrison"
     assert app.town_renderer.critter_live_tile(eng.town, raven) == (7, 31)
 
+    # 4. Cemetery gate pillars & wall tiles are solid (cannot walk through wall/pillars), while center archway (9, 25) stays open
+    for solid_tile in ((5, 25), (6, 25), (7, 25), (8, 25), (10, 25), (11, 25), (12, 25)):
+        assert not eng.town.is_walkable(solid_tile[0], solid_tile[1], town_stage=0), f"Wall/pillar tile {solid_tile} should be blocked!"
+    assert eng.town.is_walkable(9, 25, town_stage=0), "Center cemetery gate archway (9, 25) must remain walkable!"
+    from sauengard.core.town import find_town_path_8way
+    gate_path = find_town_path_8way(eng.town, (11, 23), (9, 26), town_stage=0)
+    assert gate_path is not None and len(gate_path) <= 6
+    assert any((step[1], step[2]) == (9, 25) for step in gate_path)
+
 
 

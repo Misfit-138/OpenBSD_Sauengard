@@ -3172,17 +3172,19 @@ class TownRenderer:
                     gh = int(round(ts * 2.95 * pr.scale))
                     spr = self.assets.get_town_sprite("prop_cemetery_gate", gw, gh, flip_x=pr.flip_x)
                     if spr is not None:
-                        foot_cx = psx_p + (pr.w * ts) // 2
+                        # Offset slightly left so the open archway centers cleanly on the walkable middle tile (9, 25)
+                        # and both tall stone gate pillars sit squarely on the blocked outer tiles (8, 25) and (10, 25).
+                        foot_cx = psx_p + (pr.w * ts) // 2 - int(round(ts * 0.42))
                         foot_bottom = psy_p + pr.h * ts + 10
                         surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
                 elif pr.kind == "cemetery_wall":
-                    ww = int(round(max(ts * 1.25, pr.w * ts * 1.12) * pr.scale))
+                    ww = int(round(max(ts * 1.25, pr.w * ts * 0.96) * pr.scale))
                     wh = int(round(ts * 1.95 * pr.scale))
                     spr = self.assets.get_town_sprite("prop_cemetery_wall", ww, wh, flip_x=pr.flip_x)
                     if spr is not None:
                         foot_cx = psx_p + (pr.w * ts) // 2
                         foot_bottom = psy_p + pr.h * ts + 8
-                        sh = self._get_contact_shadow(int(max(ts * 0.9, pr.w * ts * 0.95)), int(ts * 0.30), peak_alpha=118)
+                        sh = self._get_contact_shadow(int(max(ts * 0.9, pr.w * ts * 0.90)), int(ts * 0.30), peak_alpha=118)
                         surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 2))
                         surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
                 elif pr.kind == "cemetery_wall_corner":

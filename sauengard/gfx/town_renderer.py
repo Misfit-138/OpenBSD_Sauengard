@@ -2778,25 +2778,56 @@ class TownRenderer:
                     lrad = ts * 1.45 * flick
                     lx_off = int(ts * (0.28 if npc_face_left else 0.72))
                     town_lights.append((nsx + lx_off, nsy + 8, lrad, (255, 186, 86), 0.86 * nl_pow, int(round(68 * nl_pow * flick))))
-                from sauengard.gfx.town_npc_anim import TOWN_IDLE_FRAMES
+                from sauengard.gfx.town_npc_anim import TOWN_IDLE_FRAMES, render_town_npc_frame
 
                 # Option B: subtle planted chest-breathing for standing Fieldenberg townsfolk (unique phase per villager!)
                 npc_seed = (sum(ord(ch) for ch in npc.id) % 13) * 0.27
                 breath_phase = (self._time / 3.1 + npc_seed) % 1.0
                 idle_f = 1 + (int(breath_phase * TOWN_IDLE_FRAMES) % TOWN_IDLE_FRAMES)
-                spr, foot_pad = self._get_town_4dir_animated_sprite(
-                    npc.sprite,
-                    npc_facing,
-                    int(ts * 1.18),
-                    int(round(ts * npc_height_scale)),
-                    anim_mode="idle",
-                    frame_idx=idle_f,
-                    fallback_flip_x=npc.facing_left,
+                maren_warming = (
+                    npc.id == "tinbar_refugee"
+                    and not (hdx_n > 0.6 and math.hypot(hdx_n, hdy_n) <= 2.4)
                 )
+                npc_nudge_x = 0
+                if maren_warming:
+                    raw_warm = self.assets.get_town_sprite_raw(npc.sprite)
+                    if raw_warm is not None:
+                        spr, foot_pad = render_town_npc_frame(
+                            raw_warm,
+                            npc.sprite,
+                            "warm",
+                            int(ts * 1.18),
+                            int(round(ts * npc_height_scale)),
+                            anim_mode="idle",
+                            frame_idx=idle_f,
+                            flip_x=False,
+                        )
+                        npc_face_left = True
+                        npc_nudge_x = -14
+                    else:
+                        spr, foot_pad = self._get_town_4dir_animated_sprite(
+                            npc.sprite,
+                            npc_facing,
+                            int(ts * 1.18),
+                            int(round(ts * npc_height_scale)),
+                            anim_mode="idle",
+                            frame_idx=idle_f,
+                            fallback_flip_x=npc.facing_left,
+                        )
+                else:
+                    spr, foot_pad = self._get_town_4dir_animated_sprite(
+                        npc.sprite,
+                        npc_facing,
+                        int(ts * 1.18),
+                        int(round(ts * npc_height_scale)),
+                        anim_mode="idle",
+                        frame_idx=idle_f,
+                        fallback_flip_x=npc.facing_left,
+                    )
                 sh = self._get_contact_shadow(int(ts * 0.64), int(ts * 0.22), peak_alpha=152)
-                surface.blit(sh, (nsx + (ts - sh.get_width()) // 2, nsy + ts - sh.get_height() - 2))
+                surface.blit(sh, (nsx + npc_nudge_x + (ts - sh.get_width()) // 2, nsy + ts - sh.get_height() - 2))
                 if spr is not None:
-                    dx = nsx + (ts - spr.get_width()) // 2
+                    dx = nsx + npc_nudge_x + (ts - spr.get_width()) // 2
                     dy = nsy + ts - spr.get_height() + foot_pad + 2
                     spr_pop = self._enhance_entity_pop(spr, lift=1.10, ao_alpha=46)
                     surface.blit(spr_pop, (dx - 2, dy - 2))

@@ -792,10 +792,14 @@
       "name": "Maren",
       "title": "Refugee of Fallen Tinbar",
       "sprite": "npc_refugee",
-      "x": 22,
-      "y": 19,
+      "x": 21,
+      "y": 18,
       "action": "npc:tinbar_refugee",
       "talk_tiles": [
+        [
+          21,
+          17
+        ],
         [
           22,
           18
@@ -803,13 +807,9 @@
         [
           21,
           19
-        ],
-        [
-          22,
-          20
         ]
       ],
-      "facing_left": false,
+      "facing_left": true,
       "accent_rgb": [
         146,
         178,

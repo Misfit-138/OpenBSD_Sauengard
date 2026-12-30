@@ -399,7 +399,12 @@ def test_wave2_watchman_refugee_brazier_and_relaxing_companions(
     # 1. Data-driven NPCs, brazier prop, and all 4 companion relaxation spots loaded cleanly
     npc_ids = {n.id for n in eng.town.npcs}
     assert {"lucino", "jahns", "crypt_watchman", "tinbar_refugee"}.issubset(npc_ids)
-    assert any(pr.kind == "brazier" for pr in eng.town.props)
+    brazier = next((pr for pr in eng.town.props if pr.kind == "brazier"), None)
+    assert brazier is not None
+    maren = next(n for n in eng.town.npcs if n.id == "tinbar_refugee")
+    assert (maren.x, maren.y) == (brazier.x + 1, brazier.y)
+    assert maren.facing_left is True
+    assert maren.talk_tiles and all(eng.town.is_walkable(tx, ty) for tx, ty in maren.talk_tiles)
     assert set(eng.town.ally_spots.keys()) == {"sikira", "torbron", "magnus", "vozzbozz"}
     for aid, spot in eng.town.ally_spots.items():
         assert eng.town.is_walkable(spot.x, spot.y), f"Ally spot for {aid} must be clear"

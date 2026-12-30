@@ -211,12 +211,21 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert app.fullscreen is False
         app.render_frame()
 
-        # Open Expedition Menu with Esc, verify sliders & all buttons anchor strictly inside viewport
+        # Open Expedition Menu in Dungeon with Esc, verify sliders & all 5 clean buttons anchor strictly inside viewport
         app.audio._settings_path = tmp_path / "audio_settings.json"
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
         assert app.modals.system_menu_open is True
         app.render_frame()
-        assert len(app.modals.buttons) == 6
+        assert len(app.modals.buttons) == 5
+        btn_ids = [b.action_id for b in app.modals.buttons]
+        assert btn_ids == [
+            "close_system_menu",
+            "open_bestiary",
+            "toggle_fullscreen",
+            "menu_confirm_abandon_title",
+            "menu_confirm_abandon_quit",
+        ]
+        assert all("suspend" not in b.label.lower() and "one-shot" not in b.label.lower() for b in app.modals.buttons)
         for btn in app.modals.buttons:
             assert app.viewport.contains(btn.rect), f"Expedition Menu button {btn.action_id} obscured sidebar!"
         m_rect = app.modals.music_slider_rect
@@ -236,12 +245,63 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert abs(app.audio.sfx_volume - 0.90) < 0.05
         assert (tmp_path / "audio_settings.json").is_file()
 
-        # Save & Return to Title cleanly writes JSON save and resets back to TITLE
+        # Dungeon Return to Title Screen opens "Abandon Current Delve?" confirmation with safe Stay default
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_t, mod=0, unicode="t"))
+        assert app.modals.abandon_confirm_target == "title"
+        assert app.modals.focused_abandon_confirm_target() == "menu_abandon_stay"
+        app.render_frame()
+        assert [b.action_id for b in app.modals.buttons] == ["menu_abandon_stay", "return_title"]
+        assert app.modals.buttons[0].label == "Stay"
+        assert app.modals.buttons[1].label == "Abandon & Return"
+        # Enter on default Stay safely returns to Expedition Menu without losing the hero
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode="\r"))
+        assert app.modals.abandon_confirm_target is None
+        assert app.modals.system_menu_open is True
+        assert engine.player is not None
+
+        # Dungeon Quit to Desktop opens "Abandon Current Delve?" with [Stay] and [Abandon & Quit]; Esc cancels safely
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_q, mod=0, unicode="q"))
+        assert app.modals.abandon_confirm_target == "quit"
+        app.render_frame()
+        assert [b.action_id for b in app.modals.buttons] == ["menu_abandon_stay", "quit_app"]
+        assert app.modals.buttons[1].label == "Abandon & Quit"
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RIGHT, mod=0, unicode=""))
+        assert app.modals.focused_abandon_confirm_target() == "quit_app"
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
+        assert app.modals.abandon_confirm_target is None
+        assert app.running is True
+        assert app.modals.system_menu_open is True
+
+        # Confirming Abandon & Return from dungeon does NOT save/suspend and resets cleanly to TITLE
+        app._dispatch_button("menu_confirm_abandon_title")
+        app._dispatch_button("return_title")
+        assert engine.mode == GameMode.TITLE
+        assert app.modals.system_menu_open is False
+        assert app.modals.abandon_confirm_target is None
+        assert engine.player is None
+        hero_saves = [p for p in tmp_path.glob("*.json") if p.name != "audio_settings.json"]
+        assert hero_saves == [], "Abandoning a dungeon delve must not write a hero save or suspend file"
+
+        # In Fieldenberg (town), Expedition Menu offers Save & Return to Title Screen and persists a JSON save cleanly
+        app.modals.name_input = "Kael"
+        app._dispatch_button("start_default")
+        app._dispatch_button("skip_cutscene")
+        assert engine.mode == GameMode.TOWN and engine.player is not None and engine.player.in_town
+        app._dispatch_button("toggle_system_menu")
+        app.render_frame()
+        assert [b.action_id for b in app.modals.buttons] == [
+            "close_system_menu",
+            "open_bestiary",
+            "toggle_fullscreen",
+            "menu_save_title",
+            "menu_save_quit",
+        ]
         app._dispatch_button("menu_save_title")
         assert engine.mode == GameMode.TITLE
         assert app.modals.system_menu_open is False
         assert engine.player is None
-        assert list(tmp_path.glob("*.json")), "Save & Return to Title should persist a JSON save file"
+        hero_saves = [p for p in tmp_path.glob("*.json") if p.name != "audio_settings.json"]
+        assert hero_saves, "Save & Return to Title from Fieldenberg should persist a JSON save file"
         app.render_frame()
 
         # 11. End screen hotkeys: R returns to Title Screen, Q quits Sauengard cleanly

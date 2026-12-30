@@ -96,6 +96,8 @@ class ModalRenderer:
         self.grimoire_focus_idx: int = 0
         self.system_focus_idx: int = 2  # Defaults to "Resume Expedition" button (sliders are 0 & 1)
         self.system_menu_order: list[tuple[str, bool]] = []
+        self.abandon_confirm_target: str | None = None  # None | "title" | "quit"
+        self.abandon_confirm_focus_idx: int = 0  # 0 = Stay (safe default), 1 = Abandon & Return/Quit
         self.quest_focus_idx: int = -1
         self.sandbox_focus_idx: int = -1
         self.end_focus_idx: int = 0
@@ -2561,7 +2563,80 @@ class ModalRenderer:
         dim.fill((0, 0, 0, 148 if title_mode else 128))
         surface.blit(dim, viewport.topleft)
 
-        # Saving is safe anytime the hero is alive and outside an active combat / death-save prompt
+        # Abandon Current Delve confirmation sub-modal (dungeon exits)
+        if not title_mode and self.abandon_confirm_target in ("title", "quit"):
+            self.music_slider_rect = None
+            self.sfx_slider_rect = None
+            self.system_menu_order = []
+            confirm_is_quit = self.abandon_confirm_target == "quit"
+
+            box_w = min(512, viewport.width - 56)
+            box_h = min(244, viewport.height - 64)
+            box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
+            draw_ornate_medieval_frame(
+                surface,
+                box,
+                bg=(18, 11, 14),
+                alpha=232,
+                border_gold=BLOOD_BRIGHT,
+                rim=22,
+            )
+            draw_ornate_banner_title(
+                surface,
+                box.centerx,
+                box.y + 18,
+                "ABANDON CURRENT DELVE?",
+                self.fonts.heading,
+                subtitle=None,
+                max_width=box.width - 36,
+                title_color=(244, 186, 152),
+                accent_color=BLOOD_BRIGHT,
+            )
+
+            warn_text = (
+                "Everything gained since leaving town will be lost. "
+                "Your chronicle is only recorded in town."
+            )
+            lines = wrap_text(warn_text, self.fonts.body, box.width - 68)
+            line_h = self.fonts.body.get_linesize() + 4
+            text_y = box.y + 84
+            for ln in lines:
+                surf = self.fonts.body.render(ln, True, TEXT_BONE)
+                tx = box.centerx - surf.get_width() // 2
+                draw_text_shadow(surface, self.fonts.body, ln, TEXT_BONE, (tx, text_y))
+                text_y += line_h
+
+            btn_h = 44
+            btn_y = box.bottom - 22 - btn_h
+            draw_divider(surface, box.x + 28, btn_y - 16, box.width - 56, BORDER_IRON)
+
+            gap = 18
+            inner_w = box.width - 56
+            stay_w = int(inner_w * 0.42)
+            abandon_w = inner_w - stay_w - gap
+            stay_btn = UIButton(
+                pygame.Rect(box.x + 28, btn_y, stay_w, btn_h),
+                "menu_abandon_stay",
+                "Stay",
+                enabled=True,
+                hotkey="Esc",
+                accent=BORDER_GOLD,
+            )
+            abandon_btn = UIButton(
+                pygame.Rect(box.x + 28 + stay_w + gap, btn_y, abandon_w, btn_h),
+                "quit_app" if confirm_is_quit else "return_title",
+                "Abandon & Quit" if confirm_is_quit else "Abandon & Return",
+                enabled=True,
+                hotkey="",
+                accent=BLOOD_BRIGHT,
+            )
+            self.buttons.extend([stay_btn, abandon_btn])
+            self.abandon_confirm_focus_idx = 1 if self.abandon_confirm_focus_idx == 1 else 0
+            draw_button(surface, stay_btn, self.fonts, mouse_pos, focused=(self.abandon_confirm_focus_idx == 0))
+            draw_button(surface, abandon_btn, self.fonts, mouse_pos, focused=(self.abandon_confirm_focus_idx == 1))
+            return
+
+        # Permanent saving is available in Fieldenberg while alive and outside active combat / death saves
         in_death_save = (
             engine.mode == GameMode.PROMPT
             and engine.current_prompt is not None
@@ -2575,10 +2650,9 @@ class ModalRenderer:
             and not in_death_save
         )
         can_save = alive_safe and in_town
-        can_suspend = alive_safe and (not in_town)
 
         box_w = min(484, viewport.width - 56)
-        box_h = min(492 if title_mode else 532, viewport.height - 54)
+        box_h = min(492 if title_mode else 496, viewport.height - 54)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
         draw_ornate_medieval_frame(surface, box, bg=(14, 12, 18), alpha=216 if title_mode else 204, border_gold=BORDER_GOLD, rim=22)
 
@@ -2588,11 +2662,9 @@ class ModalRenderer:
         else:
             banner_title = "EXPEDITION MENU"
             if can_save:
-                sub_txt = "Fieldenberg hearth — permanent save available."
-            elif can_suspend:
-                sub_txt = "Permanent saves require Fieldenberg • Suspend deletes on resume."
+                sub_txt = "Fieldenberg hearth — your chronicle is recorded safely."
             else:
-                sub_txt = "Saving & suspending unavailable during combat or death saves."
+                sub_txt = "Your chronicle is only recorded in town."
         draw_ornate_banner_title(
             surface,
             box.centerx,
@@ -2648,34 +2720,21 @@ class ModalRenderer:
             ]
         else:
             if can_save:
-                save_title_spec = ("menu_save_title", "Save & Return to Title Screen", "S", True, (110, 185, 220))
-                save_quit_spec = ("menu_save_quit", "Save & Quit Sauengard", "Q", True, BLOOD_BRIGHT)
-            elif can_suspend:
-                save_title_spec = (
-                    "menu_suspend_title",
-                    "Suspend & Return to Title (One-Shot)",
-                    "S",
-                    True,
-                    (110, 185, 220),
-                )
-                save_quit_spec = ("menu_suspend_quit", "Suspend & Quit (One-Shot)", "Q", True, BLOOD_BRIGHT)
+                title_exit_spec = ("menu_save_title", "Save & Return to Title Screen", "T", True, (110, 185, 220))
+                quit_exit_spec = ("menu_save_quit", "Save & Quit to Desktop", "Q", True, BLOOD_BRIGHT)
+            elif not in_town:
+                title_exit_spec = ("menu_confirm_abandon_title", "Return to Title Screen", "T", True, (175, 118, 96))
+                quit_exit_spec = ("menu_confirm_abandon_quit", "Quit to Desktop", "Q", True, BLOOD_BRIGHT)
             else:
-                save_title_spec = (
-                    "menu_save_title",
-                    "Save & Return to Title Screen (Unavailable)",
-                    "S",
-                    False,
-                    BORDER_IRON,
-                )
-                save_quit_spec = ("quit_app", "Quit Sauengard (Without Saving)", "Q", True, BLOOD_BRIGHT)
+                title_exit_spec = ("return_title", "Return to Title Screen", "T", True, BORDER_IRON)
+                quit_exit_spec = ("quit_app", "Quit to Desktop", "Q", True, BLOOD_BRIGHT)
 
             specs = [
                 ("close_system_menu", "Resume Expedition", "Esc", True, BORDER_GOLD),
                 ("open_bestiary", "Bestiary", "B", True, (196, 146, 76)),
                 ("toggle_fullscreen", fs_lbl, "F11", True, BORDER_IRON),
-                save_title_spec,
-                ("return_title", "Abandon Delve & Return to Title" if not in_town else "Return to Title (Without Saving)", "T", True, BORDER_IRON),
-                save_quit_spec,
+                title_exit_spec,
+                quit_exit_spec,
             ]
             if engine.player is not None and engine.player.is_playtest:
                 specs.insert(1, ("open_sandbox", "Playtest Sandbox", "F9", True, QUANTUM_BRIGHT))
@@ -2689,8 +2748,8 @@ class ModalRenderer:
         y = box.y + 190
         btn_w = box.width - 48
         avail = max(210, box.bottom - 14 - y)
-        gap = 8 if title_mode else 7
-        btn_h = min(44 if title_mode else 40, max(28, (avail - gap * (len(specs) - 1)) // len(specs)))
+        gap = 8
+        btn_h = min(44 if title_mode else 42, max(28, (avail - gap * (len(specs) - 1)) // len(specs)))
         for idx, (aid, lbl, hk, en, acc) in enumerate(specs):
             btn = UIButton(
                 pygame.Rect(box.x + 24, y, btn_w, btn_h),
@@ -2719,6 +2778,20 @@ class ModalRenderer:
             tid, en = self.system_menu_order[self.system_focus_idx]
             return tid if en else None
         return None
+
+    def step_abandon_confirm_focus(self, delta: int) -> None:
+        """Toggle keyboard/gamepad focus between Stay (0) and Abandon (1)."""
+        if self.abandon_confirm_target is None:
+            return
+        self.abandon_confirm_focus_idx = (self.abandon_confirm_focus_idx + (1 if delta >= 0 else -1)) % 2
+
+    def focused_abandon_confirm_target(self) -> str | None:
+        """Return the currently focused action_id inside the Abandon Current Delve confirmation dialog."""
+        if self.abandon_confirm_target is None:
+            return None
+        if self.abandon_confirm_focus_idx == 0:
+            return "menu_abandon_stay"
+        return "quit_app" if self.abandon_confirm_target == "quit" else "return_title"
 
     def draw_playtest_sandbox(
         self,

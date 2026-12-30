@@ -374,11 +374,10 @@ class SauengardApp:
         )
 
     def _return_to_title(self, *, save_first: bool = False, suspend_first: bool = False) -> None:
-        """Optionally save (in town) or write a one-shot suspend (in dungeon), then reset cleanly to Title."""
+        """Optionally save (in town) or suspend if explicitly requested, then reset cleanly to Title."""
         if save_first and self._can_save_now():
             self.engine.save_current_game()
-        elif (suspend_first or save_first) and self._can_suspend_now():
-            # If called from dungeon via menu_suspend_title (or legacy menu_save_title), write a one-shot suspend!
+        elif suspend_first and self._can_suspend_now():
             self.engine.suspend_current_game()
         self.audio.stop_voice()
         self._delayed_audio.clear()
@@ -419,6 +418,8 @@ class SauengardApp:
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
+        self.modals.abandon_confirm_target = None
+        self.modals.abandon_confirm_focus_idx = 0
         self.modals.bestiary_open = False
         self.modals.quest_log_open = False
         self.modals.sandbox_open = False
@@ -2254,7 +2255,7 @@ class SauengardApp:
             return
 
         # 0a. Check Settings / ESC Expedition Menu Music & SFX volume sliders first (works on Title & in-game!)
-        if self.modals.system_menu_open:
+        if self.modals.system_menu_open and self.modals.abandon_confirm_target is None:
             hit = self.modals.slider_at(pos)
             if hit is not None:
                 sname, sval = hit
@@ -2471,6 +2472,8 @@ class SauengardApp:
             self.toggle_fullscreen()
         elif action_id == "toggle_system_menu":
             self.modals.system_menu_open = not self.modals.system_menu_open
+            self.modals.abandon_confirm_target = None
+            self.modals.abandon_confirm_focus_idx = 0
             if self.modals.system_menu_open:
                 self.modals.bestiary_open = False
                 # On Title screen start directly on Music Volume slider; in-game default safely to Resume Expedition
@@ -2479,6 +2482,8 @@ class SauengardApp:
                 self._clear_held_movement()
         elif action_id == "close_system_menu":
             self.modals.system_menu_open = False
+            self.modals.abandon_confirm_target = None
+            self.modals.abandon_confirm_focus_idx = 0
         elif action_id == "test_sfx_preview":
             if not self.audio.muted:
                 self.audio.play_sfx("sword_hit")
@@ -2494,6 +2499,7 @@ class SauengardApp:
                 self.modals.quest_focus_idx = -1  # Default focus safely to Close
                 self.modals.grimoire_open = False
                 self.modals.system_menu_open = False
+                self.modals.abandon_confirm_target = None
                 self.path_queue.clear()
                 self._clear_held_movement()
                 self.audio.play_sfx("scroll_read")
@@ -2506,11 +2512,18 @@ class SauengardApp:
             self.show_automap = not self.show_automap
         elif action_id == "quit_app":
             self.running = False
+        elif action_id == "menu_confirm_abandon_title":
+            self.modals.abandon_confirm_target = "title"
+            self.modals.abandon_confirm_focus_idx = 0
+        elif action_id == "menu_confirm_abandon_quit":
+            self.modals.abandon_confirm_target = "quit"
+            self.modals.abandon_confirm_focus_idx = 0
+        elif action_id == "menu_abandon_stay":
+            self.modals.abandon_confirm_target = None
+            self.modals.abandon_confirm_focus_idx = 0
         elif action_id == "menu_save_quit":
             if self._can_save_now():
                 self.engine.save_current_game()
-            elif self._can_suspend_now():
-                self.engine.suspend_current_game()
             self.running = False
         elif action_id == "menu_suspend_quit":
             if self._can_suspend_now():
@@ -2911,8 +2924,25 @@ class SauengardApp:
 
         # 3. Settings / Expedition System Menu (Sliders + Buttons — works on Title Screen & in-game!)
         if self.modals.system_menu_open:
+            if self.modals.abandon_confirm_target is not None:
+                if action in (UIAction.BACK, UIAction.MENU):
+                    self._dispatch_button("menu_abandon_stay")
+                    return True
+                if action in (UIAction.NAV_LEFT, UIAction.NAV_UP, UIAction.PREV_ZONE):
+                    self.modals.step_abandon_confirm_focus(-1)
+                    return True
+                if action in (UIAction.NAV_RIGHT, UIAction.NAV_DOWN, UIAction.NEXT_ZONE):
+                    self.modals.step_abandon_confirm_focus(1)
+                    return True
+                if action == UIAction.CONFIRM:
+                    tgt = self.modals.focused_abandon_confirm_target()
+                    if tgt:
+                        self._dispatch_button(tgt)
+                    return True
+                return True
             if action in (UIAction.BACK, UIAction.MENU):
                 self.modals.system_menu_open = False
+                self.modals.abandon_confirm_target = None
                 return True
             if action in (UIAction.NAV_UP, UIAction.PREV_ZONE):
                 self.modals.step_system_focus(-1)
@@ -3240,6 +3270,11 @@ class SauengardApp:
 
         # Settings (Title Screen) / In-Game Expedition Menu: hotkeys + Up/Down/Tab focus + Left/Right volume sliders + Enter/Space
         if self.modals.system_menu_open:
+            if self.modals.abandon_confirm_target is not None:
+                ui_act = translate_key_event(ev, allow_wasd=False)
+                if ui_act is not None:
+                    self._handle_ui_action(ui_act)
+                return
             if ev.key == pygame.K_m:
                 self.audio.toggle_mute()
                 return
@@ -3254,20 +3289,21 @@ class SauengardApp:
                 elif ch == "r":
                     self._dispatch_button("reset_audio_defaults")
             else:
+                in_dungeon = self.engine.player is not None and not bool(self.engine.player.in_town)
                 if ch == "b":
                     self._dispatch_button("open_bestiary")
-                elif ch == "s":
+                elif ch == "t":
                     if self._can_save_now():
                         self._dispatch_button("menu_save_title")
-                    elif self._can_suspend_now():
-                        self._dispatch_button("menu_suspend_title")
-                elif ch == "t":
-                    self._dispatch_button("return_title")
+                    elif in_dungeon:
+                        self._dispatch_button("menu_confirm_abandon_title")
+                    else:
+                        self._dispatch_button("return_title")
                 elif ch == "q":
                     if self._can_save_now():
                         self._dispatch_button("menu_save_quit")
-                    elif self._can_suspend_now():
-                        self._dispatch_button("menu_suspend_quit")
+                    elif in_dungeon:
+                        self._dispatch_button("menu_confirm_abandon_quit")
                     else:
                         self._dispatch_button("quit_app")
             return

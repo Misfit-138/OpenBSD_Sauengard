@@ -474,14 +474,36 @@ class InventoryOverlay:
                 self.spin_left_rect = pygame.Rect(self.alcove_rect.x + 8, spin_y, spin_w, spin_h)
                 self.spin_right_rect = pygame.Rect(self.alcove_rect.right - spin_w - 8, spin_y, spin_w, spin_h)
 
+    _COMPACT_WARGEAR_ORDER: tuple[tuple[str, str], ...] = (
+        ("weapon", "Wpn"),
+        ("swap_weapon", "Swap"),
+        ("shield", "Shd"),
+        ("armor", "Arm"),
+        ("boots", "Bts"),
+        ("cloak", "Clk"),
+        ("ring_of_reg", "Reg"),
+        ("ring_of_prot", "Prt"),
+    )
+
+    def _layout_compact_wargear_strip(self, rx: int, ry: int, total_w: int, slot_h: int) -> None:
+        """Place all 8 equipped Wargear slots in one sleek horizontal bar spanning `total_w` above the Pack."""
+        gap = 4
+        n = len(self._COMPACT_WARGEAR_ORDER)
+        sw = max(32, (total_w - gap * (n - 1)) // n)
+        used_w = sw * n + gap * (n - 1)
+        x0 = rx + max(0, (total_w - used_w) // 2)
+        for i, (skey, _short) in enumerate(self._COMPACT_WARGEAR_ORDER):
+            self.equip_slot_rects[skey] = pygame.Rect(x0 + i * (sw + gap), ry, sw, slot_h)
+
     def _layout_stash_mode(self, pr: pygame.Rect, engine: GameEngine) -> None:
-        """Side-by-side 10x8 Fieldenberg Iron Stash (left) <-> 10x4 Pack Grid + Belt (right)."""
+        """Side-by-side 10x8 Fieldenberg Iron Stash (left) <-> Equipped Wargear + 10x4 Pack + Belt (right)."""
         p = engine.player
         stash_rows = max(8, p.stash_grid.rows if p is not None else 8)
-        # Fit both 10-column grids cleanly side-by-side inside `pr.width`
+        # Fit 10-col Stash (left) beside 10-col Pack + compact Wargear strip + Belt (right)
         max_cell_w = (pr.width - 54) // 20
-        max_cell_h = (pr.height - 150) // stash_rows
-        cell = max(28, min(38, max_cell_w, max_cell_h))
+        max_cell_h_stash = (pr.height - 142) // stash_rows
+        max_cell_h_right = (pr.height - 252) // 4
+        cell = max(26, min(38, max_cell_w, max_cell_h_stash, max_cell_h_right))
         self.stash_cell_px = cell
         self.pack_cell_px = cell
 
@@ -493,16 +515,22 @@ class InventoryOverlay:
         gap = max(18, min(32, pr.width - stash_w - pack_w - 36))
         total_w = stash_w + gap + pack_w
         start_x = pr.x + (pr.width - total_w) // 2
-        top_y = pr.y + 78
+        top_y = pr.y + 72
 
         self.stash_grid_rect = pygame.Rect(start_x, top_y, stash_w, stash_h)
-        self.pack_grid_rect = pygame.Rect(start_x + stash_w + gap, top_y, pack_w, pack_h)
 
-        # Quick Belt neatly below the Pack Grid on the right
-        belt_y = self.pack_grid_rect.bottom + 28
+        # Right column: Permanent Consolidated Hero Column (Wargear Strip -> 10x4 Pack -> Quick Belt)
+        right_x = start_x + stash_w + gap
+        wg_h = 48 if pr.height >= 500 else 44
+        self._layout_compact_wargear_strip(right_x, top_y, pack_w, wg_h)
+
+        pack_y = top_y + wg_h + 22
+        self.pack_grid_rect = pygame.Rect(right_x, pack_y, pack_w, pack_h)
+
+        belt_y = self.pack_grid_rect.bottom + 22
         belt_gap = 6
-        belt_w = max(62, (pack_w - 4 * belt_gap) // 5)
-        belt_h = 48
+        belt_w = max(56, (pack_w - 4 * belt_gap) // 5)
+        belt_h = 44
         for i, (attr, _, _, _) in enumerate(BELT_SLOTS):
             self.belt_slot_rects[attr] = pygame.Rect(
                 self.pack_grid_rect.x + i * (belt_w + belt_gap),
@@ -512,11 +540,10 @@ class InventoryOverlay:
             )
 
         # Tidy buttons cleanly aligned under Stash & Pack
-        btn_y = max(self.stash_grid_rect.bottom + 14, belt_y + belt_h + 18)
-        btn_y = min(btn_y, pr.bottom - 72)
+        btn_y = min(max(self.stash_grid_rect.bottom + 12, belt_y + belt_h + 12), pr.bottom - 66)
         self.buttons.append(
             UIButton(
-                pygame.Rect(self.stash_grid_rect.x, btn_y, 136, 34),
+                pygame.Rect(self.stash_grid_rect.x, btn_y, 136, 32),
                 "inv_sort_stash",
                 "Tidy Coffer",
                 enabled=True,
@@ -526,7 +553,7 @@ class InventoryOverlay:
         )
         self.buttons.append(
             UIButton(
-                pygame.Rect(self.pack_grid_rect.x, btn_y, 136, 34),
+                pygame.Rect(self.pack_grid_rect.x, btn_y, 136, 32),
                 "inv_sort_pack",
                 "Tidy Pack",
                 enabled=True,
@@ -536,35 +563,40 @@ class InventoryOverlay:
         )
 
     def _layout_satchel_mode(self, pr: pygame.Rect, engine: GameEngine) -> None:
-        """Side-by-side Option 2-Lite Abandoned Satchel Tray (left) <-> 10x4 Pack Grid + Belt (right)."""
-        left_w = max(254, min(304, int(pr.width * 0.36)))
+        """Side-by-side Polished Abandoned Satchel Tray (left) <-> Equipped Wargear + 10x4 Pack + Belt (right)."""
+        left_w = max(254, min(308, int(pr.width * 0.35)))
         right_avail_w = pr.width - left_w - 50
-        cell = max(34, min(44, right_avail_w // 10, (pr.height - 266) // 4))
+        wg_h = 48 if pr.height >= 510 else 44
+        cell = max(28, min(42, right_avail_w // 10, (pr.height - 294) // 4))
         self.pack_cell_px = cell
         pack_w = cell * 10
         pack_h = cell * 4
 
         left_x = pr.x + 18
         right_x = left_x + left_w + 18
-        tray_y = pr.y + 78
-        top_y = pr.y + 98
+        tray_y = pr.y + 76
+        right_top_y = pr.y + 92
 
         self.satchel_tray_rect = pygame.Rect(left_x, tray_y, left_w, pr.bottom - 34 - tray_y)
-        self.pack_grid_rect = pygame.Rect(right_x, top_y, pack_w, pack_h)
+
+        # Right column: Permanent Consolidated Hero Column (Wargear Strip -> 10x4 Pack -> Quick Belt)
+        self._layout_compact_wargear_strip(right_x, right_top_y, pack_w, wg_h)
+        pack_y = right_top_y + wg_h + 22
+        self.pack_grid_rect = pygame.Rect(right_x, pack_y, pack_w, pack_h)
 
         # Quick Belt below Pack Grid
-        belt_y = self.pack_grid_rect.bottom + 26
+        belt_y = self.pack_grid_rect.bottom + 20
         belt_gap = 6
-        belt_w = min(84, max(64, (pack_w - 4 * belt_gap) // 5))
-        belt_h = 48
+        belt_w = min(84, max(56, (pack_w - 4 * belt_gap) // 5))
+        belt_h = 44
         for i, (attr, _, _, _) in enumerate(BELT_SLOTS):
             self.belt_slot_rects[attr] = pygame.Rect(right_x + i * (belt_w + belt_gap), belt_y, belt_w, belt_h)
 
         # Drop-to-satchel zone + Tidy Pack button right below Quick Belt
-        ctrl_y = belt_y + belt_h + 16
+        ctrl_y = min(belt_y + belt_h + 10, pr.bottom - 66)
         self.buttons.append(
             UIButton(
-                pygame.Rect(right_x, ctrl_y, 126, 36),
+                pygame.Rect(right_x, ctrl_y, 122, 32),
                 "inv_sort_pack",
                 "Tidy Pack",
                 enabled=True,
@@ -572,17 +604,17 @@ class InventoryOverlay:
                 accent=BORDER_GOLD,
             )
         )
-        self.drop_zone_rect = pygame.Rect(right_x + 138, ctrl_y, max(160, pack_w - 138), 36)
+        self.drop_zone_rect = pygame.Rect(right_x + 132, ctrl_y, max(140, pack_w - 132), 32)
 
-        # Left Satchel Tray item rows + per-row "Take ->" buttons + "Take All That Fits"
+        # Left Satchel Tray painted cards + per-row "Take ->" pills + "Take All That Fits"
         tray_top = tray_y + 52
-        tray_bot = pr.bottom - 86
+        tray_bot = pr.bottom - 82
         row_h = 46
         items = self._active_satchel_items(engine)
         max_vis = max(1, (tray_bot - tray_top) // (row_h + 6))
         max_scroll = max(0, len(items) - max_vis)
         self.satchel_scroll = max(0, min(self.satchel_scroll, max_scroll))
-        take_w, take_h = 58, 26
+        take_w, take_h = 56, 26
         for vis_i, idx in enumerate(range(self.satchel_scroll, min(len(items), self.satchel_scroll + max_vis))):
             ry = tray_top + vis_i * (row_h + 6)
             row_rect = pygame.Rect(left_x + 8, ry, left_w - 16, row_h)
@@ -592,7 +624,7 @@ class InventoryOverlay:
 
         self.buttons.append(
             UIButton(
-                pygame.Rect(left_x + 8, pr.bottom - 76, left_w - 16, 34),
+                pygame.Rect(left_x + 8, pr.bottom - 72, left_w - 16, 32),
                 "inv_take_all",
                 "Take All That Fits",
                 enabled=bool(items),
@@ -690,9 +722,12 @@ class InventoryOverlay:
                 entry = p.pack_grid.item_at(cell[0], cell[1])
                 if entry is not None:
                     if self.mode == "stash":
-                        hint = "L-Click: Move  •  R-Click: Store in Iron Coffer"
+                        hint = "L-Drag: Move / Equip  •  R-Click: Store in Iron Coffer"
                     elif self.mode == "satchel":
-                        hint = "Click (Left or Right): Move to Satchel  •  Drag: Rearrange"
+                        if is_consumable_item(entry.item):
+                            hint = "L-Click: Drop to Satchel  •  R-Click: Drink / Use"
+                        else:
+                            hint = "L-Click: Drop to Satchel  •  R-Click: Equip  •  Drag: Move"
                     elif is_consumable_item(entry.item):
                         hint = "L-Click: Move  •  R-Click: Drink / Use"
                     else:
@@ -711,14 +746,14 @@ class InventoryOverlay:
             if cell is not None:
                 entry = p.stash_grid.item_at(cell[0], cell[1])
                 if entry is not None:
-                    return (entry.item, "stash", "L-Click: Move  •  R-Click: Withdraw to Pack")
+                    return (entry.item, "stash", "L-Drag: Move / Equip  •  R-Click: Withdraw to Pack")
 
         # 5. Abandoned Satchel Tray
         if self.mode == "satchel":
             items = self._active_satchel_items(engine)
             for idx, rect in self.satchel_item_rects:
                 if rect.collidepoint(mouse_pos) and 0 <= idx < len(items):
-                    return (items[idx], "satchel", "Click (Left or Right): Move to Pack  •  Drag: Place in Pack")
+                    return (items[idx], "satchel", "Click / R-Click: Take to Pack  •  Drag onto Wargear: Equip")
 
         return (None, "", "")
 
@@ -1066,7 +1101,7 @@ class InventoryOverlay:
         if ev.key == pygame.K_i and self.mode == "gear":
             self.close(engine)
             return (True, ["close_inventory"])
-        if ev.key == pygame.K_x and self.mode == "gear":
+        if ev.key == pygame.K_x:
             return self._handle_button("inv_swap_weapon", engine)
         if self.mode == "gear" and ev.key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET):
             self.spin_preview(-1 if ev.key == pygame.K_LEFTBRACKET else 1)
@@ -1306,14 +1341,16 @@ class InventoryOverlay:
                         self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
                         return (True, ["sfx:equip_gear"] if ok else [])
                     if self.mode == "satchel" and self.satchel_tile is not None:
-                        engine.inventory_remove_entry("pack", entry)
-                        ok, msg, _logs = engine.inventory_drop_item_to_floor(
-                            entry.item,
-                            open_tray=False,
-                            target_tile=self.satchel_tile,
-                        )
-                        self.set_status(msg, TEXT_GOLD if ok else BLOOD_BRIGHT)
-                        return (True, ["sfx:weapon_swap"] if ok else [])
+                        mods = pygame.key.get_mods()
+                        if mods & pygame.KMOD_SHIFT:
+                            engine.inventory_remove_entry("pack", entry)
+                            ok, msg, _logs = engine.inventory_drop_item_to_floor(
+                                entry.item,
+                                open_tray=False,
+                                target_tile=self.satchel_tile,
+                            )
+                            self.set_status(msg, TEXT_GOLD if ok else BLOOD_BRIGHT)
+                            return (True, ["sfx:weapon_swap"] if ok else [])
                     if is_consumable_item(entry.item):
                         attr = BELT_ATTR_BY_ITEM_ID.get(entry.item.id) or BELT_ATTR_BY_ITEM_TYPE.get(entry.item.item_type)
                         if attr is not None:
@@ -1631,15 +1668,25 @@ class InventoryOverlay:
             lighting_mood="candle",
         )
 
-        # Header title + live stat badges
+        # Header title + live stat badges (responsively fitted so 1024x700 never overlaps)
         titles = {
             "gear": "WARGEAR & PACK",
             "stash": "FIELDENBERG IRON COFFER",
             "satchel": "ABANDONED SATCHEL",
         }
-        draw_text_shadow(surface, self.fonts.heading, titles.get(self.mode or "gear", "PACK"), TEXT_GOLD, (pr.x + 20, pr.y + 12))
+        title_str = titles.get(self.mode or "gear", "PACK")
         stats_line = f"AC {p.armor_class}   •   Stealth {p.stealth}   •   Gold {p.gold:,} GP"
-        st_surf = self.fonts.small_bold.render(stats_line, True, TEXT_BONE)
+        title_font = self.fonts.heading
+        stats_font = self.fonts.small_bold
+        avail_hdr_w = max(200, pr.width - 138)
+        if title_font.size(title_str)[0] + stats_font.size(stats_line)[0] + 16 > avail_hdr_w:
+            title_font = self.fonts.body_bold
+            if title_font.size(title_str)[0] + stats_font.size(stats_line)[0] + 14 > avail_hdr_w:
+                stats_line = f"AC {p.armor_class} • Stl {p.stealth} • {p.gold:,} GP"
+                stats_font = self.fonts.micro
+        title_y = pr.y + (12 if title_font is self.fonts.heading else 15)
+        draw_text_shadow(surface, title_font, title_str, TEXT_GOLD, (pr.x + 20, title_y))
+        st_surf = stats_font.render(stats_line, True, TEXT_BONE)
         surface.blit(st_surf, (pr.right - 114 - st_surf.get_width(), pr.y + 16))
         pygame.draw.line(surface, (68, 56, 46), (pr.x + 16, pr.y + 46), (pr.right - 16, pr.y + 46), 1)
 
@@ -1667,6 +1714,7 @@ class InventoryOverlay:
                 f"IRON COFFER ({p.stash_grid.cols}×{p.stash_grid.rows})",
                 eff_pos,
             )
+            self._draw_compact_wargear_strip(surface, engine, eff_pos)
             self._draw_spatial_grid(
                 surface,
                 self.pack_grid_rect,
@@ -1677,21 +1725,26 @@ class InventoryOverlay:
             )
             self._draw_quick_belt(surface, engine, eff_pos, compact=True)
         elif self.mode == "satchel":
-            # Unmistakable top instruction ribbon so passing loot Pack <-> Satchel is immediately obvious
+            # Crisp instruction ribbon reflecting unified Wargear + Pack + Satchel controls
             banner_r = pygame.Rect(pr.x + 18, pr.y + 50, pr.width - 36, 22)
             pygame.draw.rect(surface, (30, 24, 18), banner_r, border_radius=4)
             pygame.draw.rect(surface, (112, 88, 48), banner_r, 1, border_radius=4)
-            b_txt = "CLICK any item (Left or Right) to move between Satchel <-> Pack   •   Or drag items across"
+            b_txt = "L-Click / Drag: Satchel <-> Pack <-> Wargear   •   R-Click Pack: Equip/Drink   •   R-Click Satchel: Take"
+            if self.fonts.micro.size(b_txt)[0] > banner_r.width - 12:
+                b_txt = "Click/Drag: Satchel <-> Pack <-> Wargear • R-Click Pack: Equip • R-Click Satchel: Take"
+            if self.fonts.micro.size(b_txt)[0] > banner_r.width - 12:
+                b_txt = "Click/Drag: Move • R-Click Pack: Equip • R-Click Satchel: Take"
             b_surf = self.fonts.micro.render(b_txt, True, (246, 218, 146))
             surface.blit(b_surf, (banner_r.centerx - b_surf.get_width() // 2, banner_r.centery - b_surf.get_height() // 2))
 
             self._draw_satchel_tray(surface, engine, eff_pos)
+            self._draw_compact_wargear_strip(surface, engine, eff_pos)
             self._draw_spatial_grid(
                 surface,
                 self.pack_grid_rect,
                 self.pack_cell_px,
                 p.pack_grid,
-                "10×4 PACK  (Click item -> Satchel)",
+                "10×4 PACK",
                 eff_pos,
             )
             self._draw_quick_belt(surface, engine, eff_pos, compact=True)
@@ -1711,15 +1764,25 @@ class InventoryOverlay:
 
         # Footer status / controls hint
         foot_y = pr.bottom - 26
+        max_foot_w = max(180, pr.width - 40)
         if self.status_banner:
-            msg_s = self.fonts.small_bold.render(self.status_banner, True, self.status_color)
+            st_txt = self.status_banner
+            while len(st_txt) > 8 and self.fonts.small_bold.size(st_txt)[0] > max_foot_w:
+                st_txt = st_txt[:-2].rstrip() + "…"
+            msg_s = self.fonts.small_bold.render(st_txt, True, self.status_color)
             surface.blit(msg_s, (pr.x + 20, foot_y))
         else:
             default_hint = {
-                "gear": "Arrows/Tab + Enter (Move/Swap) • Space/R-Click (Equip/Drink) • Esc/I: Close",
-                "stash": "Arrows/Tab + Enter (Move) • Space/R-Click (Transfer) • Esc: Close",
-                "satchel": "Click any item (Left or Right) to move Pack <-> Satchel • Drag to place/swap • Satchels vanish on quit",
+                "gear": "Arrows/Tab + Enter (Move/Swap) • Space/R-Click (Equip/Drink) • [X]: Swap Weapon • Esc/I: Close",
+                "stash": "Drag: Coffer <-> Wargear <-> Pack • R-Click: Transfer / Unequip • [X]: Swap Weapon • Esc: Close",
+                "satchel": "Drag: Satchel <-> Wargear <-> Pack • R-Click Pack: Equip • [X]: Swap Weapon • Satchels vanish on quit",
             }.get(self.mode or "gear", "")
+            if self.fonts.micro.size(default_hint)[0] > max_foot_w:
+                default_hint = {
+                    "gear": "Click/Drag: Move • R-Click: Equip/Drink • [X] Swap • Esc/I: Close",
+                    "stash": "Drag: Coffer/Wargear/Pack • R-Click: Transfer • [X] Swap • Esc: Close",
+                    "satchel": "Drag: Satchel/Wargear/Pack • R-Click Pack: Equip • [X] Swap • Lost on quit",
+                }.get(self.mode or "gear", default_hint)
             hint_s = self.fonts.micro.render(default_hint, True, TEXT_MUTED)
             surface.blit(hint_s, (pr.x + 20, foot_y + 2))
 
@@ -2004,6 +2067,87 @@ class InventoryOverlay:
                 cap = self.fonts.micro.render(cap_txt, True, cap_col)
                 surface.blit(cap, (rect.centerx - cap.get_width() // 2, rect.bottom - cap.get_height() - 2))
 
+    def _draw_compact_wargear_strip(
+        self,
+        surface: pygame.Surface,
+        engine: GameEngine,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        """Render the compact 8-slot Equipped Wargear bar directly above the 10x4 Pack in Stash & Satchel modes."""
+        assert engine.player is not None
+        p = engine.player
+        if not self.equip_slot_rects:
+            return
+        rects = [self.equip_slot_rects[k] for k, _ in self._COMPACT_WARGEAR_ORDER if k in self.equip_slot_rects]
+        if not rects:
+            return
+        first_r = rects[0]
+        last_r = rects[-1]
+        hdr_l = self.fonts.micro.render("EQUIPPED WARGEAR", True, TEXT_GOLD)
+        surface.blit(hdr_l, (first_r.x, first_r.y - 16))
+        hdr_r = self.fonts.micro.render("Drag: Equip/Swap  •  [X] Swap", True, TEXT_MUTED)
+        if last_r.right - hdr_r.get_width() > first_r.x + hdr_l.get_width() + 8:
+            surface.blit(hdr_r, (last_r.right - hdr_r.get_width(), first_r.y - 16))
+
+        for skey, short_lbl in self._COMPACT_WARGEAR_ORDER:
+            rect = self.equip_slot_rects.get(skey)
+            if rect is None:
+                continue
+            item = p.swap_weapon if skey == "swap_weapon" else get_equipped_for_slot(p, skey)
+            empty = (item is None) or is_placeholder_item(item)
+            hovered = rect.collidepoint(mouse_pos)
+            is_slung = (skey == "shield" and p.shield_stowed_by_two_hand)
+
+            border_col = (74, 65, 56)
+            fill_col = (19, 17, 23) if skey == "swap_weapon" else (22, 19, 25)
+            if self.held is not None:
+                expected = slot_key_for_item(self.held.item)
+                is_valid = (expected == skey) or (skey == "swap_weapon" and self.held.item.item_type == "Weapons")
+                if is_valid:
+                    border_col = EMERALD_OK if hovered else BORDER_GOLD
+                    fill_col = (26, 44, 34) if hovered else (32, 28, 22)
+                elif hovered:
+                    border_col = BLOOD_BRIGHT
+                    fill_col = (44, 20, 22)
+            elif not empty and item is not None:
+                tier = item_rarity_tier(item)
+                border_col = TEXT_GOLD if hovered else RARITY_COLORS[tier][0]
+
+            pygame.draw.rect(surface, fill_col, rect, border_radius=4)
+            if not empty and item is not None:
+                tier = item_rarity_tier(item)
+                tint = pygame.Surface((rect.width - 2, rect.height - 2), pygame.SRCALPHA)
+                tint.fill(RARITY_FILLS[tier])
+                surface.blit(tint, (rect.x + 1, rect.y + 1))
+            pygame.draw.rect(surface, border_col, rect, 2 if hovered or not empty else 1, border_radius=4)
+
+            if empty or item is None:
+                lbl_s = self.fonts.micro.render(short_lbl, True, (96, 88, 80))
+                surface.blit(lbl_s, (rect.centerx - lbl_s.get_width() // 2, rect.centery - lbl_s.get_height() // 2))
+            else:
+                has_bar = item.is_repairable and item.durability_ratio < 0.99
+                icon_h_avail = max(12, rect.height - (18 if has_bar else 15))
+                icon = self.assets.get_item_icon(item, max(12, rect.width - 8), icon_h_avail)
+                if icon is not None:
+                    if is_slung:
+                        icon = icon.copy()
+                        icon.set_alpha(105)
+                    surface.blit(
+                        icon,
+                        (rect.centerx - icon.get_width() // 2, rect.y + 2 + max(0, (icon_h_avail - icon.get_height()) // 2)),
+                    )
+                if has_bar:
+                    bar_w = max(12, rect.width - 8)
+                    bar_x = rect.x + (rect.width - bar_w) // 2
+                    bar_y = rect.bottom - 14
+                    pygame.draw.rect(surface, (14, 12, 14), (bar_x, bar_y, bar_w, 2))
+                    bcol = BLOOD_BRIGHT if item.durability_ratio <= 0.25 else ((232, 168, 66) if item.durability_ratio < 0.75 else EMERALD_OK)
+                    pygame.draw.rect(surface, bcol, (bar_x, bar_y, max(2, int(bar_w * item.durability_ratio)), 2))
+                cap_txt = "2H" if is_slung else short_lbl
+                cap_col = (224, 178, 108) if is_slung else (164, 154, 138)
+                cap = self.fonts.micro.render(cap_txt, True, cap_col)
+                surface.blit(cap, (rect.centerx - cap.get_width() // 2, rect.bottom - cap.get_height() - 1))
+
     def _draw_quick_belt(
         self,
         surface: pygame.Surface,
@@ -2242,22 +2386,51 @@ class InventoryOverlay:
                 pygame.draw.rect(surface, (34, 29, 36) if hovered else (24, 21, 27), rect, border_radius=4)
                 pygame.draw.rect(surface, TEXT_GOLD if hovered else RARITY_COLORS[tier][0], rect, 2 if hovered else 1, border_radius=4)
 
-                icon = self.assets.get_item_icon(it, 34, 34)
+                # Recessed rarity-tinted icon well matching Pack & Merchant card polish
+                ic_r = pygame.Rect(rect.x + 5, rect.y + 5, 36, 36)
+                pygame.draw.rect(surface, (15, 13, 18), ic_r, border_radius=3)
+                ic_tint = pygame.Surface((ic_r.width - 2, ic_r.height - 2), pygame.SRCALPHA)
+                ic_tint.fill(RARITY_FILLS[tier])
+                surface.blit(ic_tint, (ic_r.x + 1, ic_r.y + 1))
+                pygame.draw.rect(surface, RARITY_COLORS[tier][0], ic_r, 1, border_radius=3)
+                icon = self.assets.get_item_icon(it, 32, 32)
                 if icon is not None:
-                    surface.blit(icon, (rect.x + 6 + (34 - icon.get_width()) // 2, rect.centery - icon.get_height() // 2))
+                    surface.blit(icon, (ic_r.centerx - icon.get_width() // 2, ic_r.centery - icon.get_height() // 2))
 
                 take_rect = take_map.get(idx)
                 text_right = (take_rect.x - 6) if take_rect is not None else (rect.right - 8)
-                max_name_w = max(60, text_right - (rect.x + 44))
+                max_name_w = max(60, text_right - (ic_r.right + 8))
                 nm = it.name
                 while len(nm) > 4 and self.fonts.small_bold.size(nm)[0] > max_name_w:
-                    nm = nm[:-2].rstrip() + "..."
+                    nm = nm[:-2].rstrip() + "…"
                 ns = self.fonts.small_bold.render(nm, True, RARITY_COLORS[tier][1])
-                surface.blit(ns, (rect.x + 44, rect.y + 6))
+                surface.blit(ns, (ic_r.right + 8, rect.y + 5))
 
                 gw, gh = item_grid_size(it)
-                meta = self.fonts.micro.render(f"{it.item_type}  •  {gw}×{gh}", True, TEXT_MUTED)
-                surface.blit(meta, (rect.x + 44, rect.y + 25))
+                stat_bits: list[str] = []
+                if it.item_type == "Weapons":
+                    stat_bits.append(f"DMG+{it.damage_bonus}")
+                    if it.to_hit_bonus:
+                        stat_bits.append(f"Hit+{it.to_hit_bonus}")
+                    if it.two_handed:
+                        stat_bits.append("2H")
+                else:
+                    tot_ac = int(getattr(it, "ac", 0) or 0) + int(getattr(it, "armor_bonus", 0) or 0)
+                    if tot_ac:
+                        stat_bits.append(f"AC+{tot_ac}")
+                    if getattr(it, "stealth", 0):
+                        stat_bits.append(f"Stl+{it.stealth}")
+                    if getattr(it, "regen", 0):
+                        stat_bits.append(f"Reg+{it.regen}")
+                    if getattr(it, "protect", 0):
+                        stat_bits.append(f"Prt+{it.protect}")
+                if not stat_bits:
+                    stat_bits.append(it.item_type)
+                meta_txt = f"{' '.join(stat_bits)}  •  {gw}×{gh}"
+                while len(meta_txt) > 5 and self.fonts.micro.size(meta_txt)[0] > max_name_w:
+                    meta_txt = meta_txt[:-2].rstrip() + "…"
+                meta = self.fonts.micro.render(meta_txt, True, TEXT_MUTED)
+                surface.blit(meta, (ic_r.right + 8, rect.y + 25))
 
                 # Crisp green "Take ->" pill button on every Satchel row
                 if take_rect is not None:

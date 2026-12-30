@@ -355,3 +355,171 @@ def test_elven_cloak_pack_hover_always_shows_vs_equipped_tooltip() -> None:
     assert inv._hovered_item_info(eng, pt)[0].id == "ElvenCloak"
 
 
+def test_compact_wargear_strip_in_stash_and_satchel_drag_equip_rclick_and_swap() -> None:
+    """Compact 8-slot Wargear Strip works seamlessly in Iron Stash & Satchel (drag-equip, R-click Pack equip, [X] swap)."""
+    app, eng = _make_app(seed=91)
+    p = eng.player
+    assert p is not None
+    p.level = 6
+
+    # Start from a clean deterministic stash so local persisted stash files never interfere
+    for existing in list(p.stash_grid.entries):
+        eng.inventory_remove_entry("stash", existing)
+
+    # Prepare swap weapon + stashed armor
+    eng.inventory_equip_swap_weapon(Item.from_catalog(eng.data, "ShortSword"))
+    stashed_armor = Item.from_catalog(eng.data, "ScaleMail")
+    assert p.stash_grid.add_auto(stashed_armor) is not None
+
+    # 1. Iron Stash mode: Compact Wargear Strip is laid out above Pack, supports direct Stash -> Wargear drag-equip + [X] swap
+    app._consume_result(eng.town_action("stash"))
+    app.render_frame()
+    inv = app.inventory_ui
+    assert inv.is_open and inv.mode == "stash"
+    assert len(inv.equip_slot_rects) == 8
+    assert inv.equip_slot_rects["weapon"].bottom < inv.pack_grid_rect.top
+
+    st_entry = next(e for e in p.stash_grid.entries if e.item.id == "ScaleMail")
+    st_pt = (
+        inv.stash_grid_rect.x + st_entry.gx * inv.stash_cell_px + inv.stash_cell_px // 2,
+        inv.stash_grid_rect.y + st_entry.gy * inv.stash_cell_px + inv.stash_cell_px // 2,
+    )
+    arm_slot_pt = inv.equip_slot_rects["armor"].center
+    old_armor_id = p.armor.id
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=st_pt))
+    app.handle_event(pygame.event.Event(pygame.MOUSEMOTION, pos=arm_slot_pt, rel=(160, 0), buttons=(1, 0, 0)))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=arm_slot_pt))
+    assert p.armor.id == "ScaleMail"
+    assert not any(e.item.id == "ScaleMail" for e in p.stash_grid.entries)
+    # Displaced old armor lands on cursor -> place it neatly into Iron Stash!
+    assert inv.held is not None and inv.held.item.id == old_armor_id
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=st_pt))
+    assert inv.held is None
+    assert any(e.item.id == old_armor_id for e in p.stash_grid.entries)
+
+    # [X] weapon quick-swap works while Iron Stash is open
+    before_wpn = p.wielded_weapon.id
+    before_swap = p.swap_weapon.id if p.swap_weapon else None
+    app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_x, unicode="x", mod=0))
+    assert p.wielded_weapon.id == before_swap
+    assert p.swap_weapon is not None and p.swap_weapon.id == before_wpn
+    inv.close(eng)
+
+    # 2. Dungeon Satchel mode: Compact Wargear Strip present, R-Click Pack equips (matches Gear mode), drag Satchel -> Wargear equips
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    app._stairs_transition = None
+    assert p.pack_grid.add_auto(Item.from_catalog(eng.data, "BattleAxe")) is not None
+    ok_drop, _, _ = eng.inventory_drop_item_to_floor(Item.from_catalog(eng.data, "HalfPlate"), open_tray=True)
+    assert ok_drop
+    sat_tile = (eng.pending_spoils_tray or {}).get("tile", (p.x, p.y))
+    inv.open_mode("satchel", satchel_tile=sat_tile)
+    app.render_frame()
+    assert len(inv.equip_slot_rects) == 8
+    assert inv.equip_slot_rects["weapon"].bottom < inv.pack_grid_rect.top
+
+    # Right-click BattleAxe in Pack -> equips directly (does NOT drop to Satchel!)
+    axe_e = next(e for e in p.pack_grid.entries if e.item.id == "BattleAxe")
+    axe_pt = (
+        inv.pack_grid_rect.x + axe_e.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+        inv.pack_grid_rect.y + axe_e.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+    )
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=axe_pt))
+    assert p.wielded_weapon.id == "BattleAxe"
+
+    # Drag HalfPlate directly from Satchel row onto Armor Wargear slot -> equips cleanly!
+    app.render_frame()
+    _, hp_row_r = inv.satchel_item_rects[0]
+    hp_start = (hp_row_r.x + 22, hp_row_r.centery)
+    arm_drop = inv.equip_slot_rects["armor"].center
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=hp_start))
+    app.handle_event(pygame.event.Event(pygame.MOUSEMOTION, pos=arm_drop, rel=(200, 0), buttons=(1, 0, 0)))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=arm_drop))
+    assert p.armor.id == "HalfPlate"
+
+
+def test_lucino_forge_compact_wargear_buy_and_equip_iron_stash_tab_and_sell() -> None:
+    """Lucino's Forge integrates Compact Wargear Strip, Buy-and-Equip drag, live Iron Stash tab, and direct gear selling."""
+    app, eng = _make_app(seed=93)
+    p = eng.player
+    assert p is not None
+    p.level = 6
+    p.gold = 5000
+    for existing in list(p.stash_grid.entries):
+        eng.inventory_remove_entry("stash", existing)
+    assert p.stash_grid.add_auto(Item.from_catalog(eng.data, "ScaleMail")) is not None
+
+    app._consume_result(eng.town_action("blacksmith"))
+    app.render_frame()
+    merch = app.merchant_ui
+    assert merch.is_open and merch.merchant == "blacksmith"
+    assert len(merch.equip_slot_rects) == 8
+    assert any(tb.action_id == "bs_tab:IronStash" for tb in merch.tab_buttons)
+
+    # 1. Buy & Equip in ONE motion: drag a purchasable weapon from Lucino's Wares straight onto the Wargear Weapon slot!
+    ware = next(w for w in merch.ware_slots if w[0] == "ware_gear" and w[4] and w[2] is not None)
+    ware_item = ware[2]
+    ware_pt = ware[5].center
+    wpn_slot_pt = merch.equip_slot_rects["weapon"].center
+    gold_before = p.gold
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=ware_pt))
+    app.handle_event(pygame.event.Event(pygame.MOUSEMOTION, pos=wpn_slot_pt, rel=(240, 0), buttons=(1, 0, 0)))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=wpn_slot_pt))
+    assert p.wielded_weapon.id == ware_item.id
+    assert p.gold == gold_before - ware_item.buy_price
+
+    # 2. Switch to Iron Stash tab inside Lucino's Forge -> drag ScaleMail from Iron Stash straight onto Armor Wargear slot!
+    stash_tab_btn = next(tb for tb in merch.tab_buttons if tb.action_id == "bs_tab:IronStash")
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=stash_tab_btn.rect.center))
+    app.render_frame()
+    assert merch.bs_tab == "IronStash"
+    assert merch.stash_grid_rect.width > 0
+
+    st_e = next(e for e in p.stash_grid.entries if e.item.id == "ScaleMail")
+    st_pt = (
+        merch.stash_grid_rect.x + st_e.gx * merch.stash_cell_px + merch.stash_cell_px // 2,
+        merch.stash_grid_rect.y + st_e.gy * merch.stash_cell_px + merch.stash_cell_px // 2,
+    )
+    arm_slot_pt = merch.equip_slot_rects["armor"].center
+    old_armor_id = p.armor.id
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=st_pt))
+    app.handle_event(pygame.event.Event(pygame.MOUSEMOTION, pos=arm_slot_pt, rel=(220, 0), buttons=(1, 0, 0)))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=arm_slot_pt))
+    assert p.armor.id == "ScaleMail"
+    # Drop the displaced old armor straight into the vacated Iron Stash slot!
+    assert merch.held is not None and merch.held.item.id == old_armor_id
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=st_pt))
+    assert merch.held is None
+    assert any(e.item.id == old_armor_id for e in p.stash_grid.entries)
+
+    # Right-click a Pack gear item while on Iron Stash tab -> stores it straight into Iron Stash!
+    app.render_frame()
+    pack_gear = next(e for e in p.pack_grid.entries if e.item.item_type in ("Weapons", "Armor", "Shields", "Boots", "Cloaks"))
+    pack_gear_id = pack_gear.item.id
+    pk_pt = (
+        merch.pack_grid_rect.x + pack_gear.gx * merch.pack_cell_px + merch.pack_cell_px // 2,
+        merch.pack_grid_rect.y + pack_gear.gy * merch.pack_cell_px + merch.pack_cell_px // 2,
+    )
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=pk_pt))
+    assert any(e.item.id == pack_gear_id for e in p.stash_grid.entries)
+
+    # 3. Switch back to Weapons tab -> drag an equipped piece straight onto Lucino's counter to sell!
+    wpn_tab_btn = next(tb for tb in merch.tab_buttons if tb.action_id == "bs_tab:Weapons")
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=wpn_tab_btn.rect.center))
+    app.render_frame()
+    assert merch.bs_tab == "Weapons"
+
+    cloak = Item.from_catalog(eng.data, "ElvenCloak")
+    eng.inventory_equip_from_item(cloak)
+    app.render_frame()
+    gold_pre_sell = p.gold
+    clk_pt = merch.equip_slot_rects["cloak"].center
+    counter_pt = merch.counter_rect.center
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=clk_pt))
+    app.handle_event(pygame.event.Event(pygame.MOUSEMOTION, pos=counter_pt, rel=(-260, 0), buttons=(1, 0, 0)))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=counter_pt))
+    assert p.gold == gold_pre_sell + cloak.sell_price
+    assert p.cloak.id != "ElvenCloak"
+
+
+

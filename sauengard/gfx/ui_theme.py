@@ -101,6 +101,26 @@ def _first_existing(paths: tuple[Path, ...]) -> Path | None:
     return None
 
 
+_FONT_OBJ_CACHE: dict[tuple[str, int, bool], pygame.font.Font] = {}
+
+
+def _cached_ttf_font(path: Path, size: int, *, bold: bool = False) -> pygame.font.Font:
+    """Load and reuse a TTF font handle by `(path, size, bold)` so SDL_ttf never leaks file descriptors."""
+    key = (str(path), int(size), bool(bold))
+    cached = _FONT_OBJ_CACHE.get(key)
+    if cached is not None:
+        try:
+            cached.get_height()
+            return cached
+        except pygame.error:
+            _FONT_OBJ_CACHE.clear()
+    f = pygame.font.Font(str(path), int(size))
+    if bold:
+        f.set_bold(True)
+    _FONT_OBJ_CACHE[key] = f
+    return f
+
+
 def _load_font(
     custom_paths: tuple[Path, ...],
     family_list: str,
@@ -112,10 +132,7 @@ def _load_font(
     chosen = _first_existing(custom_paths)
     if chosen is not None:
         try:
-            f = pygame.font.Font(str(chosen), size)
-            if bold:
-                f.set_bold(True)
-            return f
+            return _cached_ttf_font(chosen, size, bold=bold)
         except pygame.error:
             pass
     return pygame.font.SysFont(family_list, size, bold=bold)
@@ -269,10 +286,8 @@ def _load_unicode_serif_font(size: int, *, bold: bool = False) -> pygame.font.Fo
     for path in bundled:
         if path.is_file():
             try:
-                f = pygame.font.Font(str(path), size)
-                if bold and "Bold" not in path.name:
-                    f.set_bold(True)
-                return f
+                need_synth_bold = bool(bold and "Bold" not in path.name)
+                return _cached_ttf_font(path, size, bold=need_synth_bold)
             except pygame.error:
                 pass
 

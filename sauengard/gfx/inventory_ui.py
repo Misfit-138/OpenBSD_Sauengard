@@ -2126,7 +2126,13 @@ class InventoryOverlay:
                 surface.blit(lbl_s, (rect.centerx - lbl_s.get_width() // 2, rect.centery - lbl_s.get_height() // 2))
             else:
                 has_bar = item.is_repairable and item.durability_ratio < 0.99
-                icon_h_avail = max(12, rect.height - (18 if has_bar else 15))
+                cap_txt = "2H" if is_slung else short_lbl
+                cap_col = (224, 178, 108) if is_slung else (164, 154, 138)
+                cap = self.fonts.micro.render(cap_txt, True, cap_col)
+                cap_y = rect.bottom - cap.get_height() - 1
+                bar_y = cap_y - 3
+                icon_bottom = (bar_y - 2) if has_bar else (cap_y - 1)
+                icon_h_avail = max(10, icon_bottom - (rect.y + 2))
                 icon = self.assets.get_item_icon(item, max(12, rect.width - 8), icon_h_avail)
                 if icon is not None:
                     if is_slung:
@@ -2139,14 +2145,10 @@ class InventoryOverlay:
                 if has_bar:
                     bar_w = max(12, rect.width - 8)
                     bar_x = rect.x + (rect.width - bar_w) // 2
-                    bar_y = rect.bottom - 14
                     pygame.draw.rect(surface, (14, 12, 14), (bar_x, bar_y, bar_w, 2))
                     bcol = BLOOD_BRIGHT if item.durability_ratio <= 0.25 else ((232, 168, 66) if item.durability_ratio < 0.75 else EMERALD_OK)
                     pygame.draw.rect(surface, bcol, (bar_x, bar_y, max(2, int(bar_w * item.durability_ratio)), 2))
-                cap_txt = "2H" if is_slung else short_lbl
-                cap_col = (224, 178, 108) if is_slung else (164, 154, 138)
-                cap = self.fonts.micro.render(cap_txt, True, cap_col)
-                surface.blit(cap, (rect.centerx - cap.get_width() // 2, rect.bottom - cap.get_height() - 1))
+                surface.blit(cap, (rect.centerx - cap.get_width() // 2, cap_y))
 
     def _draw_quick_belt(
         self,

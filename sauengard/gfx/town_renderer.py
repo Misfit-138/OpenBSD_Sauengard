@@ -3172,9 +3172,10 @@ class TownRenderer:
                     gh = int(round(ts * 2.95 * pr.scale))
                     spr = self.assets.get_town_sprite("prop_cemetery_gate", gw, gh, flip_x=pr.flip_x)
                     if spr is not None:
-                        # Offset slightly left so the open archway centers cleanly on the walkable middle tile (9, 25)
-                        # and both tall stone gate pillars sit squarely on the blocked outer tiles (8, 25) and (10, 25).
-                        foot_cx = psx_p + (pr.w * ts) // 2 - int(round(ts * 0.42))
+                        # The sprite's open archway sits at u=0.507 (dead center) while its tall stone pillars
+                        # sit at u=0.276 and u=0.713, aligning cleanly with blocked (8, 25) and (10, 25)
+                        # around the walkable archway tile (9, 25) and sealing flush against both flanking walls.
+                        foot_cx = psx_p + (pr.w * ts) // 2
                         foot_bottom = psy_p + pr.h * ts + 10
                         surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
                 elif pr.kind == "cemetery_wall":

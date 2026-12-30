@@ -5555,8 +5555,13 @@ class GameEngine:
             return self._finish([])
         return self.step_to_tile(self.player.x + dx, self.player.y + dy)
 
-    def step_to_town_tile(self, nx: int, ny: int, *, trigger_doors: bool = True) -> StepResult:
-        """Step 1 tile (8-way, no corner-cutting) in the navigable Town of Fieldenberg."""
+    def step_to_town_tile(self, nx: int, ny: int, *, trigger_doors: bool = False) -> StepResult:
+        """Step 1 tile (8-way, no corner-cutting) in the navigable Town of Fieldenberg.
+
+        Passive movement (WASD/Arrows/Gamepad, hold-LMB steering, open-ground clicks) is pure
+        navigation and never auto-opens shops/landmarks or warps through the Town Portal.
+        Pass `trigger_doors=True` only when explicitly requesting doorway/portal entry on step.
+        """
         if self.mode != GameMode.TOWN or self.player is None:
             return self._finish([])
 
@@ -5581,13 +5586,9 @@ class GameEngine:
         else:
             step_sfx = "footstep_grass" if ((nx + ny) % 2 == 0) else "footstep_grass_alt"
 
-        # Stepping straight into the live shimmering Town Portal in the square warps back to the dungeon
-        if p.town_portal_exists and (nx, ny) == self.town.portal_tile:
-            return self.enter_dungeon()
-
-        # Stepping onto a building doorway triggers its building interior or landmark prompt (with doorway foley!)
-        # Cemetery monuments/headstones are click-to-inspect only so players can walk freely past graves.
         if trigger_doors:
+            if p.town_portal_exists and (nx, ny) == self.town.portal_tile:
+                return self.enter_dungeon()
             b = self.town.door_building_at(nx, ny, unlocked_stairways=ust, town_stage=st)
             if b is not None and not b.action.startswith("cemetery_"):
                 if b.action == "dungeon":

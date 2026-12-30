@@ -129,9 +129,13 @@ def test_walk_to_every_building_doorway_and_live_town_portal() -> None:
         assert path, f"Failed to path to {b.name}"
         for nx, ny in path:
             eng.step_to_tile(nx, ny)
-            if eng.mode == GameMode.PROMPT:
-                break
-        assert eng.mode == GameMode.PROMPT, f"Stepping onto {b.name} door did not open prompt"
+        # Passive walking/gliding onto a doorway MUST stay in TOWN (1A explicit-interact rule)
+        assert eng.mode == GameMode.TOWN, f"Passive step onto {b.name} door unexpectedly auto-opened prompt"
+        assert (p.town_x, p.town_y) == door
+        # Explicit interaction at the doorway opens the prompt cleanly
+        act = "crypt" if action == "dungeon" else action
+        eng.town_action(act)
+        assert eng.mode == GameMode.PROMPT, f"Explicit interaction at {b.name} door did not open prompt"
         assert eng.current_prompt is not None and eng.current_prompt.kind == prompt_kind
         # Leave cleanly via the last option ("Leave" / "Step Back" / "Step Away")
         eng.respond(eng.current_prompt.options[-1].key)
@@ -206,7 +210,7 @@ def test_walk_to_every_building_doorway_and_live_town_portal() -> None:
     assert eng.pending_ui_action == "open_bestiary"
     eng.pending_ui_action = None
 
-    # Test Live Shimmering Town Portal in the village square
+    # Test Live Shimmering Town Portal in the village square (2A explicit-interact rule)
     p.first_descent_done = True
     p.town_portal_exists = True
     eng._place_in_town(eng.town.portal_return_tile)
@@ -215,6 +219,13 @@ def test_walk_to_every_building_doorway_and_live_town_portal() -> None:
     assert portal_path
     for nx, ny in portal_path:
         eng.step_to_tile(nx, ny)
+    # Stepping onto portal_tile passively MUST stay in TOWN without warping
+    assert eng.mode == GameMode.TOWN
+    assert p.in_town is True
+    assert p.town_portal_exists is True
+    assert (p.town_x, p.town_y) == eng.town.portal_tile
+    # Explicit portal entry warps cleanly back into the dungeon
+    eng.enter_dungeon()
     assert eng.mode == GameMode.EXPLORING
     assert p.in_town is False
     assert p.town_portal_exists is False
@@ -1322,5 +1333,109 @@ def test_lucino_hammers_inside_forge_synced_with_sparks(monkeypatch: pytest.Monk
         assert forge_rects and forge_rects[0].colliderect(lucino_rects[0])
     finally:
         pygame.quit()
+
+
+def test_explicit_interact_town_navigation_and_zero_cemetery_oscillation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify 1A+2A explicit-interact rules (shops + Town Portal), zero cemetery hold-LMB oscillation, and spell_cast SFX."""
+    import json
+    from pathlib import Path
+
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+
+    # 1. spell_cast alias resolves to an existing .ogg track in data/rules.json
+    rules = json.loads(Path("data/rules.json").read_text(encoding="utf-8"))
+    assert "spell_cast" in rules["audio_tracks"]
+    assert Path(rules["audio_tracks"]["spell_cast"]).is_file()
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app.engine.new_game("Aldric", skip_intro=True)
+        app.splash_active = False
+        p = app.engine.player
+        assert p is not None
+        p.first_descent_done = True
+        p.town_portal_exists = True
+        town = app.engine.town
+
+        # 2. WASD / passive walking over Chemist doorway & active Town Portal NEVER auto-opens or warps
+        chem = town.building_by_action("chemist")
+        assert chem is not None
+        chem_door = chem.door_tiles[0]
+        p.town_x, p.town_y = chem_door[0], chem_door[1] + 1
+        app.town_renderer.snap_to_player(app.engine)
+        app.engine.move("north")
+        assert (p.town_x, p.town_y) == chem_door
+        assert app.engine.mode == GameMode.TOWN and app.engine.current_prompt is None
+
+        # Pressing Enter while standing at the doorway DOES open Jahns's Apothecary
+        assert app._interact_adjacent_world() is True
+        assert app.engine.mode == GameMode.PROMPT and app.engine.current_prompt is not None
+        assert app.engine.current_prompt.kind == "chemist"
+        app.engine.respond(app.engine.current_prompt.options[-1].key)
+        assert app.engine.mode == GameMode.TOWN
+
+        # Stepping passively onto portal_tile stays in TOWN; pressing Enter on/beside it enters dungeon
+        pt = town.portal_tile
+        p.town_x, p.town_y = pt[0], pt[1] + 1
+        app.engine.move("north")
+        assert (p.town_x, p.town_y) == pt
+        assert app.engine.mode == GameMode.TOWN and p.town_portal_exists is True
+        assert app._interact_adjacent_world() is True
+        assert app.engine.mode == GameMode.EXPLORING and p.in_town is False
+
+        # Return to town with an active portal and verify explicit click walks to portal & enters on arrival
+        app._town_portal_fx = None
+        app.engine.pending_town_portal_fx = None
+        app.engine._place_in_town((pt[0], pt[1] + 2))
+        app.engine.mode = GameMode.TOWN
+        p.in_town = True
+        p.town_portal_exists = True
+        app.town_renderer.snap_to_player(app.engine)
+        app.render_frame()
+        px, py = app.town_renderer.tile_to_screen(app.viewport, town, pt[0], pt[1])
+        click_pos = (px + app.town_renderer.ts // 2, py + app.town_renderer.ts // 2)
+        app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=click_pos))
+        assert app._pending_town_action == "portal" and app.path_queue
+        for _ in range(40):
+            app.update(0.05)
+            if app.engine.mode == GameMode.EXPLORING:
+                break
+        assert app.engine.mode == GameMode.EXPLORING
+
+        # 3. Hold-LMB steering in the cemetery routes monotonically around walls/lanterns with ZERO ping-pong
+        app._town_portal_fx = None
+        app.engine.pending_town_portal_fx = None
+        app.engine._place_in_town((10, 24))
+        app.engine.mode = GameMode.TOWN
+        p.in_town = True
+        app.town_renderer.snap_to_player(app.engine)
+        app.render_frame()
+        tx, ty = 12, 28  # inside cemetery past the north wall & gate (within viewport)
+        sx, sy = app.town_renderer.tile_to_screen(app.viewport, town, tx, ty)
+        hold_pos = (sx + app.town_renderer.ts // 2, sy + app.town_renderer.ts // 2)
+        assert app.viewport.collidepoint(hold_pos)
+        monkeypatch.setattr(pygame.mouse, "get_pressed", lambda num_buttons=3: (1, 0, 0))
+        monkeypatch.setattr(pygame.mouse, "get_pos", lambda: hold_pos)
+        app._mouse_hold_active = True
+        app._mouse_hold_moved = True
+        trail: list[tuple[int, int]] = [(p.town_x, p.town_y)]
+        for _ in range(180):
+            app.update(0.05)
+            cur = (p.town_x, p.town_y)
+            if cur != trail[-1]:
+                trail.append(cur)
+                if cur == (tx, ty):
+                    break
+            sx, sy = app.town_renderer.tile_to_screen(app.viewport, town, tx, ty)
+            hold_pos = (sx + app.town_renderer.ts // 2, sy + app.town_renderer.ts // 2)
+        assert app.engine.mode == GameMode.TOWN
+        assert trail[-1] == (tx, ty), f"Expected hero to reach {(tx, ty)}, got {trail}"
+        for i in range(len(trail) - 2):
+            assert not (trail[i] == trail[i + 2] and trail[i] != trail[i + 1]), f"Ping-pong oscillation detected: {trail}"
+        assert (9, 25) in trail, f"Expected hero to route cleanly through cemetery gate (9, 25), got {trail}"
+    finally:
+        pygame.quit()
+
 
 

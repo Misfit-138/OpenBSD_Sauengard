@@ -1098,31 +1098,60 @@ class SauengardApp:
                                 self.renderer.update(self.engine, leftover_dt)
                             return
                 else:
-                    target_tile, hkind, hobj = self.town_renderer.pick_town_target(self.viewport, cur_mpos, self.engine)
+                    # Pure ground-tile hold-LMB steering in Town (never snaps to or auto-enters
+                    # shops, graves, NPCs, or the Town Portal; monotonic A* eliminates ping-pong).
                     p_cur = self.engine.player
-                    if p_cur is not None:
+                    cur_tile = self.town_renderer.screen_to_tile(self.viewport, self.engine.town, cur_mpos)
+                    m_dir = self._mouse_hold_direction(cur_mpos)
+                    if p_cur is not None and m_dir is not None and cur_tile is not None:
                         orig = (p_cur.town_x, p_cur.town_y)
                         st_c = p_cur.town_expansion_stage
                         ust_c = p_cur.unlocked_town_stairways
-                        if hkind == "portal" and p_cur.town_portal_exists:
-                            target_tile = self.engine.town.portal_tile
-                        elif hkind == "building" and hobj is not None:
-                            if not hobj.action.startswith("cemetery_"):
-                                target_tile = self.engine.town.nearest_walkable_door(hobj, orig, town_stage=st_c, unlocked_stairways=ust_c)
-                        elif hkind == "npc" and hobj is not None:
-                            target_tile = self.engine.town.nearest_talk_tile(hobj, orig, town_stage=st_c, unlocked_stairways=ust_c)
-                        elif hkind == "ally" and hobj is not None:
-                            spot = self.engine.town.ally_spot(hobj.id)
-                            if spot is not None:
-                                target_tile = self.engine.town.nearest_adjacent_tile(spot.x, spot.y, orig, town_stage=st_c, unlocked_stairways=ust_c)
-                        elif hkind == "critter" and hobj is not None:
-                            target_tile = self.engine.town.nearest_critter_tile(hobj, orig)
+                        nav_target: tuple[int, int] | None = None
+                        if self.engine.town.is_walkable(cur_tile[0], cur_tile[1], town_stage=st_c, unlocked_stairways=ust_c):
+                            nav_target = cur_tile
+                        else:
+                            adj_walkable: list[tuple[int, tuple[int, int]]] = []
+                            for adx in (-1, 0, 1):
+                                for ady in (-1, 0, 1):
+                                    if adx == 0 and ady == 0:
+                                        continue
+                                    ax, ay = cur_tile[0] + adx, cur_tile[1] + ady
+                                    if self.engine.town.is_walkable(ax, ay, town_stage=st_c, unlocked_stairways=ust_c):
+                                        adj_walkable.append((abs(ax - orig[0]) + abs(ay - orig[1]), (ax, ay)))
+                            if adj_walkable:
+                                adj_walkable.sort()
+                                best_adj = adj_walkable[0][1]
+                                if best_adj == orig:
+                                    # Already standing right next to the blocked wall/tomb under the pointer -> rest cleanly
+                                    return
+                                nav_target = best_adj
+                        if nav_target is not None:
+                            if nav_target == orig:
+                                return
+                            t_path = self.engine.compute_path_to(nav_target)
+                            if t_path:
+                                nx, ny = t_path[0]
+                                self._blocked_hold_dir = None
+                                res = self.engine.step_to_town_tile(nx, ny, trigger_doors=False)
+                                self._consume_result(res)
+                                if leftover_dt > 0.0 and self.engine.mode == GameMode.TOWN and self.town_renderer.is_gliding(self.engine):
+                                    self.town_renderer.update(self.engine, leftover_dt)
+                                return
+                        # Deep map-edge blocked area: pure 8-way wall slide (never mixed with A*)
+                        hsx, hsy = self.town_renderer.tile_to_screen(self.viewport, self.engine.town, self.town_renderer.visual_x, self.town_renderer.visual_y)
+                        hcx, hcy = hsx + self.town_renderer.ts // 2, hsy + self.town_renderer.ts // 2
+                        pref_ax = "v" if abs(cur_mpos[1] - hcy) > abs(cur_mpos[0] - hcx) else "h"
+                        self._step_held_direction(m_dir, is_repeat=True, prefer_axis=pref_ax)
+                        if leftover_dt > 0.0 and self.engine.mode == GameMode.TOWN and self.town_renderer.is_gliding(self.engine):
+                            self.town_renderer.update(self.engine, leftover_dt)
+                        return
+                    return
                 m_dir = self._mouse_hold_direction(cur_mpos)
                 if m_dir is not None:
                     # Only treat a diagonal as directly steerable if the diagonal itself is clear OR
                     # strictly one cardinal axis is open (straight wall slide). When BOTH cardinal axes
-                    # are open around a 1x1 obstacle (e.g. a lamppost directly on the diagonal), invoke
-                    # A* pathfinding so we route cleanly around the post instead of snagging!
+                    # are open around a 1x1 obstacle, invoke A* pathfinding to route cleanly around it.
                     if self.engine.can_step_direction(m_dir):
                         can_direct = True
                     elif m_dir in _DIAG_COMPONENTS:
@@ -1136,27 +1165,20 @@ class SauengardApp:
                         if fallback_path:
                             nx, ny = fallback_path[0]
                             self._blocked_hold_dir = None
-                            if self.engine.mode == GameMode.TOWN:
-                                res = self.engine.step_to_town_tile(nx, ny, trigger_doors=(len(fallback_path) == 1))
-                            else:
-                                res = self.engine.step_to_tile(nx, ny)
+                            res = self.engine.step_to_tile(nx, ny)
                             self._consume_result(res)
-                            if leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
-                                (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
+                            if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
+                                self.renderer.update(self.engine, leftover_dt)
                             return
                     # Pick natural sidestep axis toward the cursor if still sidestepping a 1x1 obstacle
                     pref_ax = "h"
                     if self.engine.player is not None:
-                        if self.engine.mode == GameMode.TOWN:
-                            hsx, hsy = self.town_renderer.tile_to_screen(self.viewport, self.engine.town, self.town_renderer.visual_x, self.town_renderer.visual_y)
-                            hcx, hcy = hsx + self.town_renderer.ts // 2, hsy + self.town_renderer.ts // 2
-                        else:
-                            hsx, hsy = self.renderer.tile_to_screen(self.viewport, self.renderer.visual_x, self.renderer.visual_y)
-                            hcx, hcy = hsx + self.renderer.ts // 2, hsy + self.renderer.ts // 2
+                        hsx, hsy = self.renderer.tile_to_screen(self.viewport, self.renderer.visual_x, self.renderer.visual_y)
+                        hcx, hcy = hsx + self.renderer.ts // 2, hsy + self.renderer.ts // 2
                         pref_ax = "v" if abs(cur_mpos[1] - hcy) > abs(cur_mpos[0] - hcx) else "h"
                     self._step_held_direction(m_dir, is_repeat=True, prefer_axis=pref_ax)
-                    if leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
-                        (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
+                    if leftover_dt > 0.0 and self.engine.mode == GameMode.EXPLORING and self.renderer.is_gliding(self.engine):
+                        self.renderer.update(self.engine, leftover_dt)
                     return
 
             self._pad_last_dir = None
@@ -1173,7 +1195,7 @@ class SauengardApp:
             if self.path_queue:
                 nx, ny = self.path_queue.pop(0)
                 if self.engine.mode == GameMode.TOWN:
-                    res = self.engine.step_to_town_tile(nx, ny, trigger_doors=(not self.path_queue))
+                    res = self.engine.step_to_town_tile(nx, ny, trigger_doors=False)
                 else:
                     res = self.engine.step_to_tile(nx, ny)
                 self._consume_result(res)
@@ -1184,11 +1206,15 @@ class SauengardApp:
                 ):
                     act = self._pending_town_action
                     self._pending_town_action = None
-                    if act.startswith("critter:"):
-                        cr = self.engine.town.critter_by_id(act.split(":", 1)[1])
-                        if cr is not None:
-                            self.town_renderer.trigger_critter_reaction(cr)
-                    self._consume_result(self.engine.town_action(act))
+                    if act == "portal":
+                        if self.engine.player is not None and self.engine.player.town_portal_exists:
+                            self._consume_result(self.engine.enter_dungeon())
+                    else:
+                        if act.startswith("critter:"):
+                            cr = self.engine.town.critter_by_id(act.split(":", 1)[1])
+                            if cr is not None:
+                                self.town_renderer.trigger_critter_reaction(cr)
+                        self._consume_result(self.engine.town_action(act))
                 elif leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
                     (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
 
@@ -2424,20 +2450,20 @@ class SauengardApp:
                     path = self.engine.compute_path_to(self.engine.town.portal_tile)
                     if path:
                         self.path_queue = path
+                        self._pending_town_action = "portal"
                 return
             st = p.town_expansion_stage
             ust = p.unlocked_town_stairways
             if hkind == "building" and hobj is not None:
+                act = "crypt" if hobj.action == "dungeon" else hobj.action
                 if origin in hobj.door_tiles:
-                    act = "crypt" if hobj.action == "dungeon" else hobj.action
                     self._consume_result(self.engine.town_action(act))
                 else:
                     door = self.engine.town.nearest_walkable_door(hobj, origin, town_stage=st, unlocked_stairways=ust)
                     path = self.engine.compute_path_to(door)
                     if path:
                         self.path_queue = path
-                        if hobj.action.startswith("cemetery_"):
-                            self._pending_town_action = hobj.action
+                        self._pending_town_action = act
                 return
             if hkind == "npc" and hobj is not None:
                 talk_tile = self.engine.town.nearest_talk_tile(hobj, origin, town_stage=st, unlocked_stairways=ust)
@@ -2858,6 +2884,13 @@ class SauengardApp:
             if bldg is not None:
                 act = "crypt" if bldg.action == "dungeon" else bldg.action
                 self._consume_result(self.engine.town_action(act))
+                return True
+
+            if p.town_portal_exists and max(
+                abs(origin[0] - self.engine.town.portal_tile[0]),
+                abs(origin[1] - self.engine.town.portal_tile[1]),
+            ) <= 1:
+                self._consume_result(self.engine.enter_dungeon())
                 return True
 
             # Adjacent unlocked Town NPCs (sorted by Manhattan distance so closest wins cleanly)

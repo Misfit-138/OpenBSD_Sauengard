@@ -1558,6 +1558,16 @@ class TownRenderer:
             return None
         return tx, ty
 
+    def critter_live_tile(self, town: TownMap, cr: Any) -> tuple[int, int]:
+        """Return the live world tile for `cr` (tracking `cemetery_raven`'s current Poe <-> Morrison perch)."""
+        if getattr(cr, "id", "") == "cemetery_raven":
+            rs = self._cemetery_raven_state
+            perch_key = str(rs.get("dst" if rs.get("flying") else "perch", "poe"))
+            perch_b = self._cemetery_perch_building(town, perch_key)
+            if perch_b is not None:
+                return (perch_b.x, perch_b.y)
+        return (int(cr.x), int(cr.y))
+
     def pick_town_target(
         self,
         viewport: pygame.Rect,
@@ -1594,7 +1604,7 @@ class TownRenderer:
         # 4. Interactive town wildlife (e.g. Shannon the Tavern Hound, perched ravens)
         for rect, cr in reversed(self._critter_rects):
             if rect.collidepoint(pos):
-                return (cr.x, cr.y), "critter", cr
+                return self.critter_live_tile(town, cr), "critter", cr
 
         st = p.town_expansion_stage
         ust = p.unlocked_town_stairways

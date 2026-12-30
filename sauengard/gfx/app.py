@@ -2462,8 +2462,9 @@ class SauengardApp:
                         self._pending_town_action = f"ally:{hobj.id}"
                 return
             if hkind == "critter" and hobj is not None:
-                c_tile = self.engine.town.nearest_critter_tile(hobj, origin)
-                if origin == c_tile or max(abs(origin[0] - hobj.x), abs(origin[1] - hobj.y)) <= 1:
+                cx_live, cy_live = self.town_renderer.critter_live_tile(self.engine.town, hobj)
+                c_tile = self.engine.town.nearest_adjacent_tile(cx_live, cy_live, origin, town_stage=st, unlocked_stairways=ust)
+                if origin == c_tile or max(abs(origin[0] - cx_live), abs(origin[1] - cy_live)) <= 1:
                     self.town_renderer.trigger_critter_reaction(hobj)
                     self._consume_result(self.engine.town_action(f"critter:{hobj.id}"))
                 else:

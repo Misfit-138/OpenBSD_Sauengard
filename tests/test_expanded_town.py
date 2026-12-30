@@ -491,3 +491,112 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
     assert any("MASQUE OF THE RED DEATH" in getattr(e, "text", "") for e in n_evs)
 
 
+def test_cemetery_full_modal_clicks_doors_and_live_raven_perch(monkeypatch) -> None:
+    """End-to-end click test of all 5 cemetery monuments, every modal button, all adjacent doors, and live raven perch."""
+    import pygame
+    from sauengard.gfx.app import SauengardApp
+
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+
+    data = load_game_data()
+    eng = GameEngine(data=data, rng=DiceRoller(seed=91))
+    eng.new_game("Auditor", world_seed=91, skip_intro=True)
+    p = eng.player
+    assert p is not None
+    p.slain_counts["SkeletonKing"] = 1
+    p.queen_slain = True
+    p.max_dungeon_level = 15
+
+    # 1. Every cemetery monument exposes ALL walkable orthogonal neighbor tiles as valid door_tiles
+    cemetery_ids = (
+        "cemetery_mausoleum",
+        "cemetery_obelisk",
+        "cemetery_sarcophagus",
+        "cemetery_morrison_slab",
+        "cemetery_poe_monument",
+    )
+    for cid in cemetery_ids:
+        b = eng.town.building_by_id(cid)
+        assert b is not None
+        fp = {(b.x + dx, b.y + dy) for dx in range(b.w) for dy in range(b.h)}
+        ortho_walk = {
+            (tx + ox, ty + oy)
+            for tx, ty in fp
+            for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+            if (tx + ox, ty + oy) not in fp and eng.town.is_walkable(tx + ox, ty + oy, town_stage=0)
+        }
+        assert ortho_walk.issubset(set(b.door_tiles)), f"{cid} missing adjacent door tiles: {ortho_walk - set(b.door_tiles)}"
+
+    # 2. Click EVERY button on EVERY cemetery monument modal via real pygame MOUSEBUTTONDOWN at 1280x720 & 1024x700
+    for w, h in ((1280, 720), (1024, 700)):
+        app = SauengardApp(width=w, height=h, engine=eng)
+        app.splash_active = False
+        for cid, (hx, hy), offer in (
+            ("cemetery_mausoleum", (6, 28), False),
+            ("cemetery_obelisk", (9, 30), False),
+            ("cemetery_sarcophagus", (10, 31), False),
+            ("cemetery_morrison_slab", (8, 31), False),
+            ("cemetery_poe_monument", (13, 30), False),
+            ("cemetery_poe_monument", (13, 28), False),
+            ("cemetery_poe_monument", (13, 30), True),
+        ):
+            p.town_x, p.town_y = hx, hy
+            p.poe_offering_ready = offer
+            p.poe_boon = None
+            app._consume_result(eng.town_action(cid))
+            app.render_frame()
+            pr = eng.current_prompt
+            assert pr is not None
+            assert (pr.context or {}).get("pointer_menu") is True
+            # No raw internal keycap badges like OTHER_SIDE / TRACE / LISTEN!
+            assert all(btn.hotkey == "" for btn in app.modals.buttons)
+            assert len(app.modals.buttons) == len(pr.options)
+            for i, btn in enumerate(app.modals.buttons):
+                assert app.viewport.contains(btn.rect)
+                for j in range(i + 1, len(app.modals.buttons)):
+                    assert not btn.rect.colliderect(app.modals.buttons[j].rect)
+
+            opt_keys = [o.key for o in pr.options if o.key != "leave"]
+            for ok in opt_keys:
+                if offer:
+                    p.poe_offering_ready = True
+                    p.poe_boon = None
+                    app._consume_result(eng.town_action(cid))
+                    app.render_frame()
+                btn = next(b for b in app.modals.buttons if b.action_id == f"prompt:{ok}")
+                before_title = eng.current_prompt.title
+                before_note = (eng.current_prompt.context or {}).get("status_note", "")
+                before_logs = len(eng.log_history)
+                app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=btn.rect.center))
+                app.render_frame()
+                assert eng.current_prompt is not None
+                after_title = eng.current_prompt.title
+                after_note = (eng.current_prompt.context or {}).get("status_note", "")
+                assert (after_title != before_title) or (after_note != before_note)
+                assert len(eng.log_history) > before_logs
+
+            # Verify 'l' on Tomb of the Pale Alchemist triggers 'listen' instead of closing
+            if cid == "cemetery_sarcophagus":
+                res_l = eng.respond("l")
+                assert eng.current_prompt is not None and eng.mode == GameMode.PROMPT
+                assert any(getattr(e, "category", "") == "lore" for e in res_l.events)
+
+            # Click Leave button -> closes cleanly to TOWN
+            leave_btn = next(b for b in app.modals.buttons if b.action_id == "prompt:leave")
+            app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=leave_btn.rect.center))
+            assert eng.current_prompt is None and eng.mode == GameMode.TOWN
+
+    # 3. Cemetery raven live perch: when perched on Morrison's bust (7, 31), critter_live_tile tracks (7, 31) instead of Poe (13, 29)
+    app = SauengardApp(width=1280, height=720, engine=eng)
+    app.splash_active = False
+    raven = eng.town.critter_by_id("cemetery_raven")
+    assert raven is not None
+    app.town_renderer._cemetery_raven_state["perch"] = "poe"
+    app.town_renderer._cemetery_raven_state["flying"] = False
+    assert app.town_renderer.critter_live_tile(eng.town, raven) == (13, 29)
+    app.town_renderer._cemetery_raven_state["perch"] = "morrison"
+    assert app.town_renderer.critter_live_tile(eng.town, raven) == (7, 31)
+
+
+

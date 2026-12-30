@@ -2567,18 +2567,19 @@ class GameEngine:
                 PromptOption("leave", "Step back onto the cobbled lane"),
             ]
 
-        if status_note:
-            body += f"\n\n{status_note}"
-
         prompt = PendingPrompt(
             kind=f"town_{kind}",
             title=f"{title}  —  {subtitle}" if kind in ("cemetery_morrison_slab", "cemetery_poe_monument") else f"{title.upper()}  —  {subtitle}",
             body=body,
             options=opts,
+            context={
+                "pointer_menu": True,
+                "status_note": status_note or "",
+            },
         )
 
         def _handle(choice: str) -> list[Any]:
-            if choice in ("leave", "l", "q", "esc"):
+            if choice in ("leave", "q", "esc") or (choice == "l" and kind != "cemetery_sarcophagus"):
                 return self._leave_town_building(kind)
             if kind == "cemetery_morrison_slab":
                 if choice in ("pebble", "p"):
@@ -2588,7 +2589,7 @@ class GameEngine:
                     ]
                     note = self._pick_fresh_line("cemetery_morrison_pebble", lines)
                     self._prompt_cemetery_epitaph(kind, status_note=note)
-                    return [LogEvent(note, "lore")]
+                    return [AudioEvent("sfx", "scroll_read", loop=False), LogEvent(note, "lore")]
             elif kind == "cemetery_poe_monument":
                 if choice in ("amontillado", "a") and bool(getattr(p, "poe_offering_ready", False)):
                     p.poe_offering_ready = False
@@ -2637,7 +2638,7 @@ class GameEngine:
                         else "You step around to the front of the raven-carved monument: \"Hic Tandem Felicis Conduntur Reliquae\"."
                     )
                     self._prompt_cemetery_epitaph(kind, poe_facing_reverse=new_reverse)
-                    return [LogEvent(log_line, "lore")]
+                    return [AudioEvent("sfx", "scroll_read", loop=False), LogEvent(log_line, "lore")]
             elif kind == "cemetery_mausoleum":
                 if choice in ("trace", "t"):
                     lines = [
@@ -2647,7 +2648,7 @@ class GameEngine:
                     ]
                     note = self._pick_fresh_line("cemetery_mausoleum_trace", lines)
                     self._prompt_cemetery_epitaph(kind, status_note=note)
-                    return [LogEvent(note, "lore")]
+                    return [AudioEvent("sfx", "scroll_read", loop=False), LogEvent(note, "lore")]
                 if choice in ("peer", "p"):
                     lines = [
                         "Through the rusted iron bars, narrow moss-slick steps descend into dry darkness. Neat stone niches hold sealed ash urns—undisturbed for generations.",
@@ -2655,7 +2656,7 @@ class GameEngine:
                     ]
                     note = self._pick_fresh_line("cemetery_mausoleum_peer", lines)
                     self._prompt_cemetery_epitaph(kind, status_note=note)
-                    return [LogEvent(note, "lore")]
+                    return [AudioEvent("sfx", "scroll_read", loop=False), LogEvent(note, "lore")]
             elif kind == "cemetery_obelisk":
                 if choice in ("stone", "s"):
                     lines = [
@@ -2664,7 +2665,7 @@ class GameEngine:
                     ]
                     note = self._pick_fresh_line("cemetery_obelisk_stone", lines)
                     self._prompt_cemetery_epitaph(kind, status_note=note)
-                    return [LogEvent(note, "lore")]
+                    return [AudioEvent("sfx", "scroll_read", loop=False), LogEvent(note, "lore")]
                 if choice in ("read", "r"):
                     lines = [
                         "Along the cracked lower step, an older hand carved: \"Hourglass empties, laurel fades; only the chronicle endures.\"",
@@ -2672,7 +2673,7 @@ class GameEngine:
                     ]
                     note = self._pick_fresh_line("cemetery_obelisk_read", lines)
                     self._prompt_cemetery_epitaph(kind, status_note=note)
-                    return [LogEvent(note, "lore")]
+                    return [AudioEvent("sfx", "scroll_read", loop=False), LogEvent(note, "lore")]
             else:
                 if choice in ("relief", "r"):
                     lines = [
@@ -2681,7 +2682,7 @@ class GameEngine:
                     ]
                     note = self._pick_fresh_line("cemetery_sarcophagus_relief", lines)
                     self._prompt_cemetery_epitaph(kind, status_note=note)
-                    return [LogEvent(note, "lore")]
+                    return [AudioEvent("sfx", "scroll_read", loop=False), LogEvent(note, "lore")]
                 if choice in ("listen", "l"):
                     lines = [
                         "Only mountain wind moving through the wrought-iron railings and the distant, rhythmic ring of Lucino's hammer across the square.",
@@ -2689,7 +2690,7 @@ class GameEngine:
                     ]
                     note = self._pick_fresh_line("cemetery_sarcophagus_listen", lines)
                     self._prompt_cemetery_epitaph(kind, status_note=note)
-                    return [LogEvent(note, "lore")]
+                    return [AudioEvent("sfx", "scroll_read", loop=False), LogEvent(note, "lore")]
             return self._leave_town_building(kind)
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)

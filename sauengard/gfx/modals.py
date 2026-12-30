@@ -1109,10 +1109,14 @@ class ModalRenderer:
         enc_traits = str(ctx.get("traits_line", "")) if is_encounter else ""
         enc_extra_h = (34 if enc_stats else 0) + (22 if enc_traits else 0)
 
+        status_note_txt = str(ctx.get("status_note", "") or "").strip()
+        note_lines = wrap_text(status_note_txt, self.fonts.small, max(160, box_w - 64))[:4] if status_note_txt else []
+        note_block_h = (len(note_lines) * 18 + 20) if note_lines else 0
+
         body_font = self.fonts.body
         if is_bottom_dock:
             # Dynamically fit dungeon & guardian descriptions cleanly above the option buttons with zero truncation!
-            fixed_dock_h = 82 + title_extra_h + enc_extra_h + options_block
+            fixed_dock_h = 82 + title_extra_h + enc_extra_h + options_block + note_block_h
             avail_text_h = max(body_line_h * 2, max_box_h - fixed_dock_h)
             wrapped_regular = wrap_text(prompt.body, self.fonts.body, text_w)
             if len(wrapped_regular) * body_line_h > avail_text_h:
@@ -1135,7 +1139,7 @@ class ModalRenderer:
             max_body = 9
             body_lines = wrap_text(prompt.body, body_font, text_w)[:max_body]
         else:
-            avail_text_h = max(body_line_h * 4, max_box_h - 106 - title_extra_h - options_block - enc_extra_h)
+            avail_text_h = max(body_line_h * 4, max_box_h - 106 - title_extra_h - options_block - enc_extra_h - note_block_h)
             wrapped_regular = wrap_text(prompt.body, body_font, text_w)
             if len(wrapped_regular) * body_line_h <= avail_text_h:
                 body_lines = wrapped_regular
@@ -1143,12 +1147,14 @@ class ModalRenderer:
                 body_font = self.fonts.small
                 body_line_h = 18
                 wrapped_small = wrap_text(prompt.body, body_font, text_w)
+                if len(wrapped_small) * body_line_h > avail_text_h:
+                    body_line_h = 16
                 max_body = max(6, avail_text_h // body_line_h)
                 body_lines = wrapped_small[:max_body]
 
         header_block = max(
             (art.get_height() + 6) if art is not None else 0,
-            len(body_lines) * body_line_h + enc_extra_h + (112 if is_death else (8 if is_bottom_dock else 14)),
+            len(body_lines) * body_line_h + enc_extra_h + note_block_h + (112 if is_death else (8 if is_bottom_dock else 14)),
         )
         min_box_h = (132 if is_bottom_dock else 240) + title_extra_h
         box_h = min(max_box_h, max(min_box_h, (66 if is_bottom_dock else 76) + title_extra_h + header_block + options_block + 16))
@@ -1308,8 +1314,8 @@ class ModalRenderer:
                 surface.blit(self.fonts.small_bold.render(enc_traits, True, (235, 170, 120)), (text_x, by))
                 by += 22
 
-        # Hard text-bottom ceiling above the option buttons so Continue can NEVER cover a single line of text
-        text_bottom_limit = box.bottom - options_block - 20
+        # Hard text-bottom ceiling above the status callout + option buttons so buttons NEVER cover a single line of text
+        text_bottom_limit = box.bottom - options_block - note_block_h - 20
         for ln in body_lines:
             if by + body_line_h > text_bottom_limit and not is_death:
                 break
@@ -1351,6 +1357,19 @@ class ModalRenderer:
                 surface.blit(self.fonts.small_bold.render(rl, True, r_col), (roll_box.x + 10, ry))
                 ry += 18
             by = roll_box.bottom + 10
+
+        # Dedicated warm-gold callout box for interactive action feedback (e.g. cemetery epitaph responses)
+        if note_lines:
+            note_h = len(note_lines) * 18 + 12
+            note_y = min(max(by + 6, (content_top + art.get_height() + 6) if art is not None else by + 6), box.bottom - options_block - note_h - 18)
+            note_rect = pygame.Rect(box.x + 22, note_y, box.width - 44, note_h)
+            pygame.draw.rect(surface, (28, 22, 16), note_rect, border_radius=4)
+            pygame.draw.rect(surface, BORDER_GOLD, note_rect, 1, border_radius=4)
+            ny = note_rect.y + 6
+            for nln in note_lines:
+                draw_rich_line(surface, self.fonts.small, nln, (248, 224, 152), (note_rect.x + 10, ny))
+                ny += 18
+            by = note_rect.bottom + 2
 
         opt_y = max(by + 10, (content_top + art.get_height() + 10) if art is not None else by + 10)
 

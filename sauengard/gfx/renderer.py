@@ -24,6 +24,7 @@ from sauengard.core.dungeon_gen import PIT_ARCHETYPES
 from sauengard.core.engine import GameEngine
 from sauengard.core.events import GameMode
 from sauengard.gfx.assets import AssetManager
+from sauengard.gfx.lighting import DungeonLightingEngine
 
 
 def draw_hero_aura_fx(
@@ -250,7 +251,9 @@ class DungeonRenderer:
         ]
         self._font_small: pygame.font.Font | None = None
         self._font_tiny: pygame.font.Font | None = None
-        # Deep charcoal-indigo fog-of-war silhouette for remembered (out-of-FOV) tiles (~88% dark)
+        # Smooth 2D dynamic lighting, vertex-corner visibility polygon & persistent soft fog-of-war
+        self.lighting = DungeonLightingEngine(self.ts)
+        # Legacy dim_overlay retained only for backward compatibility with external helpers; unused by draw()
         self._dim_overlay = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
         self._dim_overlay.fill((5, 4, 8, 224))
         self._shade_scratch = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
@@ -990,16 +993,13 @@ class DungeonRenderer:
             qsx, qsy = queen_demise_camera_shake(float(queen_demise_fx.get("age", 0.0)))
             self.cam_x += qsx
             self.cam_y += qsy
-        backdrop = self.assets.get_backdrop(active_biome_id, viewport.width, viewport.height)
-        if backdrop is not None:
-            surface.blit(backdrop, viewport.topleft)
-        else:
-            surface.fill(tuple(pal["bg"]), viewport)
+        # Unexplored abyss is pure pitch black (multiplicative lightmap reveals lit & softly explored areas)
+        surface.fill((0, 0, 0), viewport)
 
         visible = engine.visible_tiles
         explored = engine.explored_set()
 
-        # Viewport-culled tile bounds (keeps 60 FPS even on 44x44+ maps)
+        # Viewport-culled tile bounds (keeps 60 FPS even on 100x100+ maps)
         half_w = viewport.width // 2 + ts
         half_h = viewport.height // 2 + ts
         min_tx = max(0, int((self.cam_x - half_w) // ts))
@@ -1007,10 +1007,22 @@ class DungeonRenderer:
         min_ty = max(0, int((self.cam_y - half_h) // ts))
         max_ty = min(floor.height - 1, int((self.cam_y + half_h) // ts) + 1)
 
-        # Tight Diablo-1 physical torch pool + organic flame flicker (Wyrd-Sight threat fringe lives beyond this!)
+        # Continuous world-space hero light origin (never snapped to integer grid!)
+        hero_ox = self.visual_x + 0.5
+        hero_oy = self.visual_y + 0.5
+
+        # Tight Diablo-1 physical torch pool + subtle organic flame flicker (~2-4%, never strobing)
         base_torch = engine.effective_torch_radius(floor)
-        torch_radius = base_torch + 0.08 * math.sin(self._time * 7.3) + 0.05 * math.cos(self._time * 13.1)
-        dim_overlay = self._dim_overlay
+        torch_radius = base_torch + 0.05 * math.sin(self._time * 6.4) + 0.03 * math.cos(self._time * 11.7)
+        # Update cached 2D visibility polygon & persistent soft exploration mask before drawing tiles
+        # so spatial culling skips pitch-black unexplored tiles while covering every soft feathered pixel!
+        lit_cull_tiles = self.lighting.prepare_frame(
+            floor,
+            ox=hero_ox,
+            oy=hero_oy,
+            torch_radius_tiles=base_torch,
+            explored_tiles=explored,
+        )
         # 1A Telengard Homage: Depth 1 Catacombs uses warm Ironstone/Terracotta-Brown masonry;
         # Depths 2-5 shift into cold tomb-slate bedrock.
         tile_style_variant = (
@@ -1028,8 +1040,7 @@ class DungeonRenderer:
         for ty in range(min_ty, max_ty + 1):
             for tx in range(min_tx, max_tx + 1):
                 in_vis = (tx, ty) in visible
-                in_exp = (tx, ty) in explored
-                if not in_vis and not in_exp:
+                if not in_vis and (tx, ty) not in lit_cull_tiles and (tx, ty) not in explored:
                     continue
 
                 sx, sy = self.tile_to_screen(viewport, tx, ty)
@@ -1095,11 +1106,6 @@ class DungeonRenderer:
                         local_lights,
                         in_vis,
                     )
-
-                # Deep charcoal-indigo fog-of-war on remembered (out-of-FOV) tiles; visible tiles are
-                # shaded smoothly pixel-by-pixel by `_draw_claustrophobic_lightmap` (zero square edges!).
-                if not in_vis:
-                    surface.blit(dim_overlay, (sx, sy))
 
         # 1b. Handcrafted Depth 20 Climax: Queen Jannbrielle's Octagonal Obsidian Throne Chamber set dressing
         if floor.level == 20 and floor.handcrafted and not floor.is_pit:
@@ -1230,7 +1236,9 @@ class DungeonRenderer:
                             pygame.draw.ellipse(surface, (18, 15, 14), (rx_r + 1, ry_r + 1, rw_r, rh_r))
                             pygame.draw.ellipse(surface, rcol_r, (rx_r, ry_r, rw_r, rh_r))
                 continue
-            if (lx, ly) not in (visible | explored):
+            if not (min_tx <= lx <= max_tx and min_ty <= ly <= max_ty):
+                continue
+            if (lx, ly) not in visible and (lx, ly) not in explored and (lx, ly) not in lit_cull_tiles:
                 continue
             # Hide already-opened chests/safes / actively animating container / demolished altars / consumed cubes
             if lkey in ("treasure_chest", "quantum_treasure_chest", "iron_safe") and anim_chest_tile == (lx, ly):
@@ -1242,8 +1250,6 @@ class DungeonRenderer:
             if lkey == "altar" and f"level {floor.level} {pit_pfx}altar" in discovered:
                 sx, sy = self.tile_to_screen(viewport, lx, ly)
                 self._draw_shattered_altar_rubble(surface, sx, sy, seed=(lx * 31 + ly * 17))
-                if (lx, ly) not in visible:
-                    surface.blit(dim_overlay, (sx, sy))
                 continue
             if lkey in (
                 "quantum_cube",
@@ -1272,8 +1278,6 @@ class DungeonRenderer:
                 sx, sy = self.tile_to_screen(viewport, lx, ly)
                 shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
-                if (lx, ly) not in visible:
-                    surface.blit(dim_overlay, (sx, sy))
                 continue
             if lkey in ("elite_monster", "legendary_monster", "wicked_queen"):
                 tag = "wicked_queen" if lkey == "wicked_queen" else f"level {floor.level} {'elite' if lkey == 'elite_monster' else 'legendary'}"
@@ -1404,8 +1408,6 @@ class DungeonRenderer:
                     surface.blit(glow, (sx - 9, sy - 11 + bob))
                     cube_pop = self._enhance_entity_pop(self.assets.get_prop("quantum_cube"), lift=1.15, ao_alpha=54)
                     surface.blit(cube_pop, (sx - 2, sy - 5 + bob))
-                    if (lx, ly) not in visible:
-                        surface.blit(dim_overlay, (sx, sy))
                     continue
                 elif lkey == "grey_misty_cube":
                     # Hovering Telengard Grey Misty Cube: feathered floor shadow + ghostly levitation + pale fog halo
@@ -1425,8 +1427,6 @@ class DungeonRenderer:
                     surface.blit(glow, (sx - 10, sy - 10 + bob))
                     gcube_pop = self._enhance_entity_pop(self.assets.get_prop("grey_misty_cube"), lift=1.12, ao_alpha=46)
                     surface.blit(gcube_pop, (sx - 2, sy - 5 + bob))
-                    if (lx, ly) not in visible:
-                        surface.blit(dim_overlay, (sx, sy))
                     continue
                 elif lkey in ("scrying_obelisk", "runic_forge", "black_mirror"):
                     aura_col = (
@@ -1522,8 +1522,6 @@ class DungeonRenderer:
             else:
                 shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
-            if (lx, ly) not in visible:
-                surface.blit(dim_overlay, (sx, sy))
 
         # 4. Draw Visible OSR Stocked Room Guardians (crisp inside torch pool; 2A Wyrd-Sight glinting eyes in dark fringe!)
         active_gpos = engine.active_guardian_pos if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) else None
@@ -2053,15 +2051,21 @@ class DungeonRenderer:
                     flip_x=q_flip,
                 )
 
-        # 5a-ii. Smooth Pixel-Radial Claustrophobic Darkness Lightmap + Warm Torch & Sconce Pools
-        self._draw_claustrophobic_lightmap(
+        # 5a-ii. Continuous 2D Visibility-Polygon Dynamic Torchlight + Soft Persistent Fog-of-War (BLEND_RGBA_MULT)
+        self.lighting.render_lightmap(
             surface,
             viewport,
-            psx + ts // 2,
-            psy + ts // 2,
-            torch_radius * ts,
-            torch_col,
-            local_lights,
+            floor,
+            ox=hero_ox,
+            oy=hero_oy,
+            cam_x=self.cam_x,
+            cam_y=self.cam_y,
+            dock_offset_px=self._camera_dock_offset_px,
+            torch_radius_tiles=base_torch,
+            torch_rgb=torch_col,
+            time_sec=self._time,
+            explored_tiles=explored,
+            local_lights=local_lights,
         )
 
         # 5a-iii. 2A Wyrd-Sight Threat Fringe: shifting shadows & glinting eyes peering from the pitch-black outer rim

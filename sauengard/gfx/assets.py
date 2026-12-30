@@ -371,6 +371,11 @@ class AssetManager:
         self._image_cache[cache_key] = fitted
         return fitted
 
+    def get_town_sprite_raw(self, sprite_key: str) -> pygame.Surface | None:
+        """Return the cached unscaled source PNG for a town NPC, patron, or critter sprite."""
+        rel = self.manifest.get("town", {}).get(sprite_key)
+        return self._try_load_png(rel)
+
     # -----------------------------------------------------------------------
     # 3/4 Top-Down 2.5D Tiles (Floors + Tall Extruded Masonry Walls)
     # -----------------------------------------------------------------------

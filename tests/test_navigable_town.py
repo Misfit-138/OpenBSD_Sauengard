@@ -1147,3 +1147,63 @@ def test_town_hero_and_ally_full_8frame_bipedal_walk_cycle(monkeypatch: pytest.M
         )
     finally:
         pygame.quit()
+
+
+def test_town_npc_articulated_walk_cheer_and_planted_idle_breathing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify Option B: cached 8-frame walk, 6-frame cheer, and 6-frame planted idle breathing for Fieldenberg NPCs."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    from sauengard.gfx.town_npc_anim import (
+        TOWN_CHEER_FRAMES,
+        TOWN_IDLE_FRAMES,
+        TOWN_WALK_FRAMES,
+        render_town_npc_frame,
+    )
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app._consume_result(app.engine.new_game("Playtest"))
+        app.splash_active = False
+
+        # 1. Verify distinct articulated frames & exact cache hit reuse for biped, skirt, and quadruped actors
+        for skey, card in (("npc_lucino", "e"), ("npc_jenna", "e"), ("critter_hound", "e")):
+            raw = app.assets.get_town_sprite_raw(f"{skey}_{card}")
+            assert raw is not None, f"Missing raw sprite {skey}_{card}"
+
+            walk_surfs = [
+                render_town_npc_frame(raw, skey, card, 76, 86, anim_mode="walk", frame_idx=f)
+                for f in range(1, TOWN_WALK_FRAMES + 1)
+            ]
+            assert len(walk_surfs) == TOWN_WALK_FRAMES
+            assert pygame.image.tobytes(walk_surfs[0][0], "RGBA") != pygame.image.tobytes(walk_surfs[2][0], "RGBA")
+            # Second call hits cache identically (zero per-frame allocations!)
+            assert render_town_npc_frame(raw, skey, card, 76, 86, anim_mode="walk", frame_idx=1)[0] is walk_surfs[0][0]
+
+            cheer_surfs = [
+                render_town_npc_frame(raw, skey, card, 76, 86, anim_mode="cheer", frame_idx=f)
+                for f in range(1, TOWN_CHEER_FRAMES + 1)
+            ]
+            assert len(cheer_surfs) == TOWN_CHEER_FRAMES
+            assert pygame.image.tobytes(cheer_surfs[1][0], "RGBA") != pygame.image.tobytes(cheer_surfs[0][0], "RGBA")
+            assert pygame.image.tobytes(cheer_surfs[1][0], "RGBA") != pygame.image.tobytes(cheer_surfs[4][0], "RGBA")
+
+            idle_surfs = [
+                render_town_npc_frame(raw, skey, card, 76, 86, anim_mode="idle", frame_idx=f)
+                for f in range(1, TOWN_IDLE_FRAMES + 1)
+            ]
+            assert len(idle_surfs) == TOWN_IDLE_FRAMES
+            assert pygame.image.tobytes(idle_surfs[0][0], "RGBA") != pygame.image.tobytes(idle_surfs[3][0], "RGBA")
+
+        # 2. Normal Fieldenberg visit renders planted idle-breathing townsfolk cleanly across a full breath cycle
+        for _ in range(12):
+            app.update(0.3)
+            app.render_frame()
+
+        # 3. Full Celebrate! renders articulated rushing, cheering, & returning actors cleanly
+        app._dispatch_button("playtest:trigger_celebration")
+        assert app.town_renderer.is_celebrating
+        for _ in range(30):
+            app.update(0.1)
+            app.render_frame()
+    finally:
+        pygame.quit()

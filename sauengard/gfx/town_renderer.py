@@ -447,6 +447,39 @@ class TownRenderer:
             return spr
         return self.assets.get_town_sprite(base_sprite, max_w, max_h, flip_x=fallback_flip_x)
 
+    def _get_town_4dir_animated_sprite(
+        self,
+        base_sprite: str,
+        facing_dir: str,
+        max_w: int,
+        max_h: int,
+        *,
+        anim_mode: str = "idle",
+        frame_idx: int = 0,
+        fallback_flip_x: bool = False,
+    ) -> tuple[pygame.Surface | None, int]:
+        """Return cached `(animated_surface, foot_pad_px)` for articulated walking, cheering, or planted idle breathing."""
+        from sauengard.gfx.town_npc_anim import render_town_npc_frame
+
+        card = self._dir8_to_cardinal(facing_dir)
+        raw = self.assets.get_town_sprite_raw(f"{base_sprite}_{card}")
+        flip_x = False
+        if raw is None:
+            raw = self.assets.get_town_sprite_raw(base_sprite)
+            flip_x = bool(fallback_flip_x)
+        if raw is None:
+            return (None, 0)
+        return render_town_npc_frame(
+            raw,
+            base_sprite,
+            card,
+            max_w,
+            max_h,
+            anim_mode=anim_mode,
+            frame_idx=frame_idx,
+            flip_x=flip_x,
+        )
+
     def trigger_victory_celebration(self, engine: GameEngine) -> None:
         """Launch the exuberant Fieldenberg victory rush: all NPCs, Jenna, bar patrons, Shannon, companions, & ravens!"""
         if engine.player is None:
@@ -841,7 +874,8 @@ class TownRenderer:
                         d8 = self._delta_to_dir8(adx, ady)
                         if d8:
                             actor["facing"] = d8
-                    actor["walk_phase"] = (float(actor["walk_phase"]) + dt * 11.5) % 4.0
+                    stride_hz = 2.65 if actor.get("kind") == "hound" else (1.75 if state == "return" else 2.15)
+                    actor["walk_phase"] = (float(actor["walk_phase"]) + dt * stride_hz) % 1.0
                 else:
                     actor["walk_phase"] = 0.0
                     if state == "rush":
@@ -1401,8 +1435,9 @@ class TownRenderer:
         cached = self._entity_pop_cache.get(key)
         if cached is not None and cached[0] is tok:
             return cached[1]
-        if len(self._entity_pop_cache) > 256:
-            self._entity_pop_cache.clear()
+        if len(self._entity_pop_cache) >= 1024:
+            for old_k in list(self._entity_pop_cache.keys())[:256]:
+                self._entity_pop_cache.pop(old_k, None)
 
         w, h = tok.get_size()
         out = pygame.Surface((w + 4, h + 4), pygame.SRCALPHA)
@@ -2606,24 +2641,32 @@ class TownRenderer:
                     lrad = ts * 1.45 * flick
                     lx_off = int(ts * (0.28 if npc_face_left else 0.72))
                     town_lights.append((nsx + lx_off, nsy + 8, lrad, (255, 186, 86), 0.86 * nl_pow, int(round(68 * nl_pow * flick))))
-                spr = self._get_town_4dir_sprite(
+                from sauengard.gfx.town_npc_anim import TOWN_IDLE_FRAMES
+
+                # Option B: subtle planted chest-breathing for standing Fieldenberg townsfolk (unique phase per villager!)
+                npc_seed = (sum(ord(ch) for ch in npc.id) % 13) * 0.27
+                breath_phase = (self._time / 3.1 + npc_seed) % 1.0
+                idle_f = 1 + (int(breath_phase * TOWN_IDLE_FRAMES) % TOWN_IDLE_FRAMES)
+                spr, foot_pad = self._get_town_4dir_animated_sprite(
                     npc.sprite,
                     npc_facing,
                     int(ts * 1.18),
                     int(round(ts * npc_height_scale)),
+                    anim_mode="idle",
+                    frame_idx=idle_f,
                     fallback_flip_x=npc.facing_left,
                 )
                 sh = self._get_contact_shadow(int(ts * 0.64), int(ts * 0.22), peak_alpha=152)
                 surface.blit(sh, (nsx + (ts - sh.get_width()) // 2, nsy + ts - sh.get_height() - 2))
                 if spr is not None:
                     dx = nsx + (ts - spr.get_width()) // 2
-                    dy = nsy + ts - spr.get_height() + 2
+                    dy = nsy + ts - spr.get_height() + foot_pad + 2
                     spr_pop = self._enhance_entity_pop(spr, lift=1.10, ao_alpha=46)
                     surface.blit(spr_pop, (dx - 2, dy - 2))
                     nrect = pygame.Rect(dx - 4, dy - 4, spr.get_width() + 8, spr.get_height() + 8)
                     dir_sign = -1 if npc_face_left else 1
                     mouth_x = dx + spr.get_width() // 2 + dir_sign * 4
-                    mouth_y = dy + int(spr.get_height() * 0.22)
+                    mouth_y = dy + int(spr.get_height() * 0.25)
                     speaker_anchors[npc.id] = (mouth_x, mouth_y, dy, dir_sign)
                 else:
                     nrect = pygame.Rect(nsx + 8, nsy + 4, ts - 16, ts - 8)
@@ -2645,6 +2688,8 @@ class TownRenderer:
                     ))
 
             elif kind == "celebrant":
+                from sauengard.gfx.town_npc_anim import TOWN_CHEER_FRAMES, TOWN_WALK_FRAMES
+
                 actor: dict[str, Any] = obj
                 asx, asy = self.tile_to_screen(viewport, town, float(actor["x"]), float(actor["y"]))
                 a_facing = str(actor.get("facing", "s"))
@@ -2652,16 +2697,17 @@ class TownRenderer:
                 a_state = str(actor.get("state", "cheer"))
                 a_kind = str(actor.get("kind", "npc"))
                 is_moving = a_state in ("rush", "return")
-                # Lively stride bob while rushing/returning; joyful celebratory hop while cheering!
+
+                # True 8-frame articulated walking stride while rushing/returning; 6-frame articulated cheer when gathered!
                 if is_moving:
-                    wphase = float(actor.get("walk_phase", 0.0))
-                    bob_y = -int(round(abs(math.sin(wphase * math.pi * 0.5)) * (4.5 if a_kind == "hound" else 3.8)))
-                    sway_x = int(round(math.sin(wphase * math.pi * 0.5) * 1.4))
+                    wphase = float(actor.get("walk_phase", 0.0)) % 1.0
+                    anim_mode = "walk"
+                    frame_idx = 1 + (int(wphase * TOWN_WALK_FRAMES) % TOWN_WALK_FRAMES)
                 else:
-                    hop_t = self._time * (7.8 if a_kind == "hound" else 5.6) + float(actor.get("hop_seed", 0.0))
-                    hop_wave = max(0.0, math.sin(hop_t))
-                    bob_y = -int(round((hop_wave ** 1.6) * (6.5 if a_kind == "hound" else 4.8)))
-                    sway_x = 0
+                    c_rate = 1.85 if a_kind == "hound" else 1.45
+                    cphase = (self._time * c_rate + float(actor.get("hop_seed", 0.0))) % 1.0
+                    anim_mode = "cheer"
+                    frame_idx = 1 + (int(cphase * TOWN_CHEER_FRAMES) % TOWN_CHEER_FRAMES)
 
                 if actor.get("npc_id") == "crypt_watchman":
                     flick = 0.88 + 0.12 * math.sin(self._time * 8.6 + 1.4)
@@ -2678,19 +2724,27 @@ class TownRenderer:
                 else:
                     mw = int(round(ts * 1.18))
                     mh = int(round(ts * float(actor.get("height_scale", 1.20))))
-                spr = self._get_town_4dir_sprite(str(actor["sprite"]), a_facing, mw, mh, fallback_flip_x=a_left)
+                spr, foot_pad = self._get_town_4dir_animated_sprite(
+                    str(actor["sprite"]),
+                    a_facing,
+                    mw,
+                    mh,
+                    anim_mode=anim_mode,
+                    frame_idx=frame_idx,
+                    fallback_flip_x=a_left,
+                )
                 sh_w = int(ts * (0.70 if a_kind == "hound" else 0.64))
                 sh_h = int(ts * 0.22)
                 sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=152)
                 surface.blit(sh, (asx + (ts - sh.get_width()) // 2, asy + ts - sh.get_height() - 2))
                 if spr is not None:
-                    dx = asx + (ts - spr.get_width()) // 2 + sway_x
-                    dy = asy + ts - spr.get_height() + 2 + bob_y
+                    dx = asx + (ts - spr.get_width()) // 2
+                    dy = asy + ts - spr.get_height() + foot_pad + 2
                     spr_pop = self._enhance_entity_pop(spr, lift=1.10, ao_alpha=46)
                     surface.blit(spr_pop, (dx - 2, dy - 2))
                     dir_sign = -1 if a_left else 1
                     mouth_x = dx + spr.get_width() // 2 + dir_sign * 4
-                    mouth_y = dy + int(spr.get_height() * (0.34 if a_kind == "hound" else 0.22))
+                    mouth_y = dy + int(spr.get_height() * (0.36 if a_kind == "hound" else 0.25))
                     speaker_anchors[str(actor["id"])] = (mouth_x, mouth_y, dy, dir_sign)
 
             elif kind == "critter":

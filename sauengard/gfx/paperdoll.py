@@ -718,12 +718,12 @@ _MALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, in
 
 # Female SE-only clearance override for blunt/axe/flail/maul heads (keeps ShortSword, ElvishSword,
 # GreatSword, Diagonal SE Walk, and Female S/E/NE/N 100% untouched).
-_FEMALE_SE_HEAVY_HAND: tuple[float, float] = (51.5, 70.8)
-_FEMALE_SE_HEAVY_ANGLE_DEG: float = 46.0
-_FEMALE_SE_HEAVY_FIST_ANGLE_DEG: float = -44.0
+_FEMALE_SE_HEAVY_HAND: tuple[float, float] = (51.5, 72.8)
+_FEMALE_SE_HEAVY_ANGLE_DEG: float = 26.0
+_FEMALE_SE_HEAVY_FIST_ANGLE_DEG: float = -64.0
 
 _FEMALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], bool]] = {
-    "armor_padded": ((52, 46, 48), (138, 128, 128), (186, 178, 178), (214, 208, 208), False),
+    "armor_padded": ((64, 48, 38), (118, 94, 78), (158, 134, 118), (186, 162, 144), False),
     "armor_leather": ((18, 12, 9), (40, 27, 18), (68, 48, 33), (96, 70, 50), False),
     "armor_studded": ((16, 12, 10), (36, 28, 22), (62, 48, 38), (88, 70, 56), False),
     "armor_scale": ((12, 14, 16), (26, 29, 33), (48, 53, 59), (82, 88, 96), True),
@@ -781,6 +781,126 @@ def _rotate_surface_track_pivot(
     return rot, (rw * 0.5 + rx, rh * 0.5 + ry)
 
 
+_FEMALE_WPN_XFORM_CACHE: dict[tuple[int, str, str, int, bool, int], tuple[pygame.Surface, float, float]] = {}
+
+
+def _transform_female_weapon_crisp_pil(
+    w_surf: pygame.Surface,
+    wpn_key: str,
+    *,
+    w_can: int,
+    base_dir: str,
+    is_2h_wpn: bool,
+    w_flip: bool,
+    gx_128: float,
+    gy_128: float,
+    native_deg: float,
+    target_deg: float,
+    len_scale: float,
+    wid_scale: float,
+    depth_shade: float,
+    extra_angle_deg: float,
+) -> tuple[pygame.Surface, float, float]:
+    """Single-pass 2x-supersampled PIL affine + crisp unsharp weapon transform (eliminates 4x bilinear smearing)."""
+    import math
+    from PIL import Image, ImageFilter
+
+    ang_key = int(round(extra_angle_deg * 10.0))
+    ckey = (id(w_surf), wpn_key, base_dir, w_can, is_2h_wpn, ang_key)
+    cached = _FEMALE_WPN_XFORM_CACHE.get(ckey)
+    if cached is not None:
+        return cached
+
+    sw, sh = w_surf.get_size()
+    raw_bytes = pygame.image.tobytes(w_surf, "RGBA")
+    src = Image.frombytes("RGBA", (sw, sh), raw_bytes)
+
+    gx_src = gx_128 * (sw / 128.0)
+    gy_src = gy_128 * (sh / 128.0)
+    if w_flip:
+        src = src.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+        gx_src = float(sw) - gx_src
+        shaft_deg = 180.0 - native_deg
+    else:
+        shaft_deg = native_deg
+
+    scale_total = (float(w_can) / float(max(1, sw))) * (1.06 if is_2h_wpn else 1.0)
+    sx = len_scale * scale_total
+    sy = wid_scale * scale_total
+
+    # Forward linear map A = R_ccw(final_rot) @ diag(sx, sy) @ R_ccw(-shaft_deg) in screen (+Y down) coords
+    t1 = math.radians(-shaft_deg)
+    c1, s1 = math.cos(t1), math.sin(t1)
+    # R_ccw(-shaft_deg) = [[c1, s1], [-s1, c1]]
+    t2 = math.radians(target_deg + float(extra_angle_deg))
+    c2, s2 = math.cos(t2), math.sin(t2)
+    # R_ccw(t2) = [[c2, s2], [-s2, c2]]
+    # M21 = diag(sx, sy) @ R_ccw(t1)
+    m00, m01 = sx * c1, sx * s1
+    m10, m11 = -sy * s1, sy * c1
+    # A = R_ccw(t2) @ M21
+    a00 = c2 * m00 + s2 * m10
+    a01 = c2 * m01 + s2 * m11
+    a10 = -s2 * m00 + c2 * m10
+    a11 = -s2 * m01 + c2 * m11
+
+    corners = ((0.0, 0.0), (float(sw), 0.0), (0.0, float(sh)), (float(sw), float(sh)))
+    xs_out, ys_out = [], []
+    for cx, cy in corners:
+        vx, vy = cx - gx_src, cy - gy_src
+        xs_out.append(a00 * vx + a01 * vy)
+        ys_out.append(a10 * vx + a11 * vy)
+
+    pad = 4.0
+    min_x, max_x = min(xs_out), max(xs_out)
+    min_y, max_y = min(ys_out), max(ys_out)
+    out_w = max(8, int(math.ceil(max_x - min_x + 2.0 * pad)))
+    out_h = max(8, int(math.ceil(max_y - min_y + 2.0 * pad)))
+    gx_out = -min_x + pad
+    gy_out = -min_y + pad
+
+    det = a00 * a11 - a01 * a10
+    inv00, inv01 = a11 / det, -a01 / det
+    inv10, inv11 = -a10 / det, a00 / det
+
+    # 2x supersampled single-pass BICUBIC affine warp -> crisp RGB UnsharpMask -> LANCZOS downsample
+    ss = 2
+    ss_w, ss_h = out_w * ss, out_h * ss
+    inv_ss = 1.0 / float(ss)
+    # Map (x_ss, y_ss) -> (xd, yd) = (x_ss * inv_ss, y_ss * inv_ss) -> source (xs, ys)
+    aff = (
+        inv00 * inv_ss,
+        inv01 * inv_ss,
+        gx_src - inv00 * gx_out - inv01 * gy_out,
+        inv10 * inv_ss,
+        inv11 * inv_ss,
+        gy_src - inv10 * gx_out - inv11 * gy_out,
+    )
+    warped = src.transform((ss_w, ss_h), Image.Transform.AFFINE, aff, resample=Image.Resampling.BICUBIC)
+    r_ch, g_ch, b_ch, a_ch = warped.split()
+    rgb = Image.merge("RGB", (r_ch, g_ch, b_ch)).filter(
+        ImageFilter.UnsharpMask(radius=1.0, percent=155, threshold=2)
+    )
+    warped = Image.merge("RGBA", (*rgb.split(), a_ch))
+    final_im = warped.resize((out_w, out_h), Image.Resampling.LANCZOS)
+
+    # Subtle alpha edge tightening so crisp weapon silhouettes match pixel-art armor with zero hazy halo
+    r_f, g_f, b_f, a_f = final_im.split()
+    a_f = a_f.point(lambda v: 0 if v < 18 else (255 if v > 224 else min(255, int(round((v - 18) * (255.0 / 206.0))))))
+    final_im = Image.merge("RGBA", (r_f, g_f, b_f, a_f))
+
+    surf = pygame.image.frombytes(final_im.tobytes(), (out_w, out_h), "RGBA").convert_alpha()
+    if depth_shade < 0.995:
+        sh_v = max(140, min(255, int(round(255.0 * depth_shade))))
+        surf = surf.copy()
+        surf.fill((sh_v, sh_v, min(255, sh_v + 6), 255), special_flags=pygame.BLEND_RGBA_MULT)
+
+    if len(_FEMALE_WPN_XFORM_CACHE) > 256:
+        _FEMALE_WPN_XFORM_CACHE.clear()
+    _FEMALE_WPN_XFORM_CACHE[ckey] = (surf, gx_out, gy_out)
+    return surf, gx_out, gy_out
+
+
 def _transform_hero_v2_weapon(
     w_surf: pygame.Surface,
     wpn_key: str,
@@ -818,6 +938,29 @@ def _transform_hero_v2_weapon(
     default_grip = (44.4, 72.0) if gender == "female" else (48.8, 69.8)
     gx_128, gy_128 = grips_tbl.get(wpn_key, default_grip)
     native_deg = native_tbl.get(wpn_key, 138.0 if gender == "female" else 141.0)
+
+    if gender == "female":
+        surf, gx, gy = _transform_female_weapon_crisp_pil(
+            w_surf,
+            wpn_key,
+            w_can=w_can,
+            base_dir=base_dir,
+            is_2h_wpn=is_2h_wpn,
+            w_flip=w_flip,
+            gx_128=gx_128,
+            gy_128=gy_128,
+            native_deg=native_deg,
+            target_deg=target_deg,
+            len_scale=len_scale,
+            wid_scale=wid_scale,
+            depth_shade=depth_shade,
+            extra_angle_deg=extra_angle_deg,
+        )
+        pos_x = int(round(hand_dest[0] - gx))
+        pos_y = int(round(hand_dest[1] - gy))
+        world_grip = (float(pos_x) + gx, float(pos_y) + gy)
+        return surf, (pos_x, pos_y), world_grip
+
     gx = gx_128 * sc
     gy = gy_128 * sc
     surf = w_surf
@@ -957,6 +1100,12 @@ def _get_hero_closed_fist_overlay(
                     min(255, hi[1] + 15),
                     min(255, hi[2] + 18),
                 )
+            elif gender == "female":
+                glint = (
+                    min(255, hi[0] + 6),
+                    min(255, hi[1] + 5),
+                    min(255, hi[2] + 4),
+                )
             else:
                 glint = (
                     min(255, hi[0] + (28 if armored else 16)),
@@ -1033,21 +1182,21 @@ def _tint_female_gloved_right_hand(
     hand_dx: int = 0,
     hand_dy: int = 0,
 ) -> pygame.Surface:
-    """Remap exposed right-hand/wrist skin pixels on Female Hero to match tier steel gauntlet, brown leather glove, or cool porcelain."""
+    """Mask/erase ghost hanging fingertips under Female gauntlets (S/SE/E) and match wrist pixels to steel, leather, or shaded skin."""
     if base_dir not in ("s", "se", "e"):
         return body_surf
     pal = _FEMALE_V2_FIST_PALETTES.get(armor_key)
     if pal is None:
         return body_surf
-    _, dark, mid, hi, _ = pal
+    _, dark, mid, hi, is_armored = pal
 
     # Tight 128px-ref bounding box around ONLY the Female right hand/lower wrist (never touching upper arm!)
     if base_dir == "s":
         rx0, ry0, rx1, ry1 = 44.0, 66.2, 51.2, 79.5
     elif base_dir == "se":
-        rx0, ry0, rx1, ry1 = 48.0, 67.0, 56.0, 80.0
+        rx0, ry0, rx1, ry1 = 48.0, 67.0, 56.0, 80.5
     else:  # "e"
-        rx0, ry0, rx1, ry1 = 59.5, 67.5, 67.8, 80.0
+        rx0, ry0, rx1, ry1 = 59.5, 67.5, 68.5, 80.5
 
     out = body_surf.copy()
     w, h = out.get_size()
@@ -1055,14 +1204,39 @@ def _tint_female_gloved_right_hand(
     y0 = max(0, int(round(ry0 * sc)) + hand_dy)
     x1 = min(w, int(round(rx1 * sc)) + hand_dx)
     y1 = min(h, int(round(ry1 * sc)) + hand_dy)
+    y_ghost_cut = int(round(74.2 * sc)) + hand_dy
+
     for py in range(y0, y1):
+        # Find nearest cool-toned armor/skirt donor pixel to the left of the finger column for seamless ghost-finger erasure
+        donor_col = (dark[0], dark[1], dark[2], 255)
+        if is_armored and py >= y_ghost_cut and base_dir in ("e", "se"):
+            for dx_probe in range(1, int(round(7.0 * sc))):
+                sx = x0 - dx_probe
+                if sx < 0:
+                    break
+                dc = out.get_at((sx, py))
+                if dc.a > 180 and abs(dc.r - dc.b) <= 10 and (0.299 * dc.r + 0.587 * dc.g + 0.114 * dc.b) < 95:
+                    donor_col = (dc.r, dc.g, dc.b, 255)
+                    break
+
         for px_i in range(x0, x1):
             c = out.get_at((px_i, py))
             if c.a < 40:
                 continue
             lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
-            if lum > 100.0 and c.r >= c.b + 4:
-                t = max(0.0, min(1.0, (lum - 100.0) / 120.0))
+            warm = c.r - c.b
+
+            # 1. Below closed fist on armored tiers (ScaleMail/HalfPlate/FullPlate) in E/SE:
+            #    completely erase/inpaint hanging ghost fingertips (including dark-shaded skin down to lum>=45!)
+            if is_armored and base_dir in ("e", "se") and py >= y_ghost_cut:
+                if warm >= 4 and lum >= 45.0:
+                    out.set_at((px_i, py), (donor_col[0], donor_col[1], donor_col[2], c.a))
+                    continue
+
+            # 2. Upper wrist / palm skin pixels -> match tier steel gauntlet, brown leather glove, or shaded Padded skin
+            min_lum = 78.0 if is_armored else 100.0
+            if lum > min_lum and warm >= 4:
+                t = max(0.0, min(1.0, (lum - min_lum) / (220.0 - min_lum)))
                 if t < 0.5:
                     u = t * 2.0
                     nr = int(round(dark[0] * (1.0 - u) + mid[0] * u))
@@ -1745,7 +1919,8 @@ def render_player_paperdoll(
             else None
         )
 
-        w_surf = _fit_canvas(_load_layer(base_root, v2_folder, wpn_key)) if wpn_key else None
+        raw_w_surf = _load_layer(base_root, v2_folder, wpn_key) if wpn_key else None
+        w_surf = raw_w_surf if (gender == "female" and hero_rig is not None) else _fit_canvas(raw_w_surf)
 
         hero_hand_dest: tuple[float, float] | None = None
         hero_world_grip: tuple[float, float] | None = None
@@ -1797,7 +1972,7 @@ def render_player_paperdoll(
         s_surf = _fit_canvas(_load_layer(base_root, v2_folder, shd_key)) if shd_key else None
         if s_surf is not None and s_flip:
             s_surf = pygame.transform.flip(s_surf, True, False)
-        extra_shd_dy = _spx(4) if (gender == "female" and base_dir == "se" and shd_key == "shd_buckler") else 0
+        extra_shd_dy = _spx(7) if (gender == "female" and base_dir == "se" and shd_key == "shd_buckler") else 0
         s_pos = (s_dx + shd_anim_dx, s_dy + shd_anim_dy + extra_shd_dy)
         if s_surf is not None and shd_scale != 1.0:
             sw, sh = s_surf.get_size()

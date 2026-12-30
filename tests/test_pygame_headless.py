@@ -1379,11 +1379,11 @@ def test_female_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monk
         assert _FEMALE_V2_WEAPON_RIG["ne"]["behind"] is True
         assert _FEMALE_V2_WEAPON_RIG["n"]["behind"] is True
 
-        # Female SE heavy-weapon clearance (steeper 46 deg above mid-hip behind-torso round shield) & armored steel gauntlets
+        # Female SE heavy-weapon clearance (smooth 26 deg bridging SE->E above upper-thigh behind-torso round shield) & armored steel gauntlets
         from sauengard.gfx.paperdoll import _FEMALE_V2_FIST_PALETTES, _V2_GEAR_LAYOUT, _get_hero_rig_and_pose
         _, fh_sw, fa_sw, _ = _get_hero_rig_and_pose("female", "se", "wpn_shortsword")
         _, fh_mc, fa_mc, _ = _get_hero_rig_and_pose("female", "se", "wpn_iron_mace")
-        assert 42.0 <= fa_mc <= 48.0 and fa_mc > fa_sw
+        assert 24.0 <= fa_mc <= 28.0 and abs(fa_mc - fa_sw) <= 4.0
         assert _V2_GEAR_LAYOUT["female"]["se"]["shd"][3] is True  # behind torso, zero floating gap
         for ak in ("armor_padded", "armor_leather", "armor_studded"):
             assert _FEMALE_V2_FIST_PALETTES[ak][4] is False

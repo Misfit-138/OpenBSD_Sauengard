@@ -64,6 +64,7 @@ from sauengard.gfx.ui_theme import (
     draw_modal_backdrop,
     draw_ornate_medieval_frame,
     draw_text_shadow,
+    wrap_text,
 )
 
 if TYPE_CHECKING:
@@ -1192,12 +1193,13 @@ class InventoryOverlay:
                 if take_rect.collidepoint(pos):
                     ok, msg = engine.inventory_take_from_satchel(self.satchel_tile, idx)
                     if ok:
-                        self.set_status(msg, EMERALD_OK, 2.2)
-                        actions = ["sfx:equip_gear"]
                         if not self._active_satchel_items(engine):
-                            self.close(engine)
-                            actions.append("close_inventory")
-                        return (True, actions)
+                            if self.focus_zone == "satchel":
+                                self.focus_zone = "pack"
+                            self.set_status(f"{msg} Satchel is empty.", EMERALD_OK, 2.6)
+                        else:
+                            self.set_status(msg, EMERALD_OK, 2.2)
+                        return (True, ["sfx:equip_gear"])
                     self.set_status(
                         "Pack full — click any Pack item first to move it to Satchel!",
                         TEXT_GOLD,
@@ -1247,12 +1249,13 @@ class InventoryOverlay:
                 placed, _ov = add_item_to_player_pack_or_overflow(engine.data, p, held.item)
                 if placed:
                     self.held = None
-                    self.set_status(f"Moved {held.item.name} to Pack.", EMERALD_OK, 2.2)
-                    actions = ["sfx:equip_gear"]
                     if not self._active_satchel_items(engine):
-                        self.close(engine)
-                        actions.append("close_inventory")
-                    return (True, actions)
+                        if self.focus_zone == "satchel":
+                            self.focus_zone = "pack"
+                        self.set_status(f"Moved {held.item.name} to Pack. Satchel is empty.", EMERALD_OK, 2.6)
+                    else:
+                        self.set_status(f"Moved {held.item.name} to Pack.", EMERALD_OK, 2.2)
+                    return (True, ["sfx:equip_gear"])
                 gw, gh = item_grid_size(held.item)
                 self._restore_held_item(engine)
                 self.set_status(
@@ -1339,12 +1342,13 @@ class InventoryOverlay:
                 if rect.collidepoint(pos):
                     ok, msg = engine.inventory_take_from_satchel(self.satchel_tile, idx)
                     if ok:
-                        self.set_status(msg, EMERALD_OK, 2.2)
-                        actions = ["sfx:equip_gear"]
                         if not self._active_satchel_items(engine):
-                            self.close(engine)
-                            actions.append("close_inventory")
-                        return (True, actions)
+                            if self.focus_zone == "satchel":
+                                self.focus_zone = "pack"
+                            self.set_status(f"{msg} Satchel is empty.", EMERALD_OK, 2.6)
+                        else:
+                            self.set_status(msg, EMERALD_OK, 2.2)
+                        return (True, ["sfx:equip_gear"])
                     self.set_status(
                         "Pack full — click any Pack item first to move it to Satchel!",
                         TEXT_GOLD,
@@ -1402,10 +1406,12 @@ class InventoryOverlay:
                         self.set_status(f"Swapped {held.item.name} with {displaced.name}.", TEXT_GOLD, 2.2)
                     else:
                         self.held = None
-                        self.set_status(f"Placed {held.item.name} in pack.", TEXT_SOFT, 1.8)
                         if self.mode == "satchel" and not self._active_satchel_items(engine):
-                            self.close(engine)
-                            return (True, ["sfx:equip_gear", "close_inventory"])
+                            if self.focus_zone == "satchel":
+                                self.focus_zone = "pack"
+                            self.set_status(f"Placed {held.item.name} in pack. Satchel is empty.", EMERALD_OK, 2.4)
+                        else:
+                            self.set_status(f"Placed {held.item.name} in pack.", TEXT_SOFT, 1.8)
                     return (True, ["sfx:equip_gear"])
             self.set_status("Blocked — move overlapping items or swap with a single item.", BLOOD_BRIGHT)
             return (True, [])
@@ -1497,10 +1503,12 @@ class InventoryOverlay:
                     return (True, [])
                 setattr(p, attr, cur + 1)
                 self.held = None
-                self.set_status(f"Slipped {held.item.name} into Bandolier ({cur + 1}/{BELT_SLOT_CAP}).", EMERALD_OK)
                 if self.mode == "satchel" and not self._active_satchel_items(engine):
-                    self.close(engine)
-                    return (True, ["sfx:equip_gear", "close_inventory"])
+                    if self.focus_zone == "satchel":
+                        self.focus_zone = "pack"
+                    self.set_status(f"Slipped {held.item.name} into Bandolier ({cur + 1}/{BELT_SLOT_CAP}). Satchel is empty.", EMERALD_OK)
+                else:
+                    self.set_status(f"Slipped {held.item.name} into Bandolier ({cur + 1}/{BELT_SLOT_CAP}).", EMERALD_OK)
                 return (True, ["sfx:equip_gear"])
 
         # 5. Drop onto entire Left Satchel Panel OR Floor / Satchel Drop Zone (dungeon only!)
@@ -1574,8 +1582,17 @@ class InventoryOverlay:
                 if not moved_any:
                     break
             if not self._active_satchel_items(engine):
-                self.close(engine)
-                return (True, ["sfx:equip_gear", "close_inventory"])
+                if self.focus_zone == "satchel":
+                    self.focus_zone = "pack"
+                if taken > 0:
+                    self.set_status(
+                        f"Collected {taken} item{'s' if taken != 1 else ''} — Satchel is empty.",
+                        EMERALD_OK,
+                        2.6,
+                    )
+                    return (True, ["sfx:equip_gear"])
+                self.set_status("Satchel is already empty.", TEXT_MUTED)
+                return (True, [])
             if taken > 0:
                 self.set_status(f"Collected {taken} item{'s' if taken != 1 else ''}; pack full for remaining spoils.", TEXT_GOLD)
                 return (True, ["sfx:equip_gear"])
@@ -2202,8 +2219,18 @@ class InventoryOverlay:
         surface.blit(sub, (tray_rect.x + 50, tray_rect.y + 27))
 
         if not items:
-            empty_s = self.fonts.small.render("Satchel is empty.", True, TEXT_MUTED)
-            surface.blit(empty_s, (tray_rect.centerx - empty_s.get_width() // 2, tray_rect.centery - 10))
+            empty_s = self.fonts.small_bold.render("Satchel is empty.", True, TEXT_SOFT)
+            surface.blit(empty_s, (tray_rect.centerx - empty_s.get_width() // 2, tray_rect.centery - 26))
+            hint_lines = wrap_text(
+                "Click or drag Pack items here to drop, or press Esc / Close when done.",
+                self.fonts.micro,
+                tray_rect.width - 28,
+            )
+            hy = tray_rect.centery - 2
+            for hln in hint_lines:
+                hs = self.fonts.micro.render(hln, True, TEXT_MUTED)
+                surface.blit(hs, (tray_rect.centerx - hs.get_width() // 2, hy))
+                hy += 16
         else:
             take_map = dict(self.satchel_take_rects)
             for idx, rect in self.satchel_item_rects:

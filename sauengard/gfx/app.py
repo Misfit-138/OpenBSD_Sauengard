@@ -1219,7 +1219,8 @@ class SauengardApp:
         if self.inventory_ui.mode in ("gear", "stash"):
             self.inventory_ui.close(eng)
         elif self.inventory_ui.mode == "satchel":
-            if self.inventory_ui.satchel_tile is None or not eng.floor_satchels_on_floor().get(self.inventory_ui.satchel_tile):
+            # Keep the screen open even after taking the last item so the player can keep managing Pack/Satchel!
+            if self.inventory_ui.satchel_tile is None:
                 self.inventory_ui.close(eng)
 
     def _apply_merchant_actions(self, actions: list[str]) -> None:

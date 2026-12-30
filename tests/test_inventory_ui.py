@@ -155,7 +155,7 @@ def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() 
     assert len(satchels) == 1
     sat_tile = next(iter(satchels.keys()))
 
-    # Close Gear, open Abandoned Satchel tray, click "Take All That Fits" -> collects & removes satchel!
+    # Close Gear, open Abandoned Satchel tray, click "Take All That Fits" -> collects & stays open so player can keep managing inventory!
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
     app.render_frame()
     assert not inv.is_open
@@ -165,9 +165,30 @@ def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() 
     take_all_btn = next(b for b in inv.buttons if b.action_id == "inv_take_all")
     app._handle_left_click(take_all_btn.rect.center)
     app.render_frame()
-    assert not inv.is_open
+    assert inv.is_open and inv.mode == "satchel", "Satchel overlay must stay open after emptying so player can keep managing inventory!"
+    assert eng.floor_satchels_on_floor() == {}
+    bs_entry = next(e for e in p.pack_grid.entries if e.item.id == "BroadSword")
+    # While still open with an empty satchel, 1-clicking BroadSword in Pack drops it cleanly back into the same satchel tile!
+    bs_pt = (
+        inv.pack_grid_rect.x + bs_entry.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+        inv.pack_grid_rect.y + bs_entry.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+    )
+    app._handle_left_click(bs_pt)
+    inv.handle_left_up(bs_pt, eng)
+    app.render_frame()
+    assert inv.is_open and inv.mode == "satchel"
+    assert [it.id for it in eng.floor_satchels_on_floor().get(sat_tile, [])] == ["BroadSword"]
+    # Taking it back via the green "Take ->" button ALSO keeps the screen open!
+    take_rect = inv.satchel_take_rects[0][1]
+    app._handle_left_click(take_rect.center)
+    app.render_frame()
+    assert inv.is_open and inv.mode == "satchel"
     assert eng.floor_satchels_on_floor() == {}
     assert any(e.item.id == "BroadSword" for e in p.pack_grid.entries)
+    # Player closes explicitly with Esc whenever finished
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
+    app.render_frame()
+    assert not inv.is_open
 
 
 def test_fieldenberg_iron_stash_side_by_side_transfer_and_tidy() -> None:

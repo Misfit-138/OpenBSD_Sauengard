@@ -413,9 +413,12 @@ def test_wave2_stash_and_satchel_keyboard_gamepad_transfer() -> None:
     app.handle_event(_key(pygame.K_RETURN))  # Enter opens adjacent floor satchel
     app.render_frame()
     assert inv.is_open and inv.mode == "satchel" and inv.focus_zone == "satchel"
-    app.handle_event(_key(pygame.K_SPACE))  # Space quick-takes spoil & closes empty satchel
-    assert not inv.is_open
+    app.handle_event(_key(pygame.K_SPACE))  # Space quick-takes spoil & keeps screen open for Pack management
+    app.render_frame()
+    assert inv.is_open and inv.mode == "satchel" and inv.focus_zone == "pack"
     assert any(e.item.id == wpn_id for e in p.pack_grid.entries)
+    app.handle_event(_key(pygame.K_ESCAPE))  # Player closes explicitly when done
+    assert not inv.is_open
 
 
 def test_wave2_merchants_keyboard_gamepad_buy_place_sell_and_tabs() -> None:

@@ -307,7 +307,10 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
         assert tr._poe_toaster_dir_from_vec(-1.0, -1.0) == ("ne", True)
         # Advance full ritual (~24s total at 0.05s/tick) until Poe Toaster finishes and departs off-screen left
         phases_seen: list[str] = []
+        sarc = eng.town.building_by_id("cemetery_sarcophagus")
+        assert sarc is not None and (sarc.x, sarc.y) == (9, 32)
         offering_phase = None
+        regard_state = None
         for _ in range(620):
             was_ready = p.poe_offering_ready
             tr.update(eng, 0.05)
@@ -315,11 +318,16 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
                 ph = str(tr._poe_toaster["phase"])
                 if not phases_seen or phases_seen[-1] != ph:
                     phases_seen.append(ph)
+                if ph == "regard" and regard_state is None:
+                    regard_state = (tr._poe_toaster["x"], tr._poe_toaster["y"], tr._poe_toaster["dir_key"], tr._poe_toaster["flip_x"])
                 if not was_ready and p.poe_offering_ready:
                     offering_phase = ph
             if not tr.is_poe_toaster_active:
                 break
         assert phases_seen == ["approach", "regard", "toast", "kneel", "rise", "depart"]
+        assert regard_state is not None
+        assert regard_state[2] == "ne" and regard_state[3] is False
+        assert 11.8 <= regard_state[0] <= 12.35 and 29.2 <= regard_state[1] <= 29.7
         assert offering_phase == "kneel"
         assert p.poe_offering_ready is True
         assert tr.is_poe_toaster_active is False

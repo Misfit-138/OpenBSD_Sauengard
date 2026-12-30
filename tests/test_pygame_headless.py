@@ -36,10 +36,12 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert app.assets.get_artwork("portrait.sikira", 300, 400) is not None
         app.render_frame()
 
-        # 2. Start new game -> Introduction cutscene ("The Fall of Tinbar") plays foreboding sad_cello & auto-crawls!
-        app.modals.name_input = "Kael"
-        app._dispatch_button("start_default")
+        # 2. Launch flow: Splash -> Fall of Tinbar ("introduction" crawl w/ sad_cello) -> Welcome/Title -> Fieldenberg!
+        assert app.splash_active is True and engine.mode == GameMode.TITLE
+        app._dismiss_splash()
+        assert app.splash_active is False
         assert engine.mode == GameMode.CUTSCENE
+        assert engine.current_cutscene is not None and engine.current_cutscene.cutscene_id == "introduction"
         assert app.audio._current_music_id == "sad_cello", "Fall of Tinbar must play foreboding sad_cello music!"
         app.render_frame()
         assert app.modals.cutscene_crawl_active is True
@@ -54,6 +56,13 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         skip_btn = next(b for b in app.modals.buttons if b.action_id == "skip_cutscene")
         assert skip_btn.enabled is True, "Skip Intro button must always be available!"
         app._dispatch_button("skip_cutscene")
+        assert engine.mode == GameMode.TITLE and app.splash_active is False
+        assert app.audio._current_music_id == "sad_cello"
+        app.render_frame()
+        # Welcome screen offers a Replay Intro button and drops a new hero straight into Fieldenberg
+        assert any(b.action_id == "replay_intro" for b in app.modals.buttons)
+        app.modals.name_input = "Kael"
+        app._dispatch_button("start_default")
         assert engine.mode == GameMode.TOWN
         assert app.audio._current_music_id == "town"
         app.render_frame()

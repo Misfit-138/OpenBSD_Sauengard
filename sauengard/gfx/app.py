@@ -382,6 +382,10 @@ class SauengardApp:
         self.audio.stop_voice()
         self._delayed_audio.clear()
         self._clear_held_movement()
+        if self.inventory_ui.is_open:
+            self.inventory_ui.close(self.engine)
+        if self.merchant_ui.is_open:
+            self.merchant_ui.close(self.engine)
         self.engine.mode = GameMode.TITLE
         self.engine.player = None
         self.engine.floor = None
@@ -415,6 +419,15 @@ class SauengardApp:
         self.engine.pending_crimson_vanish_fx = None
         self.engine.pending_queen_demise = None
         self.engine.pending_hero_aura_fx = None
+        self.engine.pending_town_celebration = False
+        self.engine.pending_poe_toaster = False
+        self.renderer.lighting.clear_floor_cache()
+        self.town_renderer._poe_toaster = None
+        self.town_renderer._poe_toaster_rect = None
+        self.town_renderer._celebration = None
+        self.town_renderer._celebration_embers.clear()
+        self.town_renderer._forge_sparks.clear()
+        self.town_renderer._bootprints.clear()
         self.hud.reset_log_scroll()
         self.modals.grimoire_open = False
         self.modals.system_menu_open = False
@@ -2230,10 +2243,18 @@ class SauengardApp:
             return True
         return False
 
+    def _dismiss_splash(self) -> None:
+        """Dismiss the opening Splash Screen directly into 'The Fall of Tinbar' prologue crawl."""
+        if not self.splash_active:
+            return
+        self.splash_active = False
+        if self.engine.mode == GameMode.TITLE and self.engine.player is None:
+            self._consume_result(self.engine.play_intro_prologue())
+
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
         """Dispatch left-clicks across HUD buttons, modal drawers, town targets, and 8-way dungeon A* pathing."""
         if self.splash_active and self.engine.mode == GameMode.TITLE:
-            self.splash_active = False
+            self._dismiss_splash()
             return
 
         if self._queen_demise_fx is not None:
@@ -2554,6 +2575,9 @@ class SauengardApp:
             self._return_to_title(suspend_first=True)
         elif action_id == "return_title":
             self._return_to_title(save_first=False)
+        elif action_id == "replay_intro":
+            if self.engine.mode == GameMode.TITLE and self.engine.player is None:
+                self._consume_result(self.engine.play_intro_prologue())
         elif action_id == "random_name":
             from sauengard.gfx.focus import pick_random_hero_name
 
@@ -2596,6 +2620,7 @@ class SauengardApp:
         elif action_id == "start_default":
             if len(self.modals.name_input.strip()) >= 3:
                 self.modals.name_too_short_error = False
+                self.renderer.lighting.clear_floor_cache()
                 res = self.engine.new_game(self.modals.name_input, appearance=dict(self.modals.appearance))
                 self._consume_result(res)
                 self.renderer.snap_to_player(self.engine)
@@ -2604,6 +2629,7 @@ class SauengardApp:
         elif action_id == "start_custom":
             if len(self.modals.name_input.strip()) >= 3 and len(self.modals.assigned_stats) == 6:
                 self.modals.name_too_short_error = False
+                self.renderer.lighting.clear_floor_cache()
                 res = self.engine.new_game(
                     self.modals.name_input,
                     stats=dict(self.modals.assigned_stats),
@@ -2615,6 +2641,7 @@ class SauengardApp:
                 self.modals.name_too_short_error = True
         elif action_id.startswith("load_save:"):
             path = Path(action_id.split(":", 1)[1])
+            self.renderer.lighting.clear_floor_cache()
             res = self.engine.load_saved_game(path)
             self._consume_result(res)
             self.renderer.snap_to_player(self.engine)
@@ -2890,7 +2917,7 @@ class SauengardApp:
             return True
 
         if self.splash_active and self.engine.mode == GameMode.TITLE:
-            self.splash_active = False
+            self._dismiss_splash()
             return True
 
         if self._stairs_transition is not None:
@@ -3219,7 +3246,7 @@ class SauengardApp:
                 pygame.K_SCROLLOCK,
             }
             if ev.key not in modifier_keys:
-                self.splash_active = False
+                self._dismiss_splash()
             return
 
         # Allow skipping the Eye of the Beholder spiral staircase descent transition cleanly

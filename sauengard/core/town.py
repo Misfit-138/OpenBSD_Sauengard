@@ -686,7 +686,7 @@ def find_town_path_8way(
             nxt = (cx + dx, cy + dy)
             step_cost = math.sqrt(2.0) if (dx != 0 and dy != 0) else 1.0
             if nxt in avoid_doors:
-                step_cost += 4.5
+                step_cost += 60.0
             ng = cur_g + step_cost
             if ng < g_score.get(nxt, 1e18):
                 g_score[nxt] = ng

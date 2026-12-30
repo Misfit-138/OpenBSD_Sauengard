@@ -1093,11 +1093,14 @@ def test_ssi_splash_screen_forged_iron_and_level12_town_stairs() -> None:
     assert app.splash._banner_rect.bottom <= app.splash._art_rect.top
     assert app.splash_active is True
 
-    # Modifier-only keys do not dismiss; pressing any regular key transitions to main Title screen
+    # Modifier-only keys do not dismiss; pressing any regular key transitions to The Fall of Tinbar -> Welcome Screen
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LSHIFT, mod=0, unicode=""))
     assert app.splash_active is True
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode=" "))
     assert app.splash_active is False
+    assert app.engine.mode == GameMode.CUTSCENE
+    assert app.engine.current_cutscene is not None and app.engine.current_cutscene.cutscene_id == "introduction"
+    app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
     assert app.engine.mode == GameMode.TITLE
     app.render_frame()
 
@@ -1179,34 +1182,36 @@ def test_sad_cello_plays_from_launch_through_welcome_to_fall_of_tinbar(monkeypat
     assert app.audio._current_music_id == "sad_cello"
     loads_at_launch = len(loaded_tracks)
 
-    # 2. Dismissing splash -> Welcome Screen keeps sad_cello playing uninterrupted (no reload)
+    # 2. Dismissing splash -> The Fall of Tinbar keeps sad_cello playing uninterrupted (no reload)
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0, unicode=" "))
     assert app.splash_active is False
-    assert app.engine.mode == GameMode.TITLE
-    assert app.audio._current_music_id == "sad_cello"
-    assert len(loaded_tracks) == loads_at_launch
-
-    # 3. Starting a new adventure -> The Fall of Tinbar carries the exact same sad_cello without restarting
-    app.modals.name_input = "Alaric"
-    app._dispatch_button("start_default")
     assert app.engine.mode == GameMode.CUTSCENE
     assert app.engine.current_cutscene is not None
     assert app.engine.current_cutscene.cutscene_id == "introduction"
     assert app.audio._current_music_id == "sad_cello"
     assert len(loaded_tracks) == loads_at_launch
 
-    # 4. Dismissing The Fall of Tinbar transitions into Town of Fieldenberg music
+    # 3. Completing/dismissing The Fall of Tinbar -> Welcome Screen keeps the exact same sad_cello without restarting
     app.render_frame()
     while not app.modals.cutscene_reached_bottom:
         app._dispatch_button("cutscene_scroll_down")
         app.render_frame()
     app._dispatch_button("dismiss_cutscene")
+    assert app.engine.mode == GameMode.TITLE
+    assert app.splash_active is False
+    assert app.audio._current_music_id == "sad_cello"
+    assert len(loaded_tracks) == loads_at_launch
+
+    # 4. Creating a hero on the Welcome Screen drops straight into Town of Fieldenberg with town music
+    app.modals.name_input = "Alaric"
+    app._dispatch_button("start_default")
     assert app.engine.mode == GameMode.TOWN
     assert app.audio._current_music_id == "town"
 
-    # 5. Returning to Title Screen resumes sad_cello cleanly
+    # 5. Returning to Title Screen skips Splash/Intro and resumes sad_cello cleanly on Welcome Screen
     app._return_to_title(save_first=False)
     assert app.engine.mode == GameMode.TITLE
+    assert app.splash_active is False
     assert app.audio._current_music_id == "sad_cello"
 
 
@@ -1985,11 +1990,9 @@ def test_pit_overhaul_archetypes_brutal_falls_rope_climb_ironwork_and_tinbar_cra
         surf = render_forged_iron_title("SAUENGARD", data.root / "assets" / "fonts" / "Gothica-Book.ttf", sz)
         assert surf.get_width() > 200 and surf.get_height() > 40
 
-    # 5. Fall of Tinbar crawl: Pause/Resume toggle + Esc instant skip
+    # 5. Fall of Tinbar crawl: Splash -> auto-crawl -> Pause/Resume toggle + Esc instant skip to Welcome Screen
     app2 = SauengardApp(width=1280, height=760)
-    app2.splash_active = False
-    app2.modals.name_input = "Vorn"
-    app2._dispatch_button("start_default")
+    app2._dismiss_splash()
     assert app2.engine.mode == GameMode.CUTSCENE
     app2.render_frame()
     assert app2.modals.cutscene_crawl_active is True
@@ -1998,7 +2001,8 @@ def test_pit_overhaul_archetypes_brutal_falls_rope_climb_ironwork_and_tinbar_cra
     app2._dispatch_button("toggle_cutscene_crawl")
     assert app2.modals.cutscene_crawl_active is True
     app2._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
-    assert app2.engine.mode == GameMode.TOWN
+    assert app2.engine.mode == GameMode.TITLE
+    assert app2.splash_active is False
 
 
 def test_dungeon_interactive_separation_bottom_dock_camera_lift_and_reveal_beat() -> None:

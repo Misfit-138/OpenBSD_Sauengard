@@ -984,17 +984,17 @@ class TownRenderer:
         """Launch the solemn pre-dawn Poe Toaster ritual entering from off-screen left to Poe's stone."""
         if engine.player is None:
             return
-        # Clean walkable route from far western pines along the open y=30 boulevard to Poe's stone (13, 29)
+        # Clean walkable route from far western pines along y=30 straight to arm's length SW of Poe's 3/4 carved face (13, 29)
         in_wps = [
             (2.8, 30.0),
             (6.0, 30.0),
-            (9.4, 30.18),
-            (11.8, 30.36),
-            (12.80, 29.88),
+            (9.4, 30.05),
+            (11.35, 30.10),
+            (12.06, 29.52),
         ]
         out_wps = [
-            (11.8, 30.36),
-            (9.4, 30.18),
+            (11.35, 30.10),
+            (9.4, 30.05),
             (6.0, 30.0),
             (2.8, 30.0),
             (-1.6, 30.0),
@@ -1045,7 +1045,7 @@ class TownRenderer:
             if idx >= len(wps):
                 pt["phase"] = "regard"
                 pt["phase_t"] = 0.0
-                pt["dir_key"] = "n"
+                pt["dir_key"] = "ne"
                 pt["flip_x"] = False
                 return
             tx, ty = wps[idx]
@@ -1060,7 +1060,7 @@ class TownRenderer:
                 if pt["wp_idx"] >= len(wps):
                     pt["phase"] = "regard"
                     pt["phase_t"] = 0.0
-                    pt["dir_key"] = "n"
+                    pt["dir_key"] = "ne"
                     pt["flip_x"] = False
             else:
                 pt["x"] += (dx / dist) * step
@@ -1070,7 +1070,7 @@ class TownRenderer:
                 pt["dir_key"] = dkey
                 pt["flip_x"] = flp
         elif phase == "regard":
-            pt["dir_key"] = "n"
+            pt["dir_key"] = "ne"
             pt["flip_x"] = False
             if pt["phase_t"] >= 2.5:
                 pt["phase"] = "toast"
@@ -1093,7 +1093,7 @@ class TownRenderer:
                 pt["phase"] = "rise"
                 pt["phase_t"] = 0.0
         elif phase == "rise":
-            pt["dir_key"] = "n"
+            pt["dir_key"] = "ne"
             pt["flip_x"] = False
             if pt["phase_t"] >= 0.8:
                 pt["phase"] = "depart"
@@ -1423,10 +1423,11 @@ class TownRenderer:
         if is_impact and not was_impact and not lucino_celebrating:
             for b in town.buildings:
                 if b.action == "blacksmith" and b.is_unlocked(p.unlocked_town_stairways, town_stage=st):
-                    self._spawn_forge_sparks(b)
                     bx = b.x + b.w * 0.80
                     by = b.y + b.h * 0.76
                     dist_f = math.hypot(self.visual_x - bx, self.visual_y - by)
+                    if dist_f <= 14.0:
+                        self._spawn_forge_sparks(b)
                     # Distance-attenuated single anvil clink synchronized strictly to Frame 3 impact!
                     clink_cd = float(getattr(self, "_lucino_clink_cd", 0.0))
                     if dist_f <= 7.5 and clink_cd <= 0.0:
@@ -3028,8 +3029,8 @@ class TownRenderer:
                     off_h = max(24, int(round(ts * 0.72)))
                     off_spr = self.assets.get_town_sprite("prop_poe_offering", off_w, off_h)
                     if off_spr is not None:
-                        ox_p = foot_cx - off_spr.get_width() // 2 + 4
-                        oy_p = foot_bottom - off_spr.get_height() + 8
+                        ox_p = foot_cx - off_spr.get_width() // 2 - 4
+                        oy_p = foot_bottom - off_spr.get_height() + 4
                         osh = self._get_contact_shadow(int(off_spr.get_width() * 0.88), max(6, int(off_spr.get_height() * 0.28)), peak_alpha=118)
                         surface.blit(osh, (ox_p + (off_spr.get_width() - osh.get_width()) // 2, oy_p + off_spr.get_height() - osh.get_height() + 2))
                         surface.blit(off_spr, (ox_p, oy_p))
@@ -3789,41 +3790,56 @@ class TownRenderer:
             seed_val = sum(ord(ch) for ch in sp_key) * 0.37
             self._draw_cold_breath_plume(surface, mx_a, my_a, d_sign, phase_seed=seed_val)
 
-        # 5d. Audio-synced golden-orange anvil sparks & carpentry pine sawdust specks
-        for sp in self._forge_sparks:
-            ssx, ssy = self.tile_to_screen(viewport, town, sp["x"], sp["y"])
-            if not viewport.collidepoint((ssx, ssy)):
-                continue
-            life = max(0.0, 1.0 - (sp["age"] / max(0.1, sp["ttl"])))
-            sa = int(round(230 * (life ** 1.1)))
-            if sa > 8:
-                if sp["hot"] < 0.0:
-                    # Fresh-sawn golden pine sawdust chips drifting from active timber scaffolding
-                    scol = (224, 186, 122, int(sa * 0.85))
-                else:
-                    scol = (255, 224, 128, sa) if sp["hot"] > 0.5 else (255, 146, 52, sa)
+        # 5d. Audio-synced golden-orange anvil sparks & carpentry pine sawdust specks (reusable scratch dot)
+        if self._forge_sparks:
+            dot = getattr(self, "_spark_dot_surf", None)
+            if dot is None:
                 dot = pygame.Surface((6, 6), pygame.SRCALPHA)
-                pygame.draw.circle(dot, scol, (3, 3), 2 if life > 0.45 else 1)
-                surface.blit(dot, (ssx - 3, ssy - 3))
+                self._spark_dot_surf = dot
+            for sp in self._forge_sparks:
+                ssx, ssy = self.tile_to_screen(viewport, town, sp["x"], sp["y"])
+                if not viewport.collidepoint((ssx, ssy)):
+                    continue
+                life = max(0.0, 1.0 - (sp["age"] / max(0.1, sp["ttl"])))
+                sa = int(round(230 * (life ** 1.1)))
+                if sa > 8:
+                    if sp["hot"] < 0.0:
+                        # Fresh-sawn golden pine sawdust chips drifting from active timber scaffolding
+                        scol = (224, 186, 122, int(sa * 0.85))
+                    else:
+                        scol = (255, 224, 128, sa) if sp["hot"] > 0.5 else (255, 146, 52, sa)
+                    dot.fill((0, 0, 0, 0))
+                    pygame.draw.circle(dot, scol, (3, 3), 2 if life > 0.45 else 1)
+                    surface.blit(dot, (ssx - 3, ssy - 3))
 
         # 5e. Warm golden celebratory lantern-embers drifting upward during post-victory town cheer
-        for em in self._celebration_embers:
-            esx, esy = self.tile_to_screen(viewport, town, em["x"], em["y"])
-            if not viewport.collidepoint((esx, esy)):
-                continue
-            u = em["age"] / max(0.1, em["ttl"])
-            env = math.sin(min(1.0, u) * math.pi)
-            ea = int(round(215 * env))
-            if ea > 8:
-                ecol = (255, 224, 124, ea) if em["gold"] > 0.5 else (255, 174, 88, ea)
+        if self._celebration_embers:
+            edot = getattr(self, "_ember_dot_surf", None)
+            if edot is None:
                 edot = pygame.Surface((8, 8), pygame.SRCALPHA)
-                pygame.draw.circle(edot, (255, 200, 96, int(ea * 0.42)), (4, 4), 4)
-                pygame.draw.circle(edot, ecol, (4, 4), 2)
-                surface.blit(edot, (esx - 4, esy - 4))
+                self._ember_dot_surf = edot
+            for em in self._celebration_embers:
+                esx, esy = self.tile_to_screen(viewport, town, em["x"], em["y"])
+                if not viewport.collidepoint((esx, esy)):
+                    continue
+                u = em["age"] / max(0.1, em["ttl"])
+                env = math.sin(min(1.0, u) * math.pi)
+                ea = int(round(215 * env))
+                if ea > 8:
+                    ecol = (255, 224, 124, ea) if em["gold"] > 0.5 else (255, 174, 88, ea)
+                    edot.fill((0, 0, 0, 0))
+                    pygame.draw.circle(edot, (255, 200, 96, int(ea * 0.42)), (4, 4), 4)
+                    pygame.draw.circle(edot, ecol, (4, 4), 2)
+                    surface.blit(edot, (esx - 4, esy - 4))
 
-        # 6. Fine drifting alpine snow flurries / cold mountain dust motes (catch twilight & lantern mood)
+        # 6. Fine drifting alpine snow flurries / cold mountain dust motes (reusable viewport surface)
         depth = p.dungeon_level
-        snow_surf = pygame.Surface(viewport.size, pygame.SRCALPHA)
+        snow_surf = getattr(self, "_snow_surf", None)
+        if snow_surf is None or snow_surf.get_size() != viewport.size:
+            snow_surf = pygame.Surface(viewport.size, pygame.SRCALPHA)
+            self._snow_surf = snow_surf
+        else:
+            snow_surf.fill((0, 0, 0, 0))
         vw, vh = max(1, viewport.width), max(1, viewport.height)
         for ux, uy, vy, vx, rad, alpha in self._snow_flakes:
             fx = int((ux * vw + self._time * vx + math.sin(self._time * 1.1 + uy * 9.0) * 14.0) % vw)

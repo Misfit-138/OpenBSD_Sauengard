@@ -606,14 +606,6 @@
         [
           9,
           30
-        ],
-        [
-          8,
-          29
-        ],
-        [
-          10,
-          29
         ]
       ],
       "exit_tile": [
@@ -642,23 +634,27 @@
       "subtitle": "Cracked limestone sarcophagus & draped urn \u2014 Read the carved epitaph",
       "sprite": "prop_cemetery_sarcophagus",
       "action": "cemetery_sarcophagus",
-      "x": 11,
-      "y": 31,
+      "x": 9,
+      "y": 32,
       "w": 2,
       "h": 1,
       "door_tiles": [
         [
-          11,
-          30
+          10,
+          31
         ],
         [
-          12,
-          30
+          9,
+          33
+        ],
+        [
+          10,
+          33
         ]
       ],
       "exit_tile": [
-        11,
-        30
+        10,
+        31
       ],
       "accent_rgb": [
         182,
@@ -1843,7 +1839,7 @@
     },
     {
       "kind": "cemetery_headstone_chest",
-      "x": 10,
+      "x": 11,
       "y": 33,
       "w": 1,
       "h": 1,

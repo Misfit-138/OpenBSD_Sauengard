@@ -319,7 +319,7 @@ class ModalRenderer:
             shade.fill((8, 6, 10, 44))
             surface.blit(shade, (0, 0))
 
-        # Top-right forged medieval utility buttons: [SETTINGS] [BESTIARY] [M MUTE] [F11 FULL/WIN] [QUIT]
+        # Top-right forged medieval utility buttons: [INTRO] [SETTINGS] [BESTIARY] [M MUTE] [F11 FULL/WIN] [QUIT]
         quit_btn = UIButton(pygame.Rect(w - 104, 14, 90, 32), "quit_app", "QUIT", accent=BLOOD_BRIGHT)
         fs_btn = UIButton(
             pygame.Rect(w - 216, 14, 102, 32),
@@ -348,7 +348,13 @@ class ModalRenderer:
             hotkey="Esc",
             accent=BORDER_GOLD if self.system_menu_open else BORDER_IRON,
         )
-        for btn in (settings_btn, bestiary_btn, mute_btn, fs_btn, quit_btn):
+        intro_btn = UIButton(
+            pygame.Rect(w - 702, 14, 88, 32),
+            "replay_intro",
+            "INTRO",
+            accent=BORDER_IRON,
+        )
+        for btn in (intro_btn, settings_btn, bestiary_btn, mute_btn, fs_btn, quit_btn):
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.title_focus_id == btn.action_id))
 
@@ -545,7 +551,7 @@ class ModalRenderer:
                 y += 38
 
         # Top-right utility buttons sit at the end of the Tab cycle so Tab starts right on Hero creation
-        for btn in (settings_btn, bestiary_btn, mute_btn, fs_btn, quit_btn):
+        for btn in (intro_btn, settings_btn, bestiary_btn, mute_btn, fs_btn, quit_btn):
             focus_targets.append((btn.action_id, btn.rect))
         self.title_focus_targets = focus_targets
         valid_ids = {tid for tid, _ in focus_targets}

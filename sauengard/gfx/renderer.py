@@ -1257,12 +1257,12 @@ class DungeonRenderer:
                             u_mid = (si + 0.5) / float(segs)
                             # Fade smoothly out of darkness at the very top of the pit shaft
                             alpha = int(255 * min(1.0, u_mid * 3.4))
-                            pygame.draw.line(rsurf, (46, 33, 20, alpha), p0, p1, 5)
-                            pygame.draw.line(rsurf, (156, 124, 80, alpha), p0, p1, 3)
+                            pygame.draw.line(rsurf, (52, 37, 22, alpha), p0, p1, 5)
+                            pygame.draw.line(rsurf, (184, 148, 96, alpha), p0, p1, 3)
                             # Subtle alternating diagonal hemp twist highlight (authentic braided grain, no round knobs)
                             mx = (p0[0] + p1[0]) // 2
                             my = (p0[1] + p1[1]) // 2
-                            twist_col = (210, 178, 128, alpha) if (si % 2 == 0) else (120, 92, 56, alpha)
+                            twist_col = (230, 198, 144, alpha) if (si % 2 == 0) else (136, 104, 62, alpha)
                             pygame.draw.line(rsurf, twist_col, (mx - 1, my - 1), (mx + 1, my + 1), 1)
 
                         # Frayed swinging hemp tassel strands at the free bottom tip

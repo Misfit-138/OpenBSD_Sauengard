@@ -1495,13 +1495,18 @@ class GameEngine:
         self.encounter_text.reset_history()
         self.log_history.clear()
 
+    def play_intro_prologue(self) -> StepResult:
+        """Queue 'The Fall of Tinbar' intro crawl from the Splash/Title screen and return cleanly to Title."""
+        self._queue_cutscene("introduction", after=lambda: [AudioEvent("music", "sad_cello", loop=True)])
+        return self._finish([])
+
     def new_game(
         self,
         name: str,
         stats: dict[str, int] | None = None,
         world_seed: int | None = None,
         *,
-        skip_intro: bool = False,
+        skip_intro: bool = True,
         appearance: dict[str, str] | None = None,
     ) -> StepResult:
         """Create a new character and enter the Town of Fieldenberg."""
@@ -6830,9 +6835,12 @@ class GameEngine:
             if trap_kind == "poison_needle":
                 dmg = max(1, self.rng.randint(1, 4) * max(1, level))
                 p.hit_points -= dmg
-                p.apply_poison(max(1, level), self.rng.randint(2, 4))
-                evs.append(AudioEvent("sfx", "status_poison", loop=False))
-                note = f"A concealed poisoned needle springs from the lock for {dmg} damage — venom seeps into your hand!"
+                if p.apply_poison(max(1, level), self.rng.randint(2, 4)):
+                    evs.append(AudioEvent("sfx", "status_poison", loop=False))
+                    note = f"A concealed poisoned needle springs from the lock for {dmg} damage — venom seeps into your hand!"
+                else:
+                    evs.append(AudioEvent("sfx", "spell_cast", loop=False))
+                    note = f"A concealed poisoned needle springs from the lock for {dmg} damage — MASQUE OF THE RED DEATH! Your crimson rose drinks the venom whole and scatters to ash!"
                 evs.append(LogEvent(note, "damage"))
                 evs.append(CombatFxEvent("damage", "player", dmg, (110, 210, 80), f"TRAP -{dmg}"))
             elif trap_kind == "powder":
@@ -7191,14 +7199,22 @@ class GameEngine:
                     LogEvent("Wyrd luminescence courses through you — your Quantum Units are completely RESTORED!", "quantum"),
                 ]
             elif roll == 4:
-                p.apply_poison(max(1, p.dungeon_level), self.rng.randint(1, 5))
-                evs = [
-                    AudioEvent("sfx", "status_poison", loop=False),
-                    LogEvent(
-                        "Vile toxin sears your throat — you are POISONED!",
-                        "status",
-                    ),
-                ]
+                if p.apply_poison(max(1, p.dungeon_level), self.rng.randint(1, 5)):
+                    evs = [
+                        AudioEvent("sfx", "status_poison", loop=False),
+                        LogEvent(
+                            "Vile toxin sears your throat — you are POISONED!",
+                            "status",
+                        ),
+                    ]
+                else:
+                    evs = [
+                        AudioEvent("sfx", "spell_cast", loop=False),
+                        LogEvent(
+                            "MASQUE OF THE RED DEATH! Your crimson rose drinks the fountain's venom whole—its petals blacken and scatter to ash, leaving you unscathed!",
+                            "lore",
+                        ),
+                    ]
             elif roll == 5:
                 evs = [AudioEvent("sfx", "spell_heal", loop=False)] + self._apply_heal_event()
             elif roll == 6:
@@ -7722,11 +7738,17 @@ class GameEngine:
                 parts.append("Cold void-fire claws painfully at your mind!")
             if not saved:
                 if self.rng.chance(0.5):
-                    p.apply_poison(max(1, floor.level), self.rng.randint(2, 4))
-                    parts.append("Venomous prismatic mist seeps into your veins — you are POISONED!")
+                    if p.apply_poison(max(1, floor.level), self.rng.randint(2, 4)):
+                        parts.append("Venomous prismatic mist seeps into your veins — you are POISONED!")
+                    else:
+                        events.append(AudioEvent("sfx", "spell_cast", loop=False))
+                        parts.append("MASQUE OF THE RED DEATH! Your crimson rose drinks the venomous mist whole and scatters to ash, leaving you unscathed!")
                 else:
-                    p.apply_necrosis(max(1, floor.level), self.rng.randint(2, 4))
-                    parts.append("Withering black-violet rot clings to your flesh — you are afflicted by NECROSIS!")
+                    if p.apply_necrosis(max(1, floor.level), self.rng.randint(2, 4)):
+                        parts.append("Withering black-violet rot clings to your flesh — you are afflicted by NECROSIS!")
+                    else:
+                        events.append(AudioEvent("sfx", "spell_cast", loop=False))
+                        parts.append("MASQUE OF THE RED DEATH! Your crimson rose drinks the necrotic rot whole and scatters to ash, leaving you unscathed!")
                 if d20 == 1:
                     stat_evs = self._adjust_random_ability(-1)
                     events.extend(stat_evs)
@@ -8043,8 +8065,10 @@ class GameEngine:
                     p.hit_points = 1
                 pois_txt = ""
                 if (self.rng.d20() + p.constitution_modifier) < (11 + lvl // 3):
-                    p.apply_poison(max(1, lvl), self.rng.randint(2, 3))
-                    pois_txt = " Venom burns in your veins — you are POISONED!"
+                    if p.apply_poison(max(1, lvl), self.rng.randint(2, 3)):
+                        pois_txt = " Venom burns in your veins — you are POISONED!"
+                    else:
+                        pois_txt = " MASQUE OF THE RED DEATH! Your crimson rose drinks the needle's venom whole and scatters to ash!"
                 if p.hit_points <= 0:
                     self._clear_prompt(GameMode.EXPLORING)
                     return [AudioEvent("sfx", "chest_trap", loop=False), LogEvent(f"A hidden needle springs from the dial for {dmg} damage!{pois_txt}", "damage")] + self._begin_death_saves()
@@ -8427,13 +8451,17 @@ class GameEngine:
                     msg = "The coins plink softly and sink out of sight. Nothing answers."
                     self._queue_outcome_prompt("Quiet Water", [msg], kind="outcome")
                     return [AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "info")]
+                well_sfx = "status_poison"
                 if (self.rng.d20() + p.constitution_modifier) < (11 + lvl // 3):
-                    p.apply_poison(max(1, lvl), self.rng.randint(2, 3))
-                    msg = "Insulted by your meager offering, black mire erupts over your face — you are POISONED!"
+                    if p.apply_poison(max(1, lvl), self.rng.randint(2, 3)):
+                        msg = "Insulted by your meager offering, black mire erupts over your face — you are POISONED!"
+                    else:
+                        well_sfx = "spell_cast"
+                        msg = "Black mire erupts from the well — MASQUE OF THE RED DEATH! Your crimson rose drinks the venom whole and scatters to ash, leaving you unscathed!"
                 else:
                     msg = "Foul water splashes angrily from the well, though you leap back in time!"
                 self._queue_outcome_prompt("Wrath of the Well!", [msg], kind="outcome")
-                return [AudioEvent("sfx", "status_poison", loop=False), LogEvent(msg, "status")]
+                return [AudioEvent("sfx", well_sfx, loop=False), LogEvent(msg, "status")]
 
             if choice == "item" and pack_items:
                 cat, idx, sac = pack_items[0]

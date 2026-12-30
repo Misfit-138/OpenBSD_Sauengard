@@ -975,6 +975,42 @@ class AssetManager:
         self._surface_cache[key] = surf
         return surf
 
+    # Per-portrait HUD bust framing `(cx_frac, cy_frac, side_frac_of_width)` and exposure polish `(gamma, gain, lift)`
+    # Fixes very dark male warrior portraits (`hero_warrior_grim` / `hero_warrior_hooded`, raw lum ~28/255)
+    # and tightens waist-wide portraits so every face reads crisply in the 44x44 Hero Sheet frame!
+    _HERO_PORTRAIT_TUNING: dict[str, tuple[tuple[float, float, float], tuple[float, float, float]]] = {
+        "portrait.hero_warrior_grim": ((0.50, 0.24, 0.56), (0.54, 1.28, 4.0)),
+        "portrait.hero_warrior_hooded": ((0.50, 0.24, 0.56), (0.54, 1.28, 4.0)),
+        "portrait.hero_warrior_veteran": ((0.50, 0.31, 0.84), (0.92, 1.04, 2.0)),
+        "portrait.hero_valkyrie_raven": ((0.50, 0.24, 0.68), (0.80, 1.08, 4.0)),
+        "portrait.hero_valkyrie_auburn": ((0.50, 0.20, 0.56), (0.84, 1.06, 3.0)),
+        "portrait.hero_valkyrie_blonde": ((0.50, 0.20, 0.56), (0.86, 1.05, 2.0)),
+    }
+
+    @staticmethod
+    def _lift_portrait_exposure(
+        surf: pygame.Surface,
+        gamma: float,
+        gain: float,
+        lift: float,
+    ) -> pygame.Surface:
+        """Apply a one-time cached warm torchlight gamma/exposure lift (0 per-frame cost once cached)."""
+        if abs(gamma - 1.0) < 0.01 and abs(gain - 1.0) < 0.01 and abs(lift) < 0.5:
+            return surf
+        # Subtle warm torchlight bias (+3R, +1G, -1B on midtones) keeps oil-painted skin & steel rich, never washed-out grey
+        lut_r = [max(0, min(255, int(round((((i / 255.0) ** gamma) * 255.0) * gain + lift + (3.0 if 18 < i < 210 else 0.0))))) for i in range(256)]
+        lut_g = [max(0, min(255, int(round((((i / 255.0) ** gamma) * 255.0) * gain + lift + (1.0 if 18 < i < 210 else 0.0))))) for i in range(256)]
+        lut_b = [max(0, min(255, int(round((((i / 255.0) ** gamma) * 255.0) * gain + lift)))) for i in range(256)]
+        w, h = surf.get_size()
+        raw_bytes = bytearray(pygame.image.tobytes(surf, "RGBA"))
+        for idx in range(0, len(raw_bytes), 4):
+            if raw_bytes[idx + 3] == 0:
+                continue
+            raw_bytes[idx] = lut_r[raw_bytes[idx]]
+            raw_bytes[idx + 1] = lut_g[raw_bytes[idx + 1]]
+            raw_bytes[idx + 2] = lut_b[raw_bytes[idx + 2]]
+        return pygame.image.frombytes(bytes(raw_bytes), (w, h), "RGBA").convert_alpha()
+
     def get_hero_portrait(
         self,
         player_or_appearance: Any,
@@ -983,31 +1019,45 @@ class AssetManager:
         *,
         square_crop: bool = False,
     ) -> pygame.Surface | None:
-        """Load the hero's grimdark oil-painted portrait (optionally square bust-cropped for HUD)."""
+        """Load the hero's grimdark oil-painted portrait (with exposure lift & tight HUD bust crop)."""
         from sauengard.gfx.paperdoll import portrait_key_for_appearance
 
         app = player_or_appearance if isinstance(player_or_appearance, dict) else (getattr(player_or_appearance, "appearance", None) or {})
         pkey = portrait_key_for_appearance(app)
-        if not square_crop:
-            return self.get_artwork(pkey, max_w, max_h)
+        tuning = self._HERO_PORTRAIT_TUNING.get(pkey)
+        crop_spec = tuning[0] if tuning is not None else (0.50, 0.28, 0.85)
+        exp_spec = tuning[1] if tuning is not None else (1.0, 1.0, 0.0)
 
-        cache_key = (f"sq:{pkey}", max_w, max_h)
+        cache_key = (f"{'sq' if square_crop else 'full'}:{pkey}", max_w, max_h)
         if cache_key in self._image_cache:
             return self._image_cache[cache_key]
+
+        if not square_crop:
+            base = self.get_artwork(pkey, max_w, max_h)
+            if base is None:
+                self._image_cache[cache_key] = None
+                return None
+            # Apply a gentler lift on full-size Title portraits so dark male heroes read crisply everywhere
+            g_full = 1.0 - (1.0 - exp_spec[0]) * 0.72
+            polished = self._lift_portrait_exposure(base, g_full, 1.0 + (exp_spec[1] - 1.0) * 0.65, exp_spec[2] * 0.65)
+            self._image_cache[cache_key] = polished
+            return polished
+
         rel = self.manifest.get("portraits", {}).get(pkey)
         raw = self._try_load_png(rel)
         if raw is None:
             self._image_cache[cache_key] = None
             return None
         rw, rh = raw.get_size()
-        # Focus upper bust/face region (top ~5%..75% of vertical portrait) for crisp HUD framing
-        side = min(rw, rh)
-        crop_x = max(0, (rw - side) // 2)
-        crop_y = max(0, min(rh - side, int(rh * 0.05)))
+        cx_frac, cy_frac, side_frac = crop_spec
+        side = max(16, min(rw, rh, int(round(rw * side_frac))))
+        crop_x = max(0, min(rw - side, int(round(rw * cx_frac - side * 0.5))))
+        crop_y = max(0, min(rh - side, int(round(rh * cy_frac - side * 0.5))))
         sub = raw.subsurface(pygame.Rect(crop_x, crop_y, side, side)).copy()
         scaled = pygame.transform.smoothscale(sub, (max(1, max_w), max(1, max_h)))
-        self._image_cache[cache_key] = scaled
-        return scaled
+        polished = self._lift_portrait_exposure(scaled, exp_spec[0], exp_spec[1], exp_spec[2])
+        self._image_cache[cache_key] = polished
+        return polished
 
     # Towering & relative monster scales (male hero sprite = 81px at 1.45 * 56px tile)
     MONSTER_HEIGHT_SCALE: dict[str, float] = {

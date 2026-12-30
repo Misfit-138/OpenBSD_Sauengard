@@ -2082,6 +2082,12 @@ class GameEngine:
         pool = list(spot.chat_lines) if (spot and spot.chat_lines) else [
             f"{ally.name} nods steadily. \"Whenever you're ready to descend, I'm right behind you.\""
         ]
+        if ally.id == "vozzbozz" and p.quantum_units >= p.maximum_quantum_units:
+            pool = [ln for ln in pool if "replenish your quantum units" not in ln.lower()]
+            pool.append(
+                "Vozzbozz eyes the faint violet crackle around your gauntlets and smiles. "
+                "\"Your Quantum reserves are brim-full—whenever you give the word, we are ready to descend.\""
+            )
         accent = list(spot.accent_rgb) if spot is not None else [212, 174, 96]
         subtitle = spot.subtitle if spot is not None else f"Lv {ally.level} Companion"
 

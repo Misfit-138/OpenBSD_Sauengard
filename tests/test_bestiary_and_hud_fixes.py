@@ -976,5 +976,50 @@ def test_playtest_queen_fall_allies_stay_locked_without_looping(
         pygame.quit()
 
 
+def test_male_hud_portrait_brightness_and_vozzbozz_full_qu_dialogue(tmp_path: Path) -> None:
+    """Verify male HUD portraits are well-lit (>= 65 mean luminance) and Vozzbozz skips inn QU advice when QU is full."""
+    from sauengard.gfx.app import SauengardApp
+
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=91), save_dir=tmp_path)
+    engine.new_game("Kael", world_seed=138, skip_intro=True)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+    try:
+        # 1. Male warrior HUD square portraits are brightened well above the old dark raw mean (~28/255)
+        for pid in ("warrior_grim", "warrior_hooded", "warrior_veteran"):
+            surf = app.assets.get_hero_portrait({"portrait": pid, "build": "warrior"}, 44, 44, square_crop=True)
+            assert surf is not None and surf.get_size() == (44, 44)
+            raw = pygame.image.tobytes(surf, "RGB")
+            lums = [0.2126 * raw[i] + 0.7152 * raw[i + 1] + 0.0722 * raw[i + 2] for i in range(0, len(raw), 3)]
+            mean_lum = sum(lums) / len(lums)
+            assert mean_lum >= 65.0, f"HUD portrait {pid} still too dark (mean_lum={mean_lum:.1f})"
+
+        # 2. Vozzbozz must NOT suggest resting at the Inn to replenish QU when QU are already full
+        p = engine.player
+        assert p is not None
+        p.vozzbozz_ally = True
+        p.quantum_units = p.maximum_quantum_units
+        full_lines: set[str] = set()
+        for _ in range(12):
+            engine.talk_to_town_ally("vozzbozz")
+            assert engine.current_prompt is not None
+            body = engine.current_prompt.body.lower()
+            assert "replenish your quantum units" not in body
+            full_lines.add(body)
+        assert any("brim-full" in b for b in full_lines)
+
+        # When QU are below max, Vozzbozz can still suggest resting at the Slumbering Bear Inn
+        p.quantum_units = 0
+        low_lines: set[str] = set()
+        for _ in range(12):
+            engine.talk_to_town_ally("vozzbozz")
+            assert engine.current_prompt is not None
+            low_lines.add(engine.current_prompt.body.lower())
+        assert any("replenish your quantum units" in b for b in low_lines)
+    finally:
+        pygame.quit()
+
+
+
 
 

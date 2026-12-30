@@ -371,7 +371,7 @@ _DIR_CANONICAL: dict[str, tuple[str, bool]] = {
 _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "male": {
         "se": {
-            "wpn": (-4, 0, False, False),
+            "wpn": (-27, 0, True, False),
             "shd": (-2, 1, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
@@ -408,7 +408,7 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     },
     "female": {
         "se": {
-            "wpn": (5, 1, False, False),
+            "wpn": (-23, 1, True, False),
             "shd": (-10, 4, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),

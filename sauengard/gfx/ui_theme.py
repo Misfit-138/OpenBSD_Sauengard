@@ -241,6 +241,168 @@ class SafeDisplayFont:
         return out
 
 
+_UNICODE_SERIF_CANDIDATES: tuple[str, ...] = (
+    "palatinolinotype",
+    "georgia",
+    "timesnewroman",
+    "dejavuserif",
+    "liberationserif",
+    "freeserif",
+    "segoeui",
+    "dejavusans",
+    "serif",
+)
+_VERIFIED_UNICODE_SERIF_FAMILY: str | None = None
+
+
+def _load_unicode_serif_font(size: int, *, bold: bool = False) -> pygame.font.Font:
+    """Load a classical serif system font verified to render Greek & extended Unicode (no tofu boxes)."""
+    global _VERIFIED_UNICODE_SERIF_FAMILY
+    if _VERIFIED_UNICODE_SERIF_FAMILY is not None:
+        return pygame.font.SysFont(_VERIFIED_UNICODE_SERIF_FAMILY, size, bold=bold)
+    for fam in _UNICODE_SERIF_CANDIDATES:
+        try:
+            if fam != "serif" and not pygame.font.match_font(fam, bold=bold):
+                continue
+            cand = pygame.font.SysFont(fam, size, bold=bold)
+            tofu = pygame.image.tobytes(cand.render("\u2603", True, (255, 255, 255)), "RGBA")
+            delta = pygame.image.tobytes(cand.render("Δ", True, (255, 255, 255)), "RGBA")
+            omega = pygame.image.tobytes(cand.render("Ω", True, (255, 255, 255)), "RGBA")
+            if delta != tofu and omega != tofu and delta != omega:
+                _VERIFIED_UNICODE_SERIF_FAMILY = fam
+                return cand
+        except Exception:
+            continue
+    return pygame.font.SysFont(",".join(_UNICODE_SERIF_CANDIDATES), size, bold=bold)
+
+
+class UnicodeFallbackFont:
+    """Zero-overhead wrapper around bundled TTF fonts (e.g. Gothica-Book) with Greek/Unicode serif fallback.
+
+    ASCII text takes a direct fast-path into `primary` with zero per-character scanning.
+    Non-ASCII strings (such as Greek epitaphs like ``ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ``) check a cached
+    glyph-support table and seamlessly render missing glyphs in a verified classical serif font
+    aligned to the primary font's baseline.
+    """
+
+    def __init__(self, primary: pygame.font.Font, fallback: pygame.font.Font) -> None:
+        self._primary = primary
+        self._fallback = fallback
+        self._supported_cache: dict[str, bool] = {" ": True}
+        self._tofu_bytes = pygame.image.tobytes(primary.render("\u2603", True, (255, 255, 255)), "RGBA")
+
+    def _is_supported(self, ch: str) -> bool:
+        hit = self._supported_cache.get(ch)
+        if hit is not None:
+            return hit
+        raw = pygame.image.tobytes(self._primary.render(ch, True, (255, 255, 255)), "RGBA")
+        ok = (raw != self._tofu_bytes)
+        self._supported_cache[ch] = ok
+        return ok
+
+    def _split_runs(self, text: str) -> list[tuple[str, bool]]:
+        """Return `(substring, use_primary)` runs; keeps spaces attached to the active run for clean kerning."""
+        if not text:
+            return []
+        if text.isascii():
+            return [(text, True)]
+        runs: list[tuple[str, bool]] = []
+        # Find initial run mode from the first non-space character
+        first_primary = True
+        for ch in text:
+            if ch != " ":
+                first_primary = self._is_supported(ch)
+                break
+        cur = ""
+        cur_p = first_primary
+        for ch in text:
+            if ch == " ":
+                cur += ch
+                continue
+            p = self._is_supported(ch)
+            if p == cur_p:
+                cur += ch
+            else:
+                if cur:
+                    runs.append((cur, cur_p))
+                cur = ch
+                cur_p = p
+        if cur:
+            runs.append((cur, cur_p))
+        return runs
+
+    def size(self, text: str) -> tuple[int, int]:
+        if not text or text.isascii():
+            return self._primary.size(text)
+        runs = self._split_runs(text)
+        if len(runs) == 1 and runs[0][1]:
+            return self._primary.size(text)
+        total_w = 0
+        max_h = self._primary.get_height()
+        for seg, use_p in runs:
+            f = self._primary if use_p else self._fallback
+            sw, sh = f.size(seg)
+            total_w += sw
+            max_h = max(max_h, sh)
+        return (total_w, max_h)
+
+    def get_height(self) -> int:
+        return self._primary.get_height()
+
+    def get_linesize(self) -> int:
+        return self._primary.get_linesize()
+
+    def get_ascent(self) -> int:
+        return self._primary.get_ascent()
+
+    def get_descent(self) -> int:
+        return self._primary.get_descent()
+
+    def set_bold(self, value: bool) -> None:
+        self._primary.set_bold(value)
+        self._fallback.set_bold(value)
+
+    def set_italic(self, value: bool) -> None:
+        self._primary.set_italic(value)
+        self._fallback.set_italic(value)
+
+    def render(
+        self,
+        text: str,
+        antialias: bool,
+        color: tuple[int, int, int],
+    ) -> pygame.Surface:
+        if not text:
+            return pygame.Surface((1, self._primary.get_height()), pygame.SRCALPHA)
+        if text.isascii():
+            return self._primary.render(text, antialias, color)
+        runs = self._split_runs(text)
+        if len(runs) == 1:
+            f = self._primary if runs[0][1] else self._fallback
+            return f.render(text, antialias, color)
+
+        p_asc = self._primary.get_ascent()
+        f_asc = self._fallback.get_ascent()
+        max_asc = max(p_asc, f_asc)
+        pieces: list[tuple[pygame.Surface, int, int]] = []
+        total_w = 0
+        max_h = self._primary.get_height()
+        for seg, use_p in runs:
+            f = self._primary if use_p else self._fallback
+            s = f.render(seg, antialias, color)
+            dy = max_asc - (p_asc if use_p else f_asc)
+            pieces.append((s, s.get_width(), dy))
+            total_w += s.get_width()
+            max_h = max(max_h, dy + s.get_height())
+
+        out = pygame.Surface((max(1, total_w), max_h), pygame.SRCALPHA)
+        cx = 0
+        for s, w, dy in pieces:
+            out.blit(s, (cx, dy))
+            cx += w
+        return out
+
+
 class FontSet:
     """Grimdark typography set: MISFITS_.TTF for big titles/headings, Gothica-Book.ttf for UI & lore."""
 
@@ -252,24 +414,29 @@ class FontSet:
         serif_stack = "palatinolinotype,bookantiqua,georgia,liberationserif,dejavuserif,serif"
         sans_stack = "segoeui,trebuchetms,liberationsans,dejavusans,sans-serif"
 
-        # Big display headings: MISFITS_.TTF paired with Gothica fallback for rare punctuation
+        def _body_with_unicode(stack: str, size: int, *, bold: bool = False) -> UnicodeFallbackFont:
+            primary = _load_font(body_paths, stack, size, bold=bold)
+            uni_fb = _load_unicode_serif_font(max(11, size - 1), bold=bold)
+            return UnicodeFallbackFont(primary, uni_fb)
+
+        # Big display headings: MISFITS_.TTF paired with Gothica + classical Greek serif fallback
         raw_title = _load_font(disp_paths, serif_stack, 40, bold=False)
-        fb_title = _load_font(body_paths, serif_stack, 32, bold=True)
+        fb_title = _body_with_unicode(serif_stack, 32, bold=True)
         self.title = SafeDisplayFont(raw_title, fb_title)
 
         raw_heading = _load_font(disp_paths, serif_stack, 24, bold=False)
-        fb_heading = _load_font(body_paths, serif_stack, 20, bold=True)
+        fb_heading = _body_with_unicode(serif_stack, 20, bold=True)
         self.heading = SafeDisplayFont(raw_heading, fb_heading)
 
-        # Smaller lore, body, Chronicle, stat cards, and buttons: Gothica-Book.ttf
-        self.lore = _load_font(body_paths, serif_stack, 20, bold=False)
-        self.chronicle = _load_font(body_paths, sans_stack, 19, bold=False)
-        self.body = _load_font(body_paths, sans_stack, 17, bold=False)
-        self.body_bold = _load_font(body_paths, sans_stack, 17, bold=True)
-        self.small = _load_font(body_paths, sans_stack, 15, bold=False)
-        self.small_bold = _load_font(body_paths, sans_stack, 15, bold=True)
-        self.micro = _load_font(body_paths, sans_stack, 13, bold=True)
-        self.mono = _load_font(body_paths, sans_stack, 14, bold=False)
+        # Smaller lore, body, Chronicle, stat cards, and buttons: Gothica-Book.ttf + Greek/Unicode fallback
+        self.lore = _body_with_unicode(serif_stack, 20, bold=False)
+        self.chronicle = _body_with_unicode(sans_stack, 19, bold=False)
+        self.body = _body_with_unicode(sans_stack, 17, bold=False)
+        self.body_bold = _body_with_unicode(sans_stack, 17, bold=True)
+        self.small = _body_with_unicode(sans_stack, 15, bold=False)
+        self.small_bold = _body_with_unicode(sans_stack, 15, bold=True)
+        self.micro = _body_with_unicode(sans_stack, 13, bold=True)
+        self.mono = _body_with_unicode(sans_stack, 14, bold=False)
 
 
 

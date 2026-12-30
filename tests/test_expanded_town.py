@@ -352,6 +352,15 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
                         leaked += 1
             assert leaked == 0, f"Prompt header overflowed outside modal frame ({leaked} px) for town_y={test_y}"
             eng.respond("leave")
+
+        # Verify Greek epitaph ("ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ") renders real classical Greek glyphs (never tofu squares!)
+        for fnt in (app.fonts.heading, app.fonts.body, app.fonts.small):
+            b_tofu = pygame.image.tobytes(fnt.render("\u2603", True, (255, 255, 255)), "RGBA")
+            b_delta = pygame.image.tobytes(fnt.render("Δ", True, (255, 255, 255)), "RGBA")
+            b_omega = pygame.image.tobytes(fnt.render("Ω", True, (255, 255, 255)), "RGBA")
+            assert b_delta != b_tofu and b_omega != b_tofu and b_delta != b_omega
+            g_surf = fnt.render("ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ", True, (235, 224, 198))
+            assert g_surf.get_width() > 60 and g_surf.get_height() >= 10
         # Advance full ritual (~24s total at 0.05s/tick) until Poe Toaster finishes and departs off-screen left
         phases_seen: list[str] = []
         sarc = eng.town.building_by_id("cemetery_sarcophagus")

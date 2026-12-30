@@ -145,7 +145,8 @@ class TownRenderer:
 
     def _get_tiny_font(self) -> pygame.font.Font:
         if self._tiny_font is None:
-            self._tiny_font = pygame.font.SysFont("georgia,dejavuserif,serif", 12, bold=True)
+            from sauengard.gfx.ui_theme import _load_unicode_serif_font
+            self._tiny_font = _load_unicode_serif_font(12, bold=True)
         return self._tiny_font
 
     def _get_bark_font(self) -> pygame.font.Font:

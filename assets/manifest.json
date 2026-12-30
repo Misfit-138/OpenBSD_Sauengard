@@ -269,7 +269,10 @@
     "prop_cemetery_sarcophagus": "assets/town/prop_cemetery_sarcophagus.png",
     "prop_cemetery_headstones": "assets/town/prop_cemetery_headstones.png",
     "prop_cemetery_gate": "assets/town/prop_cemetery_gate.png",
-    "prop_cemetery_wall": "assets/town/prop_cemetery_wall.png"
+    "prop_cemetery_wall": "assets/town/prop_cemetery_wall.png",
+    "prop_cemetery_morrison_slab": "assets/town/prop_cemetery_morrison_slab.png",
+    "prop_cemetery_wall_corner": "assets/town/prop_cemetery_wall_corner.png",
+    "prop_cemetery_wall_ruin": "assets/town/prop_cemetery_wall_ruin.png"
   },
   "ui": {
     "cursor_skeleton_hand": "assets/ui/cursor_skeleton_hand.png"

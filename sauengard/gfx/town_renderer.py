@@ -2284,7 +2284,15 @@ class TownRenderer:
                 draw_queue.append((float(pr.y + pr.h - 1) + 0.14, 4, "prop", pr))
             elif pr.kind == "cemetery_gate":
                 draw_queue.append((float(pr.y) + 0.26, 4, "prop", pr))
-            elif pr.kind in ("cemetery_mausoleum", "cemetery_sarcophagus", "cemetery_obelisk", "cemetery_headstones", "cemetery_wall"):
+            elif pr.kind in (
+                "cemetery_mausoleum",
+                "cemetery_sarcophagus",
+                "cemetery_obelisk",
+                "cemetery_headstones",
+                "cemetery_wall",
+                "cemetery_wall_corner",
+                "cemetery_wall_ruin",
+            ):
                 draw_queue.append((float(pr.y + pr.h - 1) + 0.12, 4, "prop", pr))
             elif pr.kind == "stone_fence_barrels":
                 draw_queue.append((float(pr.y + pr.h - 1) + 0.10, 3, "prop", pr))
@@ -2586,10 +2594,16 @@ class TownRenderer:
                     b.id == "forge_annex" and b.is_under_construction(st)
                 )
                 is_side_stairway = b.action.startswith("side_stairway:")
+                is_morrison_nearby = (
+                    b.id == "cemetery_morrison_slab"
+                    and tag_visible
+                    and math.hypot(self.visual_x - (b.x + 0.5), self.visual_y - (b.y + 0.5)) <= 2.35
+                )
                 if (
                     is_hov
                     or ((b.w >= 3 or is_expansion_bldg or is_side_stairway) and tag_visible)
                     or (cairn_bounty_ready and tag_visible)
+                    or is_morrison_nearby
                 ):
                     active_title = b.active_name(st)
                     active_sub = b.active_subtitle(st)
@@ -2601,6 +2615,9 @@ class TownRenderer:
                             if is_hov
                             else f"Down to Level {lvl_num}"
                         )
+                    elif b.id == "cemetery_morrison_slab":
+                        lbl_title = active_title
+                        lbl_sub = active_sub if is_hov else ""
                     else:
                         lbl_title = (
                             f"{active_title} — Bounty Ready!"
@@ -2615,7 +2632,7 @@ class TownRenderer:
                     lbl_acc = (92, 224, 138) if cairn_bounty_ready else b.accent_rgb
                     nameplate_queue.append((
                         foot_cx,
-                        tag_y,
+                        tag_y - (4 if b.id == "cemetery_morrison_slab" else 0),
                         lbl_title,
                         lbl_sub,
                         lbl_acc,
@@ -2746,6 +2763,26 @@ class TownRenderer:
                         foot_cx = psx_p + (pr.w * ts) // 2
                         foot_bottom = psy_p + pr.h * ts + 8
                         sh = self._get_contact_shadow(int(max(ts * 0.9, pr.w * ts * 0.95)), int(ts * 0.30), peak_alpha=118)
+                        surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 2))
+                        surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
+                elif pr.kind == "cemetery_wall_corner":
+                    cw_w = int(round(max(ts * 1.65, pr.w * ts * 1.24) * pr.scale))
+                    cw_h = int(round(ts * 2.15 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_cemetery_wall_corner", cw_w, cw_h, flip_x=pr.flip_x)
+                    if spr is not None:
+                        foot_cx = psx_p + (pr.w * ts) // 2
+                        foot_bottom = psy_p + pr.h * ts + 10
+                        sh = self._get_contact_shadow(int(pr.w * ts * 1.04), int(ts * 0.42), peak_alpha=122)
+                        surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 3))
+                        surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
+                elif pr.kind == "cemetery_wall_ruin":
+                    rw_w = int(round(max(ts * 1.35, pr.w * ts * 1.14) * pr.scale))
+                    rw_h = int(round(ts * 1.95 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_cemetery_wall_ruin", rw_w, rw_h, flip_x=pr.flip_x)
+                    if spr is not None:
+                        foot_cx = psx_p + (pr.w * ts) // 2
+                        foot_bottom = psy_p + pr.h * ts + 8
+                        sh = self._get_contact_shadow(int(max(ts * 0.9, pr.w * ts * 0.92)), int(ts * 0.30), peak_alpha=114)
                         surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 2))
                         surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
                 elif pr.kind == "cemetery_mausoleum":
@@ -3875,6 +3912,10 @@ class TownRenderer:
                 sr_c = pygame.Rect(br.x + 1, br.centery - 3, max(8, br.w - 2), 6)
                 pygame.draw.rect(map_surf, (148, 144, 130), sr_c, border_radius=1)
                 pygame.draw.rect(map_surf, ink, sr_c, 1, border_radius=1)
+            elif b.id == "cemetery_morrison_slab":
+                sl_r = pygame.Rect(br.centerx - 4, br.centery - 2, 8, 5)
+                pygame.draw.rect(map_surf, (142, 138, 128), sl_r)
+                pygame.draw.rect(map_surf, ink, sl_r, 1)
             else:
                 # Generic fallback for any future data-driven town building
                 r_col = tuple(max(40, min(204, int(c * 0.70))) for c in b.accent_rgb)

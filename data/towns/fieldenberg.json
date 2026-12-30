@@ -675,6 +675,50 @@
       "chimney_offset_tiles": null,
       "enter_sfx": null,
       "ambient_sfx": null
+    },
+    {
+      "id": "cemetery_morrison_slab",
+      "name": "\u039a\u0391\u03a4\u0391 \u03a4\u039f\u039d \u0394\u0391\u0399\u039c\u039f\u039d\u0391 \u0395\u0391\u03a5\u03a4\u039f\u03a5",
+      "subtitle": "Low weathered stone slab \u2014 Pause beside the carved Greek epitaph",
+      "sprite": "prop_cemetery_morrison_slab",
+      "action": "cemetery_morrison_slab",
+      "x": 7,
+      "y": 31,
+      "w": 1,
+      "h": 1,
+      "door_tiles": [
+        [
+          7,
+          30
+        ],
+        [
+          7,
+          32
+        ],
+        [
+          8,
+          31
+        ]
+      ],
+      "exit_tile": [
+        8,
+        31
+      ],
+      "accent_rgb": [
+        196,
+        192,
+        178
+      ],
+      "light_rgb": null,
+      "light_offset_tiles": [
+        0.5,
+        0.5
+      ],
+      "render_scale": 1.18,
+      "render_offset_y_px": 4,
+      "chimney_offset_tiles": null,
+      "enter_sfx": null,
+      "ambient_sfx": null
     }
   ],
   "npcs": [
@@ -1700,46 +1744,6 @@
       "flip_x": false
     },
     {
-      "kind": "cemetery_wall",
-      "x": 5,
-      "y": 25,
-      "w": 2,
-      "h": 1,
-      "blocking": true,
-      "scale": 1.02,
-      "flip_x": false
-    },
-    {
-      "kind": "cemetery_wall",
-      "x": 3,
-      "y": 26,
-      "w": 2,
-      "h": 1,
-      "blocking": true,
-      "scale": 1.02,
-      "flip_x": false
-    },
-    {
-      "kind": "cemetery_wall",
-      "x": 5,
-      "y": 34,
-      "w": 2,
-      "h": 1,
-      "blocking": true,
-      "scale": 1.02,
-      "flip_x": true
-    },
-    {
-      "kind": "cemetery_wall",
-      "x": 12,
-      "y": 33,
-      "w": 2,
-      "h": 1,
-      "blocking": true,
-      "scale": 1.02,
-      "flip_x": false
-    },
-    {
       "kind": "cemetery_mausoleum",
       "x": 12,
       "y": 26,
@@ -1781,7 +1785,7 @@
     },
     {
       "kind": "cemetery_headstones",
-      "x": 7,
+      "x": 8,
       "y": 33,
       "w": 1,
       "h": 1,
@@ -1835,7 +1839,7 @@
     },
     {
       "kind": "pine",
-      "x": 3,
+      "x": 2,
       "y": 34,
       "blocking": true,
       "scale": 1.08
@@ -1867,6 +1871,76 @@
       "y": 32,
       "blocking": true,
       "scale": 1.12
+    },
+    {
+      "kind": "cemetery_wall",
+      "x": 5,
+      "y": 25,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.02,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_wall_ruin",
+      "x": 3,
+      "y": 26,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.04,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_wall_ruin",
+      "x": 11,
+      "y": 25,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 0.94,
+      "flip_x": true
+    },
+    {
+      "kind": "cemetery_wall_corner",
+      "x": 4,
+      "y": 33,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.08,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_wall_ruin",
+      "x": 6,
+      "y": 34,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 0.98,
+      "flip_x": true
+    },
+    {
+      "kind": "cemetery_wall_corner",
+      "x": 13,
+      "y": 33,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.02,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_wall_ruin",
+      "x": 11,
+      "y": 34,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 0.98,
+      "flip_x": false
     }
   ]
 }

@@ -154,23 +154,26 @@ def test_pere_lachaise_cemetery_epitaphs_extra_raven_and_sprites(monkeypatch: py
     assert "cemetery_raven" in critter_by_id and critter_by_id["cemetery_raven"].kind == "raven"
     assert "cemetery_raven" in {c.id for c in town.active_critters(depth=1)}
 
-    # 2. All 3 interactive Carved Epitaph monuments open prompts, respond to lore choices, and exit cleanly to TOWN
+    # 2. All 4 interactive Carved Epitaph monuments (incl. Greek epitaph slab) open prompts, log lore, and exit cleanly to TOWN
     for action, inspect_choice in (
         ("cemetery_mausoleum", "trace"),
         ("cemetery_obelisk", "stone"),
         ("cemetery_sarcophagus", "relief"),
+        ("cemetery_morrison_slab", "pebble"),
     ):
         res = eng.town_action(action)
         assert eng.mode == GameMode.PROMPT
         assert eng.current_prompt is not None
         assert eng.current_prompt.kind == f"town_{action}"
+        if action == "cemetery_morrison_slab":
+            assert "ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ" in eng.current_prompt.body
         res2 = eng.respond(inspect_choice)
         assert any(getattr(e, "category", "") == "lore" for e in res2.events)
         assert eng.mode == GameMode.PROMPT
         eng.respond("leave")
         assert eng.mode == GameMode.TOWN
 
-    # 3. All 6 Père Lachaise 2.5D sprites load cleanly via AssetManager
+    # 3. All 9 Père Lachaise 2.5D sprites (incl. Greek slab, crumbling corner & ruined wall end) load cleanly via AssetManager
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     app = SauengardApp(width=1280, height=760)
@@ -182,6 +185,9 @@ def test_pere_lachaise_cemetery_epitaphs_extra_raven_and_sprites(monkeypatch: py
             "prop_cemetery_headstones",
             "prop_cemetery_gate",
             "prop_cemetery_wall",
+            "prop_cemetery_morrison_slab",
+            "prop_cemetery_wall_corner",
+            "prop_cemetery_wall_ruin",
         ):
             assert app.assets.get_town_sprite(key, 160, 160) is not None, f"Missing cemetery sprite {key}"
     finally:

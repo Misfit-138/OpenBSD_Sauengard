@@ -1834,7 +1834,7 @@ class GameEngine:
             return res
         if act == "shrine":
             return self._prompt_tinbar_shrine()
-        if act in ("cemetery_mausoleum", "cemetery_obelisk", "cemetery_sarcophagus"):
+        if act in ("cemetery_mausoleum", "cemetery_obelisk", "cemetery_sarcophagus", "cemetery_morrison_slab"):
             return self._prompt_cemetery_epitaph(act)
         if act in ("s", "save"):
             return self.save_current_game()
@@ -2399,6 +2399,19 @@ class GameEngine:
                 PromptOption("read", "Read the worn inscription along the base"),
                 PromptOption("leave", "Step back onto the cobbled lane"),
             ]
+        elif kind == "cemetery_morrison_slab":
+            title = "ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ"
+            subtitle = "Fieldenberg Necropolis — Low Weathered Slab"
+            body = (
+                "Set flush along the mossy gravel lane lies a modest, cracked flat grey stone slab—no spire, "
+                "no crest, only a weathered bronze tablet bordered by smooth river pebbles, two dried crimson petals, "
+                "and half-melted stubs of tallow.\n\n"
+                "  \"ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ\""
+            )
+            opts = [
+                PromptOption("pebble", "Leave a smooth pebble at the corner of the slab"),
+                PromptOption("leave", "Step quietly back onto the lane"),
+            ]
         else:
             title = "Tomb of the Pale Alchemist"
             subtitle = "Fieldenberg Necropolis — Draped Urn & Carved Sarcophagus"
@@ -2429,7 +2442,16 @@ class GameEngine:
         def _handle(choice: str) -> list[Any]:
             if choice in ("leave", "l", "q", "esc"):
                 return self._leave_town_building(kind)
-            if kind == "cemetery_mausoleum":
+            if kind == "cemetery_morrison_slab":
+                if choice in ("pebble", "p"):
+                    lines = [
+                        "You set a small grey river pebble beside the dried crimson petals. The stone answers only with quiet mountain wind.",
+                        "The pebble settles gently against the mossy bronze edge beneath the chiselled Greek letters—ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ.",
+                    ]
+                    note = self._pick_fresh_line("cemetery_morrison_pebble", lines)
+                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    return [LogEvent(note, "lore")]
+            elif kind == "cemetery_mausoleum":
                 if choice in ("trace", "t"):
                     lines = [
                         "Your fingertips trace the tarnished bottom verse: \"Count your torches before Depth 10; the dark beneath the dwarf-halls drinks oil twice as fast.\"",

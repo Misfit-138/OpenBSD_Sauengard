@@ -718,17 +718,17 @@ _MALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, in
 
 # Female SE-only clearance override for blunt/axe/flail/maul heads (keeps ShortSword, ElvishSword,
 # GreatSword, Diagonal SE Walk, and Female S/E/NE/N 100% untouched).
-_FEMALE_SE_HEAVY_HAND: tuple[float, float] = (51.5, 72.5)
-_FEMALE_SE_HEAVY_ANGLE_DEG: float = 35.0
-_FEMALE_SE_HEAVY_FIST_ANGLE_DEG: float = -55.0
+_FEMALE_SE_HEAVY_HAND: tuple[float, float] = (51.5, 70.8)
+_FEMALE_SE_HEAVY_ANGLE_DEG: float = 46.0
+_FEMALE_SE_HEAVY_FIST_ANGLE_DEG: float = -44.0
 
 _FEMALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], bool]] = {
-    "armor_padded": ((48, 40, 38), (138, 124, 120), (186, 174, 170), (218, 208, 204), False),
-    "armor_leather": ((20, 14, 10), (44, 30, 20), (74, 52, 36), (104, 76, 54), False),
-    "armor_studded": ((18, 14, 12), (40, 30, 24), (68, 52, 42), (98, 76, 62), False),
-    "armor_scale": ((14, 16, 18), (28, 31, 35), (50, 55, 61), (84, 90, 98), True),
-    "armor_half_plate": ((15, 16, 19), (30, 33, 38), (56, 60, 67), (94, 100, 108), True),
-    "armor_full_plate": ((14, 15, 18), (28, 31, 34), (54, 58, 63), (96, 102, 108), True),
+    "armor_padded": ((52, 46, 48), (138, 128, 128), (186, 178, 178), (214, 208, 208), False),
+    "armor_leather": ((18, 12, 9), (40, 27, 18), (68, 48, 33), (96, 70, 50), False),
+    "armor_studded": ((16, 12, 10), (36, 28, 22), (62, 48, 38), (88, 70, 56), False),
+    "armor_scale": ((12, 14, 16), (26, 29, 33), (48, 53, 59), (82, 88, 96), True),
+    "armor_half_plate": ((14, 15, 18), (28, 31, 36), (52, 57, 64), (88, 94, 102), True),
+    "armor_full_plate": ((12, 14, 16), (26, 29, 33), (50, 55, 61), (90, 96, 104), True),
 }
 
 _MALE_FIST_CACHE: dict[tuple[str, str, str, int, int], pygame.Surface] = {}
@@ -1033,9 +1033,7 @@ def _tint_female_gloved_right_hand(
     hand_dx: int = 0,
     hand_dy: int = 0,
 ) -> pygame.Surface:
-    """Remap exposed pale right-hand/wrist skin pixels beneath Female gauntlets/gloves into matching steel or leather."""
-    if armor_key not in ("armor_leather", "armor_studded", "armor_scale", "armor_half_plate", "armor_full_plate"):
-        return body_surf
+    """Remap exposed right-hand/wrist skin pixels on Female Hero to match tier steel gauntlet, brown leather glove, or cool porcelain."""
     if base_dir not in ("s", "se", "e"):
         return body_surf
     pal = _FEMALE_V2_FIST_PALETTES.get(armor_key)
@@ -1045,11 +1043,11 @@ def _tint_female_gloved_right_hand(
 
     # Tight 128px-ref bounding box around ONLY the Female right hand/lower wrist (never touching upper arm!)
     if base_dir == "s":
-        rx0, ry0, rx1, ry1 = 44.5, 67.5, 51.0, 77.5
+        rx0, ry0, rx1, ry1 = 44.0, 66.2, 51.2, 79.5
     elif base_dir == "se":
-        rx0, ry0, rx1, ry1 = 48.5, 68.5, 55.8, 78.5
+        rx0, ry0, rx1, ry1 = 48.0, 67.0, 56.0, 80.0
     else:  # "e"
-        rx0, ry0, rx1, ry1 = 59.5, 69.0, 67.5, 78.5
+        rx0, ry0, rx1, ry1 = 59.5, 67.5, 67.8, 80.0
 
     out = body_surf.copy()
     w, h = out.get_size()
@@ -1062,10 +1060,9 @@ def _tint_female_gloved_right_hand(
             c = out.get_at((px_i, py))
             if c.a < 40:
                 continue
-            # Detect bare pale skin pixels (warm bright luminance well above dark leather/steel)
             lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
-            if lum > 112.0 and c.r >= c.b + 6:
-                t = max(0.0, min(1.0, (lum - 110.0) / 115.0))
+            if lum > 100.0 and c.r >= c.b + 4:
+                t = max(0.0, min(1.0, (lum - 100.0) / 120.0))
                 if t < 0.5:
                     u = t * 2.0
                     nr = int(round(dark[0] * (1.0 - u) + mid[0] * u))
@@ -1800,7 +1797,8 @@ def render_player_paperdoll(
         s_surf = _fit_canvas(_load_layer(base_root, v2_folder, shd_key)) if shd_key else None
         if s_surf is not None and s_flip:
             s_surf = pygame.transform.flip(s_surf, True, False)
-        s_pos = (s_dx + shd_anim_dx, s_dy + shd_anim_dy)
+        extra_shd_dy = _spx(4) if (gender == "female" and base_dir == "se" and shd_key == "shd_buckler") else 0
+        s_pos = (s_dx + shd_anim_dx, s_dy + shd_anim_dy + extra_shd_dy)
         if s_surf is not None and shd_scale != 1.0:
             sw, sh = s_surf.get_size()
             nsw, nsh = int(round(sw * shd_scale)), int(round(sh * shd_scale))

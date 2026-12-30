@@ -409,7 +409,7 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "female": {
         "se": {
             "wpn": (-23, 1, True, False),
-            "shd": (4, -3, False, False),
+            "shd": (-6, 7, False, True),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, False),
@@ -718,17 +718,17 @@ _MALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, in
 
 # Female SE-only clearance override for blunt/axe/flail/maul heads (keeps ShortSword, ElvishSword,
 # GreatSword, Diagonal SE Walk, and Female S/E/NE/N 100% untouched).
-_FEMALE_SE_HEAVY_HAND: tuple[float, float] = (50.0, 74.8)
-_FEMALE_SE_HEAVY_ANGLE_DEG: float = 14.0
-_FEMALE_SE_HEAVY_FIST_ANGLE_DEG: float = -76.0
+_FEMALE_SE_HEAVY_HAND: tuple[float, float] = (51.5, 72.5)
+_FEMALE_SE_HEAVY_ANGLE_DEG: float = 35.0
+_FEMALE_SE_HEAVY_FIST_ANGLE_DEG: float = -55.0
 
 _FEMALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], bool]] = {
-    "armor_padded": ((52, 38, 30), (152, 118, 96), (198, 168, 148), (226, 202, 184), False),
-    "armor_leather": ((48, 36, 28), (146, 114, 92), (194, 164, 144), (224, 200, 180), False),
-    "armor_studded": ((46, 34, 26), (144, 112, 90), (192, 162, 142), (224, 198, 180), False),
-    "armor_scale": ((18, 20, 22), (38, 41, 44), (66, 70, 74), (114, 118, 124), True),
-    "armor_half_plate": ((20, 21, 24), (42, 45, 48), (74, 77, 82), (126, 130, 136), True),
-    "armor_full_plate": ((17, 19, 20), (34, 37, 40), (68, 71, 74), (132, 136, 140), True),
+    "armor_padded": ((48, 40, 38), (138, 124, 120), (186, 174, 170), (218, 208, 204), False),
+    "armor_leather": ((20, 14, 10), (44, 30, 20), (74, 52, 36), (104, 76, 54), False),
+    "armor_studded": ((18, 14, 12), (40, 30, 24), (68, 52, 42), (98, 76, 62), False),
+    "armor_scale": ((14, 16, 18), (28, 31, 35), (50, 55, 61), (84, 90, 98), True),
+    "armor_half_plate": ((15, 16, 19), (30, 33, 38), (56, 60, 67), (94, 100, 108), True),
+    "armor_full_plate": ((14, 15, 18), (28, 31, 34), (54, 58, 63), (96, 102, 108), True),
 }
 
 _MALE_FIST_CACHE: dict[tuple[str, str, str, int, int], pygame.Surface] = {}
@@ -951,11 +951,18 @@ def _get_hero_closed_fist_overlay(
         f_col = hi if (fi == 0 or (armored and fi == 1)) else mid
         pygame.draw.rect(raw, (*f_col, 255), pygame.Rect(x0 + 1, fy, max(2, fw - 3), min(ridge_h, y0 + fh - fy)), border_radius=1)
         if fi in (0, 1):
-            glint = (
-                min(255, hi[0] + (28 if armored else 18)),
-                min(255, hi[1] + (28 if armored else 16)),
-                min(255, hi[2] + (30 if armored else 14)),
-            )
+            if gender == "female" and armored:
+                glint = (
+                    min(255, hi[0] + 14),
+                    min(255, hi[1] + 15),
+                    min(255, hi[2] + 18),
+                )
+            else:
+                glint = (
+                    min(255, hi[0] + (28 if armored else 16)),
+                    min(255, hi[1] + (28 if armored else 14)),
+                    min(255, hi[2] + (30 if armored else 12)),
+                )
             pygame.draw.line(raw, (*glint, 255), (x0 + 2, fy), (x0 + max(3, fw - 4), fy), 1)
         crease_y = fy + ridge_h
         if crease_y < y0 + fh - 1:
@@ -1014,6 +1021,62 @@ def _erase_front_hanging_fingers(
     y1 = min(h, int(round(ry1 * sc)) + hand_dy)
     if x1 > x0 and y1 > y0:
         out.fill((0, 0, 0, 0), pygame.Rect(x0, y0, x1 - x0, y1 - y0))
+    return out
+
+
+def _tint_female_gloved_right_hand(
+    body_surf: pygame.Surface,
+    armor_key: str,
+    base_dir: str,
+    sc: float,
+    *,
+    hand_dx: int = 0,
+    hand_dy: int = 0,
+) -> pygame.Surface:
+    """Remap exposed pale right-hand/wrist skin pixels beneath Female gauntlets/gloves into matching steel or leather."""
+    if armor_key not in ("armor_leather", "armor_studded", "armor_scale", "armor_half_plate", "armor_full_plate"):
+        return body_surf
+    if base_dir not in ("s", "se", "e"):
+        return body_surf
+    pal = _FEMALE_V2_FIST_PALETTES.get(armor_key)
+    if pal is None:
+        return body_surf
+    _, dark, mid, hi, _ = pal
+
+    # Tight 128px-ref bounding box around ONLY the Female right hand/lower wrist (never touching upper arm!)
+    if base_dir == "s":
+        rx0, ry0, rx1, ry1 = 44.5, 67.5, 51.0, 77.5
+    elif base_dir == "se":
+        rx0, ry0, rx1, ry1 = 48.5, 68.5, 55.8, 78.5
+    else:  # "e"
+        rx0, ry0, rx1, ry1 = 59.5, 69.0, 67.5, 78.5
+
+    out = body_surf.copy()
+    w, h = out.get_size()
+    x0 = max(0, int(round(rx0 * sc)) + hand_dx)
+    y0 = max(0, int(round(ry0 * sc)) + hand_dy)
+    x1 = min(w, int(round(rx1 * sc)) + hand_dx)
+    y1 = min(h, int(round(ry1 * sc)) + hand_dy)
+    for py in range(y0, y1):
+        for px_i in range(x0, x1):
+            c = out.get_at((px_i, py))
+            if c.a < 40:
+                continue
+            # Detect bare pale skin pixels (warm bright luminance well above dark leather/steel)
+            lum = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+            if lum > 112.0 and c.r >= c.b + 6:
+                t = max(0.0, min(1.0, (lum - 110.0) / 115.0))
+                if t < 0.5:
+                    u = t * 2.0
+                    nr = int(round(dark[0] * (1.0 - u) + mid[0] * u))
+                    ng = int(round(dark[1] * (1.0 - u) + mid[1] * u))
+                    nb = int(round(dark[2] * (1.0 - u) + mid[2] * u))
+                else:
+                    u = (t - 0.5) * 2.0
+                    nr = int(round(mid[0] * (1.0 - u) + hi[0] * u))
+                    ng = int(round(mid[1] * (1.0 - u) + hi[1] * u))
+                    nb = int(round(mid[2] * (1.0 - u) + hi[2] * u))
+                out.set_at((px_i, py), (nr, ng, nb, c.a))
     return out
 
 
@@ -1755,15 +1818,26 @@ def render_player_paperdoll(
                 )
 
         body_draw_pos = (torso_dx, torso_dy) if (combat_pose and wf == 0) else (0, 0)
-        if hero_rig is not None and base_dir == "s" and w_surf is not None:
-            # Replace/trim the relaxed hanging right fingers in Front (S) so the closed fist cleanly grips the handle
-            body_to_draw = _erase_front_hanging_fingers(
-                body_to_draw,
-                sc,
-                gender=gender,
-                hand_dx=wpn_anim_dx - body_draw_pos[0],
-                hand_dy=wpn_anim_dy - body_draw_pos[1],
-            )
+        if hero_rig is not None and w_surf is not None:
+            if base_dir == "s":
+                # Replace/trim the relaxed hanging right fingers in Front (S) so the closed fist cleanly grips the handle
+                body_to_draw = _erase_front_hanging_fingers(
+                    body_to_draw,
+                    sc,
+                    gender=gender,
+                    hand_dx=wpn_anim_dx - body_draw_pos[0],
+                    hand_dy=wpn_anim_dy - body_draw_pos[1],
+                )
+            if gender == "female" and base_dir in ("s", "se", "e"):
+                # Match exposed pale right wrist/hand pixels beneath Female gauntlets/gloves to armor tier steel/leather
+                body_to_draw = _tint_female_gloved_right_hand(
+                    body_to_draw,
+                    armor_key,
+                    base_dir,
+                    sc,
+                    hand_dx=wpn_anim_dx - body_draw_pos[0],
+                    hand_dy=wpn_anim_dy - body_draw_pos[1],
+                )
         if hit_tint:
             body_to_draw = _tint_surface(body_to_draw, (255, 175, 175))
 

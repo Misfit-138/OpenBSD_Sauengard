@@ -606,7 +606,7 @@ class GameEngine:
             self.pending_spoils_tray = {
                 "floor_key": fkey,
                 "tile": tile,
-                "reason": reason or "Your pack is full — drag spoils into your 10×4 pack or leave them behind.",
+                "reason": reason or "Your pack is full — click any item to move it between Pack and Satchel.",
             }
         names = ", ".join(it.name for it in items[:3])
         more = f" (+{len(items) - 3} more)" if len(items) > 3 else ""
@@ -629,7 +629,7 @@ class GameEngine:
         self.pending_spoils_tray = {
             "floor_key": fkey,
             "tile": tile,
-            "reason": "Abandoned Satchel — drag or right-click spoils into your 10×4 pack.",
+            "reason": "Abandoned Satchel — click any item to move it between Pack and Satchel.",
         }
         return [LogEvent(f"You unbuckle the Abandoned Satchel ({len(satchel)} item{'s' if len(satchel) != 1 else ''}).", "loot")]
 
@@ -728,12 +728,23 @@ class GameEngine:
             return (True, f"Withdrew {entry.item.name} into your pack.")
         return (False, "Unknown container.")
 
-    def inventory_drop_item_to_floor(self, item: Item, *, open_tray: bool = False) -> tuple[bool, str, list[LogEvent]]:
+    def inventory_drop_item_to_floor(
+        self,
+        item: Item,
+        *,
+        open_tray: bool = False,
+        target_tile: tuple[int, int] | None = None,
+    ) -> tuple[bool, str, list[LogEvent]]:
         """Drop an item (already removed from pack/cursor) onto the dungeon floor's Abandoned Satchel."""
         if self.player is None:
             return (False, "No active hero.", [])
         if self.player.in_town or self.floor is None:
             return (False, "Store unwanted gear in Fieldenberg's Iron Coffer or sell it to Lucino.", [])
+        if target_tile is not None:
+            fkey = self.floor.floor_key
+            bucket = self._floor_satchels.setdefault(fkey, {})
+            bucket.setdefault(target_tile, []).append(item)
+            return (True, f"Moved {item.name} to Satchel.", [])
         logs = self.drop_items_to_floor_satchel([item], open_tray=open_tray)
         return (True, f"Dropped {item.name} into the Abandoned Satchel.", logs)
 

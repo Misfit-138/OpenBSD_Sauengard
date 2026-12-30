@@ -31,6 +31,7 @@ from sauengard.core.inventory import (
     BELT_SLOT_CAP,
     EQUIP_SLOTS,
     GridEntry,
+    add_item_to_player_pack_or_overflow,
     compare_item_to_equipped,
     get_equipped_for_slot,
     is_consumable_item,
@@ -113,6 +114,7 @@ class HeldItem:
     origin_gy: int = 0
     origin_slot: str = ""
     origin_tile: tuple[int, int] | None = None
+    origin_satchel_idx: int = -1
     press_pos: tuple[int, int] = (0, 0)
     dragged: bool = False
 
@@ -164,6 +166,8 @@ class InventoryOverlay:
         self.equip_slot_rects: dict[str, pygame.Rect] = {}
         self.belt_slot_rects: dict[str, pygame.Rect] = {}
         self.satchel_item_rects: list[tuple[int, pygame.Rect]] = []
+        self.satchel_take_rects: list[tuple[int, pygame.Rect]] = []
+        self.satchel_tray_rect: pygame.Rect | None = None
         self.satchel_header_rect: pygame.Rect | None = None
         self.drop_zone_rect: pygame.Rect | None = None
         self.buttons: list[UIButton] = []
@@ -280,7 +284,11 @@ class InventoryOverlay:
             sync_legacy_views(p)
         elif held.origin_kind == "satchel" and held.origin_tile is not None and engine.floor is not None:
             bucket = engine._floor_satchels.setdefault(engine.floor.floor_key, {})
-            bucket.setdefault(held.origin_tile, []).append(it)
+            sat_list = bucket.setdefault(held.origin_tile, [])
+            if 0 <= held.origin_satchel_idx <= len(sat_list):
+                sat_list.insert(held.origin_satchel_idx, it)
+            else:
+                sat_list.append(it)
         else:
             if p.pack_grid.add_auto(it) is None:
                 engine.drop_items_to_floor_satchel([it], open_tray=False)
@@ -305,6 +313,8 @@ class InventoryOverlay:
         self.equip_slot_rects.clear()
         self.belt_slot_rects.clear()
         self.satchel_item_rects.clear()
+        self.satchel_take_rects.clear()
+        self.satchel_tray_rect = None
         self.drop_zone_rect = None
         self.alcove_rect = None
         self.spin_left_rect = None
@@ -526,17 +536,19 @@ class InventoryOverlay:
 
     def _layout_satchel_mode(self, pr: pygame.Rect, engine: GameEngine) -> None:
         """Side-by-side Option 2-Lite Abandoned Satchel Tray (left) <-> 10x4 Pack Grid + Belt (right)."""
-        left_w = max(230, min(280, int(pr.width * 0.34)))
-        right_avail_w = pr.width - left_w - 48
-        cell = max(36, min(46, right_avail_w // 10, (pr.height - 250) // 4))
+        left_w = max(254, min(304, int(pr.width * 0.36)))
+        right_avail_w = pr.width - left_w - 50
+        cell = max(34, min(44, right_avail_w // 10, (pr.height - 266) // 4))
         self.pack_cell_px = cell
         pack_w = cell * 10
         pack_h = cell * 4
 
         left_x = pr.x + 18
         right_x = left_x + left_w + 18
-        top_y = pr.y + 82
+        tray_y = pr.y + 78
+        top_y = pr.y + 98
 
+        self.satchel_tray_rect = pygame.Rect(left_x, tray_y, left_w, pr.bottom - 34 - tray_y)
         self.pack_grid_rect = pygame.Rect(right_x, top_y, pack_w, pack_h)
 
         # Quick Belt below Pack Grid
@@ -561,17 +573,21 @@ class InventoryOverlay:
         )
         self.drop_zone_rect = pygame.Rect(right_x + 138, ctrl_y, max(160, pack_w - 138), 36)
 
-        # Left Satchel Tray item rows + "Take All That Fits" button
-        tray_top = top_y + 42
-        tray_bot = pr.bottom - 88
+        # Left Satchel Tray item rows + per-row "Take ->" buttons + "Take All That Fits"
+        tray_top = tray_y + 52
+        tray_bot = pr.bottom - 86
         row_h = 46
         items = self._active_satchel_items(engine)
         max_vis = max(1, (tray_bot - tray_top) // (row_h + 6))
         max_scroll = max(0, len(items) - max_vis)
         self.satchel_scroll = max(0, min(self.satchel_scroll, max_scroll))
+        take_w, take_h = 58, 26
         for vis_i, idx in enumerate(range(self.satchel_scroll, min(len(items), self.satchel_scroll + max_vis))):
             ry = tray_top + vis_i * (row_h + 6)
-            self.satchel_item_rects.append((idx, pygame.Rect(left_x + 8, ry, left_w - 16, row_h)))
+            row_rect = pygame.Rect(left_x + 8, ry, left_w - 16, row_h)
+            self.satchel_item_rects.append((idx, row_rect))
+            take_rect = pygame.Rect(row_rect.right - take_w - 6, row_rect.centery - take_h // 2, take_w, take_h)
+            self.satchel_take_rects.append((idx, take_rect))
 
         self.buttons.append(
             UIButton(
@@ -675,7 +691,7 @@ class InventoryOverlay:
                     if self.mode == "stash":
                         hint = "L-Click: Move  •  R-Click: Store in Iron Coffer"
                     elif self.mode == "satchel":
-                        hint = "L-Click: Move  •  R-Click: Drop into Satchel"
+                        hint = "Click (Left or Right): Move to Satchel  •  Drag: Rearrange"
                     elif is_consumable_item(entry.item):
                         hint = "L-Click: Move  •  R-Click: Drink / Use"
                     else:
@@ -701,7 +717,7 @@ class InventoryOverlay:
             items = self._active_satchel_items(engine)
             for idx, rect in self.satchel_item_rects:
                 if rect.collidepoint(mouse_pos) and 0 <= idx < len(items):
-                    return (items[idx], "satchel", "L-Click: Drag to Pack  •  R-Click: Take")
+                    return (items[idx], "satchel", "Click (Left or Right): Move to Pack  •  Drag: Place in Pack")
 
         return (None, "", "")
 
@@ -1170,8 +1186,24 @@ class InventoryOverlay:
                     return (True, ["sfx:equip_gear"])
                 return (True, [])
 
-        # 3d. From Abandoned Satchel tray
+        # 3d. From Abandoned Satchel tray (clicking the green "Take ->" pill takes instantly!)
         if self.mode == "satchel" and self.satchel_tile is not None and engine.floor is not None:
+            for idx, take_rect in self.satchel_take_rects:
+                if take_rect.collidepoint(pos):
+                    ok, msg = engine.inventory_take_from_satchel(self.satchel_tile, idx)
+                    if ok:
+                        self.set_status(msg, EMERALD_OK, 2.2)
+                        actions = ["sfx:equip_gear"]
+                        if not self._active_satchel_items(engine):
+                            self.close(engine)
+                            actions.append("close_inventory")
+                        return (True, actions)
+                    self.set_status(
+                        "Pack full — click any Pack item first to move it to Satchel!",
+                        TEXT_GOLD,
+                        3.6,
+                    )
+                    return (True, [])
             satchel = engine._floor_satchels.get(engine.floor.floor_key, {}).get(self.satchel_tile, [])
             for idx, rect in self.satchel_item_rects:
                 if rect.collidepoint(pos) and 0 <= idx < len(satchel):
@@ -1181,6 +1213,7 @@ class InventoryOverlay:
                         item=it,
                         origin_kind="satchel",
                         origin_tile=self.satchel_tile,
+                        origin_satchel_idx=idx,
                         press_pos=pos,
                     )
                     return (True, ["sfx:scroll_read"])
@@ -1188,11 +1221,46 @@ class InventoryOverlay:
         return (self.panel_rect.collidepoint(pos), [])
 
     def handle_left_up(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
-        """Complete a drag-and-drop release (while keeping click-click pickups floating on cursor!)."""
+        """Complete a drag-and-drop release — or in Satchel mode, 1-click move Pack <-> Satchel!"""
         if not self.is_open or self.held is None:
             return (False, [])
         if self.held.dragged:
             return self._attempt_drop_held(pos, engine)
+        # Dead-simple Satchel UX: a normal single Left-Click (without dragging) instantly moves the item across!
+        if self.mode == "satchel" and self.satchel_tile is not None and engine.player is not None:
+            p = engine.player
+            held = self.held
+            if held.origin_kind == "pack":
+                ok, msg, _logs = engine.inventory_drop_item_to_floor(
+                    held.item,
+                    open_tray=False,
+                    target_tile=self.satchel_tile,
+                )
+                if ok:
+                    self.held = None
+                    self.set_status(msg, TEXT_GOLD, 2.2)
+                    return (True, ["sfx:scroll_read"])
+                self._restore_held_item(engine)
+                self.set_status(msg, BLOOD_BRIGHT)
+                return (True, [])
+            if held.origin_kind == "satchel":
+                placed, _ov = add_item_to_player_pack_or_overflow(engine.data, p, held.item)
+                if placed:
+                    self.held = None
+                    self.set_status(f"Moved {held.item.name} to Pack.", EMERALD_OK, 2.2)
+                    actions = ["sfx:equip_gear"]
+                    if not self._active_satchel_items(engine):
+                        self.close(engine)
+                        actions.append("close_inventory")
+                    return (True, actions)
+                gw, gh = item_grid_size(held.item)
+                self._restore_held_item(engine)
+                self.set_status(
+                    f"Pack full (needs {gw}x{gh}) — click any Pack item first to move it to Satchel!",
+                    TEXT_GOLD,
+                    3.6,
+                )
+                return (True, [])
         return (True, [])
 
     def handle_right_click(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
@@ -1236,7 +1304,11 @@ class InventoryOverlay:
                         return (True, ["sfx:equip_gear"] if ok else [])
                     if self.mode == "satchel" and self.satchel_tile is not None:
                         engine.inventory_remove_entry("pack", entry)
-                        ok, msg, _logs = engine.inventory_drop_item_to_floor(entry.item, open_tray=False)
+                        ok, msg, _logs = engine.inventory_drop_item_to_floor(
+                            entry.item,
+                            open_tray=False,
+                            target_tile=self.satchel_tile,
+                        )
                         self.set_status(msg, TEXT_GOLD if ok else BLOOD_BRIGHT)
                         return (True, ["sfx:scroll_read"] if ok else [])
                     if is_consumable_item(entry.item):
@@ -1266,12 +1338,19 @@ class InventoryOverlay:
             for idx, rect in self.satchel_item_rects:
                 if rect.collidepoint(pos):
                     ok, msg = engine.inventory_take_from_satchel(self.satchel_tile, idx)
-                    self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
-                    actions = ["sfx:equip_gear"] if ok else []
-                    if ok and not self._active_satchel_items(engine):
-                        self.close(engine)
-                        actions.append("close_inventory")
-                    return (True, actions)
+                    if ok:
+                        self.set_status(msg, EMERALD_OK, 2.2)
+                        actions = ["sfx:equip_gear"]
+                        if not self._active_satchel_items(engine):
+                            self.close(engine)
+                            actions.append("close_inventory")
+                        return (True, actions)
+                    self.set_status(
+                        "Pack full — click any Pack item first to move it to Satchel!",
+                        TEXT_GOLD,
+                        3.6,
+                    )
+                    return (True, [])
 
         return (self.panel_rect.collidepoint(pos), [])
 
@@ -1324,6 +1403,9 @@ class InventoryOverlay:
                     else:
                         self.held = None
                         self.set_status(f"Placed {held.item.name} in pack.", TEXT_SOFT, 1.8)
+                        if self.mode == "satchel" and not self._active_satchel_items(engine):
+                            self.close(engine)
+                            return (True, ["sfx:equip_gear", "close_inventory"])
                     return (True, ["sfx:equip_gear"])
             self.set_status("Blocked — move overlapping items or swap with a single item.", BLOOD_BRIGHT)
             return (True, [])
@@ -1416,14 +1498,28 @@ class InventoryOverlay:
                 setattr(p, attr, cur + 1)
                 self.held = None
                 self.set_status(f"Slipped {held.item.name} into Bandolier ({cur + 1}/{BELT_SLOT_CAP}).", EMERALD_OK)
+                if self.mode == "satchel" and not self._active_satchel_items(engine):
+                    self.close(engine)
+                    return (True, ["sfx:equip_gear", "close_inventory"])
                 return (True, ["sfx:equip_gear"])
 
-        # 5. Drop onto Floor / Satchel Drop Zone (dungeon only!)
-        if self.drop_zone_rect is not None and self.drop_zone_rect.collidepoint(pos):
-            ok, msg, _logs = engine.inventory_drop_item_to_floor(held.item, open_tray=False)
+        # 5. Drop onto entire Left Satchel Panel OR Floor / Satchel Drop Zone (dungeon only!)
+        hit_satchel_panel = (
+            self.mode == "satchel"
+            and self.satchel_tray_rect is not None
+            and self.satchel_tray_rect.collidepoint(pos)
+        )
+        hit_drop_zone = self.drop_zone_rect is not None and self.drop_zone_rect.collidepoint(pos)
+        if hit_satchel_panel or hit_drop_zone:
+            target_tile = self.satchel_tile if self.mode == "satchel" else None
+            ok, msg, _logs = engine.inventory_drop_item_to_floor(
+                held.item,
+                open_tray=False,
+                target_tile=target_tile,
+            )
             if ok:
                 self.held = None
-                self.set_status(msg, TEXT_GOLD)
+                self.set_status(msg, TEXT_GOLD, 2.2)
                 return (True, ["sfx:scroll_read"])
             self.set_status(msg, BLOOD_BRIGHT)
             return (True, [])
@@ -1564,13 +1660,21 @@ class InventoryOverlay:
             )
             self._draw_quick_belt(surface, engine, eff_pos, compact=True)
         elif self.mode == "satchel":
+            # Unmistakable top instruction ribbon so passing loot Pack <-> Satchel is immediately obvious
+            banner_r = pygame.Rect(pr.x + 18, pr.y + 50, pr.width - 36, 22)
+            pygame.draw.rect(surface, (30, 24, 18), banner_r, border_radius=4)
+            pygame.draw.rect(surface, (112, 88, 48), banner_r, 1, border_radius=4)
+            b_txt = "CLICK any item (Left or Right) to move between Satchel <-> Pack   •   Or drag items across"
+            b_surf = self.fonts.micro.render(b_txt, True, (246, 218, 146))
+            surface.blit(b_surf, (banner_r.centerx - b_surf.get_width() // 2, banner_r.centery - b_surf.get_height() // 2))
+
             self._draw_satchel_tray(surface, engine, eff_pos)
             self._draw_spatial_grid(
                 surface,
                 self.pack_grid_rect,
                 self.pack_cell_px,
                 p.pack_grid,
-                "10×4 ADVENTURER'S PACK",
+                "10×4 PACK  (Click item -> Satchel)",
                 eff_pos,
             )
             self._draw_quick_belt(surface, engine, eff_pos, compact=True)
@@ -1597,7 +1701,7 @@ class InventoryOverlay:
             default_hint = {
                 "gear": "Arrows/Tab + Enter (Move/Swap) • Space/R-Click (Equip/Drink) • Esc/I: Close",
                 "stash": "Arrows/Tab + Enter (Move) • Space/R-Click (Transfer) • Esc: Close",
-                "satchel": "Arrows/Tab + Enter (Move) • Space/R-Click (Take/Drop) • Satchels vanish on quit",
+                "satchel": "Click any item (Left or Right) to move Pack <-> Satchel • Drag to place/swap • Satchels vanish on quit",
             }.get(self.mode or "gear", "")
             hint_s = self.fonts.micro.render(default_hint, True, TEXT_MUTED)
             surface.blit(hint_s, (pr.x + 20, foot_y + 2))
@@ -1994,6 +2098,20 @@ class InventoryOverlay:
                     surface.blit(ts, (ir.x + 3, ir.y + 1))
                     break
 
+            # In Satchel mode, hovering any Pack item shows an obvious "<- Satchel" click tag
+            if hovered and self.mode == "satchel" and grid_rect == self.pack_grid_rect:
+                badge_txt = "<- Satchel" if ir.width >= 66 else "<-"
+                bs = self.fonts.micro.render(badge_txt, True, (255, 234, 168))
+                br = pygame.Rect(
+                    ir.centerx - (bs.get_width() + 8) // 2,
+                    ir.bottom - bs.get_height() - 4,
+                    bs.get_width() + 8,
+                    bs.get_height() + 2,
+                )
+                pygame.draw.rect(surface, (28, 20, 14), br, border_radius=3)
+                pygame.draw.rect(surface, TEXT_GOLD, br, 1, border_radius=3)
+                surface.blit(bs, (br.x + 4, br.y + 1))
+
         # Live Diablo drag-and-drop footprint highlight (green = valid, gold = single-item swap, red = blocked!)
         if self.held is not None and grid_rect.collidepoint(mouse_pos):
             cell = self._grid_cell_for_pos(grid_rect, cell_px, grid.cols, grid.rows, mouse_pos, item=self.held.item)
@@ -2057,47 +2175,85 @@ class InventoryOverlay:
     ) -> None:
         """Render the left-hand Option 2-Lite Abandoned Satchel tray alongside the 10x4 Pack Grid."""
         pr = self.panel_rect
-        left_w = max(230, min(280, int(pr.width * 0.34)))
-        tray_rect = pygame.Rect(pr.x + 18, pr.y + 64, left_w, pr.height - 102)
-        pygame.draw.rect(surface, (14, 12, 17), tray_rect, border_radius=5)
-        pygame.draw.rect(surface, BORDER_IRON, tray_rect, 1, border_radius=5)
+        tray_rect = self.satchel_tray_rect or pygame.Rect(pr.x + 18, pr.y + 78, max(254, min(304, int(pr.width * 0.36))), pr.height - 114)
+        dragging = self.held is not None
+        drag_over = dragging and tray_rect.collidepoint(mouse_pos)
+        tray_bg = (34, 26, 18) if drag_over else ((20, 17, 22) if dragging else (14, 12, 17))
+        tray_edge = TEXT_GOLD if drag_over else (BORDER_GOLD if dragging else BORDER_IRON)
+        pygame.draw.rect(surface, tray_bg, tray_rect, border_radius=5)
+        pygame.draw.rect(surface, tray_edge, tray_rect, 2 if dragging else 1, border_radius=5)
 
         # Header with miniature leather satchel prop (hoverable for full Satchel rules tooltip)
         self.satchel_header_rect = pygame.Rect(tray_rect.x + 2, tray_rect.y + 2, tray_rect.width - 4, 48)
-        sat_prop = self.assets.get_prop("abandoned_satchel")
-        if sat_prop is not None:
-            mini = pygame.transform.smoothscale(sat_prop, (34, 34))
+        mini = getattr(self, "_satchel_mini_icon", None)
+        if mini is None:
+            sat_prop = self.assets.get_prop("abandoned_satchel")
+            if sat_prop is not None:
+                mini = pygame.transform.smoothscale(sat_prop, (34, 34))
+                self._satchel_mini_icon = mini
+        if mini is not None:
             surface.blit(mini, (tray_rect.x + 10, tray_rect.y + 8))
         items = self._active_satchel_items(engine)
         t_lbl = self.fonts.small_bold.render(f"Unclaimed Spoils ({len(items)})", True, TEXT_GOLD)
-        surface.blit(t_lbl, (tray_rect.x + 50, tray_rect.y + 10))
-        sub = self.fonts.micro.render("Lost if you quit the game", True, (214, 134, 92))
-        surface.blit(sub, (tray_rect.x + 50, tray_rect.y + 28))
+        surface.blit(t_lbl, (tray_rect.x + 50, tray_rect.y + 8))
+        sub = self.fonts.micro.render("Click row -> Pack  •  Vanishes on quit", True, (220, 152, 102))
+        if sub.get_width() > tray_rect.width - 58:
+            sub = self.fonts.micro.render("Click -> Pack  •  Lost on quit", True, (220, 152, 102))
+        surface.blit(sub, (tray_rect.x + 50, tray_rect.y + 27))
 
         if not items:
             empty_s = self.fonts.small.render("Satchel is empty.", True, TEXT_MUTED)
             surface.blit(empty_s, (tray_rect.centerx - empty_s.get_width() // 2, tray_rect.centery - 10))
-            return
+        else:
+            take_map = dict(self.satchel_take_rects)
+            for idx, rect in self.satchel_item_rects:
+                if idx >= len(items):
+                    continue
+                it = items[idx]
+                tier = item_rarity_tier(it)
+                hovered = (self.held is None) and rect.collidepoint(mouse_pos)
+                pygame.draw.rect(surface, (34, 29, 36) if hovered else (24, 21, 27), rect, border_radius=4)
+                pygame.draw.rect(surface, TEXT_GOLD if hovered else RARITY_COLORS[tier][0], rect, 2 if hovered else 1, border_radius=4)
 
-        for idx, rect in self.satchel_item_rects:
-            if idx >= len(items):
-                continue
-            it = items[idx]
-            tier = item_rarity_tier(it)
-            hovered = rect.collidepoint(mouse_pos)
-            pygame.draw.rect(surface, (34, 29, 36) if hovered else (24, 21, 27), rect, border_radius=4)
-            pygame.draw.rect(surface, TEXT_GOLD if hovered else RARITY_COLORS[tier][0], rect, 2 if hovered else 1, border_radius=4)
+                icon = self.assets.get_item_icon(it, 34, 34)
+                if icon is not None:
+                    surface.blit(icon, (rect.x + 6 + (34 - icon.get_width()) // 2, rect.centery - icon.get_height() // 2))
 
-            icon = self.assets.get_item_icon(it, 34, 34)
-            if icon is not None:
-                surface.blit(icon, (rect.x + 6 + (34 - icon.get_width()) // 2, rect.centery - icon.get_height() // 2))
+                take_rect = take_map.get(idx)
+                text_right = (take_rect.x - 6) if take_rect is not None else (rect.right - 8)
+                max_name_w = max(60, text_right - (rect.x + 44))
+                nm = it.name
+                while len(nm) > 4 and self.fonts.small_bold.size(nm)[0] > max_name_w:
+                    nm = nm[:-2].rstrip() + "..."
+                ns = self.fonts.small_bold.render(nm, True, RARITY_COLORS[tier][1])
+                surface.blit(ns, (rect.x + 44, rect.y + 6))
 
-            gw, gh = item_grid_size(it)
-            nm = it.name if len(it.name) <= 20 else it.name[:19] + "…"
-            ns = self.fonts.small_bold.render(nm, True, RARITY_COLORS[tier][1])
-            surface.blit(ns, (rect.x + 46, rect.y + 6))
-            meta = self.fonts.micro.render(f"{it.item_type}  •  {gw}×{gh}", True, TEXT_MUTED)
-            surface.blit(meta, (rect.x + 46, rect.y + 25))
+                gw, gh = item_grid_size(it)
+                meta = self.fonts.micro.render(f"{it.item_type}  •  {gw}×{gh}", True, TEXT_MUTED)
+                surface.blit(meta, (rect.x + 44, rect.y + 25))
+
+                # Crisp green "Take ->" pill button on every Satchel row
+                if take_rect is not None:
+                    t_hov = (self.held is None) and take_rect.collidepoint(mouse_pos)
+                    t_bg = (34, 74, 48) if t_hov else ((26, 56, 38) if hovered else (22, 42, 30))
+                    t_edge = (128, 242, 162) if t_hov else EMERALD_OK
+                    pygame.draw.rect(surface, t_bg, take_rect, border_radius=4)
+                    pygame.draw.rect(surface, t_edge, take_rect, 2 if t_hov else 1, border_radius=4)
+                    t_txt = self.fonts.micro.render("Take ->", True, (220, 255, 228) if t_hov else (164, 236, 184))
+                    surface.blit(t_txt, (take_rect.centerx - t_txt.get_width() // 2, take_rect.centery - t_txt.get_height() // 2))
+
+        # Big unmistakable drop-target banner when dragging an item over the Satchel panel
+        if drag_over:
+            ov = pygame.Surface((tray_rect.width - 4, tray_rect.height - 4), pygame.SRCALPHA)
+            ov.fill((228, 178, 66, 42))
+            surface.blit(ov, (tray_rect.x + 2, tray_rect.y + 2))
+            pill_txt = "DROP HERE -> SATCHEL"
+            ps = self.fonts.small_bold.render(pill_txt, True, (255, 238, 180))
+            pw = min(tray_rect.width - 20, ps.get_width() + 26)
+            pr_pill = pygame.Rect(tray_rect.centerx - pw // 2, tray_rect.bottom - 92, pw, 34)
+            pygame.draw.rect(surface, (28, 20, 12), pr_pill, border_radius=5)
+            pygame.draw.rect(surface, TEXT_GOLD, pr_pill, 2, border_radius=5)
+            surface.blit(ps, (pr_pill.centerx - ps.get_width() // 2, pr_pill.centery - ps.get_height() // 2))
 
     def _draw_held_cursor_item(self, surface: pygame.Surface, mouse_pos: tuple[int, int]) -> None:
         """Render the item currently floating under the player's cursor."""

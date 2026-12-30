@@ -371,35 +371,35 @@ _DIR_CANONICAL: dict[str, tuple[str, bool]] = {
 _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "male": {
         "se": {
-            "wpn": (-3, 0, False, False),
+            "wpn": (2, 4, False, False),
             "shd": (-4, 2, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, True),
         },
         "s": {
-            "wpn": (-7, 4, False, False),
+            "wpn": (-2, 8, False, False),
             "shd": (-7, 10, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (3, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
-            "wpn": (-14, 4, True, False),
+            "wpn": (-19, 8, True, False),
             "shd": (-6, 9, False, True),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
-            "wpn": (-1, 4, True, False),
+            "wpn": (-6, 8, True, False),
             "shd": (1, 10, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
-            "wpn": (6, 4, True, True),
+            "wpn": (1, 8, True, True),
             "shd": (5, 10, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
@@ -408,35 +408,35 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     },
     "female": {
         "se": {
-            "wpn": (-3, 0, False, False),
+            "wpn": (2, 4, False, False),
             "shd": (-3, 1, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, True),
         },
         "s": {
-            "wpn": (-3, 1, False, False),
+            "wpn": (2, 5, False, False),
             "shd": (-6, 2, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (1, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
-            "wpn": (-20, 1, True, False),
+            "wpn": (-25, 5, True, False),
             "shd": (-5, 1, False, True),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
-            "wpn": (-4, -1, True, False),
+            "wpn": (-9, 3, True, False),
             "shd": (1, 1, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
-            "wpn": (2, 1, True, True),
+            "wpn": (-3, 5, True, True),
             "shd": (4, 1, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
@@ -1033,7 +1033,7 @@ def render_player_paperdoll(
             w_surf = pygame.transform.flip(w_surf, True, False)
 
         # Compute final weapon blit surface & position (bold 1.16x grip-anchored scale for 2H weapons + strike/walk pivot!)
-        gx_raw, gy_raw = ((49.0 * sc, 75.0 * sc) if gender == "female" else (51.0 * sc, 72.0 * sc))
+        gx_raw, gy_raw = ((44.0 * sc, 71.0 * sc) if gender == "female" else (46.0 * sc, 68.0 * sc))
         grip_x = (float(w_can) - gx_raw) if w_flip else gx_raw
         grip_y = gy_raw
         w_pos = (w_dx + wpn_anim_dx, w_dy + wpn_anim_dy)

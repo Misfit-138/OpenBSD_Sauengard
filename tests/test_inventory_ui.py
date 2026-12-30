@@ -207,3 +207,91 @@ def test_fieldenberg_iron_stash_side_by_side_transfer_and_tidy() -> None:
     app.render_frame()
     assert not inv.is_open
     assert eng.mode == GameMode.TOWN
+
+
+def test_satchel_one_click_transfers_take_buttons_and_full_tray_drag() -> None:
+    """Satchel mode supports 1-click Left-Click Pack <-> Satchel, Take -> pills, full-tray drag, & full-pack safety."""
+    app, eng = _make_app(seed=55)
+    eng.enter_dungeon()
+    eng.dismiss_cutscene()
+    p = eng.player
+    assert p is not None and eng.floor is not None
+
+    # Create a satchel on an adjacent tile (verify Pack -> Satchel ALWAYS lands in the open satchel tile!)
+    adj_tile = (p.x + 1, p.y)
+    eng._floor_satchels.setdefault(eng.floor.floor_key, {})[adj_tile] = [
+        Item.from_catalog(eng.data, "ShortSword"),
+        Item.from_catalog(eng.data, "Buckler"),
+    ]
+    eng.open_floor_satchel(adj_tile)
+    app.render_frame()
+    inv = app.inventory_ui
+    assert inv.is_open and inv.mode == "satchel"
+    assert inv.satchel_tile == adj_tile
+    assert inv.satchel_tray_rect is not None
+    assert len(inv.satchel_take_rects) == 2
+
+    # 1. Single Left-Click (down + up, no drag) on FullPlate in Pack -> moves straight into adj_tile Satchel!
+    fp = next(e for e in p.pack_grid.entries if e.item.id == "FullPlate")
+    fp_pos = (
+        inv.pack_grid_rect.x + fp.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+        inv.pack_grid_rect.y + fp.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+    )
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=fp_pos))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=fp_pos))
+    assert inv.held is None
+    assert not any(e.item.id == "FullPlate" for e in p.pack_grid.entries)
+    assert [it.id for it in eng._floor_satchels[eng.floor.floor_key][adj_tile]] == [
+        "ShortSword",
+        "Buckler",
+        "FullPlate",
+    ]
+    assert len(eng.floor_satchels_on_floor()) == 1  # No duplicate satchel spawned!
+
+    # 2. Click green "Take ->" pill on row 0 (ShortSword) -> moves straight into Pack!
+    app.render_frame()
+    take_idx, take_rect = inv.satchel_take_rects[0]
+    assert take_idx == 0
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=take_rect.center))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=take_rect.center))
+    assert inv.held is None
+    assert any(e.item.id == "ShortSword" for e in p.pack_grid.entries)
+    assert [it.id for it in eng._floor_satchels[eng.floor.floor_key][adj_tile]] == ["Buckler", "FullPlate"]
+
+    # 3. Single Left-Click on Satchel row 0 (Buckler, outside Take pill) -> moves straight into Pack!
+    app.render_frame()
+    _, row0_rect = inv.satchel_item_rects[0]
+    row_click_pos = (row0_rect.x + 20, row0_rect.centery)
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=row_click_pos))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=row_click_pos))
+    assert inv.held is None
+    assert any(e.item.id == "Buckler" for e in p.pack_grid.entries)
+    assert [it.id for it in eng._floor_satchels[eng.floor.floor_key][adj_tile]] == ["FullPlate"]
+
+    # 4. Drag a Pack item onto the left Satchel panel (satchel_tray_rect) -> drops straight into Satchel!
+    app.render_frame()
+    bs = next(e for e in p.pack_grid.entries if e.item.id == "BroadSword")
+    bs_pos = (
+        inv.pack_grid_rect.x + bs.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+        inv.pack_grid_rect.y + bs.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+    )
+    tray_drop = inv.satchel_tray_rect.center
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=bs_pos))
+    app.handle_event(pygame.event.Event(pygame.MOUSEMOTION, pos=tray_drop, rel=(-120, 0), buttons=(1, 0, 0)))
+    assert inv.held is not None and inv.held.dragged is True
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=tray_drop))
+    assert inv.held is None
+    assert [it.id for it in eng._floor_satchels[eng.floor.floor_key][adj_tile]] == ["FullPlate", "BroadSword"]
+
+    # 5. Fill Pack completely -> single Left-Click on FullPlate in Satchel restores it cleanly with zero loss!
+    while p.pack_grid.add_auto(Item.from_catalog(eng.data, "HealingPotion")) is not None:
+        pass
+    app.render_frame()
+    _, fp_row_rect = inv.satchel_item_rects[0]
+    fp_click = (fp_row_rect.x + 20, fp_row_rect.centery)
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=fp_click))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=fp_click))
+    assert inv.held is None
+    assert [it.id for it in eng._floor_satchels[eng.floor.floor_key][adj_tile]] == ["FullPlate", "BroadSword"]
+    assert "Pack full" in inv.status_banner
+

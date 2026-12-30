@@ -803,6 +803,7 @@ class SauengardApp:
         if (
             self.engine.floor is not None
             and self.engine.floor.floor_key != self.renderer._last_floor_key
+            and self._queen_demise_fx is None
         ):
             self.renderer.snap_to_player(self.engine)
         if not self._has_active_modal_buttons():
@@ -840,6 +841,8 @@ class SauengardApp:
         if self._queen_demise_fx is not None:
             from sauengard.gfx.monster_motion import QUEEN_DEMISE_VICTORY_MUSIC_AT
 
+            if self._queen_demise_fx.get("tile") is not None:
+                self.renderer._locked_combat_tile = tuple(self._queen_demise_fx["tile"])
             self._queen_demise_fx["age"] = float(self._queen_demise_fx.get("age", 0.0)) + dt
             age_q = self._queen_demise_fx["age"]
             if age_q >= QUEEN_DEMISE_VICTORY_MUSIC_AT and not self._queen_demise_fx.get("victory_music_started"):
@@ -2641,7 +2644,8 @@ class SauengardApp:
             self._consume_result(res)
             if p_act in ("warp_depth", "warp_town", "spawn_monster", "trigger_celebration", "trigger_queen_demise"):
                 self.modals.sandbox_open = False
-                self.renderer.snap_to_player(self.engine)
+                if p_act not in ("trigger_queen_demise", "trigger_celebration"):
+                    self.renderer.snap_to_player(self.engine)
         elif action_id == "open_grimoire":
             if self.modals.grimoire_open:
                 self.modals.grimoire_open = False

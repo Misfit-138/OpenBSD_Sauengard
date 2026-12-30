@@ -941,5 +941,40 @@ def test_playtest_sandbox_mode_warping_invulnerability_and_ui(
         pygame.quit()
 
 
+def test_playtest_queen_fall_allies_stay_locked_without_looping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F9 Queen Fall keeps _locked_combat_tile intact so Magnus, Vozzbozz, Tor'Bron, & Si'Kira never gyrate or spin."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=138), save_dir=tmp_path)
+    engine.new_game("Misfit", world_seed=138, skip_intro=True)
+    app = SauengardApp(width=1280, height=760, engine=engine)
+    app.splash_active = False
+    try:
+        app._dispatch_button("playtest:trigger_queen_demise")
+        assert app._queen_demise_fx is not None
+        q_tile = tuple(app._queen_demise_fx["tile"])
+        assert app.renderer._locked_combat_tile == q_tile
+
+        init_pos = {k: tuple(v) for k, v in app.renderer._ally_visual_pos.items()}
+        init_dir = dict(app.renderer._ally_facing_dir)
+        assert len(init_pos) == 4
+        assert all((int(round(px)), int(round(py))) != q_tile for px, py in init_pos.values())
+
+        for _ in range(30):
+            app.update(0.1)
+            app.render_frame()
+            assert app.renderer._locked_combat_tile == q_tile
+            for ally in engine.player.active_allies():
+                assert tuple(app.renderer._ally_visual_pos[ally.id]) == init_pos[ally.id]
+                assert app.renderer._ally_facing_dir[ally.id] == init_dir[ally.id]
+                assert app.renderer.current_ally_walk_frame(ally.id) == 0
+    finally:
+        pygame.quit()
+
+
 
 

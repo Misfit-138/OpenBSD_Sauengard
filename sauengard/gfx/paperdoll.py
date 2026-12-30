@@ -409,7 +409,7 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "female": {
         "se": {
             "wpn": (-23, 1, True, False),
-            "shd": (-2, 2, False, False),
+            "shd": (4, -3, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, False),
@@ -716,13 +716,19 @@ _MALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, in
     "armor_full_plate": ((20, 21, 24), (50, 50, 48), (104, 106, 104), (172, 174, 170), True),
 }
 
+# Female SE-only clearance override for blunt/axe/flail/maul heads (keeps ShortSword, ElvishSword,
+# GreatSword, Diagonal SE Walk, and Female S/E/NE/N 100% untouched).
+_FEMALE_SE_HEAVY_HAND: tuple[float, float] = (50.0, 74.8)
+_FEMALE_SE_HEAVY_ANGLE_DEG: float = 14.0
+_FEMALE_SE_HEAVY_FIST_ANGLE_DEG: float = -76.0
+
 _FEMALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], bool]] = {
     "armor_padded": ((52, 38, 30), (152, 118, 96), (198, 168, 148), (226, 202, 184), False),
     "armor_leather": ((48, 36, 28), (146, 114, 92), (194, 164, 144), (224, 200, 180), False),
     "armor_studded": ((46, 34, 26), (144, 112, 90), (192, 162, 142), (224, 198, 180), False),
-    "armor_scale": ((46, 36, 28), (146, 114, 94), (194, 164, 146), (224, 200, 182), False),
-    "armor_half_plate": ((50, 38, 30), (150, 118, 96), (196, 166, 146), (224, 200, 180), False),
-    "armor_full_plate": ((17, 19, 16), (32, 35, 30), (64, 66, 62), (124, 126, 120), True),
+    "armor_scale": ((18, 20, 22), (38, 41, 44), (66, 70, 74), (114, 118, 124), True),
+    "armor_half_plate": ((20, 21, 24), (42, 45, 48), (74, 77, 82), (126, 130, 136), True),
+    "armor_full_plate": ((17, 19, 20), (34, 37, 40), (68, 71, 74), (132, 136, 140), True),
 }
 
 _MALE_FIST_CACHE: dict[tuple[str, str, str, int, int], pygame.Surface] = {}
@@ -741,11 +747,16 @@ def _get_hero_rig_and_pose(
     hand = rig["hand"]
     target_deg = float(rig["target_angle_deg"])
     fist_deg = float(rig["fist_angle_deg"])
-    # Male Hero SE-only touch-up: clear shield/off-hand overlap on blunt/axe/maul heads (ShortSword & GreatSword unchanged)
-    if gender == "male" and base_dir == "se" and wpn_key in _MALE_SE_HEAVY_WEAPON_KEYS:
-        hand = _MALE_SE_HEAVY_HAND
-        target_deg = _MALE_SE_HEAVY_ANGLE_DEG
-        fist_deg = _MALE_SE_HEAVY_FIST_ANGLE_DEG
+    # SE-only clearance touch-up on blunt/axe/flail/maul heads (swords & all S/E/NE/N angles unchanged)
+    if base_dir == "se" and wpn_key in _MALE_SE_HEAVY_WEAPON_KEYS:
+        if gender == "male":
+            hand = _MALE_SE_HEAVY_HAND
+            target_deg = _MALE_SE_HEAVY_ANGLE_DEG
+            fist_deg = _MALE_SE_HEAVY_FIST_ANGLE_DEG
+        elif gender == "female":
+            hand = _FEMALE_SE_HEAVY_HAND
+            target_deg = _FEMALE_SE_HEAVY_ANGLE_DEG
+            fist_deg = _FEMALE_SE_HEAVY_FIST_ANGLE_DEG
     return rig, (float(hand[0]), float(hand[1])), target_deg, fist_deg
 
 

@@ -1379,6 +1379,16 @@ def test_female_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monk
         assert _FEMALE_V2_WEAPON_RIG["ne"]["behind"] is True
         assert _FEMALE_V2_WEAPON_RIG["n"]["behind"] is True
 
+        # Female SE heavy-weapon clearance & armored steel gauntlet palettes (ScaleMail, HalfPlate, FullPlate)
+        from sauengard.gfx.paperdoll import _FEMALE_V2_FIST_PALETTES, _get_hero_rig_and_pose
+        _, fh_sw, fa_sw, _ = _get_hero_rig_and_pose("female", "se", "wpn_shortsword")
+        _, fh_mc, fa_mc, _ = _get_hero_rig_and_pose("female", "se", "wpn_iron_mace")
+        assert fh_mc[0] < fh_sw[0] and fh_mc[1] > fh_sw[1] and fa_mc < fa_sw
+        for ak in ("armor_padded", "armor_leather", "armor_studded"):
+            assert _FEMALE_V2_FIST_PALETTES[ak][4] is False
+        for ak in ("armor_scale", "armor_half_plate", "armor_full_plate"):
+            assert _FEMALE_V2_FIST_PALETTES[ak][4] is True
+
         # Distinct E / NE / N renders and clean 4-frame Diagonal SE Walk frames
         appear = {"build": "valkyrie", "portrait": "valkyrie_raven"}
         e_img = pygame.image.tobytes(render_player_paperdoll(appear, armor_id="ScaleMail", weapon_id="BattleAxe", shield_id="Buckler", size=128, direction="e", root=root), "RGBA")

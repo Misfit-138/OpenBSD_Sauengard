@@ -1200,12 +1200,18 @@ class GameEngine:
         shadows: set[tuple[int, int]] = set()
 
         story_tag_map = {
-            "encounter_deaf_one_1": "deaf_one_1",
-            "encounter_deaf_one_2": "deaf_one_2",
             "encounter_sikira": "encounter_sikira",
             "encounter_the_party": "encounter_the_party",
         }
-        skip_landmarks = {"teleporter", "teleporter_landing", "elevator_landing", "pit_landing", "deaf_one_portal_gate"}
+        skip_landmarks = {
+            "teleporter",
+            "teleporter_landing",
+            "elevator_landing",
+            "pit_landing",
+            "deaf_one_portal_gate",
+            "encounter_deaf_one_1",
+            "encounter_deaf_one_2",
+        }
 
         pit_pfx = "pit " if floor.is_pit else ""
         for lkey, (lx, ly) in floor.landmarks.items():

@@ -1102,7 +1102,11 @@ class DungeonRenderer:
         local_lights: list[tuple[int, int, float, tuple[int, int, int], int]] = []
         fringe_threats: list[tuple[int, int, str, bool, float]] = []
         fringe_curios: list[tuple[int, int, str, bool, float]] = []
-        landmark_positions = set(floor.landmarks.values())
+        landmark_positions = {
+            pos
+            for lk, pos in floor.landmarks.items()
+            if lk not in ("encounter_deaf_one_1", "encounter_deaf_one_2")
+        }
         guardian_room_ids = {rm.room_id for rm in floor.rooms if rm.has_guardian}
 
         # 1. Draw Floor, Wave 2 Storytelling Decals, & 2.5D Masonry Walls + Wall Sconces/Architecture
@@ -1343,10 +1347,11 @@ class DungeonRenderer:
                 continue
             if lkey == "teleporter" and f"level {floor.level} teleporter" not in discovered:
                 continue
-            if lkey in ("encounter_deaf_one_1", "encounter_deaf_one_2", "encounter_sikira", "encounter_the_party"):
+            if lkey in ("encounter_deaf_one_1", "encounter_deaf_one_2"):
+                # The Deaf One is far too powerful to be detected by a novice—no black misty shadow, no fringe cue, no hover box!
+                continue
+            if lkey in ("encounter_sikira", "encounter_the_party"):
                 tag_map = {
-                    "encounter_deaf_one_1": "deaf_one_1",
-                    "encounter_deaf_one_2": "deaf_one_2",
                     "encounter_sikira": "encounter_sikira",
                     "encounter_the_party": "encounter_the_party",
                 }

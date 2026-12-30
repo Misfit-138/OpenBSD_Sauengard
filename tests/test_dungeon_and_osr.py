@@ -144,6 +144,9 @@ def test_deaf_one_triggers_with_full_dialogue_at_7_14() -> None:
             adj_move = dname
             break
     assert adj_move is not None
+    # Deaf One is far too powerful to be detected by a novice: ZERO misty shadow cue even when standing adjacent!
+    engine._update_fov()
+    assert (dx_pos, dy_pos) not in engine.visible_misty_shadows()
     res = engine.move(adj_move)
     assert res.mode == GameMode.CUTSCENE
     assert res.cutscene is not None

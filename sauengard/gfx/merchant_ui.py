@@ -227,8 +227,14 @@ class MerchantOverlay:
             )
         )
 
-        # Two-column split below the 94px merchant portrait/banter banner
-        body_y = pr.y + 104
+        # Enlarged merchant portrait & banter banner (matching Jenna's lush tavern portrait presence!)
+        self.banner_h = max(148, min(192, int(pr.height * 0.27)))
+        port_h = self.banner_h - 14
+        port_w = int(round(port_h * 0.78))
+        self.portrait_rect = pygame.Rect(pr.x + 16, pr.y + 10, port_w, port_h)
+
+        # Two-column split below the enlarged merchant portrait/banter banner
+        body_y = pr.y + self.banner_h + 12
         body_h = pr.bottom - body_y - 34
         gap = 16
         # Right column sized cleanly around 10-column Pack Grid (cell 34..40px)
@@ -1296,33 +1302,35 @@ class MerchantOverlay:
         }[self.merchant]
         portrait_key, title_txt, fallback_quip = meta
 
-        port_r = pygame.Rect(pr.x + 16, pr.y + 12, 66, 78)
-        pygame.draw.rect(surface, (12, 10, 15), port_r, border_radius=4)
+        port_r = getattr(self, "portrait_rect", pygame.Rect(pr.x + 16, pr.y + 10, 122, 156))
+        banner_h = getattr(self, "banner_h", 170)
+        pygame.draw.rect(surface, (12, 10, 15), port_r, border_radius=5)
         port_img = self.assets.get_artwork(portrait_key, port_r.width - 4, port_r.height - 4)
         if port_img is not None:
             surface.blit(
                 port_img,
                 (port_r.centerx - port_img.get_width() // 2, port_r.centery - port_img.get_height() // 2),
             )
-        pygame.draw.rect(surface, BORDER_GOLD, port_r, 2, border_radius=4)
+        pygame.draw.rect(surface, BORDER_GOLD, port_r, 2, border_radius=5)
 
-        tx = port_r.right + 14
-        draw_text_shadow(surface, self.fonts.heading, title_txt, TEXT_GOLD, (tx, pr.y + 11))
+        tx = port_r.right + 16
+        draw_text_shadow(surface, self.fonts.heading, title_txt, TEXT_GOLD, (tx, pr.y + 12))
         purse_txt = f"Gold: {p.gold:,} GP   •   Lv {p.level}"
         ps = self.fonts.small_bold.render(purse_txt, True, TEXT_GOLD)
-        surface.blit(ps, (pr.right - 110 - ps.get_width(), pr.y + 16))
+        surface.blit(ps, (pr.right - 110 - ps.get_width(), pr.y + 17))
 
-        # Word-wrapped live merchant banter line
+        # Word-wrapped live merchant banter beside the larger painted portrait
         quote = self.quip or fallback_quip
-        quote_w = max(240, pr.right - 114 - tx)
-        q_lines = wrap_text(f"\"{quote}\"", self.fonts.small, quote_w)[:2]
-        qy = pr.y + 42
+        quote_w = max(240, pr.right - 22 - tx)
+        q_lines = wrap_text(f"\"{quote}\"", self.fonts.body, quote_w)[:4]
+        qy = pr.y + 48
         for ql in q_lines:
-            qs = self.fonts.small.render(ql, True, TEXT_SOFT)
+            qs = self.fonts.body.render(ql, True, TEXT_SOFT)
             surface.blit(qs, (tx, qy))
-            qy += self.fonts.small.get_height() + 2
+            qy += self.fonts.body.get_height() + 3
 
-        pygame.draw.line(surface, (70, 58, 48), (pr.x + 16, pr.y + 96), (pr.right - 16, pr.y + 96), 1)
+        div_y = pr.y + banner_h + 4
+        pygame.draw.line(surface, (70, 58, 48), (pr.x + 16, div_y), (pr.right - 16, div_y), 1)
 
         eff_pos = self._effective_pointer_pos(engine, mouse_pos)
 

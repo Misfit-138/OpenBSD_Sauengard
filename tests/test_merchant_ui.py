@@ -200,3 +200,25 @@ def test_oswin_curio_cart_lockpicks_scrolls_and_mystery_curio() -> None:
     mc_slot = next(s for s in m_ui.ware_slots if s[0] == "curio_mystery")
     app._handle_left_click(mc_slot[5].center)
     assert isinstance(p.curio_offer, dict) and p.curio_offer["purchased"] is True
+
+
+def test_merchant_shopkeeper_portraits_large_and_non_overlapping() -> None:
+    """Lucino, Jahns, and Oswin shopkeeper portraits render at full tavern-like scale with zero overlap."""
+    app, eng = _make_town_app(seed=404)
+    m_ui = app.merchant_ui
+    for open_fn, expected in (
+        (eng.open_blacksmith, "blacksmith"),
+        (eng.open_chemist, "chemist"),
+        (lambda: eng.town_action("curio_cart"), "curio_cart"),
+    ):
+        app._consume_result(open_fn())
+        app.render_frame()
+        assert m_ui.is_open and m_ui.merchant == expected
+        assert m_ui.portrait_rect.width >= 110
+        assert m_ui.portrait_rect.height >= 140
+        assert not m_ui.portrait_rect.colliderect(m_ui.counter_rect)
+        assert not m_ui.portrait_rect.colliderect(m_ui.pack_grid_rect)
+        assert all(m_ui.counter_rect.contains(slot[5]) or m_ui.counter_rect.bottom >= slot[5].bottom for slot in m_ui.ware_slots)
+        app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
+        app.render_frame()
+

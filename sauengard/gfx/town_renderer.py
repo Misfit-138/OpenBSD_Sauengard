@@ -82,6 +82,7 @@ class TownRenderer:
         self._critter_rects: list[tuple[pygame.Rect, TownCritter]] = []
         self._ally_rects: list[tuple[pygame.Rect, Any]] = []
         self._portal_rect: pygame.Rect | None = None
+        self._portal_tether_surf: pygame.Surface | None = None
 
         # Wave 1 Sensory Life: overhead barks, critter reactions, positional ambient audio, & alpine flurries
         self._rng = random.Random(4919)
@@ -1984,24 +1985,30 @@ class TownRenderer:
         cy: int,
         hovered: bool,
     ) -> pygame.Rect:
-        """Render the swirling Diablo-style painted Wyrd-rift Town Portal hovering above Fieldenberg's rune dais."""
+        """Render the swirling Quantum Wyrd-purple Town Portal doorway hovering above Fieldenberg's rune dais."""
         from sauengard.gfx.portal_vfx import draw_soft_ember, draw_volumetric_portal_rift
 
         t = self._time
         ts = self.ts
-        hover_bob = math.sin(t * 2.4) * 2.5
-        rx = max(24, int(round(ts * 0.56)) & ~1)
-        ry = max(38, int(round(ts * 0.90)) & ~1)
-        py = int(round(cy - ts * 0.54 + hover_bob))
+        hover_bob = math.sin(t * 2.4) * 2.0
+        # Doorway proportions: ~76px core oval (~84px with rim flames), cleanly 1.5-2 heads taller than the 65px Male Hero
+        rx = max(20, int(round(ts * 0.42)) & ~1)
+        ry = max(32, int(round(ts * 0.68)) & ~1)
+        py = int(round(cy - ts * 0.38 + hover_bob))
 
-        # Cool sapphire-cyan ambient light spill across surrounding plaza cobblestones (continuous per-pixel!)
-        light = self._get_radial_light((64, 178, 255), int(ts * 2.55), peak_alpha=72)
+        # Rich Quantum Wyrd-purple ambient light spill across surrounding plaza cobblestones
+        light = self._get_radial_light((150, 70, 244), int(ts * 2.35), peak_alpha=68)
         surface.blit(light, (cx - light.get_width() // 2, cy - light.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
 
         # Delicate rising Wyrd-light filaments lifting off the carved granite dais into the base of the hovering rift
-        tether_h = max(24, cy - (py + ry) + 28)
+        tether_h = max(22, cy - (py + ry) + 26)
         tether_w = rx * 2 + 24
-        tsurf = pygame.Surface((tether_w, tether_h), pygame.SRCALPHA)
+        tsurf = self._portal_tether_surf
+        if tsurf is None or tsurf.get_size() != (tether_w, tether_h):
+            tsurf = pygame.Surface((tether_w, tether_h), pygame.SRCALPHA)
+            self._portal_tether_surf = tsurf
+        else:
+            tsurf.fill((0, 0, 0, 0))
         tcx = tether_w // 2
         for wi in range(5):
             ph = (t * 0.62 + wi * 0.20) % 1.0
@@ -2012,12 +2019,12 @@ class TownRenderer:
             wx0 = tcx + int(round(math.cos(ang) * rx * 0.85))
             wx1 = tcx + int(round(math.cos(ang + 0.55) * rx * 0.35))
             wy_cur = int(round((1.0 - ph) * (tether_h - 6)))
-            rgb_w = (255, 224, 146) if wi % 2 == 0 else (142, 228, 255)
+            rgb_w = (248, 214, 146) if wi % 2 == 0 else (204, 142, 255)
             pygame.draw.line(tsurf, (*rgb_w, a_w), (wx0, min(tether_h - 1, wy_cur + 7)), (wx1, max(0, wy_cur - 3)), 1)
             draw_soft_ember(surface, cx - tcx + wx1, cy - tether_h + 6 + max(1, wy_cur - 2), rgb_w, 3, a_w)
         surface.blit(tsurf, (cx - tcx, cy - tether_h + 6), special_flags=pygame.BLEND_RGBA_ADD)
 
-        # Layered painterly volumetric Wyrd-rift gateway (dual counter-rotating vortices + blurred blue-fire rim + arcs)
+        # Layered painterly volumetric Quantum Wyrd-purple gateway
         return draw_volumetric_portal_rift(
             surface,
             self.assets,
@@ -2027,9 +2034,9 @@ class TownRenderer:
             ry,
             t,
             intensity=1.0,
-            palette="sapphire",
+            palette="wyrd",
             hovered=hovered,
-            flame_scale=1.08,
+            flame_scale=0.96,
             spin_mult=1.0,
         )
 
@@ -2551,7 +2558,7 @@ class TownRenderer:
                 self._time,
                 active=bool(p.town_portal_exists),
                 intensity=1.0,
-                palette="sapphire",
+                palette="wyrd",
             )
 
         # 3. Point-and-click walking glides cleanly without drawing a floor breadcrumb dot trail
@@ -3259,14 +3266,14 @@ class TownRenderer:
                     continue
                 is_hov = (hover_kind == "portal")
                 self._portal_rect = self._draw_live_town_portal(surface, pcx, pcy, hovered=is_hov)
-                town_lights.append((pcx, pcy - int(ts * 0.25), ts * 2.85, (72, 186, 255), 0.98, 72))
+                town_lights.append((pcx, pcy - int(ts * 0.22), ts * 2.65, (156, 82, 246), 0.96, 68))
                 if self._portal_rect.colliderect(viewport):
                     nameplate_queue.append((
                         pcx,
                         self._portal_rect.y - 10,
                         f"Town Portal — Depth {p.dungeon_level}",
                         "Walk through or click to return to the dungeon" if is_hov else "",
-                        (118, 214, 255),
+                        (214, 166, 255),
                         is_hov,
                         None,
                     ))
@@ -4661,7 +4668,7 @@ class TownRenderer:
         ox = box.x + ox_rel
         oy = box.y + oy_rel
 
-        # Live animated Town Portal cerulean Wyrd sigil (when portal is active)
+        # Live animated Town Portal Wyrd-purple sigil (when portal is active)
         if p.town_portal_exists:
             ptx, pty = town.portal_tile
             pcx = ox + int(round((ptx + 0.5) * tile_px_x))
@@ -4670,13 +4677,13 @@ class TownRenderer:
             r_outer = max(4, int(round(4.4 + pulse_p * 1.8)))
             ps = pygame.Surface((r_outer * 2 + 6, r_outer * 2 + 6), pygame.SRCALPHA)
             c_ps = r_outer + 3
-            pygame.draw.circle(ps, (42, 148, 212, int(92 + 56 * pulse_p)), (c_ps, c_ps), r_outer)
-            pygame.draw.circle(ps, (28, 72, 118, 210), (c_ps, c_ps), r_outer, 1)
+            pygame.draw.circle(ps, (148, 72, 228, int(92 + 56 * pulse_p)), (c_ps, c_ps), r_outer)
+            pygame.draw.circle(ps, (74, 30, 128, 210), (c_ps, c_ps), r_outer, 1)
             surface.blit(ps, (pcx - c_ps, pcy - c_ps))
             r_d = max(2, int(round(2.9 + pulse_p * 0.7)))
             diamond = [(pcx, pcy - r_d), (pcx + r_d, pcy), (pcx, pcy + r_d), (pcx - r_d, pcy)]
-            pygame.draw.polygon(surface, (112, 226, 255), diamond)
-            pygame.draw.polygon(surface, (28, 66, 108), diamond, 1)
+            pygame.draw.polygon(surface, (218, 164, 255), diamond)
+            pygame.draw.polygon(surface, (68, 28, 112), diamond, 1)
 
         # Subtle pulsing gold ring on the Memorial Cairn when a completed bounty is ready to turn in
         if any(getattr(b, "completed", False) and not getattr(b, "turned_in", False) for b in getattr(p, "bounties", [])):

@@ -135,6 +135,7 @@ class SauengardApp:
         self._stairs_transition: dict[str, Any] | None = None
         self._teleporter_fx: dict[str, Any] | None = None
         self._town_portal_fx: dict[str, Any] | None = None
+        self._portal_veil_surf: pygame.Surface | None = None
         self._pending_town_music: list[Any] | None = None  # [remaining_sec, AudioEvent] after arriving in Fieldenberg
         self._chest_open_fx: dict[str, Any] | None = None
         self._exit_unseal_fx: dict[str, Any] | None = None
@@ -1648,7 +1649,7 @@ class SauengardApp:
             )
 
     def _draw_town_portal_fx(self, viewport: pygame.Rect) -> None:
-        """Render a 4-phase Diablo-1 volumetric Wyrd-Rift Town Portal animation (ignition, tear, burst, arrival)."""
+        """Render a 4-phase Quantum Wyrd-purple Town Portal animation (ignition, doorway tear, threshold flash, arrival)."""
         from sauengard.gfx.portal_vfx import (
             _blur_fast,
             draw_ground_rune_circle,
@@ -1656,7 +1657,7 @@ class SauengardApp:
             draw_soft_ember,
             draw_volumetric_portal_rift,
         )
-        from sauengard.gfx.ui_theme import BORDER_GOLD, QUANTUM_BRIGHT, TEXT_GOLD, draw_ornate_medieval_frame, draw_text_shadow
+        from sauengard.gfx.ui_theme import BORDER_GOLD, TEXT_GOLD, draw_ornate_medieval_frame, draw_text_shadow
 
         pt = self._town_portal_fx
         if pt is None:
@@ -1678,94 +1679,106 @@ class SauengardApp:
             else:
                 self.screen.blit(pygame.transform.smoothscale(from_bg, viewport.size), viewport.topleft)
 
-        # Anchor portal pixel-for-pixel over the destination hero or Fieldenberg's carved granite rune dais!
+        # Anchor portal cleanly over the hero or Fieldenberg's carved granite rune dais (matching standing doorway height!)
+        ts_ref = self.town_renderer.ts if direction == "to_town" else self.renderer.ts
         if direction == "to_dungeon" and u >= cross_u and self.engine.player is not None and self.engine.floor is not None:
             hx, hy = self.renderer.tile_to_screen(viewport, self.renderer.visual_x, self.renderer.visual_y)
             cx = hx + self.renderer.ts // 2
-            cy = hy + self.renderer.ts // 2 - 14
+            cy = hy + self.renderer.ts // 2 - int(round(self.renderer.ts * 0.28))
         elif direction == "to_town" and u >= cross_u and self.engine.player is not None:
             ptx, pty = self.engine.town.portal_tile
             px, py = self.town_renderer.tile_to_screen(viewport, self.engine.town, ptx, pty)
             cx = px + self.town_renderer.ts // 2
-            cy = py + self.town_renderer.ts // 2 - int(round(self.town_renderer.ts * 0.54))
+            cy = py + self.town_renderer.ts // 2 - int(round(self.town_renderer.ts * 0.38))
         else:
-            cx, cy = viewport.centerx, viewport.centery + 4
+            cx, cy = viewport.centerx, viewport.centery - 6
 
         if forced:
             palette = "violet"
             banner_txt = "QUANTUM PORTAL — PULLED TO FIELDENBERG"
-            banner_col = QUANTUM_BRIGHT
-            spark_rgb = (212, 168, 255)
+            banner_col = (248, 152, 224)
+            spark_rgb = (244, 128, 212)
+            veil_rgb = (22, 5, 18)
         elif direction == "to_town":
-            palette = "sapphire"
+            palette = "wyrd"
             banner_txt = "TOWN PORTAL — RETURNING TO FIELDENBERG"
-            banner_col = (164, 234, 255)
-            spark_rgb = (158, 232, 255)
+            banner_col = (218, 174, 255)
+            spark_rgb = (204, 140, 255)
+            veil_rgb = (12, 5, 24)
         else:
             palette = "return"
             dest_lbl = f"THE PIT (BELOW DEPTH {level})" if in_pit else f"DEPTH {level}"
             banner_txt = f"TOWN PORTAL — RE-ENTERING {dest_lbl}"
-            banner_col = (176, 230, 255)
-            spark_rgb = (176, 224, 255)
+            banner_col = (206, 178, 255)
+            spark_rgb = (188, 142, 255)
+            veil_rgb = (10, 6, 26)
 
         prev_clip = self.screen.get_clip()
         self.screen.set_clip(viewport)
 
-        # Atmospheric twilight veil (smooth bell curve so the glowing Wyrd rift commands the scene)
-        dim_a = int(round(132 * (math.sin(u * math.pi) ** 0.85)))
+        # Atmospheric Wyrd twilight veil (reuses cached scratch surface — zero per-frame alloc!)
+        dim_a = int(round(108 * (math.sin(u * math.pi) ** 0.85)))
         if dim_a > 4:
-            veil = pygame.Surface(viewport.size, pygame.SRCALPHA)
-            veil.fill((4, 8, 20, max(0, min(160, dim_a))))
+            veil = self._portal_veil_surf
+            if veil is None or veil.get_size() != viewport.size:
+                veil = pygame.Surface(viewport.size, pygame.SRCALPHA)
+                self._portal_veil_surf = veil
+            veil.fill((*veil_rgb, max(0, min(140, dim_a))))
             self.screen.blit(veil, viewport.topleft)
 
-        # 4-Phase gateway envelope:
-        # 1. Ignition & vertical seam tear (0.00 -> 0.20)
-        # 2. Towering roaring Wyrd vortex (0.20 -> 0.54)
-        # 3. Radial threshold burst + shockwave (0.46 -> 0.68)
-        # 4. Graceful arrival collapse into standing dais / spark cascade (0.54 -> 1.00)
+        # Hero-proportioned doorway dimensions (~1.5-2 heads taller than Male Hero, subtle ~14% cast swell — zero giant surge!)
+        end_rx = max(20, int(round(ts_ref * 0.42)) & ~1)
+        end_ry = max(32, int(round(ts_ref * 0.68)) & ~1)
+        peak_rx = max(end_rx + 3, int(round(end_rx * 1.16)) & ~1)
+        peak_ry = max(end_ry + 4, int(round(end_ry * 1.14)) & ~1)
+        mid_rx = max(10, int(round(end_rx * 0.56)))
+
+        # 4-Phase doorway envelope:
+        # 1. Ignition & vertical seam tear to doorway height (0.00 -> 0.20)
+        # 2. Doorway widening with subtle ~14% energetic swell (0.20 -> 0.54)
+        # 3. Radial threshold flash + doorway shockwave (0.46 -> 0.68)
+        # 4. Seamless settle onto Fieldenberg's dais / close behind hero in dungeon (0.54 -> 1.00)
         if u < 0.20:
             p1 = u / 0.20
-            ease_h = 1.0 - (1.0 - p1) ** 2.4
-            rx = max(4, int(round(4 + 14 * (p1 ** 1.6))))
-            ry = max(18, int(round(18 + 132 * ease_h)))
-            intensity = min(1.0, 0.35 + 0.65 * p1)
+            ease_h = 1.0 - (1.0 - p1) ** 2.3
+            rx = max(3, int(round(3 + (mid_rx - 3) * (p1 ** 1.5))))
+            ry = max(10, int(round(10 + (end_ry - 10) * ease_h)))
+            intensity = min(1.0, 0.40 + 0.60 * p1)
             ground_k = p1
-            spin_mult = 1.2 + 0.6 * p1
-            flame_scale = 1.38 + 0.20 * p1
+            spin_mult = 1.15 + 0.55 * p1
+            flame_scale = 0.90 + 0.14 * p1
         elif u < cross_u:
             p2 = (u - 0.20) / (cross_u - 0.20)
-            ease_w = 1.0 - (1.0 - p2) ** 2.1
-            rx = int(round(18 + 78 * ease_w))
-            ry = int(round(150 + 22 * math.sin(p2 * math.pi * 0.5)))
+            ease_w = 1.0 - (1.0 - p2) ** 2.0
+            rx = int(round(mid_rx + (peak_rx - mid_rx) * ease_w))
+            ry = int(round(end_ry + (peak_ry - end_ry) * math.sin(p2 * math.pi * 0.5)))
             intensity = 1.0
             ground_k = 1.0
-            spin_mult = 1.8 + 0.9 * p2
-            flame_scale = 1.58
+            spin_mult = 1.7 + 0.7 * p2
+            flame_scale = 1.04 + 0.08 * math.sin(p2 * math.pi * 0.5)
         else:
             p4 = (u - cross_u) / (1.0 - cross_u)
             ease_c = max(0.0, 1.0 - (p4 ** 1.45))
             # When arriving in town, settle seamlessly into Fieldenberg's exact standing portal size & intensity!
             if direction == "to_town":
-                end_rx = max(24, int(round(self.town_renderer.ts * 0.56)))
-                end_ry = max(38, int(round(self.town_renderer.ts * 0.90)))
-                rx = max(end_rx, int(round(end_rx + (96 - end_rx) * ease_c)))
-                ry = max(end_ry, int(round(end_ry + (172 - end_ry) * ease_c)))
+                rx = max(end_rx, int(round(end_rx + (peak_rx - end_rx) * ease_c)))
+                ry = max(end_ry, int(round(end_ry + (peak_ry - end_ry) * ease_c)))
                 intensity = 1.0
-                flame_scale = 1.08 + (1.58 - 1.08) * ease_c
-                spin_mult = 1.0 + 1.4 * ease_c
+                flame_scale = 0.96 + (1.12 - 0.96) * ease_c
+                spin_mult = 1.0 + 1.1 * ease_c
             else:
-                rx = max(3, int(round(96 * ease_c)))
-                ry = max(12, int(round(172 * ease_c)))
+                rx = max(2, int(round(peak_rx * ease_c)))
+                ry = max(8, int(round(peak_ry * ease_c)))
                 intensity = max(0.0, 1.0 - p4 * 0.94)
-                flame_scale = max(0.85, 1.58 * ease_c)
-                spin_mult = 2.4 - 1.1 * p4
+                flame_scale = max(0.75, 1.12 * ease_c)
+                spin_mult = 2.1 - 0.9 * p4
             ground_k = max(0.0, 1.0 - p4 * 1.25)
 
-        # 1. Rotating occult scroll-gold & sapphire Wyrd rune circle beneath the towering doorway
+        # 1. Rotating occult scroll-gold & Wyrd-purple rune circle beneath the doorway
         foot_y = cy + ry + 6
         if ground_k > 0.03:
-            grx = max(28, int(round((rx + 28) * (0.75 + 0.35 * ground_k))))
-            gry = max(14, int(round(grx * 0.44)))
+            grx = max(24, int(round((rx + 20) * (0.78 + 0.28 * ground_k))))
+            gry = max(11, int(round(grx * 0.44)))
             draw_ground_rune_circle(
                 self.screen,
                 cx,
@@ -1777,31 +1790,26 @@ class SauengardApp:
                 palette=palette,
             )
 
-        # 2. Phase 1-2 inward-pulling warp stardust streaks (visibly pulling space into the tearing rift!)
+        # 2. Phase 1-2 inward-pulling Wyrd stardust trails (soft feathered ember comets — zero hard stick lines, zero full-screen surface!)
         if 0.08 <= u < cross_u + 0.06:
             pull_k = math.sin(min(1.0, (u - 0.08) / (cross_u - 0.02)) * math.pi)
             if pull_k > 0.05:
-                st_surf = pygame.Surface(viewport.size, pygame.SRCALPHA)
-                lcx, lcy = cx - viewport.x, cy - viewport.y
-                for si in range(18):
-                    ang = si * (math.tau / 18.0) + age * (0.9 if si % 2 == 0 else -0.7)
+                for si in range(14):
+                    ang = si * (math.tau / 14.0) + age * (0.9 if si % 2 == 0 else -0.7)
                     sp_ph = (age * 1.9 + si * 0.19) % 1.0
-                    d_outer = (1.0 - sp_ph) * 215.0 + 38.0
-                    d_inner = max(14.0, d_outer - 38.0)
-                    x0 = lcx + int(round(math.cos(ang) * d_outer * 0.85))
-                    y0 = lcy + int(round(math.sin(ang) * d_outer * 1.10))
-                    x1 = lcx + int(round(math.cos(ang) * d_inner * 0.85))
-                    y1 = lcy + int(round(math.sin(ang) * d_inner * 1.10))
-                    sa = max(0, min(255, int(round(math.sin(sp_ph * math.pi) * 190 * pull_k))))
-                    rgb_s = (255, 224, 146) if si % 3 == 0 else spark_rgb
-                    if sa > 10:
-                        pygame.draw.line(st_surf, (*rgb_s, sa), (x0, y0), (x1, y1), 2 if si % 3 == 0 else 1)
-                        if si % 2 == 0:
-                            draw_soft_ember(self.screen, viewport.x + x1, viewport.y + y1, rgb_s, 3, sa)
-                st_surf = _blur_fast(st_surf, 1)
-                self.screen.blit(st_surf, viewport.topleft, special_flags=pygame.BLEND_RGBA_ADD)
+                    d_head = (1.0 - sp_ph) * 76.0 + 18.0
+                    sa = max(0, min(255, int(round(math.sin(sp_ph * math.pi) * 185 * pull_k))))
+                    if sa <= 12:
+                        continue
+                    rgb_s = (248, 214, 146) if si % 3 == 0 else spark_rgb
+                    ca, sa_ang = math.cos(ang) * 0.85, math.sin(ang) * 1.08
+                    for step_i, (off_d, rad_b, a_mul) in enumerate(((0.0, 4, 1.0), (8.0, 3, 0.62), (16.0, 2, 0.34))):
+                        dd = d_head + off_d
+                        bx = cx + int(round(ca * dd))
+                        by = cy + int(round(sa_ang * dd))
+                        draw_soft_ember(self.screen, bx, by, rgb_s, rad_b, int(sa * a_mul))
 
-        # 3. Main towering volumetric Diablo-1 painted Wyrd-Rift doorway
+        # 3. Main volumetric Quantum Wyrd-purple doorway
         if intensity > 0.03:
             draw_volumetric_portal_rift(
                 self.screen,
@@ -1821,11 +1829,11 @@ class SauengardApp:
         # Phase 1 razor-bright vertical ignition seam core (0.00 -> 0.24)
         if u < 0.24:
             seam_k = math.sin((u / 0.24) * math.pi)
-            seam_h = max(20, int(round(ry * 1.12)))
-            seam_s = pygame.Surface((32, seam_h * 2 + 16), pygame.SRCALPHA)
-            scx, scy = 16, seam_h + 8
-            pygame.draw.line(seam_s, (*spark_rgb, int(155 * seam_k)), (scx, scy - seam_h), (scx, scy + seam_h), 9)
-            pygame.draw.line(seam_s, (245, 252, 255, int(240 * seam_k)), (scx, scy - seam_h + 4), (scx, scy + seam_h - 4), 3)
+            seam_h = max(14, int(round(ry * 1.06)))
+            seam_s = pygame.Surface((28, seam_h * 2 + 12), pygame.SRCALPHA)
+            scx, scy = 14, seam_h + 6
+            pygame.draw.line(seam_s, (*spark_rgb, int(155 * seam_k)), (scx, scy - seam_h), (scx, scy + seam_h), 7)
+            pygame.draw.line(seam_s, (248, 238, 255, int(238 * seam_k)), (scx, scy - seam_h + 3), (scx, scy + seam_h - 3), 2)
             seam_s = _blur_fast(seam_s, 2)
             self.screen.blit(seam_s, (cx - scx, cy - scy), special_flags=pygame.BLEND_RGBA_ADD)
 
@@ -1834,19 +1842,19 @@ class SauengardApp:
             p4 = (u - cross_u) / (1.0 - cross_u)
             fade = max(0.0, (1.0 - p4) ** 1.15)
             golden_angle = 2.399963229728653
-            for si in range(22):
+            for si in range(16):
                 ang = si * golden_angle - p4 * (0.9 + (si % 3) * 0.25)
                 speed_k = 0.55 + ((si * 37) % 100) / 115.0
-                dist = 18.0 + (p4 ** 0.72) * (155.0 * speed_k)
-                sx_m = cx + int(round(math.cos(ang) * dist * 0.90))
-                sy_m = cy + int(round(math.sin(ang) * dist * 1.05 - p4 * (36.0 + (si % 5) * 14.0)))
-                ea = max(0, min(255, int(round((175 + (si % 3) * 26) * fade))))
+                dist = 14.0 + (p4 ** 0.72) * (74.0 * speed_k)
+                sx_m = cx + int(round(math.cos(ang) * dist * 0.88))
+                sy_m = cy + int(round(math.sin(ang) * dist * 1.02 - p4 * (24.0 + (si % 5) * 9.0)))
+                ea = max(0, min(255, int(round((170 + (si % 3) * 26) * fade))))
                 if ea > 10:
-                    rgb_e = (255, 222, 138) if si % 3 == 0 else spark_rgb
-                    rad_e = 5 if si % 5 == 0 else (4 if si % 2 == 0 else 3)
+                    rgb_e = (248, 214, 146) if si % 3 == 0 else spark_rgb
+                    rad_e = 4 if si % 4 == 0 else 3
                     draw_soft_ember(self.screen, sx_m, sy_m, rgb_e, rad_e, ea)
 
-        # 5. Feathered radial light threshold burst + crisp expanding shockwave ring at crossing (u ~= 0.54)
+        # 5. Feathered radial light threshold burst + doorway shockwave ripple at crossing (u ~= 0.54)
         burst_dist = abs(u - cross_u)
         burst_u = max(0.0, 1.0 - (burst_dist / 0.14)) if burst_dist < 0.14 else 0.0
         shock_u = ((u - (cross_u - 0.02)) / 0.36) if u >= (cross_u - 0.02) else 0.0
@@ -1863,7 +1871,7 @@ class SauengardApp:
 
         self.screen.set_clip(prev_clip)
 
-        # 6. Ornate medieval destination banner with smooth alpha fade-in / fade-out
+        # 6. Ornate medieval destination banner with smooth alpha fade-in / fade-out (cached per warp text!)
         if 0.06 <= u <= 0.96:
             if u < 0.18:
                 b_alpha = (u - 0.06) / 0.12
@@ -1872,29 +1880,37 @@ class SauengardApp:
             else:
                 b_alpha = 1.0
             b_alpha = max(0.0, min(1.0, b_alpha))
-            bw_surf = self.fonts.heading.render(banner_txt, True, banner_col)
-            pad_w = min(viewport.width - 40, bw_surf.get_width() + 52)
-            bar_r = pygame.Rect(viewport.centerx - pad_w // 2, viewport.y + 30, pad_w, 44)
-            bar_surf = pygame.Surface(bar_r.size, pygame.SRCALPHA)
-            local_r = pygame.Rect(0, 0, bar_r.width, bar_r.height)
-            draw_ornate_medieval_frame(
-                bar_surf,
-                local_r,
-                bg=(10, 14, 26),
-                alpha=228,
-                border_gold=BORDER_GOLD,
-                rim=10,
-                show_crest=False,
-            )
-            draw_text_shadow(
-                bar_surf,
-                self.fonts.heading,
-                banner_txt,
-                banner_col if direction == "to_town" or forced else TEXT_GOLD,
-                (local_r.centerx - bw_surf.get_width() // 2, local_r.centery - bw_surf.get_height() // 2),
-            )
+            txt_col = banner_col if direction == "to_town" or forced else TEXT_GOLD
+            banner_key = (banner_txt, txt_col, viewport.width)
+            cached_banner = pt.get("_banner_cache")
+            if cached_banner is None or cached_banner[0] != banner_key:
+                bw_surf = self.fonts.heading.render(banner_txt, True, banner_col)
+                pad_w = min(viewport.width - 40, bw_surf.get_width() + 52)
+                bar_surf = pygame.Surface((pad_w, 44), pygame.SRCALPHA)
+                local_r = pygame.Rect(0, 0, pad_w, 44)
+                draw_ornate_medieval_frame(
+                    bar_surf,
+                    local_r,
+                    bg=(14, 10, 26),
+                    alpha=228,
+                    border_gold=BORDER_GOLD,
+                    rim=10,
+                    show_crest=False,
+                )
+                draw_text_shadow(
+                    bar_surf,
+                    self.fonts.heading,
+                    banner_txt,
+                    txt_col,
+                    (local_r.centerx - bw_surf.get_width() // 2, local_r.centery - bw_surf.get_height() // 2),
+                )
+                pt["_banner_cache"] = (banner_key, bar_surf)
+            else:
+                bar_surf = cached_banner[1]
+            bar_x = viewport.centerx - bar_surf.get_width() // 2
             bar_surf.set_alpha(int(round(255 * b_alpha)))
-            self.screen.blit(bar_surf, bar_r.topleft)
+            self.screen.blit(bar_surf, (bar_x, viewport.y + 30))
+            bar_surf.set_alpha(255)
 
     def _draw_stairs_transition(self, viewport: pygame.Rect) -> None:
         """Render an Eye of the Beholder-style animated straight staircase cutscene synced to stairs_descend.ogg."""

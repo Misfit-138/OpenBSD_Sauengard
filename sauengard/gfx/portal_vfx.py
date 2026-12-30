@@ -1,10 +1,10 @@
-"""Volumetric Diablo-1 / Grimdark Wyrd-Rift Town Portal Renderer & VFX helpers.
+"""Volumetric Grimdark Wyrd-Rift Town Portal Renderer & VFX helpers.
 
 Shared cleanly between Fieldenberg's standing Town Portal gateway (`town_renderer.py`)
 and the multi-phase cinematic Town Portal warp animation (`app.py`) so both share the
 exact same hand-painted granite dais, dual counter-rotating painted plasma vortex,
-soft-blurred sapphire arcane rim flames, crackling Wyrd arcs, smooth zero-banding
-radial light blooms, soft-glow embers, and inscribed occult rune circles.
+soft-blurred Quantum Wyrd-purple arcane rim flames, crackling Wyrd arcs, smooth
+zero-banding radial light blooms, soft-glow embers, and inscribed occult rune circles.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ _PORTAL_FLAME_CACHE: dict[tuple[str, int, int, int, int, int, int], pygame.Surfa
 _PORTAL_VORTEX_FRAME_CACHE: dict[tuple[str, int, int, int, int], pygame.Surface] = {}
 _DAIS_SHADOW_CACHE: dict[tuple[int, int], pygame.Surface] = {}
 _DAIS_GLOW_CACHE: dict[tuple[str, int, int, int], pygame.Surface] = {}
+_ARC_SCRATCH_CACHE: dict[tuple[int, int], pygame.Surface] = {}
 
 
 def _evict_oldest(cache: dict, max_size: int, keep_size: int) -> None:
@@ -194,8 +195,8 @@ def _get_ellipse_feather_mask(w: int, h: int) -> pygame.Surface:
     return mask
 
 
-def _get_vortex_disc(assets: Any, size: int, palette: str = "sapphire") -> pygame.Surface | None:
-    """Load and cache the hand-painted 256x256 swirling plasma vortex disk, tinted cleanly by palette."""
+def _get_vortex_disc(assets: Any, size: int, palette: str = "wyrd") -> pygame.Surface | None:
+    """Load and cache the hand-painted 256x256 swirling Quantum Wyrd-purple plasma vortex disk."""
     sz = max(48, int(size))
     key = (sz, palette)
     cached = _VORTEX_CACHE.get(key)
@@ -205,15 +206,20 @@ def _get_vortex_disc(assets: Any, size: int, palette: str = "sapphire") -> pygam
     if raw is None:
         return None
     disc = raw.copy()
-    if palette == "violet":
-        # Shift sapphire plasma smoothly toward royal Wyrd-violet for forced Quantum Portals
+    if palette in ("violet", "crimson_wyrd"):
+        # Shift Wyrd-purple plasma toward ominous blood-crimson / ruby-magenta for forced Quantum Portal traps
         tint = pygame.Surface(disc.get_size(), pygame.SRCALPHA)
-        tint.fill((214, 152, 255, 255))
+        tint.fill((255, 112, 152, 255))
         disc.blit(tint, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     elif palette == "return":
-        # Subtle cool silver-azure undertone when re-entering the deep dungeon
+        # Deeper astral indigo-violet undertone when re-entering the dungeon
         tint = pygame.Surface(disc.get_size(), pygame.SRCALPHA)
-        tint.fill((218, 224, 255, 255))
+        tint.fill((196, 190, 255, 255))
+        disc.blit(tint, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    else:
+        # Subtle cool-amethyst balance so the friendly portal reads royal purple rather than pink
+        tint = pygame.Surface(disc.get_size(), pygame.SRCALPHA)
+        tint.fill((224, 196, 255, 255))
         disc.blit(tint, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     _VORTEX_CACHE[key] = disc
     return disc
@@ -229,7 +235,7 @@ def draw_portal_dais(
     *,
     active: bool,
     intensity: float = 1.0,
-    palette: str = "sapphire",
+    palette: str = "wyrd",
 ) -> None:
     """Render Fieldenberg's carved granite rune dais inlaid in the plaza, igniting when a portal is open."""
     dais_w = max(72, int(round(ts * 1.92)))
@@ -258,14 +264,14 @@ def draw_portal_dais(
     if not active or intensity <= 0.02:
         return
 
-    # Ignite the carved outer rune band + center pool with breathing sapphire/violet Wyrd luminescence!
+    # Ignite the carved outer rune band + center pool with breathing Quantum Wyrd-purple luminescence!
     # Cached across a smooth 16-frame cycle so zero per-frame box_blur runs during steady Town exploration.
-    if palette == "violet":
-        glow_rgb = (168, 96, 255)
-        rune_rgb = (224, 178, 255)
+    if palette in ("violet", "crimson_wyrd"):
+        glow_rgb = (224, 68, 168)
+        rune_rgb = (255, 182, 228)
     else:
-        glow_rgb = (68, 186, 255)
-        rune_rgb = (176, 240, 255)
+        glow_rgb = (162, 82, 250)
+        rune_rgb = (228, 184, 255)
 
     k = max(0.0, min(1.0, intensity))
     phase_idx = int((time_s * 11.2) % 16)
@@ -323,19 +329,19 @@ def draw_ground_rune_circle(
     time_s: float,
     intensity: float,
     *,
-    palette: str = "sapphire",
+    palette: str = "wyrd",
 ) -> None:
-    """Render an occult rotating Diablo-1 scroll-gold & sapphire Wyrd summoning sigil on the floor."""
+    """Render an occult rotating scroll-gold & Wyrd-purple summoning sigil on the floor."""
     if intensity <= 0.02 or rx < 6 or ry < 4:
         return
-    if palette == "violet":
-        outer_rgb = (182, 118, 255)
-        inner_rgb = (242, 206, 255)
-        pool_rgb = (138, 66, 224)
+    if palette in ("violet", "crimson_wyrd"):
+        outer_rgb = (232, 86, 182)
+        inner_rgb = (255, 198, 232)
+        pool_rgb = (186, 42, 134)
     else:
-        outer_rgb = (78, 194, 255)
-        inner_rgb = (248, 214, 134)  # ancient Scroll of Wyrd Reprieve gold
-        pool_rgb = (44, 148, 238)
+        outer_rgb = (176, 98, 255)
+        inner_rgb = (248, 214, 142)  # ancient Scroll of Wyrd Reprieve gold
+        pool_rgb = (132, 56, 228)
 
     k = max(0.0, min(1.0, intensity))
 
@@ -427,12 +433,12 @@ def draw_volumetric_portal_rift(
     time_s: float,
     *,
     intensity: float = 1.0,
-    palette: str = "sapphire",
+    palette: str = "wyrd",
     hovered: bool = False,
     flame_scale: float = 1.0,
     spin_mult: float = 1.0,
 ) -> pygame.Rect:
-    """Render the layered Diablo-1 painterly Wyrd-Rift gateway (dual painted vortices + blurred blue-fire rim + arcs).
+    """Render the layered painterly Quantum Wyrd-Rift gateway (dual painted vortices + blurred violet rim flames + arcs).
 
     Used identically by both Fieldenberg's standing Town Portal gateway and the full-screen travel animation.
     Returns the interactive hover/click bounding rect around the gateway.
@@ -440,33 +446,43 @@ def draw_volumetric_portal_rift(
     if intensity <= 0.02 or rx < 2 or ry < 4:
         return pygame.Rect(cx - 4, cy - 4, 8, 8)
 
+    # Quantize rx/ry to 2px buckets so dynamic warp opening/closing achieves high cache hit rates
+    rx = max(2, (int(rx) + 1) & ~1)
+    ry = max(4, (int(ry) + 1) & ~1)
+
     k = max(0.0, min(1.0, intensity))
-    if palette == "violet":
-        bloom_rgb = (138, 66, 238)
-        flame_outer = (118, 52, 224)
-        flame_mid = (188, 128, 255)
-        flame_core = (242, 224, 255)
-        void_rgb = (14, 6, 30)
-        spark_gold = (252, 214, 142)
+    if palette in ("violet", "crimson_wyrd"):
+        # Forced Quantum Portal trap: ominous blood-crimson / ruby-magenta rift
+        bloom_rgb = (224, 34, 96)
+        flame_outer = (176, 18, 62)
+        flame_mid = (255, 86, 138)
+        flame_core = (255, 214, 230)
+        void_rgb = (32, 4, 16)
+        inner_core_rgb = (88, 12, 42)
+        spark_gold = (255, 194, 134)
     elif palette == "return":
-        bloom_rgb = (62, 138, 248)
-        flame_outer = (44, 104, 232)
-        flame_mid = (138, 212, 255)
-        flame_core = (238, 248, 255)
-        void_rgb = (6, 12, 34)
-        spark_gold = (246, 214, 138)
+        # Re-entering dungeon: deep astral indigo-violet
+        bloom_rgb = (118, 62, 244)
+        flame_outer = (84, 34, 208)
+        flame_mid = (164, 114, 255)
+        flame_core = (236, 228, 255)
+        void_rgb = (14, 8, 36)
+        inner_core_rgb = (42, 18, 96)
+        spark_gold = (242, 206, 148)
     else:
-        bloom_rgb = (48, 168, 255)
-        flame_outer = (24, 108, 232)
-        flame_mid = (108, 214, 255)
-        flame_core = (232, 250, 255)
-        void_rgb = (5, 13, 32)
-        spark_gold = (255, 222, 136)
+        # Default Sauengard Quantum Wyrd-Purple Town Portal ("wyrd" & legacy "sapphire")
+        bloom_rgb = (134, 52, 242)
+        flame_outer = (96, 26, 210)
+        flame_mid = (176, 102, 255)
+        flame_core = (242, 226, 255)
+        void_rgb = (18, 6, 36)
+        inner_core_rgb = (52, 16, 106)
+        spark_gold = (248, 214, 146)
 
     # 1. Silky zero-banding atmospheric radial light spill onto the scene behind the rift (zero .copy()!)
-    halo_rad = max(48, int(round(max(rx, ry) * 2.25)))
+    halo_rad = max(44, int(round(max(rx, ry) * 2.15)))
     halo = _get_radial_burst(bloom_rgb, halo_rad)
-    halo.set_alpha(int(round(168 * k)))
+    halo.set_alpha(int(round(162 * k)))
     surface.blit(
         halo,
         (cx - halo.get_width() // 2, cy - halo.get_height() // 2),
@@ -474,14 +490,14 @@ def draw_volumetric_portal_rift(
     )
     halo.set_alpha(255)
 
-    # Local offscreen canvas sized generously for licking rim flames & orbiting sparks
-    pad_x = max(26, int(round(28 * flame_scale)))
-    pad_y = max(32, int(round(38 * flame_scale)))
+    # Local offscreen canvas sized cleanly for licking rim flames & orbiting sparks
+    pad_x = max(22, int(round(24 * flame_scale)))
+    pad_y = max(26, int(round(30 * flame_scale)))
     cw = rx * 2 + pad_x * 2
     ch = ry * 2 + pad_y * 2
     lcx, lcy = cw // 2, ch // 2
 
-    # 2. Cached blurred midnight-indigo abyssal tear (0 box_blur/frame!)
+    # 2. Cached blurred plum-indigo abyssal tear (0 box_blur/frame!)
     qk = max(1, min(16, int(round(k * 16))))
     core_br = max(3, int(round(3.0 * flame_scale)))
     core_key = (rx, ry, pad_x, pad_y, void_rgb, qk, core_br)
@@ -498,7 +514,7 @@ def draw_volumetric_portal_rift(
         inner_ry = max(3, int(ry * 0.88))
         pygame.draw.ellipse(
             core_layer,
-            (void_rgb[0] + 10, void_rgb[1] + 28, min(255, void_rgb[2] + 68), int(round(148 * kf))),
+            (*inner_core_rgb, int(round(154 * kf))),
             (lcx - inner_rx, lcy - inner_ry, inner_rx * 2, inner_ry * 2),
         )
         core_layer = _blur_fast(core_layer, core_br)
@@ -552,7 +568,7 @@ def draw_volumetric_portal_rift(
         surface.blit(ov2, (cx - v_w2 // 2, cy - v_h2 // 2), special_flags=pygame.BLEND_RGBA_ADD)
         ov2.set_alpha(255)
 
-    # 4. Cached 24-frame half-res soft-blurred roaring Diablo-1 blue-fire rim flames (0 box_blur/frame after warmup!)
+    # 4. Cached 24-frame half-res soft-blurred roaring Wyrd-purple rim flames (0 box_blur/frame after warmup!)
     flame_phase = int((time_s * 16.0) % 24)
     flame_key = (palette, rx, ry, pad_x, pad_y, int(round(flame_scale * 10)), flame_phase)
     flame_bloom = _PORTAL_FLAME_CACHE.get(flame_key)
@@ -561,8 +577,8 @@ def draw_volumetric_portal_rift(
         hcx, hcy = hw // 2, hh // 2
         hrx, hry = rx * 0.5, ry * 0.5
         flame_half = pygame.Surface((hw, hh), pygame.SRCALPHA)
-        num_tongues = 22 if rx >= 36 else 16
-        rise_px = max(4.0, 8.25 * flame_scale)
+        num_tongues = 20 if rx >= 32 else 16
+        rise_px = max(3.5, 7.25 * flame_scale)
         t_f = (flame_phase / 24.0) * (math.tau / 2.1)
         for fi in range(num_tongues):
             base_ang = fi * (math.tau / num_tongues) + math.sin(t_f * 2.1 + fi) * 0.06
@@ -570,26 +586,26 @@ def draw_volumetric_portal_rift(
             by = hcy + math.sin(base_ang) * hry * 0.96
             flick = 0.62 + 0.38 * math.sin(t_f * 10.5 + fi * 1.73)
             plume_h = rise_px * (0.70 + 0.56 * flick)
-            sway = math.sin(t_f * 8.4 + fi * 2.1) * (1.7 * flame_scale)
+            sway = math.sin(t_f * 8.4 + fi * 2.1) * (1.6 * flame_scale)
             nx = math.cos(base_ang)
             ny = math.sin(base_ang)
             tx_v, ty_v = -ny, nx
-            bw = max(1.8, (3.0 if rx >= 36 else 2.3) * flame_scale)
+            bw = max(1.6, (2.6 if rx >= 32 else 2.1) * flame_scale)
             p_l = (int(bx - tx_v * bw), int(by - ty_v * bw))
             p_r = (int(bx + tx_v * bw), int(by + ty_v * bw))
-            p_tip = (int(bx + nx * (2.4 * flame_scale) + sway), int(by + ny * (1.5 * flame_scale) - plume_h))
-            p_mid = (int(bx + nx * (1.2 * flame_scale) + sway * 0.45), int(by - plume_h * 0.50))
-            pygame.draw.polygon(flame_half, (*flame_outer, int(round(150 * flick))), [p_l, p_tip, p_r])
-            pygame.draw.polygon(flame_half, (*flame_mid, int(round(178 * flick))), [p_l, p_mid, p_r])
+            p_tip = (int(bx + nx * (2.2 * flame_scale) + sway), int(by + ny * (1.4 * flame_scale) - plume_h))
+            p_mid = (int(bx + nx * (1.1 * flame_scale) + sway * 0.45), int(by - plume_h * 0.50))
+            pygame.draw.polygon(flame_half, (*flame_outer, int(round(156 * flick))), [p_l, p_tip, p_r])
+            pygame.draw.polygon(flame_half, (*flame_mid, int(round(182 * flick))), [p_l, p_mid, p_r])
 
-        rim_w_h = max(2, int(round(2.4 * flame_scale)))
+        rim_w_h = max(2, int(round(2.2 * flame_scale)))
         pygame.draw.ellipse(
             flame_half,
-            (*flame_mid, 185),
+            (*flame_mid, 188),
             (int(hcx - hrx), int(hcy - hry), int(hrx * 2), int(hry * 2)),
             rim_w_h,
         )
-        flame_half_blur = _blur_fast(flame_half, max(2, int(round(2.5 * flame_scale))))
+        flame_half_blur = _blur_fast(flame_half, max(2, int(round(2.2 * flame_scale))))
         flame_bloom = pygame.transform.smoothscale(flame_half_blur, (cw, ch))
         _evict_oldest(_PORTAL_FLAME_CACHE, 128, 96)
         _PORTAL_FLAME_CACHE[flame_key] = flame_bloom
@@ -600,8 +616,8 @@ def draw_volumetric_portal_rift(
     else:
         surface.blit(flame_bloom, (cx - lcx, cy - lcy), special_flags=pygame.BLEND_RGBA_ADD)
 
-    # Cached blurred white-hot inner fire lip (0 box_blur/frame!)
-    lip_br = max(2, int(round(2.5 * flame_scale)))
+    # Cached blurred lavender-white inner fire lip (0 box_blur/frame!)
+    lip_br = max(2, int(round(2.2 * flame_scale)))
     lip_key = (rx, ry, pad_x, pad_y, flame_core, qk, lip_br)
     lip_bloom = _PORTAL_LIP_CACHE.get(lip_key)
     if lip_bloom is None:
@@ -609,16 +625,16 @@ def draw_volumetric_portal_rift(
         kf = qk / 16.0
         pygame.draw.ellipse(
             lip_layer,
-            (*flame_core, int(round(155 * kf))),
+            (*flame_core, int(round(158 * kf))),
             (lcx - rx, lcy - ry, rx * 2, ry * 2),
-            max(2, int(round(2.5 * flame_scale))),
+            max(2, int(round(2.2 * flame_scale))),
         )
         lip_bloom = _blur_fast(lip_layer, lip_br)
         _evict_oldest(_PORTAL_LIP_CACHE, 64, 48)
         _PORTAL_LIP_CACHE[lip_key] = lip_bloom
     surface.blit(lip_bloom, (cx - lcx, cy - lcy), special_flags=pygame.BLEND_RGBA_ADD)
 
-    # 5. Intermittent crackling Wyrd lightning arcs (3-pass layered glow directly — 0 box_blur/frame!)
+    # 5. Intermittent crackling Wyrd lightning arcs (reuses cached scratch surface — 0 allocs/frame!)
     active_arcs: list[tuple[list[tuple[int, int]], int]] = []
     for ai in range(3):
         arc_phase = (time_s * 3.2 + ai * 1.37) % 1.0
@@ -632,7 +648,7 @@ def draw_volumetric_portal_rift(
         for seg in range(7):
             sf = seg / 6.0
             aa = a_start + sf * 0.72
-            jit = math.sin(time_s * 38.0 + seg * 4.3 + ai * 7.0) * (4.0 * flame_scale) * math.sin(sf * math.pi)
+            jit = math.sin(time_s * 38.0 + seg * 4.3 + ai * 7.0) * (3.6 * flame_scale) * math.sin(sf * math.pi)
             ax = lcx + int(round(math.cos(aa) * (rx + jit)))
             ay = lcy + int(round(math.sin(aa) * (ry + jit)))
             arc_pts.append((ax, ay))
@@ -640,7 +656,14 @@ def draw_volumetric_portal_rift(
             active_arcs.append((arc_pts, arc_a))
 
     if active_arcs or hovered:
-        arc_layer = pygame.Surface((cw, ch), pygame.SRCALPHA)
+        arc_key = (cw, ch)
+        arc_layer = _ARC_SCRATCH_CACHE.get(arc_key)
+        if arc_layer is None:
+            arc_layer = pygame.Surface((cw, ch), pygame.SRCALPHA)
+            _evict_oldest(_ARC_SCRATCH_CACHE, 32, 24)
+            _ARC_SCRATCH_CACHE[arc_key] = arc_layer
+        else:
+            arc_layer.fill((0, 0, 0, 0))
         for arc_pts, arc_a in active_arcs:
             pygame.draw.lines(arc_layer, (*flame_outer, max(8, arc_a // 5)), False, arc_pts, 7)
             pygame.draw.lines(arc_layer, (*flame_mid, max(12, arc_a // 2)), False, arc_pts, 3)
@@ -661,18 +684,18 @@ def draw_volumetric_portal_rift(
             )
         surface.blit(arc_layer, (cx - lcx, cy - lcy), special_flags=pygame.BLEND_RGBA_ADD)
 
-    # 6. Delicate soft-glowing sapphire & parchment-gold embers drifting gently upward (zero hard polka dots!)
-    ember_cnt = 14 if rx >= 36 else 10
+    # 6. Delicate soft-glowing Wyrd-violet & parchment-gold embers drifting gently upward (zero hard polka dots!)
+    ember_cnt = 12 if rx >= 32 else 10
     for ei in range(ember_cnt):
         ep = (time_s * (0.40 + (ei % 4) * 0.08) + ei / float(ember_cnt)) % 1.0
-        ea = int(round(math.sin(ep * math.pi) * 225 * k))
+        ea = int(round(math.sin(ep * math.pi) * 220 * k))
         if ea <= 10:
             continue
         ang_e = ei * 1.93 + math.sin(time_s * 1.8 + ei) * 0.35
         ex = cx + int(round(math.cos(ang_e) * rx * (0.62 + 0.44 * math.sin(ep * math.pi))))
-        ey = cy + int(round(ry * (0.85 - ep * 1.98)))
+        ey = cy + int(round(ry * (0.85 - ep * 1.95)))
         ecol = spark_gold if ei % 3 == 0 else flame_mid
-        er = (5 if rx >= 54 else 4) if (ei % 4 == 0) else 3
+        er = 4 if (ei % 4 == 0) else 3
         draw_soft_ember(surface, ex, ey, ecol, er, ea)
 
     return pygame.Rect(cx - rx - 10, cy - ry - 12, (rx + 10) * 2, (ry + 10) * 2 + 14)
@@ -686,58 +709,57 @@ def draw_radial_threshold_burst(
     burst_u: float,
     shock_u: float,
     *,
-    palette: str = "sapphire",
+    palette: str = "wyrd",
 ) -> None:
-    """Render a silky zero-banding radial light threshold bloom + soft wispy expanding shockwave."""
-    if palette == "violet":
-        burst_rgb = (206, 152, 255)
-        ring_rgb = (212, 168, 255)
-        ring_outer = (146, 86, 238)
+    """Render a silky zero-banding doorway-scaled radial light threshold bloom + soft wispy shockwave."""
+    if palette in ("violet", "crimson_wyrd"):
+        burst_rgb = (242, 74, 134)
+        ring_rgb = (255, 148, 186)
+        ring_outer = (196, 28, 86)
     else:
-        burst_rgb = (148, 222, 255)
-        ring_rgb = (188, 240, 255)
-        ring_outer = (76, 178, 255)
+        burst_rgb = (182, 114, 255)
+        ring_rgb = (218, 174, 255)
+        ring_outer = (128, 52, 232)
 
-    # 1. Silky-smooth radial light flash centered on the portal (zero concentric banding!)
+    # 1. Silky-smooth radial light flash centered on the doorway (zero .copy(), crisp doorway proportion!)
     if burst_u > 0.01:
-        rad = max(96, int(round(max(viewport.width, viewport.height) * (0.42 + 0.48 * burst_u))))
-        burst = _get_radial_burst(burst_rgb, min(rad, 440))
-        if rad > 440:
-            burst = pygame.transform.smoothscale(burst, (rad * 2, rad * 2))
-        else:
-            burst = burst.copy()
-        burst.set_alpha(max(0, min(255, int(round(230 * (burst_u ** 1.3))))))
+        rad = max(64, min(176, int(round(82 + 86 * burst_u))))
+        burst = _get_radial_burst(burst_rgb, rad)
+        burst.set_alpha(max(0, min(255, int(round(164 * (burst_u ** 1.35))))))
         surface.blit(
             burst,
             (cx - burst.get_width() // 2, cy - burst.get_height() // 2),
             special_flags=pygame.BLEND_RGBA_ADD,
         )
+        burst.set_alpha(255)
 
-    # 2. Soft feathered multi-layered dimensional shockwave ripple (never a hard crisp 2px ellipse!)
+    # 2. Soft feathered dimensional shockwave ripple proportional to doorway height (never screen-blinding)
     if 0.0 < shock_u < 1.0:
-        srx = max(16, int(round(26 + (shock_u ** 0.82) * 245)))
-        sry = max(12, int(round(18 + (shock_u ** 0.82) * 195)))
+        srx = max(14, int(round(20 + (shock_u ** 0.82) * 88)))
+        sry = max(12, int(round(16 + (shock_u ** 0.82) * 78)))
         fade = (1.0 - shock_u) ** 1.55
-        sa = max(0, min(255, int(round(fade * 175))))
+        sa = max(0, min(255, int(round(fade * 155))))
         if sa > 6:
-            pad = 24
+            pad = 16
             sw = srx * 2 + pad * 2
             sh = sry * 2 + pad * 2
-            ring_s = pygame.Surface((sw, sh), pygame.SRCALPHA)
-            rcx, rcy = sw // 2, sh // 2
-            # Outer soft sapphire wake + brighter inner ripple core
+            # Render at half-res then smoothscale up for natural optical diffusion at 4x higher speed!
+            hw, hh = max(16, sw // 2), max(16, sh // 2)
+            hrx, hry = max(6, srx // 2), max(5, sry // 2)
+            ring_h = pygame.Surface((hw, hh), pygame.SRCALPHA)
+            rcx, rcy = hw // 2, hh // 2
             pygame.draw.ellipse(
-                ring_s,
+                ring_h,
                 (*ring_outer, int(sa * 0.65)),
-                (rcx - srx - 3, rcy - sry - 3, (srx + 3) * 2, (sry + 3) * 2),
-                max(4, int(round(10 * (1.0 - shock_u * 0.45)))),
+                (rcx - hrx - 1, rcy - hry - 1, (hrx + 1) * 2, (hry + 1) * 2),
+                max(2, int(round(4 * (1.0 - shock_u * 0.45)))),
             )
             pygame.draw.ellipse(
-                ring_s,
+                ring_h,
                 (*ring_rgb, sa),
-                (rcx - srx, rcy - sry, srx * 2, sry * 2),
-                max(2, int(round(5 * (1.0 - shock_u * 0.55)))),
+                (rcx - hrx, rcy - hry, hrx * 2, hry * 2),
+                max(1, int(round(2.4 * (1.0 - shock_u * 0.55)))),
             )
-            # Generous optical blur so the shockwave reads as shimmering displaced air
-            ring_s = _blur_fast(ring_s, max(5, int(round(5 + shock_u * 6))))
-            surface.blit(ring_s, (cx - rcx, cy - rcy), special_flags=pygame.BLEND_RGBA_ADD)
+            ring_h = _blur_fast(ring_h, max(2, int(round(2 + shock_u * 2))))
+            ring_s = pygame.transform.smoothscale(ring_h, (sw, sh))
+            surface.blit(ring_s, (cx - sw // 2, cy - sh // 2), special_flags=pygame.BLEND_RGBA_ADD)

@@ -58,9 +58,9 @@ def test_portal_assets_exist_and_manifest_valid() -> None:
     assert vortex is not None and vortex.get_size() == (128, 128)
 
 
-@pytest.mark.parametrize("palette", ["sapphire", "violet", "return"])
+@pytest.mark.parametrize("palette", ["wyrd", "sapphire", "violet", "return"])
 def test_portal_vfx_primitives_render_all_palettes(palette: str) -> None:
-    """All volumetric portal primitives render cleanly across sapphire, violet, and return palettes."""
+    """All volumetric portal primitives render cleanly across wyrd, sapphire, violet, and return palettes."""
     pygame.init()
     assets = AssetManager(load_game_data())
     surf = pygame.Surface((400, 400), pygame.SRCALPHA)
@@ -71,17 +71,17 @@ def test_portal_vfx_primitives_render_all_palettes(palette: str) -> None:
     draw_portal_dais(surf, assets, 200, 260, 56, 1.2, active=True, intensity=1.0, palette=palette)
 
     # Occult summoning rune circle
-    draw_ground_rune_circle(surf, 200, 260, 92, 42, 1.2, 0.9, palette=palette)
+    draw_ground_rune_circle(surf, 200, 260, 62, 28, 1.2, 0.9, palette=palette)
 
-    # Volumetric rift (normal + hovered + edge tiny size)
+    # Volumetric rift (doorway size + hovered + edge tiny size)
     rect = draw_volumetric_portal_rift(
-        surf, assets, 200, 190, 48, 82, 1.2, intensity=1.0, palette=palette, hovered=True
+        surf, assets, 200, 190, 24, 38, 1.2, intensity=1.0, palette=palette, hovered=True
     )
-    assert rect.width > 90 and rect.height > 150
+    assert 60 <= rect.width <= 96 and 90 <= rect.height <= 130
     draw_volumetric_portal_rift(surf, assets, 200, 190, 2, 4, 1.2, intensity=0.01, palette=palette)
 
     # Soft ember + threshold burst & shockwave
-    draw_soft_ember(surf, 200, 150, (140, 224, 255), 5, 210)
+    draw_soft_ember(surf, 200, 150, (192, 122, 255), 4, 210)
     draw_radial_threshold_burst(surf, vp, 200, 190, burst_u=0.85, shock_u=0.35, palette=palette)
 
 
@@ -95,12 +95,15 @@ def test_app_4phase_town_portal_fx_and_suppress_handoff() -> None:
     app.engine.player.dungeon_level = 4
     app.town_renderer.snap_to_player(app.engine)
 
-    # Standing portal in town (live & suppressed handoff)
+    # Standing portal in town (live & proportioned to ~1.5-2 heads taller than Male Hero)
     app._town_portal_fx = None
     app.render_frame()
+    assert app.town_renderer._portal_rect is not None
+    assert 60 <= app.town_renderer._portal_rect.width <= 88
+    assert 88 <= app.town_renderer._portal_rect.height <= 122
     from_bg = app.screen.subsurface(app.viewport).copy()
 
-    # Sweep all 4 phases across normal return, re-entry, and forced violet Quantum Portal
+    # Sweep all 4 phases across normal return, re-entry, and forced crimson-ruby Quantum Portal
     for direction, forced in (("to_town", False), ("to_dungeon", False), ("to_town", True)):
         for u_val in (0.08, 0.35, 0.54, 0.78, 0.99):
             app._town_portal_fx = {

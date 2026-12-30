@@ -1226,3 +1226,64 @@ def test_doppelganger_taller_than_male_player(monkeypatch) -> None:
     finally:
         pygame.quit()
 
+
+def test_male_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monkeypatch) -> None:
+    """Male Hero locks every weapon's (grip_x, grip_y) onto (hand_x, hand_y), renders closed fists, and foreshortens E -> NE -> N."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from pathlib import Path
+    from sauengard.gfx.paperdoll import (
+        _MALE_V2_WEAPON_GRIPS,
+        _MALE_V2_WEAPON_RIG,
+        _load_layer,
+        _transform_male_v2_weapon,
+        render_player_paperdoll,
+    )
+
+    pygame.init()
+    try:
+        pygame.display.set_mode((256, 256))
+        root = Path(__file__).resolve().parents[1]
+
+        # 1. Every male_v2 weapon PNG has an explicit grip pivot & locks to <=0.5px of (hand_x, hand_y) across all 5 angles
+        wpn_files = sorted((root / "assets" / "sprites" / "hero" / "male_v2").glob("wpn_*.png"))
+        assert len(wpn_files) == 18
+        for wf_path in wpn_files:
+            wkey = wf_path.stem
+            assert wkey in _MALE_V2_WEAPON_GRIPS, f"Missing explicit grip pivot for {wkey}"
+            raw = _load_layer(root, "male_v2", wkey)
+            assert raw is not None
+            raw256 = pygame.transform.smoothscale(raw, (256, 256))
+            for d in ("s", "se", "e", "ne", "n"):
+                hx, hy = _MALE_V2_WEAPON_RIG[d]["hand"]
+                hand_dest = (float(hx) * 2.0, float(hy) * 2.0)
+                _, _, world_grip = _transform_male_v2_weapon(
+                    raw256, wkey, w_can=256, sc=2.0, base_dir=d, is_2h_wpn=("great" in wkey or "maul" in wkey), hand_dest=hand_dest
+                )
+                assert abs(world_grip[0] - hand_dest[0]) <= 0.51
+                assert abs(world_grip[1] - hand_dest[1]) <= 0.51
+
+        # 2. Strict progressive 3D yaw progression across Right (E) -> Back-R (NE) -> Back (N)
+        assert float(_MALE_V2_WEAPON_RIG["e"]["foreshorten_x"]) == 1.0
+        assert 0.70 <= float(_MALE_V2_WEAPON_RIG["ne"]["foreshorten_x"]) <= 0.80
+        assert 0.45 <= float(_MALE_V2_WEAPON_RIG["n"]["foreshorten_x"]) <= 0.60
+        assert float(_MALE_V2_WEAPON_RIG["e"]["rot_deg"]) < float(_MALE_V2_WEAPON_RIG["ne"]["rot_deg"]) < float(_MALE_V2_WEAPON_RIG["n"]["rot_deg"])
+        assert _MALE_V2_WEAPON_RIG["s"]["closed_fist"] is True
+        assert _MALE_V2_WEAPON_RIG["se"]["closed_fist"] is True
+        assert _MALE_V2_WEAPON_RIG["e"]["closed_fist"] is True
+        assert _MALE_V2_WEAPON_RIG["ne"]["behind"] is True
+        assert _MALE_V2_WEAPON_RIG["n"]["behind"] is True
+
+        # 3. Clean + debug rendering succeeds across all key weapons & armors and produces distinct E/NE/N silhouettes
+        appear = {"build": "warrior", "portrait": "warrior_grim"}
+        e_img = pygame.image.tobytes(render_player_paperdoll(appear, armor_id="ScaleMail", weapon_id="BattleAxe", shield_id="KiteShield", size=128, direction="e", root=root), "RGBA")
+        ne_img = pygame.image.tobytes(render_player_paperdoll(appear, armor_id="ScaleMail", weapon_id="BattleAxe", shield_id="KiteShield", size=128, direction="ne", root=root), "RGBA")
+        n_img = pygame.image.tobytes(render_player_paperdoll(appear, armor_id="ScaleMail", weapon_id="BattleAxe", shield_id="KiteShield", size=128, direction="n", root=root), "RGBA")
+        assert len({e_img, ne_img, n_img}) == 3
+        dbg_s = render_player_paperdoll(appear, armor_id="PaddedArmor", weapon_id="IronMace", shield_id="Buckler", size=256, direction="s", debug_sockets=True, root=root)
+        assert dbg_s.get_size() == (256, 256)
+    finally:
+        pygame.quit()
+
+

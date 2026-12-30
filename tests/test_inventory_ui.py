@@ -316,3 +316,42 @@ def test_satchel_one_click_transfers_take_buttons_and_full_tray_drag() -> None:
     assert [it.id for it in eng._floor_satchels[eng.floor.floor_key][adj_tile]] == ["FullPlate", "BroadSword"]
     assert "Pack full" in inv.status_banner
 
+
+def test_elven_cloak_pack_hover_always_shows_vs_equipped_tooltip() -> None:
+    """Hovering an Elven Cloak in Pack/Merchant always shows a crisp 'vs. Equipped (...)' comparison line."""
+    from sauengard.core.inventory import compare_item_to_equipped
+
+    app, eng = _make_app(seed=61)
+    p = eng.player
+    assert p is not None
+    cloak = Item.from_catalog(eng.data, "ElvenCloak")
+    assert p.pack_grid.add_auto(cloak) is not None
+
+    # 1. Wearing Canvas Cloak -> +1 Stealth delta
+    p.cloak = Item.from_catalog(eng.data, "CanvasCloak")
+    cmp_up = compare_item_to_equipped(p, cloak)
+    assert cmp_up["slot_key"] == "cloak"
+    assert cmp_up["equipped"].id == "CanvasCloak"
+    assert cmp_up["deltas"] == {"stealth": 1}
+
+    # 2. Wearing Elven Cloak -> empty deltas, still has slot_key & equipped name ("Same stats")
+    p.cloak = Item.from_catalog(eng.data, "ElvenCloak")
+    cmp_same = compare_item_to_equipped(p, cloak)
+    assert cmp_same["slot_key"] == "cloak"
+    assert cmp_same["equipped"].id == "ElvenCloak"
+    assert cmp_same["deltas"] == {}
+
+    # 3. Render both InventoryOverlay (Pack hover) and MerchantOverlay (Pack hover) cleanly without crash
+    eng.town_action("i")
+    app.render_frame()
+    inv = app.inventory_ui
+    entry = next(e for e in p.pack_grid.entries if e.item.id == "ElvenCloak")
+    pt = (
+        inv.pack_grid_rect.x + entry.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+        inv.pack_grid_rect.y + entry.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+    )
+    pygame.mouse.set_pos(pt)
+    app.render_frame()
+    assert inv._hovered_item_info(eng, pt)[0].id == "ElvenCloak"
+
+

@@ -1618,12 +1618,18 @@ class MerchantOverlay:
 
         if not is_consumable_item(item):
             cmp = compare_item_to_equipped(p, item)
-            deltas = cmp.get("deltas", {})
-            if deltas:
-                dmap = {"dmg": "DMG", "hit": "To-Hit", "ac": "AC", "stealth": "Stealth", "regen": "Regen", "protect": "Prot"}
-                parts = [f"{'+' if v > 0 else ''}{v} {dmap.get(k, k)}" for k, v in deltas.items()]
-                net = sum(deltas.values())
-                lines.append(("vs. Equipped:  " + ",  ".join(parts), EMERALD_OK if net > 0 else BLOOD_BRIGHT, self.fonts.small_bold))
+            if cmp.get("slot_key") is not None:
+                eq_item = cmp.get("equipped")
+                eq_lbl = eq_item.name if eq_item is not None else "Empty"
+                deltas = cmp.get("deltas", {})
+                if deltas:
+                    dmap = {"dmg": "DMG", "hit": "To-Hit", "ac": "AC", "stealth": "Stealth", "regen": "Regen", "protect": "Prot"}
+                    parts = [f"{'+' if v > 0 else ''}{v} {dmap.get(k, k)}" for k, v in deltas.items()]
+                    net = sum(deltas.values())
+                    d_col = EMERALD_OK if net > 0 else (BLOOD_BRIGHT if net < 0 else TEXT_GOLD)
+                    lines.append((f"vs. Equipped ({eq_lbl}):  " + ",  ".join(parts), d_col, self.fonts.small_bold))
+                else:
+                    lines.append((f"vs. Equipped ({eq_lbl}):  Same stats", TEXT_SOFT, self.fonts.small_bold))
 
         if kind in ("buy_gear", "buy_consumable"):
             lines.append((f"Buy Price: {price:,} GP", TEXT_GOLD if p.gold >= price else BLOOD_BRIGHT, self.fonts.small_bold))

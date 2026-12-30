@@ -2353,29 +2353,32 @@ class InventoryOverlay:
         elif item.item_type == "Rings of Protection":
             lines.append((f"Wards against blows (+{item.protect} Protection)", QUANTUM_BRIGHT, self.fonts.small))
 
-        # Live stat comparison deltas when hovering non-equipped gear!
+        # Live stat comparison deltas when hovering non-equipped gear (always shown for equippable slots, even when stats match!)
         if source != "equip" and not is_consumable_item(item):
             cmp = compare_item_to_equipped(p, item)
-            deltas = cmp.get("deltas", {})
-            if deltas:
-                delta_labels = {
-                    "dmg": "DMG",
-                    "hit": "To-Hit",
-                    "ac": "AC",
-                    "stealth": "Stealth",
-                    "regen": "Regen",
-                    "protect": "Prot",
-                }
-                parts = []
-                overall_good = 0
-                for dk, dv in deltas.items():
-                    sign = "+" if dv > 0 else ""
-                    parts.append(f"{sign}{dv} {delta_labels.get(dk, dk)}")
-                    overall_good += dv
-                d_col = EMERALD_OK if overall_good > 0 else (BLOOD_BRIGHT if overall_good < 0 else TEXT_GOLD)
-                lines.append((f"vs. Equipped:  " + ",  ".join(parts), d_col, self.fonts.small_bold))
-            elif cmp.get("equipped") is not None:
-                lines.append(("vs. Equipped:  Same combat stats", TEXT_MUTED, self.fonts.micro))
+            if cmp.get("slot_key") is not None:
+                eq_item = cmp.get("equipped")
+                eq_lbl = eq_item.name if eq_item is not None else "Empty"
+                deltas = cmp.get("deltas", {})
+                if deltas:
+                    delta_labels = {
+                        "dmg": "DMG",
+                        "hit": "To-Hit",
+                        "ac": "AC",
+                        "stealth": "Stealth",
+                        "regen": "Regen",
+                        "protect": "Prot",
+                    }
+                    parts = []
+                    overall_good = 0
+                    for dk, dv in deltas.items():
+                        sign = "+" if dv > 0 else ""
+                        parts.append(f"{sign}{dv} {delta_labels.get(dk, dk)}")
+                        overall_good += dv
+                    d_col = EMERALD_OK if overall_good > 0 else (BLOOD_BRIGHT if overall_good < 0 else TEXT_GOLD)
+                    lines.append((f"vs. Equipped ({eq_lbl}):  " + ",  ".join(parts), d_col, self.fonts.small_bold))
+                else:
+                    lines.append((f"vs. Equipped ({eq_lbl}):  Same stats", TEXT_SOFT, self.fonts.small_bold))
 
         # Condition / Durability & Value
         if item.is_repairable:

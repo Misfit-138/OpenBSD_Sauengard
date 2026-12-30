@@ -2014,7 +2014,10 @@ class DungeonRenderer:
                 )
 
                 base_tok = self.assets.get_monster_sprite(dm, flip_x=mon_flip)
-                d_prof = death_profile_for_monster(dm)
+                d_prof = (
+                    (dying_monster.get("profile_override") if dying_monster else None)
+                    or death_profile_for_monster(dm)
+                )
                 dm_key = f"{getattr(dm, 'id', '')} {getattr(dm, 'name', '')}".lower()
                 d_seed = int(dying_monster.get("death_seed", 0)) if dying_monster else 0
                 render_monster_death_collapse(

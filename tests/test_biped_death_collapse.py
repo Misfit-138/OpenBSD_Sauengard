@@ -179,3 +179,75 @@ def test_bespoke_non_warrior_death_profiles_and_skeleton_slicing() -> None:
                     assert frame.get_bounding_rect(min_alpha=24).width > 4, f"{mid} ({expected_prof}) empty at frac={frac}"
     finally:
         pygame.quit()
+
+
+def test_banish_and_spell_exit_animations_replace_corpse_fall() -> None:
+    """Banish, Fear/Turn, Gravity Well, Disentangle, and Petrify play bespoke non-corpse exit animations."""
+    from sauengard.core.dice import DiceRoller
+    from sauengard.core.engine import GameEngine, GameMode
+    from sauengard.core.models import MonsterInstance
+    from sauengard.gfx.app import SauengardApp
+    from sauengard.gfx.monster_motion import SPELL_EXIT_PROFILES
+
+    # 1. All 5 spell-exit profiles render non-empty frames across AncientDragon's exit timeline
+    pygame.init()
+    try:
+        pygame.display.set_mode((240, 240))
+        assets = AssetManager(load_game_data())
+        dragon = assets.get_monster_sprite("AncientDragon", flip_x=True)
+        for prof in SPELL_EXIT_PROFILES:
+            for frac in (0.08, 0.30, 0.55, 0.78):
+                frame = pygame.Surface((240, 240), pygame.SRCALPHA)
+                render_monster_death_collapse(
+                    frame,
+                    dragon,
+                    profile=prof,
+                    frac=frac,
+                    tile_x=88,
+                    tile_y=96,
+                    ts=64,
+                    flip_x=True,
+                    is_biped=False,
+                    death_seed=42,
+                )
+                assert frame.get_bounding_rect(min_alpha=20).width > 4, f"AncientDragon ({prof}) empty at frac={frac}"
+    finally:
+        pygame.quit()
+
+    # 2. End-to-end: casting Banish on an AncientDragon routes to banish_rift profile override & Banished! prompt
+    app = SauengardApp(width=1280, height=720)
+    app.engine = GameEngine(rng=DiceRoller(seed=7))
+    app.engine.new_game("Aldric", skip_intro=True)
+    app.splash_active = False
+    p = app.engine.player
+    assert p is not None
+    p.level = 30
+    p.quantum_level = 6
+    p.acumen = 12
+    p.wisdom = 24
+    p.quantum_units = 200
+    p.maximum_quantum_units = 200
+    app.engine.enter_dungeon()
+    app.engine.current_cutscene = None
+    app.engine.current_prompt = None
+    dragon_inst = MonsterInstance.spawn(app.engine.data, "AncientDragon", app.engine.rng)
+    dragon_inst.charisma = 1
+    app.engine.active_monster = dragon_inst
+    app.engine.mode = GameMode.COMBAT
+    app.engine.last_combat_tile = (p.x + 1, p.y)
+
+    pre_m = app.engine.active_monster
+    pre_tile = app.engine.last_combat_tile
+    res = app.engine.cast_spell("banish")
+    app._consume_result(res, pre_monster=pre_m, pre_tile=pre_tile)
+
+    assert app.engine.active_monster is None
+    assert app.engine.current_prompt is not None
+    assert app.engine.current_prompt.kind == "combat_victory"
+    assert "Banished!" in app.engine.current_prompt.title
+    assert app.engine.current_prompt.context.get("death_profile") == "banish_rift"
+    assert app._dying_monster_ghost is not None
+    assert app._dying_monster_ghost.get("profile_override") == "banish_rift"
+    app.render_frame()
+    pygame.quit()
+

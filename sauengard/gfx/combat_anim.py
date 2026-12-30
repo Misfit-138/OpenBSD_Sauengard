@@ -1993,7 +1993,22 @@ class CombatAnimManager:
                 pygame.draw.polygon(ov, (*c2, int(230 * fade)), [tip, lpt, rpt])
             surface.blit(ov, (p1[0] - cx, p1[1] - cy))
 
-        elif family in ("vortex", "gravity", "banish"):
+        elif family == "banish":
+            # Crisp violet-cyan Quantum lance tearing open a vertical spatial seam at the target
+            beam_env = math.sin(min(1.0, u / 0.72) * math.pi) if u < 0.72 else 0.0
+            if beam_env > 0.05:
+                head_x = p0[0] + (p1[0] - p0[0]) * min(1.0, u * 2.4)
+                head_y = p0[1] + (p1[1] - p0[1]) * min(1.0, u * 2.4)
+                pygame.draw.line(surface, (148, 86, 245), (int(p0[0]), int(p0[1])), (int(head_x), int(head_y)), 4)
+                pygame.draw.line(surface, (190, 242, 255), (int(p0[0]), int(p0[1])), (int(head_x), int(head_y)), 1)
+            tear_h = int(12 + min(1.0, u * 1.65) * 44)
+            tear_w = max(2, int(6 * fade))
+            pygame.draw.ellipse(ov, (142, 76, 248, int(155 * fade)), (cx - tear_w - 4, cy - tear_h, (tear_w + 4) * 2, tear_h * 2))
+            pygame.draw.ellipse(ov, (128, 232, 255, int(185 * fade)), (cx - tear_w, cy - tear_h + 4, tear_w * 2, max(4, tear_h * 2 - 8)), 2)
+            pygame.draw.line(ov, (245, 248, 255, int(230 * fade)), (cx, cy - tear_h + 6), (cx, cy + tear_h - 6), 2)
+            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+        elif family in ("vortex", "gravity"):
             # Swirling imploding dark-violet rings
             rings = 3
             for r_i in range(rings):

@@ -465,8 +465,14 @@ class SauengardApp:
             and self.engine.current_prompt is not None
             and self.engine.current_prompt.kind == "combat_victory"
         ):
+            exit_profile = (self.engine.current_prompt.context or {}).get("death_profile")
             off_dur = self.combat_anim.total_offensive_duration()
-            kill_dur = max(0.98, min(1.16, off_dur + 0.56))
+            if exit_profile in ("banish_rift", "quantum_disentangle", "gravity_crush", "petrify_crumble"):
+                kill_dur = max(1.18, min(1.38, off_dur + 0.70))
+            elif exit_profile == "flee_terror":
+                kill_dur = max(0.95, min(1.15, off_dur + 0.52))
+            else:
+                kill_dur = max(0.98, min(1.16, off_dur + 0.56))
             kill_seq = getattr(self, "_death_anim_seq", 0) + 1
             self._death_anim_seq = kill_seq
             death_seed = ((kill_seq * 73856093) ^ (m_tile[0] * 19349663) ^ (m_tile[1] * 83492791) ^ len(pre_monster.id)) & 0x7FFFFFFF
@@ -479,6 +485,7 @@ class SauengardApp:
                 "age": 0.0,
                 "duration": kill_dur,
                 "death_seed": death_seed,
+                "profile_override": exit_profile,
             }
             self._defer_prompt_timer = kill_dur
         elif self.engine.mode != GameMode.PROMPT or (

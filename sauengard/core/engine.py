@@ -9004,7 +9004,20 @@ class GameEngine:
                 monster.hit_points = max(1, int(monster.max_hit_points * 0.10))
                 if self._check_crimson_ghost_threshold(events):
                     return self._finish(events)
-            events.extend(self._resolve_combat_victory(grant_loot=False))
+            spell_exit_styles = {
+                "banish": "banish_rift",
+                "turn_undead": "flee_terror",
+                "fear": "flee_terror",
+                "gravity_well": "gravity_crush",
+                "quantum_disentangle": "quantum_disentangle",
+                "quantum_petrifaction": "petrify_crumble",
+            }
+            events.extend(
+                self._resolve_combat_victory(
+                    grant_loot=False,
+                    exit_style=spell_exit_styles.get(spell_id),
+                )
+            )
             return self._finish(events)
 
         if res.damage > 0:
@@ -10737,7 +10750,12 @@ class GameEngine:
             if rid not in cleared:
                 cleared.append(rid)
 
-    def _resolve_combat_victory(self, *, grant_loot: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    def _resolve_combat_victory(
+        self,
+        *,
+        grant_loot: bool,
+        exit_style: str | None = None,
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Handle victory rewards, ally recovery, boss clues, loot prompts, and Queen finale."""
         assert self.player is not None and self.active_monster is not None
         p = self.player
@@ -10977,8 +10995,19 @@ class GameEngine:
             events.append(AudioEvent("sfx", "gold_coins", loop=False))
 
         # Segmented Turn-Based Pacing: show a clean Victory pause BEFORE spoils/level-up/landmarks pop up!
+        exit_copy = {
+            "banish_rift": (f"{slain_name} Banished!", f"A Quantum Tunnel tears open and banishes {slain_ref} offworld!"),
+            "flee_terror": (f"{slain_name} Routed!", f"{slain_name} flees in terror into the dark!"),
+            "gravity_crush": (f"{slain_name} Erased!", f"{slain_name} is crushed into the Quantum singularity!"),
+            "quantum_disentangle": (f"{slain_name} Disentangled!", f"{slain_name} is disentangled across all realities!"),
+            "petrify_crumble": (f"{slain_name} Petrified!", f"{slain_name} is turned to lifeless stone!"),
+        }
+        v_title, v_lead = exit_copy.get(
+            exit_style or "",
+            (f"{slain_name} Slain!", f"You have vanquished {slain_ref}!"),
+        )
         summary_lines = [
-            f"You have vanquished {slain_ref}!",
+            v_lead,
             "",
             f"Experience Gained: +{xp_award} XP",
         ]
@@ -11034,12 +11063,14 @@ class GameEngine:
             summary_lines.append("")
             summary_lines.append(clue_events[0].text)
 
+        victory_ctx = {"death_profile": exit_style} if exit_style else {}
         victory_prompt = PendingPrompt(
             kind="combat_victory",
-            title=f"{slain_name} Slain!",
+            title=v_title,
             body="\n".join(summary_lines),
             options=[PromptOption("enter", "Continue")],
             allow_cancel=True,
+            context=victory_ctx,
         )
 
         def _after_victory(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:

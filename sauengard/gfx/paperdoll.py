@@ -371,35 +371,35 @@ _DIR_CANONICAL: dict[str, tuple[str, bool]] = {
 _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "male": {
         "se": {
-            "wpn": (2, 4, False, False),
+            "wpn": (-4, 0, False, False),
             "shd": (-4, 2, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, True),
         },
         "s": {
-            "wpn": (-2, 8, False, False),
+            "wpn": (-4, 7, False, False),
             "shd": (-7, 10, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (3, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
-            "wpn": (-19, 8, True, False),
+            "wpn": (-11, 8, True, False),
             "shd": (-6, 9, False, True),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
-            "wpn": (-6, 8, True, False),
+            "wpn": (-4, 6, True, True),
             "shd": (1, 10, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
-            "wpn": (1, 8, True, True),
+            "wpn": (4, 7, True, True),
             "shd": (5, 10, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
@@ -408,35 +408,35 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     },
     "female": {
         "se": {
-            "wpn": (2, 4, False, False),
+            "wpn": (-3, 0, False, False),
             "shd": (-3, 1, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, True),
         },
         "s": {
-            "wpn": (2, 5, False, False),
+            "wpn": (0, 2, False, False),
             "shd": (-6, 2, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (1, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
-            "wpn": (-25, 5, True, False),
+            "wpn": (-27, 2, True, False),
             "shd": (-5, 1, False, True),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
-            "wpn": (-9, 3, True, False),
+            "wpn": (-7, 2, True, True),
             "shd": (1, 1, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
-            "wpn": (-3, 5, True, True),
+            "wpn": (0, 2, True, True),
             "shd": (4, 1, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
@@ -1033,7 +1033,7 @@ def render_player_paperdoll(
             w_surf = pygame.transform.flip(w_surf, True, False)
 
         # Compute final weapon blit surface & position (bold 1.16x grip-anchored scale for 2H weapons + strike/walk pivot!)
-        gx_raw, gy_raw = ((44.0 * sc, 71.0 * sc) if gender == "female" else (46.0 * sc, 68.0 * sc))
+        gx_raw, gy_raw = ((46.0 * sc, 73.0 * sc) if gender == "female" else (48.0 * sc, 70.0 * sc))
         grip_x = (float(w_can) - gx_raw) if w_flip else gx_raw
         grip_y = gy_raw
         w_pos = (w_dx + wpn_anim_dx, w_dy + wpn_anim_dy)
@@ -1106,9 +1106,27 @@ def render_player_paperdoll(
         if c_front is not None:
             canvas.blit(c_front, (c_front_dx + torso_dx, c_front_dy + torso_dy))
 
-        # 5. Foreground weapon & shield
+        # 5. Foreground weapon & shield (+ wrap hero's own closed fist over the weapon handle when idle!)
         if w_surf is not None and not w_behind:
             canvas.blit(w_surf, w_pos)
+            if wf == 0 and not combat_pose:
+                # Re-blit a tight circular patch of the hero's own hand/gauntlet directly over the leather grip
+                # so the fingers visibly close AROUND the hilt (blade above, pommel below — zero pasted-on float!)
+                hand_cx = int(round(((float(w_can) - gx_raw) if w_flip else gx_raw) + w_dx + wpn_anim_dx))
+                hand_cy = int(round(gy_raw + w_dy + wpn_anim_dy))
+                rad = max(2, int(round(2.7 * sc)))
+                x0 = max(0, hand_cx - rad)
+                y0 = max(0, hand_cy - rad)
+                x1 = min(w_can, hand_cx + rad + 1)
+                y1 = min(h_can, hand_cy + rad + 1)
+                pw, ph = x1 - x0, y1 - y0
+                if pw > 0 and ph > 0:
+                    patch = pygame.Surface((pw, ph), pygame.SRCALPHA)
+                    patch.blit(body_to_draw, (0, 0), pygame.Rect(x0 - body_draw_pos[0], y0 - body_draw_pos[1], pw, ph))
+                    mask = pygame.Surface((pw, ph), pygame.SRCALPHA)
+                    pygame.draw.ellipse(mask, (255, 255, 255, 255), pygame.Rect(0, 0, pw, ph))
+                    patch.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+                    canvas.blit(patch, (x0, y0))
         if s_surf is not None and not s_behind:
             canvas.blit(s_surf, s_pos)
 

@@ -236,6 +236,10 @@ class DungeonRenderer:
         self._automap_micro_font: pygame.font.Font | None = None
         self._low_hp_vignette_cache: dict[tuple[int, int], pygame.Surface] = {}
         self._web_overlay_cache: dict[tuple[int, int], pygame.Surface] = {}
+        # Cached zero-allocation scratch surfaces for post-lightmap Wyrd-Sight fringe cues
+        self._fringe_shadow_scratch: pygame.Surface | None = None
+        self._fringe_eye_scratch: pygame.Surface | None = None
+        self._fringe_glint_scratch: pygame.Surface | None = None
         # Deterministic micro-atmosphere particles across all dungeon biomes (zero per-frame list allocations)
         mote_rng = random.Random(1982)
         self._biome_motes: list[tuple[float, float, float, float, float, int]] = [
@@ -1029,6 +1033,7 @@ class DungeonRenderer:
         # Gather viewport-culled live wall sconces that lie strictly within the hero's continuous LOS polygon
         # so distant hallway sconces cast warm pools down open corridors without bleeding through walls!
         sconce_lights: list[tuple[int, int, float, tuple[int, int, int]]] = []
+        los_sconce_tiles: list[tuple[int, int]] = []
         emissive_flames: list[tuple[int, int, int, int]] = []
         sconce_cull_tiles: set[tuple[int, int]] = set()
         wh = self.assets.wall_height
@@ -1059,11 +1064,32 @@ class DungeonRenderer:
             )
             # Offset light origin slightly south along the wall normal onto lower masonry/floor seam
             sconce_lights.append((scx, sby + 4, s_rad, s_tint))
+            los_sconce_tiles.append((stx, sty))
             emissive_flames.append((scx, sby, stx, sty))
             # Ensure floor & wall tiles illuminated by this distant LOS sconce are drawn beneath the lightmap
             for dty in range(max(0, sty), min(floor.height, sty + 3)):
                 for dtx in range(max(0, stx - 2), min(floor.width, stx + 3)):
                     sconce_cull_tiles.add((dtx, dty))
+
+        # Fast continuous LOS & active physical light-pool predicates so Wyrd-Sight fringe cues
+        # dovetail seamlessly with both hero torchlight and distant LOS wall sconces!
+        torch_fringe_r = torch_radius + 0.30
+        torch_fringe_r_sq = torch_fringe_r * torch_fringe_r
+
+        def _in_continuous_los(tx_q: int, ty_q: int) -> bool:
+            return point_in_visibility_polygon(tx_q + 0.5, ty_q + 0.5, vis_poly)
+
+        def _is_physically_lit(tx_q: int, ty_q: int) -> bool:
+            dx_q = tx_q - self.visual_x
+            dy_q = ty_q - self.visual_y
+            if dx_q * dx_q + dy_q * dy_q <= torch_fringe_r_sq:
+                return True
+            for stx_q, sty_q in los_sconce_tiles:
+                sdx = tx_q - stx_q
+                sdy = ty_q - (sty_q + 0.65)
+                if sdx * sdx + sdy * sdy <= 2.75:
+                    return True
+            return False
 
         # 1A Telengard Homage: Depth 1 Catacombs uses warm Ironstone/Terracotta-Brown masonry;
         # Depths 2-5 shift into cold tomb-slate bedrock.
@@ -1075,6 +1101,7 @@ class DungeonRenderer:
         dark_edge = (8, 7, 10)
         local_lights: list[tuple[int, int, float, tuple[int, int, int], int]] = []
         fringe_threats: list[tuple[int, int, str, bool, float]] = []
+        fringe_curios: list[tuple[int, int, str, bool, float]] = []
         landmark_positions = set(floor.landmarks.values())
         guardian_room_ids = {rm.room_id for rm in floor.rooms if rm.has_guardian}
 
@@ -1285,7 +1312,12 @@ class DungeonRenderer:
                 continue
             if not (min_tx <= lx <= max_tx and min_ty <= ly <= max_ty):
                 continue
-            if (lx, ly) not in visible and (lx, ly) not in explored and (lx, ly) not in lit_cull_tiles:
+            if (
+                (lx, ly) not in visible
+                and (lx, ly) not in explored
+                and (lx, ly) not in lit_cull_tiles
+                and (lx, ly) not in sconce_cull_tiles
+            ):
                 continue
             # Hide already-opened chests/safes / actively animating container / demolished altars / consumed cubes
             if lkey in ("treasure_chest", "quantum_treasure_chest", "iron_safe") and anim_chest_tile == (lx, ly):
@@ -1325,25 +1357,37 @@ class DungeonRenderer:
                 sx, sy = self.tile_to_screen(viewport, lx, ly)
                 shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
+                if (lx, ly) in visible and _in_continuous_los(lx, ly) and not _is_physically_lit(lx, ly):
+                    fringe_curios.append((sx, sy, lkey, False, lx * 1.13 + ly * 0.79))
                 continue
             if lkey in ("elite_monster", "legendary_monster", "wicked_queen"):
                 tag = "wicked_queen" if lkey == "wicked_queen" else f"level {floor.level} {'elite' if lkey == 'elite_monster' else 'legendary'}"
-                if tag in discovered or (lx, ly) not in visible:
+                if tag in discovered or ((lx, ly) not in visible and (lx, ly) not in sconce_cull_tiles):
+                    continue
+                b_los = _in_continuous_los(lx, ly)
+                b_dist = math.hypot(lx - self.visual_x, ly - self.visual_y)
+                if not b_los and b_dist > 1.45:
                     continue
                 selectable_tiles.add((lx, ly))
                 sx, sy = self.tile_to_screen(viewport, lx, ly)
+                if lkey == "wicked_queen":
+                    boss_mid = "WickedQueenJannbrielle"
+                else:
+                    boss_mid = floor.landmark_monsters.get(lkey) or ("AdultBlackDragon" if lkey == "legendary_monster" else "OrcWarrior")
+                b_in_fringe = ((lx, ly) in visible) and b_los and (not _is_physically_lit(lx, ly))
                 if engine.is_tile_identified(lx, ly):
-                    if lkey == "wicked_queen":
-                        boss_mid = "WickedQueenJannbrielle"
-                    else:
-                        boss_mid = floor.landmark_monsters.get(lkey) or ("AdultBlackDragon" if lkey == "legendary_monster" else "OrcWarrior")
                     b_flip = (p.x < lx)
                     self._draw_monster_token(
                         surface, sx, sy, boss_mid, flip_x=b_flip, phase_seed=(lx * 1.1 + ly * 0.9), in_combat=False
                     )
+                    if b_in_fringe:
+                        fringe_threats.append((sx, sy, boss_mid, True, lx * 1.1 + ly * 0.9))
                 else:
-                    shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
-                    surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
+                    if b_in_fringe:
+                        fringe_threats.append((sx, sy, boss_mid, False, lx * 1.1 + ly * 0.9))
+                    else:
+                        shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
+                        surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
                 continue
 
             sx, sy = self.tile_to_screen(viewport, lx, ly)
@@ -1366,7 +1410,26 @@ class DungeonRenderer:
             is_town_stairs = (lkey == "town_staircase")
             is_barred_stairs = (lkey == "staircase" and not floor.is_pit and (floor.level == 1 or floor.level >= 20))
             is_revealed_tp = (lkey == "teleporter")
-            if lkey == "staircase" or is_open_exit or is_town_stairs or is_revealed_tp or engine.is_tile_identified(lx, ly):
+            curio_ident = (
+                lkey == "staircase"
+                or is_open_exit
+                or is_town_stairs
+                or is_revealed_tp
+                or engine.is_tile_identified(lx, ly)
+            )
+            # Queue subtle post-lightmap Wyrd-Sight fringe wisp/glint when curio is in continuous LOS
+            # beyond active torch/sconce pools (skip extra glint on already-explored identified rooms
+            # or brightly self-lit ember landmarks like an identified runic forge / open torchlit stairs)
+            self_lit_ember = curio_ident and (lkey in ("runic_forge", "town_staircase") or is_open_exit)
+            if (
+                (lx, ly) in visible
+                and _in_continuous_los(lx, ly)
+                and not _is_physically_lit(lx, ly)
+                and not self_lit_ember
+                and (not curio_ident or (lx, ly) not in explored)
+            ):
+                fringe_curios.append((sx, sy, lkey, curio_ident, lx * 1.21 + ly * 0.87))
+            if curio_ident:
                 if is_open_exit:
                     pulse = 0.72 + 0.18 * math.sin(self._time * 5.8) + 0.10 * math.cos(self._time * 10.7)
                     glow_s = ts + 26
@@ -1551,8 +1614,8 @@ class DungeonRenderer:
                     and tuple(exit_unseal_fx.get("tile") or ()) == (lx, ly)
                 ):
                     self._draw_exit_unseal_fx(surface, sx, sy, exit_unseal_fx)
-                # Subtle localized ambient light pools for glowing dungeon landmarks (when inside FOV)
-                if (lx, ly) in visible:
+                # Subtle localized ambient light pools for glowing dungeon landmarks (strictly inside continuous LOS)
+                if (lx, ly) in visible and _in_continuous_los(lx, ly):
                     lcx, lcy = sx + ts // 2, sy + ts // 2
                     if lkey == "runic_forge":
                         local_lights.append((lcx, lcy, ts * 1.45, (236, 138, 62), 34))
@@ -1570,16 +1633,19 @@ class DungeonRenderer:
                 shimmer = int(round(math.sin(self._time * 2.4 + lx) * 1))
                 surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
 
-        # 4. Draw Visible OSR Stocked Room Guardians (crisp inside torch pool; 2A Wyrd-Sight glinting eyes in dark fringe!)
+        # 4. Draw Visible OSR Stocked Room Guardians (crisp inside torch/sconce pool; 2A Wyrd-Sight glinting eyes in dark fringe!)
         active_gpos = engine.active_guardian_pos if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) else None
         for (gx, gy), ginfo in floor.guardians.items():
-            if (gx, gy) not in visible or (gx, gy) == active_gpos:
+            if ((gx, gy) not in visible and (gx, gy) not in sconce_cull_tiles) or (gx, gy) == active_gpos:
+                continue
+            g_los = _in_continuous_los(gx, gy)
+            g_dist = math.hypot(gx - self.visual_x, gy - self.visual_y)
+            if not g_los and g_dist > 1.45:
                 continue
             selectable_tiles.add((gx, gy))
             sx, sy = self.tile_to_screen(viewport, gx, gy)
             g_mid = ginfo.get("monster_id") or "orc_warrior"
-            g_dist = math.hypot(gx - self.visual_x, gy - self.visual_y)
-            in_fringe = g_dist > (torch_radius + 0.30)
+            in_fringe = ((gx, gy) in visible) and g_los and (not _is_physically_lit(gx, gy))
             g_ident = engine.is_tile_identified(gx, gy)
             if g_ident:
                 g_flip = (p.x < gx)
@@ -1608,29 +1674,31 @@ class DungeonRenderer:
                     shimmer = int(round(math.sin(self._time * 2.4 + gx) * 1))
                     surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
 
-        # 4b. Draw Active Pursuing Monster if within visible torchlight or Wyrd-Sight fringe
+        # 4b. Draw Active Pursuing Monster if within visible torchlight, sconce pool, or Wyrd-Sight fringe
         if engine.pursuer is not None and engine.mode != GameMode.COMBAT:
             px_m, py_m = engine.pursuer["pos"]
-            if (px_m, py_m) in visible:
-                selectable_tiles.add((px_m, py_m))
-                sx, sy = self.tile_to_screen(viewport, px_m, py_m)
-                p_mon = engine.pursuer["monster"]
-                p_mid = getattr(p_mon, "id", str(p_mon))
+            if (px_m, py_m) in visible or (px_m, py_m) in sconce_cull_tiles:
+                p_los = _in_continuous_los(px_m, py_m)
                 p_dist = math.hypot(px_m - self.visual_x, py_m - self.visual_y)
-                in_fringe = p_dist > (torch_radius + 0.30)
-                if engine.is_tile_identified(px_m, py_m):
-                    p_flip = (p.x < px_m)
-                    self._draw_monster_token(
-                        surface, sx, sy, p_mon, flip_x=p_flip, phase_seed=1.1, in_combat=True
-                    )
-                    if in_fringe:
-                        fringe_threats.append((sx, sy, p_mid, True, 1.1))
-                else:
-                    if in_fringe:
-                        fringe_threats.append((sx, sy, p_mid, False, 1.1))
+                if p_los or p_dist <= 1.45:
+                    selectable_tiles.add((px_m, py_m))
+                    sx, sy = self.tile_to_screen(viewport, px_m, py_m)
+                    p_mon = engine.pursuer["monster"]
+                    p_mid = getattr(p_mon, "id", str(p_mon))
+                    in_fringe = ((px_m, py_m) in visible) and p_los and (not _is_physically_lit(px_m, py_m))
+                    if engine.is_tile_identified(px_m, py_m):
+                        p_flip = (p.x < px_m)
+                        self._draw_monster_token(
+                            surface, sx, sy, p_mon, flip_x=p_flip, phase_seed=1.1, in_combat=True
+                        )
+                        if in_fringe:
+                            fringe_threats.append((sx, sy, p_mid, True, 1.1))
                     else:
-                        shimmer = int(round(math.sin(self._time * 2.4 + px_m) * 1))
-                        surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
+                        if in_fringe:
+                            fringe_threats.append((sx, sy, p_mid, False, 1.1))
+                        else:
+                            shimmer = int(round(math.sin(self._time * 2.4 + px_m) * 1))
+                            surface.blit(self.assets.get_prop("shadow_unknown"), (sx, sy + shimmer))
 
         # 4b-ii. Crimson Ghost 1946 Cyclotrode Static Dematerialization Animation
         if crimson_vanish_fx is not None and crimson_vanish_fx.get("tile") is not None:
@@ -2121,7 +2189,16 @@ class DungeonRenderer:
         if emissive_flames:
             self._draw_emissive_sconce_flames(surface, emissive_flames)
 
-        # 5a-iii. 2A Wyrd-Sight Threat Fringe: shifting shadows & glinting eyes peering from the pitch-black outer rim
+        # 5a-iii. 2A Wyrd-Sight Fringe (Curios, Story NPCs, Monsters & Bosses peering from the pitch-black outer rim)
+        for fsx, fsy, flkey, fident, fseed in fringe_curios:
+            self._draw_wyrd_fringe_curio(
+                surface,
+                fsx,
+                fsy,
+                flkey,
+                identified=fident,
+                phase_seed=fseed,
+            )
         for fsx, fsy, fmid, fident, fseed in fringe_threats:
             self._draw_wyrd_fringe_threat(
                 surface,
@@ -4651,13 +4728,21 @@ class DungeonRenderer:
         identified: bool,
         phase_seed: float,
     ) -> None:
-        """Render 2A Wyrd-Sight Threat Fringe cue (shifting shadow + subtle glinting eyes) above the darkness layer."""
+        """Render 2A Wyrd-Sight Threat Fringe cue (shifting shadow + subtle glinting eyes) above the darkness layer.
+
+        Uses cached zero-allocation scratch surfaces so rendering many fringe threats incurs zero GC pressure.
+        """
         ts = self.ts
         m_low = str(monster_id or "").lower()
         # Eye tint communicates broad menace without spoiling exact sprite when unidentified:
-        # Undead -> cold pale ice-blue, Spectral/Wyrd -> eerie violet, Crimson Ghost -> blood crimson, Living -> warm amber-red
+        # Crimson Ghost -> blood crimson, Queen -> regal crimson-violet, Dragon/Wyrm -> molten gold,
+        # Spectral/Wyrd -> eerie violet, Undead -> cold pale ice-blue, Living -> warm amber-red
         if "crimson" in m_low and "ghost" in m_low:
             eye_col = (255, 58, 66)
+        elif "queen" in m_low or "jannbrielle" in m_low:
+            eye_col = (232, 74, 184)
+        elif "dragon" in m_low or "wyrm" in m_low:
+            eye_col = (255, 198, 64)
         elif any(k in m_low for k in ("wraith", "specter", "shadow", "lich", "quantum", "wyrd", "void", "doppel", "deaf")):
             eye_col = (188, 134, 248)
         elif any(k in m_low for k in ("skeleton", "zombie", "ghoul", "mummy", "morbid", "necro", "bone", "corpse", "apocry")):
@@ -4665,7 +4750,7 @@ class DungeonRenderer:
         else:
             eye_col = (242, 146, 72)
 
-        pulse = 0.62 + 0.38 * math.sin(self._time * 3.4 + phase_seed)
+        pulse = 0.66 + 0.34 * math.sin(self._time * 3.4 + phase_seed)
         shimmer_y = int(round(math.sin(self._time * 2.2 + phase_seed) * 1.4))
         cx = sx + ts // 2
         # Monster sprites rise above tile top; anchor glinting eyes cleanly at face/hood height!
@@ -4673,7 +4758,9 @@ class DungeonRenderer:
 
         if not identified:
             # Subtle shifting hooded shadow silhouette emerging slightly through the ink-black darkness
-            sh = self.assets.get_prop("shadow_unknown").copy()
+            if self._fringe_shadow_scratch is None:
+                self._fringe_shadow_scratch = self.assets.get_prop("shadow_unknown").copy()
+            sh = self._fringe_shadow_scratch
             sh.set_alpha(int(round(142 + 46 * pulse)))
             surface.blit(sh, (sx, sy + shimmer_y))
 
@@ -4681,7 +4768,10 @@ class DungeonRenderer:
         blink_cycle = (self._time * 0.45 + phase_seed * 0.37) % 1.0
         if blink_cycle > 0.94:
             return  # Occasional natural blink!
-        eye_surf = pygame.Surface((26, 14), pygame.SRCALPHA)
+        if self._fringe_eye_scratch is None:
+            self._fringe_eye_scratch = pygame.Surface((26, 14), pygame.SRCALPHA)
+        eye_surf = self._fringe_eye_scratch
+        eye_surf.fill((0, 0, 0, 0))
         glow_a = int(round((72 if identified else 115) * pulse))
         core_a = int(round((175 if identified else 235) * pulse))
         for ex in (9, 17):
@@ -4689,6 +4779,79 @@ class DungeonRenderer:
             pygame.draw.circle(eye_surf, (*eye_col, core_a), (ex, 7), 2)
             eye_surf.set_at((ex, 7), (255, 248, 240, min(255, core_a + 20)))
         surface.blit(eye_surf, (cx - 13, cy - 7))
+
+    def _draw_wyrd_fringe_curio(
+        self,
+        surface: pygame.Surface,
+        sx: int,
+        sy: int,
+        landmark_key: str,
+        *,
+        identified: bool,
+        phase_seed: float,
+    ) -> None:
+        """Render subtle post-lightmap Wyrd-Sight cues for curios & story NPCs in the dark outer fringe.
+
+        - Unidentified curios & story NPCs: whisper-faint cold-mist silhouette + tiny breathing pale silver-cyan wisp
+          (signals 'something mysterious lies ahead' without spoiling what it is, and clearly distinct from monster eyes).
+        - Identified curios: subtle diegetic colored glint peeking out of the dark (gold chest, cyan fountain, ember forge,
+          arcane violet cube/mirror/teleporter, muted crimson altar, pale bone-silver stairs/adventurer).
+        Zero per-frame Surface allocations (reuses cached scratch surfaces).
+        """
+        ts = self.ts
+        pulse = 0.68 + 0.32 * math.sin(self._time * 2.5 + phase_seed)
+        shimmer_y = int(round(math.sin(self._time * 1.9 + phase_seed) * 1.1))
+        cx = sx + ts // 2
+
+        if self._fringe_glint_scratch is None:
+            self._fringe_glint_scratch = pygame.Surface((22, 22), pygame.SRCALPHA)
+        glint_surf = self._fringe_glint_scratch
+        glint_surf.fill((0, 0, 0, 0))
+
+        if not identified:
+            # Whisper-faint drifting cold-mist silhouette (~22-30% opacity)
+            if self._fringe_shadow_scratch is None:
+                self._fringe_shadow_scratch = self.assets.get_prop("shadow_unknown").copy()
+            sh = self._fringe_shadow_scratch
+            sh.set_alpha(int(round(54 + 22 * pulse)))
+            surface.blit(sh, (sx, sy + shimmer_y))
+
+            # Tiny breathing pale silver-cyan pinpoint wisp (no spoilers!)
+            cy = sy + int(ts * 0.46) + shimmer_y
+            pygame.draw.circle(glint_surf, (164, 206, 226, int(round(44 * pulse))), (11, 11), 5)
+            pygame.draw.circle(glint_surf, (206, 232, 246, int(round(118 * pulse))), (11, 11), 2)
+            glint_surf.set_at((11, 11), (242, 248, 255, int(round(184 * pulse))))
+            surface.blit(glint_surf, (cx - 11, cy - 11))
+            return
+
+        # Identified curio in dark Wyrd-Sight fringe: subtle diegetic glint keyed to curio archetype
+        if landmark_key in ("treasure_chest", "iron_safe"):
+            gcol = (238, 194, 92)      # Warm brass-gold
+        elif landmark_key in ("quantum_treasure_chest", "quantum_cube", "black_mirror", "teleporter"):
+            gcol = (192, 132, 248)     # Eerie arcane violet
+        elif landmark_key in ("runic_forge", "exit", "town_staircase"):
+            gcol = (246, 152, 68)      # Warm ember amber
+        elif landmark_key in ("fountain", "wishing_well", "scrying_obelisk", "grey_misty_cube"):
+            gcol = (136, 218, 238)     # Pale ice-cyan
+        elif landmark_key == "altar":
+            gcol = (218, 86, 94)       # Muted crimson
+        else:
+            gcol = (196, 204, 218)     # Pale bone-silver (staircase, fallen_adventurer, etc.)
+
+        glint_pulse = 0.48 + 0.52 * (0.5 + 0.5 * math.sin(self._time * 2.8 + phase_seed))
+        cy = sy + int(ts * 0.44) + shimmer_y
+        halo_a = int(round(48 * glint_pulse))
+        inner_a = int(round(118 * glint_pulse))
+        arm_a = int(round(176 * glint_pulse))
+        core_a = int(round(230 * glint_pulse))
+        arm = 3 if glint_pulse > 0.74 else 2
+
+        pygame.draw.circle(glint_surf, (*gcol, halo_a), (11, 11), 6)
+        pygame.draw.circle(glint_surf, (*gcol, inner_a), (11, 11), 3)
+        pygame.draw.line(glint_surf, (*gcol, arm_a), (11 - arm, 11), (11 + arm, 11), 1)
+        pygame.draw.line(glint_surf, (*gcol, arm_a), (11, 11 - arm), (11, 11 + arm), 1)
+        glint_surf.set_at((11, 11), (252, 248, 240, core_a))
+        surface.blit(glint_surf, (cx - 11, cy - 11))
 
     def _draw_floor_satchel_tooltip(
         self,

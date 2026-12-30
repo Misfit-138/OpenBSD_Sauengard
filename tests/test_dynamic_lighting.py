@@ -269,3 +269,189 @@ def test_unified_wall_sconce_distant_corridor_los_and_zero_wall_bleed() -> None:
     col_hid = screen.get_at((sx_hid + renderer.ts // 2, sy_hid + 12))
     assert (col_hid.r, col_hid.g, col_hid.b) == (0, 0, 0), f"Wall sconce leaked through wall: {col_hid}"
 
+
+def test_wyrd_sight_dark_fringe_boss_eyes_curio_glints_and_zero_wall_leak() -> None:
+    """Wyrd-Sight fringe shows glowing eyes (incl. landmark bosses) & curio wisps/glints in LOS, zero wall leak, zero per-frame alloc."""
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    screen = pygame.display.set_mode((1280, 760))
+    viewport = pygame.Rect(272, 48, 736, 664)
+
+    from sauengard.core.dungeon_gen import DungeonFloor
+
+    # Open chamber y=6..13 (x=2..14) + sealed northern room y=2..4 behind solid wall y=5
+    grid = [["*" for _ in range(18)] for _ in range(16)]
+    for y in range(6, 14):
+        for x in range(2, 15):
+            grid[y][x] = "."
+    for y in range(2, 5):
+        for x in range(4, 12):
+            grid[y][x] = "."
+
+    fl = DungeonFloor(
+        level=2,
+        biome_id="catacombs",
+        name="Wyrd-Sight Test Hall",
+        casual_name="Catacombs",
+        intro="",
+        width=18,
+        height=16,
+        grid=grid,
+    )
+    fl.landmarks = {
+        "legendary_monster": (10, 9),   # AdultBlackDragon in open dark fringe (~5 tiles east)
+        "treasure_chest": (10, 11),     # Curio in open dark fringe
+        "encounter_sikira": (9, 7),     # Story NPC in open dark fringe
+        "altar": (8, 3),                # Behind solid wall y=5 (MUST stay pure black)
+    }
+    fl.landmark_monsters = {"legendary_monster": "AdultBlackDragon"}
+    fl.guardians = {
+        (6, 3): {"monster_id": "CrimsonGhost", "kind": "guardian"},  # Behind solid wall y=5
+    }
+
+    data = load_game_data()
+    assets = AssetManager(data)
+    engine = GameEngine(data)
+    engine.new_game("WyrdTester")
+    engine.floor = fl
+    engine.player.x, engine.player.y = 5, 9
+    engine.player.wisdom = 20
+    engine.player.intelligence = 20
+    engine.player.explored_tiles[fl.floor_key] = []
+    engine._update_fov()
+    # Explicitly force both open-hall and behind-wall tiles into visible_tiles to prove continuous vis_poly blocks walls
+    for yy in range(2, 14):
+        for xx in range(2, 15):
+            if fl.is_walkable(xx, yy):
+                engine.visible_tiles.add((xx, yy))
+
+    renderer = DungeonRenderer(assets)
+    renderer._wall_sconce_kind = lambda f, tx, ty, b="": 0
+    renderer._live_sconces_cache_key = None
+    renderer.snap_to_player(engine)
+    renderer._time = 0.55  # Outside blink window & near breathing pulse peak
+
+    def _max_luma_in_tile(tx: int, ty: int) -> int:
+        sx, sy = renderer.tile_to_screen(viewport, tx, ty)
+        ts = renderer.ts
+        best = 0
+        for dy in range(0, ts):
+            for dx in range(0, ts):
+                px_s, py_s = sx + dx, sy + dy
+                if viewport.collidepoint(px_s, py_s):
+                    c = screen.get_at((px_s, py_s))
+                    best = max(best, c.r, c.g, c.b)
+        return best
+
+    fringe_mids_seen: list[str] = []
+    fringe_curios_seen: list[str] = []
+    orig_threat = renderer._draw_wyrd_fringe_threat
+    orig_curio = renderer._draw_wyrd_fringe_curio
+
+    def _spy_threat(surf, sx, sy, mid, *, identified, phase_seed):
+        fringe_mids_seen.append(mid)
+        return orig_threat(surf, sx, sy, mid, identified=identified, phase_seed=phase_seed)
+
+    def _spy_curio(surf, sx, sy, lkey, *, identified, phase_seed):
+        fringe_curios_seen.append(lkey)
+        return orig_curio(surf, sx, sy, lkey, identified=identified, phase_seed=phase_seed)
+
+    renderer._draw_wyrd_fringe_threat = _spy_threat  # type: ignore[method-assign]
+    renderer._draw_wyrd_fringe_curio = _spy_curio    # type: ignore[method-assign]
+
+    # Pass 1: Unidentified fringe
+    engine.is_tile_identified = lambda tx, ty: False  # type: ignore[method-assign]
+    renderer.draw(screen, viewport, engine)
+    assert "AdultBlackDragon" in fringe_mids_seen
+    assert "CrimsonGhost" not in fringe_mids_seen, "Guardian behind solid wall entered Wyrd-Sight fringe!"
+    assert "treasure_chest" in fringe_curios_seen
+    assert "encounter_sikira" in fringe_curios_seen
+    assert "altar" not in fringe_curios_seen, "Curio behind solid wall entered Wyrd-Sight fringe!"
+    assert _max_luma_in_tile(10, 9) > 90, "Expected glowing dragon boss eyes in dark Wyrd-Sight fringe"
+    assert _max_luma_in_tile(10, 11) > 45, "Expected unidentified curio mist/wisp in dark Wyrd-Sight fringe"
+    assert _max_luma_in_tile(9, 7) > 45, "Expected story NPC mist/wisp in dark Wyrd-Sight fringe"
+    assert _max_luma_in_tile(6, 3) <= 10, "Guardian behind solid wall leaked Wyrd-Sight eyes!"
+    assert _max_luma_in_tile(8, 3) <= 10, "Curio behind solid wall leaked Wyrd-Sight glint!"
+
+    sh_id = id(renderer._fringe_shadow_scratch)
+    eye_id = id(renderer._fringe_eye_scratch)
+    glint_id = id(renderer._fringe_glint_scratch)
+    assert renderer._fringe_shadow_scratch is not None
+    assert renderer._fringe_eye_scratch is not None
+    assert renderer._fringe_glint_scratch is not None
+
+    # Pass 2: Identified fringe — scratch surfaces must be reused (zero per-frame Surface allocation)
+    engine.is_tile_identified = lambda tx, ty: True  # type: ignore[method-assign]
+    renderer._time = 0.60
+    renderer.draw(screen, viewport, engine)
+    assert _max_luma_in_tile(10, 11) > 90, "Expected warm brass-gold glint on identified chest in dark fringe"
+    assert id(renderer._fringe_shadow_scratch) == sh_id
+    assert id(renderer._fringe_eye_scratch) == eye_id
+    assert id(renderer._fringe_glint_scratch) == glint_id
+
+
+def test_wyrd_sight_sconce_synergy_illuminates_distant_guardian_without_fringe_override() -> None:
+    """Guardian bathed in a distant LOS wall sconce skips dark-fringe override while dark-fringe guardian keeps eyes."""
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    screen = pygame.display.set_mode((1280, 760))
+    viewport = pygame.Rect(272, 48, 736, 664)
+
+    from sauengard.core.dungeon_gen import DungeonFloor
+
+    grid = [["*" for _ in range(18)] for _ in range(16)]
+    for y in range(6, 14):
+        for x in range(2, 15):
+            grid[y][x] = "."
+
+    fl = DungeonFloor(
+        level=1,
+        biome_id="catacombs",
+        name="Sconce Synergy Hall",
+        casual_name="Catacombs",
+        intro="",
+        width=18,
+        height=16,
+        grid=grid,
+    )
+    # Guardian at (10, 6) stands directly beneath live sconce (10, 5); guardian at (10, 12) stands in pitch dark!
+    fl.guardians = {
+        (10, 6): {"monster_id": "OrcWarrior", "kind": "guardian"},
+        (10, 12): {"monster_id": "Skeleton", "kind": "guardian"},
+    }
+
+    data = load_game_data()
+    assets = AssetManager(data)
+    engine = GameEngine(data)
+    engine.new_game("SynergyTester")
+    engine.floor = fl
+    engine.player.x, engine.player.y = 5, 9
+    engine.player.wisdom = 20
+    engine.player.intelligence = 20
+    engine.player.explored_tiles[fl.floor_key] = []
+    engine._update_fov()
+    engine.visible_tiles.add((10, 6))
+    engine.visible_tiles.add((10, 12))
+
+    renderer = DungeonRenderer(assets)
+    renderer._wall_sconce_kind = lambda f, tx, ty, b="": 2 if (tx, ty) == (10, 5) else 0
+    renderer._live_sconces_cache_key = None
+    renderer.snap_to_player(engine)
+    renderer._time = 1.35
+
+    drawn_fringe_mids: list[str] = []
+    orig_draw_threat = renderer._draw_wyrd_fringe_threat
+
+    def _spy_draw_threat(surf, sx, sy, mid, *, identified, phase_seed):
+        drawn_fringe_mids.append(mid)
+        return orig_draw_threat(surf, sx, sy, mid, identified=identified, phase_seed=phase_seed)
+
+    renderer._draw_wyrd_fringe_threat = _spy_draw_threat  # type: ignore[method-assign]
+    renderer.draw(screen, viewport, engine)
+
+    assert "OrcWarrior" not in drawn_fringe_mids, "Sconce-lit guardian should render in sconce firelight, not dark fringe"
+    assert "Skeleton" in drawn_fringe_mids, "Dark-fringe guardian outside sconce pool should still show glowing eyes"
+
+

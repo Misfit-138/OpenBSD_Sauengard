@@ -1719,7 +1719,7 @@ class GameEngine:
         st = p.town_expansion_stage
         ust = p.unlocked_town_stairways
         b = self.town.building_by_action(action)
-        if b is not None and (p.town_x, p.town_y) in b.door_tiles:
+        if b is not None and not action.startswith("cemetery_") and (p.town_x, p.town_y) in b.door_tiles:
             if self.town.is_walkable(b.exit_tile[0], b.exit_tile[1], town_stage=st, unlocked_stairways=ust):
                 p.town_x, p.town_y = b.exit_tile
         self._clear_prompt(GameMode.TOWN)
@@ -5495,9 +5495,10 @@ class GameEngine:
             return self.enter_dungeon()
 
         # Stepping onto a building doorway triggers its building interior or landmark prompt (with doorway foley!)
+        # Cemetery monuments/headstones are click-to-inspect only so players can walk freely past graves.
         if trigger_doors:
             b = self.town.door_building_at(nx, ny, unlocked_stairways=ust, town_stage=st)
-            if b is not None:
+            if b is not None and not b.action.startswith("cemetery_"):
                 if b.action == "dungeon":
                     return self.town_action("crypt")
                 return self.town_action(b.action)

@@ -223,6 +223,28 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
     assert eng.current_prompt is not None
     assert "Jam parce sepulto" in eng.current_prompt.body
     eng.respond("leave")
+    # Closing a cemetery modal keeps the hero right where they stood (no jarring teleport to exit_tile)
+    assert (p.town_x, p.town_y) == (13, 28)
+
+    # 2b. Walking past or bumping into ANY cemetery monument NEVER auto-opens an epitaph modal!
+    for b in eng.town.buildings:
+        if not b.action.startswith("cemetery_"):
+            continue
+        for dx_t, dy_t in b.door_tiles:
+            # Find a walkable neighbor of (dx_t, dy_t) and step directly onto the monument's adjacent lane tile
+            for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                sx, sy = dx_t + ox, dy_t + oy
+                if eng.town.is_walkable(sx, sy, town_stage=0):
+                    p.town_x, p.town_y = sx, sy
+                    eng.step_to_town_tile(dx_t, dy_t, trigger_doors=True)
+                    assert eng.mode == GameMode.TOWN and eng.current_prompt is None, (
+                        f"Walking onto {b.id} lane tile {(dx_t, dy_t)} unexpectedly opened a modal!"
+                    )
+                    # Clicking empty gravel beside a tombstone must walk there, not treat gravel as clicking the tombstone
+                    assert eng.town.building_at_click(dx_t, dy_t, town_stage=0) is None
+                    break
+        # Clicking the tombstone's own footprint still targets the monument cleanly
+        assert eng.town.building_at_click(b.x, b.y, town_stage=0) == b
 
     # 3. Cemetery raven starts on Poe's crest, stays calm at 1.8 tiles, flushes at <=1.15 tiles to Morrison's bust, and shuttles back
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")

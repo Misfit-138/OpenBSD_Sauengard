@@ -563,6 +563,10 @@ class TownMap:
         for b in self.buildings:
             if not b.is_unlocked(unlocked_stairways, town_stage=town_stage):
                 continue
+            if b.action.startswith("cemetery_"):
+                if b.contains_footprint(x, y):
+                    return b
+                continue
             if (x, y) in b.door_tiles or b.contains_visual_bounds(x, y):
                 return b
         return None
@@ -653,7 +657,7 @@ def find_town_path_8way(
 
     avoid_doors: set[tuple[int, int]] = set()
     for b in town.buildings:
-        if b.is_unlocked(unlocked_stairways, town_stage=town_stage):
+        if b.is_unlocked(unlocked_stairways, town_stage=town_stage) and not b.action.startswith("cemetery_"):
             for dt in b.door_tiles:
                 if dt != goal and dt != start:
                     avoid_doors.add(dt)

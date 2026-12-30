@@ -2434,6 +2434,8 @@ class SauengardApp:
                     path = self.engine.compute_path_to(door)
                     if path:
                         self.path_queue = path
+                        if hobj.action.startswith("cemetery_"):
+                            self._pending_town_action = hobj.action
                 return
             if hkind == "npc" and hobj is not None:
                 talk_tile = self.engine.town.nearest_talk_tile(hobj, origin, town_stage=st, unlocked_stairways=ust)

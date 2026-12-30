@@ -927,6 +927,9 @@ class PlayerState:
     active_bounty: dict[str, Any] | None = None
     completed_bounties: list[str] = field(default_factory=list)
     shrine_blessing: dict[str, Any] | None = None
+    poe_boon: dict[str, Any] | None = None  # Poe Toaster temporary delve boon ("Amontillado's Edge" or "Masque of the Red Death")
+    poe_offering_ready: bool = False  # True while cognac & three crimson roses rest unclaimed at Poe's monument
+    poe_toaster_rolled_this_visit: bool = False  # Caps the rare midnight visitor roll to once per delve return
     unlocked_town_stairways: list[int] = field(default_factory=list)  # Dungeon levels whose hidden town side-stairway is open
     lockpicks: int = 0
     forge_buff: dict[str, Any] | None = None  # Lucino's Whetstone Hone / Armor Strap Tighten (expires on town return)
@@ -1019,6 +1022,39 @@ class PlayerState:
         if isinstance(self.shrine_blessing, dict):
             return int(self.shrine_blessing.get("to_hit", 0))
         return 0
+
+    @property
+    def poe_initiative_bonus(self) -> int:
+        """Temporary single-delve Initiative bonus from the Poe Toaster's Amontillado's Edge."""
+        if isinstance(self.poe_boon, dict):
+            return int(self.poe_boon.get("initiative", 0))
+        return 0
+
+    @property
+    def poe_to_hit_bonus(self) -> int:
+        """Temporary single-delve To-Hit bonus from the Poe Toaster's Amontillado's Edge."""
+        if isinstance(self.poe_boon, dict):
+            return int(self.poe_boon.get("to_hit", 0))
+        return 0
+
+    @property
+    def has_masque_ward(self) -> bool:
+        """True while the crimson rose charm ('Masque of the Red Death') still holds its ward charge."""
+        return (
+            isinstance(self.poe_boon, dict)
+            and self.poe_boon.get("id") == "masque_of_the_red_death"
+            and int(self.poe_boon.get("charges", 0)) > 0
+        )
+
+    def consume_masque_ward(self, affliction: str = "affliction") -> str | None:
+        """Absorb one venom, pestilence, or necrotic curse using Masque of the Red Death."""
+        if not self.has_masque_ward:
+            return None
+        self.poe_boon = None
+        return (
+            f"MASQUE OF THE RED DEATH! Your crimson rose drinks the {affliction} whole—"
+            "its petals blacken and scatter to ash, leaving you unscathed!"
+        )
 
     @property
     def forge_to_hit_bonus(self) -> int:
@@ -1298,8 +1334,12 @@ class PlayerState:
             return 0
         return max(0, self.effective_necrotic_max_turns() - max(0, int(self.necrotic_turns)))
 
-    def apply_poison(self, dmg: int, turns: int) -> None:
-        """Inflict or refresh Poison independently of Necrosis without downgrading a stronger venom."""
+    def apply_poison(self, dmg: int, turns: int) -> bool:
+        """Inflict or refresh Poison independently of Necrosis without downgrading a stronger venom.
+        Returns False if absorbed by Masque of the Red Death."""
+        if self.has_masque_ward:
+            self.poe_boon = None
+            return False
         new_dmg = max(1, int(dmg))
         new_turns = max(1, int(turns))
         if self.poisoned:
@@ -1316,9 +1356,14 @@ class PlayerState:
         # Keep legacy scalar mirrors coherent for any external readers
         self.dot_multiplier = max(self.poison_dmg, self.necrotic_dmg) if self.necrotic else self.poison_dmg
         self.dot_turns = max(self.poison_max_turns, self.necrotic_max_turns) if self.necrotic else self.poison_max_turns
+        return True
 
-    def apply_necrosis(self, dmg: int, turns: int) -> None:
-        """Inflict or refresh Necrotic Rot independently of Poison without downgrading a stronger curse."""
+    def apply_necrosis(self, dmg: int, turns: int) -> bool:
+        """Inflict or refresh Necrotic Rot independently of Poison without downgrading a stronger curse.
+        Returns False if absorbed by Masque of the Red Death."""
+        if self.has_masque_ward:
+            self.poe_boon = None
+            return False
         new_dmg = max(1, int(dmg))
         new_turns = max(1, int(turns))
         if self.necrotic:
@@ -1334,6 +1379,7 @@ class PlayerState:
             self.necrotic_max_turns = new_turns
         self.dot_multiplier = max(self.poison_dmg, self.necrotic_dmg) if self.poisoned else self.necrotic_dmg
         self.dot_turns = max(self.poison_max_turns, self.necrotic_max_turns) if self.poisoned else self.necrotic_max_turns
+        return True
 
     def clear_poison(self) -> None:
         """Cleanse Poison and zero its independent intensity/duration counters."""
@@ -1716,6 +1762,9 @@ class PlayerState:
             "active_bounty": dict(self.active_bounty) if isinstance(self.active_bounty, dict) else None,
             "completed_bounties": list(self.completed_bounties),
             "shrine_blessing": dict(self.shrine_blessing) if isinstance(self.shrine_blessing, dict) else None,
+            "poe_boon": dict(self.poe_boon) if isinstance(self.poe_boon, dict) else None,
+            "poe_offering_ready": bool(self.poe_offering_ready),
+            "poe_toaster_rolled_this_visit": bool(self.poe_toaster_rolled_this_visit),
             "unlocked_town_stairways": [int(lvl) for lvl in self.unlocked_town_stairways],
             "lockpicks": int(self.lockpicks),
             "forge_buff": dict(self.forge_buff) if isinstance(self.forge_buff, dict) else None,
@@ -1811,6 +1860,10 @@ class PlayerState:
         )
         raw_blessing = d.get("shrine_blessing")
         d["shrine_blessing"] = dict(raw_blessing) if isinstance(raw_blessing, dict) else None
+        raw_poe_boon = d.get("poe_boon")
+        d["poe_boon"] = dict(raw_poe_boon) if isinstance(raw_poe_boon, dict) else None
+        d["poe_offering_ready"] = bool(d.get("poe_offering_ready", False))
+        d["poe_toaster_rolled_this_visit"] = bool(d.get("poe_toaster_rolled_this_visit", False))
         raw_stairs = d.get("unlocked_town_stairways")
         d["unlocked_town_stairways"] = (
             [int(lvl) for lvl in raw_stairs] if isinstance(raw_stairs, list) else []

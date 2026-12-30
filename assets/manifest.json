@@ -271,8 +271,19 @@
     "prop_cemetery_gate": "assets/town/prop_cemetery_gate.png",
     "prop_cemetery_wall": "assets/town/prop_cemetery_wall.png",
     "prop_cemetery_morrison_slab": "assets/town/prop_cemetery_morrison_slab.png",
+    "prop_cemetery_poe_monument": "assets/town/prop_cemetery_poe_monument.png",
+    "prop_cemetery_headstone_urn": "assets/town/prop_cemetery_headstone_urn.png",
+    "prop_cemetery_headstone_gothic": "assets/town/prop_cemetery_headstone_gothic.png",
+    "prop_cemetery_headstone_twin": "assets/town/prop_cemetery_headstone_twin.png",
+    "prop_cemetery_headstone_chest": "assets/town/prop_cemetery_headstone_chest.png",
     "prop_cemetery_wall_corner": "assets/town/prop_cemetery_wall_corner.png",
-    "prop_cemetery_wall_ruin": "assets/town/prop_cemetery_wall_ruin.png"
+    "prop_cemetery_wall_ruin": "assets/town/prop_cemetery_wall_ruin.png",
+    "prop_poe_offering": "assets/town/prop_poe_offering.png",
+    "npc_poe_toaster_s": "assets/town/npc_poe_toaster_s.png",
+    "npc_poe_toaster_se": "assets/town/npc_poe_toaster_se.png",
+    "npc_poe_toaster_e": "assets/town/npc_poe_toaster_e.png",
+    "npc_poe_toaster_ne": "assets/town/npc_poe_toaster_ne.png",
+    "npc_poe_toaster_n": "assets/town/npc_poe_toaster_n.png"
   },
   "ui": {
     "cursor_skeleton_hand": "assets/ui/cursor_skeleton_hand.png"

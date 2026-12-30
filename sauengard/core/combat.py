@@ -495,7 +495,8 @@ def roll_initiative(player: PlayerState, monster: MonsterInstance, rng: DiceRoll
     m_roll = rng.d20()
     p_acu = player.acumen if player.level > 6 else 0
     m_evil = monster.evil_bonus if monster.level > 6 else 0
-    p_tot = p_roll + player.dexterity_modifier + p_acu + stealth_bonus
+    p_poe = player.poe_initiative_bonus
+    p_tot = p_roll + player.dexterity_modifier + p_acu + stealth_bonus + p_poe
     m_tot = m_roll + monster.dexterity_modifier + m_evil
     player_first = p_tot >= m_tot
     p_math = f"d20:{p_roll}{player.dexterity_modifier:+d} DEX"
@@ -503,6 +504,8 @@ def roll_initiative(player: PlayerState, monster: MonsterInstance, rng: DiceRoll
         p_math += f"+{p_acu} Acu"
     if stealth_bonus:
         p_math += f"+{stealth_bonus} Ambush"
+    if p_poe:
+        p_math += f"+{p_poe} Amontillado"
     m_math = f"d20:{m_roll}{monster.dexterity_modifier:+d} DEX"
     if m_evil:
         m_math += f"+{m_evil} Evil"
@@ -714,6 +717,7 @@ def player_melee(
         + player.dexterity_modifier
         + wpn.to_hit_bonus
         + player.shrine_to_hit_bonus
+        + player.poe_to_hit_bonus
         + forge_hit
         + poison_pen
     )
@@ -804,6 +808,7 @@ def player_melee(
             + player.dexterity_modifier
             + wpn.to_hit_bonus
             + player.shrine_to_hit_bonus
+            + player.poe_to_hit_bonus
             + forge_hit
             + poison_pen
         )
@@ -1623,17 +1628,23 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
     m_total = roll + monster.intelligence_modifier
     p_total = rng.d20() + player.constitution_modifier
     if roll == 20 or m_total >= p_total:
-        player.apply_poison(monster.dot_multiplier * crit, monster.dot_turns)
-        p_dmg = player.effective_poison_dmg()
-        p_rem = player.effective_poison_remaining()
-        events.append(AudioEvent("sfx", "status_poison", loop=False))
-        events.append(
-            LogEvent(
-                f"YOU ARE POISONED! Venom bites deep (-{p_dmg} HP/turn for {p_rem}t, -2 To-Hit)!",
-                "status",
+        ward_msg = player.consume_masque_ward("venom")
+        if ward_msg is not None:
+            events.append(AudioEvent("sfx", "spell_cast", loop=False))
+            events.append(LogEvent(ward_msg, "lore"))
+            events.append(CombatFxEvent("miss", "player", 0, (218, 62, 78), "MASQUE WARD", source="player", effect_id="resist:masque"))
+        else:
+            player.apply_poison(monster.dot_multiplier * crit, monster.dot_turns)
+            p_dmg = player.effective_poison_dmg()
+            p_rem = player.effective_poison_remaining()
+            events.append(AudioEvent("sfx", "status_poison", loop=False))
+            events.append(
+                LogEvent(
+                    f"YOU ARE POISONED! Venom bites deep (-{p_dmg} HP/turn for {p_rem}t, -2 To-Hit)!",
+                    "status",
+                )
             )
-        )
-        events.append(CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED", source="monster", effect_id="mon_poison"))
+            events.append(CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED", source="monster", effect_id="mon_poison"))
     else:
         events.append(LogEvent(f"You resist {monster.named_ref}'s poison ({p_total} vs {m_total})!", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (130, 200, 110), "RESISTED", source="monster", effect_id="resist:mon_poison"))
@@ -1655,17 +1666,23 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
     m_total = roll + monster.wisdom_modifier
     p_total = rng.d20() + player.constitution_modifier
     if roll == 20 or m_total >= p_total:
-        player.apply_necrosis(monster.dot_multiplier * crit, monster.dot_turns)
-        n_dmg = player.effective_necrotic_dmg()
-        n_rem = player.effective_necrotic_remaining()
-        events.append(AudioEvent("sfx", "status_necrotic", loop=False))
-        events.append(
-            LogEvent(
-                f"YOU ARE NECROTIC! Necrotic rot seeps into your flesh (-{n_dmg} HP/turn for {n_rem}t, healing halved & regen suppressed)!",
-                "status",
+        ward_msg = player.consume_masque_ward("necrotic pestilence")
+        if ward_msg is not None:
+            events.append(AudioEvent("sfx", "spell_cast", loop=False))
+            events.append(LogEvent(ward_msg, "lore"))
+            events.append(CombatFxEvent("miss", "player", 0, (218, 62, 78), "MASQUE WARD", source="player", effect_id="resist:masque"))
+        else:
+            player.apply_necrosis(monster.dot_multiplier * crit, monster.dot_turns)
+            n_dmg = player.effective_necrotic_dmg()
+            n_rem = player.effective_necrotic_remaining()
+            events.append(AudioEvent("sfx", "status_necrotic", loop=False))
+            events.append(
+                LogEvent(
+                    f"YOU ARE NECROTIC! Necrotic rot seeps into your flesh (-{n_dmg} HP/turn for {n_rem}t, healing halved & regen suppressed)!",
+                    "status",
+                )
             )
-        )
-        events.append(CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC", source="monster", effect_id="mon_necrotic"))
+            events.append(CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC", source="monster", effect_id="mon_necrotic"))
     else:
         events.append(LogEvent(f"You ward off {monster.named_ref}'s necrotic rot ({p_total} vs {m_total})!", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (165, 115, 205), "WARDED", source="monster", effect_id="resist:mon_necrotic"))

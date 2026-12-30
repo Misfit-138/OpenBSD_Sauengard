@@ -193,3 +193,172 @@ def test_pere_lachaise_cemetery_epitaphs_extra_raven_and_sprites(monkeypatch: py
     finally:
         pygame.quit()
 
+
+def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """Verify 5 unique zero-cross headstones, Poe front/reverse epitaphs, Poe<->Morrison raven shuttle,
+    8-dir Poe Toaster ritual, and both temporary boons (Amontillado's Edge & Masque of the Red Death)."""
+    from sauengard.core.combat import _monster_necrotic_attack, _monster_poison_attack, roll_initiative
+    from sauengard.core.models import MonsterInstance
+    from sauengard.core.save_load import load_game, save_game
+
+    eng = GameEngine(rng=DiceRoller(seed=91), save_dir=tmp_path)
+    eng.new_game("Nevermore", world_seed=91, skip_intro=True)
+    p = eng.player
+    assert p is not None
+
+    # 1. All 5 generic headstone props use 5 completely distinct zero-cross variants (no duplicates!)
+    hs_props = [pr.kind for pr in eng.town.props if pr.kind.startswith("cemetery_headstone")]
+    assert len(hs_props) == 5
+    assert len(set(hs_props)) == 5
+
+    # 2. Poe's raven-carved stone shows front (South) vs reverse (North) Latin epitaph depending on player side
+    p.town_x, p.town_y = 13, 30  # South / front side
+    eng.town_action("cemetery_poe_monument")
+    assert eng.current_prompt is not None
+    assert "Hic Tandem Felicis Conduntur Reliquae" in eng.current_prompt.body
+    eng.respond("leave")
+
+    p.town_x, p.town_y = 13, 28  # North / reverse side
+    eng.town_action("cemetery_poe_monument")
+    assert eng.current_prompt is not None
+    assert "Jam parce sepulto" in eng.current_prompt.body
+    eng.respond("leave")
+
+    # 3. Cemetery raven starts on Poe's crest, stays calm at 1.8 tiles, flushes at <=1.15 tiles to Morrison's bust, and shuttles back
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=960, height=680)
+    try:
+        tr = app.town_renderer
+        for key in (
+            "prop_cemetery_poe_monument",
+            "prop_cemetery_headstone_urn",
+            "prop_cemetery_headstone_gothic",
+            "prop_cemetery_headstone_twin",
+            "prop_cemetery_headstone_chest",
+            "prop_poe_offering",
+            "npc_poe_toaster_s",
+            "npc_poe_toaster_se",
+            "npc_poe_toaster_e",
+            "npc_poe_toaster_ne",
+            "npc_poe_toaster_n",
+        ):
+            assert app.assets.get_town_sprite(key, 128, 128) is not None, f"Missing sprite {key}"
+
+        assert tr._cemetery_raven_state["perch"] == "poe"
+        assert tr._cemetery_raven_state["flying"] is False
+        # At 2.0 tiles south of Poe (13, 29), raven stays calmly perched
+        p.town_x, p.town_y = 13, 31
+        tr.snap_to_player(eng)
+        tr.update(eng, 0.05)
+        assert tr._cemetery_raven_state["flying"] is False
+        # Stepping directly adjacent (1.0 tile south at (13, 30)) launches flight to Morrison's bust
+        p.town_x, p.town_y = 13, 30
+        tr.snap_to_player(eng)
+        tr.update(eng, 0.05)
+        assert tr._cemetery_raven_state["flying"] is True
+        assert tr._cemetery_raven_state["dst"] == "morrison"
+        # Complete flight (1.45s at 0.05s/tick) and verify landing + cooldown
+        for _ in range(36):
+            tr.update(eng, 0.05)
+        assert tr._cemetery_raven_state["flying"] is False
+        assert tr._cemetery_raven_state["perch"] == "morrison"
+        # Wait out 1.2s landing breather (30 * 0.05s = 1.5s), then step right beside Morrison (8, 31) -> shuttles back to Poe!
+        for _ in range(30):
+            tr.update(eng, 0.05)
+        p.town_x, p.town_y = 8, 31
+        tr.snap_to_player(eng)
+        tr.update(eng, 0.05)
+        assert tr._cemetery_raven_state["flying"] is True
+        assert tr._cemetery_raven_state["dst"] == "poe"
+
+        # 4. Poe Toaster F9 trigger & full 8-dir ritual lifecycle (approach -> regard -> toast -> offering -> depart)
+        p.is_playtest = True
+        res_pt = eng.playtest_action("trigger_poe_toaster")
+        assert eng.pending_poe_toaster is True
+        assert p.poe_offering_ready is False
+        assert int(p.world_minutes) % 1440 == 79  # 01:19 AM
+        tr.trigger_poe_toaster(eng)
+        assert tr.is_poe_toaster_active is True
+        # Verify 8-dir mapping covers all 8 compass vectors cleanly
+        assert tr._poe_toaster_dir_from_vec(1.0, 0.0) == ("e", False)
+        assert tr._poe_toaster_dir_from_vec(-1.0, 0.0) == ("e", True)
+        assert tr._poe_toaster_dir_from_vec(1.0, 1.0) == ("se", False)
+        assert tr._poe_toaster_dir_from_vec(-1.0, 1.0) == ("se", True)
+        assert tr._poe_toaster_dir_from_vec(0.0, -1.0) == ("n", False)
+        assert tr._poe_toaster_dir_from_vec(-1.0, -1.0) == ("ne", True)
+        # Advance full ritual (~22s total at 0.05s/tick) until Poe Toaster finishes and departs off-screen left
+        saw_regard = False
+        saw_toast = False
+        for _ in range(560):
+            tr.update(eng, 0.05)
+            if tr._poe_toaster is not None:
+                if tr._poe_toaster["phase"] == "regard":
+                    saw_regard = True
+                elif tr._poe_toaster["phase"] == "toast":
+                    saw_toast = True
+            if not tr.is_poe_toaster_active:
+                break
+        assert saw_regard and saw_toast
+        assert p.poe_offering_ready is True
+        assert tr.is_poe_toaster_active is False
+    finally:
+        pygame.quit()
+
+    # 5. Claim Boon #1: Amontillado's Edge (+2 Initiative, +1 To-Hit), verify save/load & town-return expiry
+    p.town_x, p.town_y = 13, 30
+    eng.town_action("cemetery_poe_monument")
+    assert any(o.key == "amontillado" for o in eng.current_prompt.options)
+    assert any(o.key == "masque" for o in eng.current_prompt.options)
+    eng.respond("amontillado")
+    assert p.poe_offering_ready is False
+    assert p.poe_initiative_bonus == 2
+    assert p.poe_to_hit_bonus == 1
+    eng.respond("leave")
+
+    # Verify roll_initiative reflects +2 Amontillado
+    from sauengard.core.combat import spawn_monster_for_encounter
+    dummy_mon = spawn_monster_for_encounter(eng.data, p, 1, DiceRoller(seed=1))
+    _, init_ev = roll_initiative(p, dummy_mon, DiceRoller(seed=1))
+    assert "+2 Amontillado" in init_ev.text
+
+    # Save/load round-trip preserves Amontillado's Edge
+    save_path = save_game(p, tmp_path)
+    loaded = load_game(save_path)
+    assert loaded.poe_initiative_bonus == 2 and loaded.poe_to_hit_bonus == 1
+
+    # Town return expires Amontillado's Edge cleanly
+    exp_evs = eng._expire_shrine_blessing_on_town_return()
+    assert p.poe_boon is None
+    assert any("Amontillado's Edge" in ev.text for ev in exp_evs)
+
+    # 6. Claim Boon #2: Masque of the Red Death (absorbs poison and necrotic afflictions cleanly!)
+    p.poe_offering_ready = True
+    eng.town_action("cemetery_poe_monument")
+    eng.respond("masque")
+    assert p.has_masque_ward is True
+    eng.respond("leave")
+
+    # Force a guaranteed poison attack (monster with huge INT vs low CON) -> absorbed by crimson rose!
+    venom_mon = spawn_monster_for_encounter(eng.data, p, 5, DiceRoller(seed=2))
+    venom_mon.intelligence = 40
+    venom_mon.wisdom = 40
+    venom_mon.dot_multiplier = 3
+    venom_mon.dot_turns = 4
+    # Deterministic roller returning 10 (non-1 attack, monster INT+10 >> player CON+10)
+    class _FixedRng(DiceRoller):
+        def d20(self) -> int:
+            return 10
+    p_evs = _monster_poison_attack(venom_mon, p, _FixedRng())
+    assert p.poisoned is False
+    assert p.has_masque_ward is False
+    assert any("MASQUE OF THE RED DEATH" in getattr(e, "text", "") for e in p_evs)
+
+    # Verify necrotic rot is also absorbed when Masque of the Red Death is held
+    p.poe_boon = {"id": "masque_of_the_red_death", "name": "Masque of the Red Death", "charges": 1, "summary": "ROSE WARD"}
+    n_evs = _monster_necrotic_attack(venom_mon, p, _FixedRng())
+    assert p.necrotic is False
+    assert p.has_masque_ward is False
+    assert any("MASQUE OF THE RED DEATH" in getattr(e, "text", "") for e in n_evs)
+
+

@@ -93,6 +93,17 @@ class TownRenderer:
         self._critter_react_durations: dict[str, float] = {}
         self._critter_flutter_cooldowns: dict[str, float] = {}
         self._critter_nearby: set[str] = set()
+        # Cemetery raven shuttles between Poe's 1860 marble tablet crest and Morrison's marble bust
+        self._cemetery_raven_state: dict[str, Any] = {
+            "perch": "poe",
+            "flying": False,
+            "t": 0.0,
+            "dur": 1.45,
+            "src": "poe",
+            "dst": "morrison",
+            "cooldown": 0.0,
+            "crowd_t": 0.0,
+        }
         self._ambient_timer: float = 3.2
         self._pending_ambient_sfx: list[tuple[str, float]] = []
         self._bell_ring_timer: float = 0.0
@@ -101,6 +112,9 @@ class TownRenderer:
         self._forge_sparks: list[dict[str, float]] = []
         self._celebration: dict[str, Any] | None = None
         self._celebration_embers: list[dict[str, float]] = []
+        # Rare pre-dawn Poe Toaster visitor ritual state (off-screen left -> Poe's stone -> toast & offering -> depart left)
+        self._poe_toaster: dict[str, Any] | None = None
+        self._poe_toaster_rect: pygame.Rect | None = None
         self._snow_flakes: list[tuple[float, float, float, float, int, int]] = [
             (
                 self._rng.random(),             # u_x in [0, 1)
@@ -410,6 +424,7 @@ class TownRenderer:
                         self._ally_facing_left[ally.id] = spot.facing_left
 
         self._update_celebration(engine, dt)
+        self._update_poe_toaster(engine, dt)
         self._update_sensory_life(engine, dt)
         return leftover_dt
 
@@ -941,6 +956,164 @@ class TownRenderer:
             self._celebration = None
             self._celebration_embers.clear()
 
+    @property
+    def is_poe_toaster_active(self) -> bool:
+        return self._poe_toaster is not None
+
+    @staticmethod
+    def _poe_toaster_dir_from_vec(vx: float, vy: float) -> tuple[str, bool]:
+        """Map a continuous 2D movement vector to our 8-directional Poe Toaster sprite `(dir_key, flip_x)`."""
+        ang = math.degrees(math.atan2(vy, vx))  # 0=E, 90=S, -90=N, 180=W
+        if -22.5 <= ang < 22.5:
+            return ("e", False)
+        if 22.5 <= ang < 67.5:
+            return ("se", False)
+        if 67.5 <= ang < 112.5:
+            return ("s", False)
+        if 112.5 <= ang < 157.5:
+            return ("se", True)   # SW mirrored from SE
+        if ang >= 157.5 or ang < -157.5:
+            return ("e", True)    # W mirrored from E
+        if -157.5 <= ang < -112.5:
+            return ("ne", True)   # NW mirrored from NE
+        if -112.5 <= ang < -67.5:
+            return ("n", False)
+        return ("ne", False)
+
+    def trigger_poe_toaster(self, engine: GameEngine) -> None:
+        """Launch the solemn pre-dawn Poe Toaster ritual entering from off-screen left to Poe's stone."""
+        if engine.player is None:
+            return
+        # Clean walkable route from far western pines along the open y=30 boulevard to Poe's stone (13, 29)
+        in_wps = [
+            (2.8, 30.0),
+            (6.0, 30.0),
+            (9.4, 30.18),
+            (11.8, 30.48),
+            (13.0, 30.12),
+        ]
+        out_wps = [
+            (11.8, 30.48),
+            (9.4, 30.18),
+            (6.0, 30.0),
+            (2.8, 30.0),
+            (-1.6, 30.0),
+        ]
+        self._poe_toaster = {
+            "x": -1.2,
+            "y": 30.0,
+            "dir_key": "e",
+            "flip_x": False,
+            "phase": "approach",  # approach -> regard -> toast -> depart
+            "phase_t": 0.0,
+            "walk_phase": 0.0,
+            "in_wps": in_wps,
+            "out_wps": out_wps,
+            "wp_idx": 0,
+            "offering_placed": False,
+        }
+
+    def _update_poe_toaster(self, engine: GameEngine, dt: float) -> None:
+        """Roll the rare pre-dawn visitor near the cemetery and advance his 8-directional ritual."""
+        p = engine.player
+        if p is None:
+            return
+        # 1. Rare pre-dawn roll (~15% during 00:00–05:00 when approaching the cemetery, capped once per delve return)
+        if (
+            self._poe_toaster is None
+            and self._celebration is None
+            and not bool(getattr(p, "poe_toaster_rolled_this_visit", False))
+            and not bool(getattr(p, "poe_offering_ready", False))
+            and self.visual_y >= 24.0
+        ):
+            hr = (float(getattr(p, "world_minutes", 720.0)) % 1440.0) / 60.0
+            if 0.0 <= hr < 5.0:
+                p.poe_toaster_rolled_this_visit = True
+                if self._rng.random() < 0.15:
+                    self.trigger_poe_toaster(engine)
+
+        pt = self._poe_toaster
+        if pt is None:
+            return
+        pt["phase_t"] = float(pt.get("phase_t", 0.0)) + dt
+        phase = str(pt["phase"])
+        speed = 1.90  # Measured, unhurried solemn cane-stride in tiles/sec
+
+        if phase == "approach":
+            wps = pt["in_wps"]
+            idx = int(pt["wp_idx"])
+            if idx >= len(wps):
+                pt["phase"] = "regard"
+                pt["phase_t"] = 0.0
+                pt["dir_key"] = "n"
+                pt["flip_x"] = False
+                return
+            tx, ty = wps[idx]
+            dx = tx - pt["x"]
+            dy = ty - pt["y"]
+            dist = math.hypot(dx, dy)
+            step = speed * dt
+            if dist <= step or dist < 1e-4:
+                pt["x"] = tx
+                pt["y"] = ty
+                pt["wp_idx"] = idx + 1
+                if pt["wp_idx"] >= len(wps):
+                    pt["phase"] = "regard"
+                    pt["phase_t"] = 0.0
+                    pt["dir_key"] = "n"
+                    pt["flip_x"] = False
+            else:
+                pt["x"] += (dx / dist) * step
+                pt["y"] += (dy / dist) * step
+                pt["walk_phase"] = float(pt.get("walk_phase", 0.0)) + dt * 5.2
+                dkey, flp = self._poe_toaster_dir_from_vec(dx, dy)
+                pt["dir_key"] = dkey
+                pt["flip_x"] = flp
+        elif phase == "regard":
+            pt["dir_key"] = "n"
+            pt["flip_x"] = False
+            if pt["phase_t"] >= 3.5:
+                pt["phase"] = "toast"
+                pt["phase_t"] = 0.0
+        elif phase == "toast":
+            pt["dir_key"] = "n"
+            pt["flip_x"] = False
+            if not pt["offering_placed"] and pt["phase_t"] >= 1.15:
+                pt["offering_placed"] = True
+                p.poe_offering_ready = True
+                # Quiet midnight acknowledgment from the raven watching atop the stone
+                self._pending_ambient_sfx.append(("raven_caw", 0.26))
+            if pt["phase_t"] >= 2.3:
+                pt["phase"] = "depart"
+                pt["phase_t"] = 0.0
+                pt["wp_idx"] = 0
+        elif phase == "depart":
+            wps = pt["out_wps"]
+            idx = int(pt["wp_idx"])
+            if idx >= len(wps):
+                self._poe_toaster = None
+                self._poe_toaster_rect = None
+                return
+            tx, ty = wps[idx]
+            dx = tx - pt["x"]
+            dy = ty - pt["y"]
+            dist = math.hypot(dx, dy)
+            step = speed * dt
+            if dist <= step or dist < 1e-4:
+                pt["x"] = tx
+                pt["y"] = ty
+                pt["wp_idx"] = idx + 1
+                if pt["wp_idx"] >= len(wps):
+                    self._poe_toaster = None
+                    self._poe_toaster_rect = None
+            else:
+                pt["x"] += (dx / dist) * step
+                pt["y"] += (dy / dist) * step
+                pt["walk_phase"] = float(pt.get("walk_phase", 0.0)) + dt * 5.2
+                dkey, flp = self._poe_toaster_dir_from_vec(dx, dy)
+                pt["dir_key"] = dkey
+                pt["flip_x"] = flp
+
     def pop_ambient_sfx(self) -> list[tuple[str, float]]:
         """Drain any queued positional town ambient SFX `(track_id, volume_scale)` for AudioManager."""
         if not self._pending_ambient_sfx:
@@ -949,8 +1122,71 @@ class TownRenderer:
         self._pending_ambient_sfx.clear()
         return out
 
+    _CEMETERY_PERCH_SPEC: dict[str, tuple[str, tuple[float, float]]] = {
+        "poe": ("cemetery_poe_monument", (0.497, 0.022)),
+        "morrison": ("cemetery_morrison_slab", (0.655, 0.028)),
+    }
+
+    def _cemetery_perch_building(self, town: TownMap, perch_key: str) -> TownBuilding | None:
+        spec = self._CEMETERY_PERCH_SPEC.get(perch_key)
+        if spec is None:
+            return None
+        bldg_id = spec[0]
+        for b in town.buildings:
+            if b.id == bldg_id:
+                return b
+        return None
+
+    def _cemetery_perch_screen_pos(
+        self,
+        viewport: pygame.Rect,
+        town: TownMap,
+        st: int,
+        perch_key: str,
+    ) -> tuple[float, float, TownBuilding] | None:
+        """Compute exact screen-space apex pixel `(px, py)` for Poe's crest or Morrison's marble bust."""
+        spec = self._CEMETERY_PERCH_SPEC.get(perch_key)
+        if spec is None:
+            return None
+        b = self._cemetery_perch_building(town, perch_key)
+        if b is None:
+            return None
+        ts = self.ts
+        target_w = int(round(b.w * ts * b.render_scale))
+        target_h = int(round((b.h + (1.45 if b.w >= 3 else 1.15)) * ts * b.render_scale))
+        spr = self.assets.get_town_sprite(b.active_sprite(st), target_w, target_h)
+        fx0, fy0 = self.tile_to_screen(viewport, town, b.x, b.y)
+        foot_cx = fx0 + (b.w * ts) // 2
+        foot_bottom = fy0 + b.h * ts + b.render_offset_y_px
+        if spr is None:
+            return (float(foot_cx), float(foot_bottom - ts), b)
+        dx = foot_cx - spr.get_width() // 2
+        dy = foot_bottom - spr.get_height()
+        au, av = spec[1]
+        return (dx + spr.get_width() * au, dy + spr.get_height() * av, b)
+
+    def _launch_cemetery_raven_shuttle(self, emit_sfx: bool = True) -> bool:
+        """Flush the cemetery raven off its current monument toward the other artist's stone."""
+        rs = self._cemetery_raven_state
+        if rs.get("flying"):
+            return False
+        cur = str(rs.get("perch", "poe"))
+        dst = "morrison" if cur == "poe" else "poe"
+        rs["src"] = cur
+        rs["dst"] = dst
+        rs["flying"] = True
+        rs["t"] = 0.0
+        rs["dur"] = 1.45
+        rs["crowd_t"] = 0.0
+        if emit_sfx:
+            self._pending_ambient_sfx.append(("raven_caw", 0.50))
+        return True
+
     def trigger_critter_reaction(self, critter: TownCritter) -> None:
         """Animate a critter happily and float its whisper bark when petted/greeted."""
+        if critter.id == "cemetery_raven":
+            self._launch_cemetery_raven_shuttle(emit_sfx=True)
+            return
         dur = 1.55 if critter.kind == "raven" else 2.4
         self._critter_react_timers[critter.id] = dur
         self._critter_react_durations[critter.id] = dur
@@ -1102,8 +1338,38 @@ class TownRenderer:
                         self._bark_cooldowns[bkey] = self._rng.uniform(18.0, 26.0)
                         break
 
-        # 3. Wildlife proximity reactions (Shannon tail-thump & whisper, ravens flutter briefly then relax back on perch)
+        # 3. Wildlife proximity reactions (Shannon tail-thump & whisper, ravens flutter briefly; cemetery_raven shuttles Poe <-> Morrison)
         for cr in town.active_critters(p.dungeon_level):
+            if cr.id == "cemetery_raven":
+                rs = self._cemetery_raven_state
+                if self._celebration is None:
+                    if rs.get("flying"):
+                        rs["t"] = float(rs.get("t", 0.0)) + dt
+                        if rs["t"] >= float(rs.get("dur", 1.45)):
+                            rs["perch"] = str(rs.get("dst", "morrison"))
+                            rs["flying"] = False
+                            rs["t"] = 0.0
+                            rs["cooldown"] = 1.2
+                            rs["crowd_t"] = 0.0
+                    else:
+                        cd = max(0.0, float(rs.get("cooldown", 0.0)) - dt)
+                        rs["cooldown"] = cd
+                        perch_b = self._cemetery_perch_building(town, str(rs.get("perch", "poe")))
+                        if perch_b is not None:
+                            d_perch = math.hypot(
+                                self.visual_x - float(perch_b.x),
+                                self.visual_y - float(perch_b.y),
+                            )
+                            if cd <= 0.0 and d_perch <= 1.28:
+                                if d_perch <= 1.15:
+                                    self._launch_cemetery_raven_shuttle(emit_sfx=True)
+                                else:
+                                    rs["crowd_t"] = float(rs.get("crowd_t", 0.0)) + dt
+                                    if rs["crowd_t"] >= 0.25:
+                                        self._launch_cemetery_raven_shuttle(emit_sfx=True)
+                            else:
+                                rs["crowd_t"] = max(0.0, float(rs.get("crowd_t", 0.0)) - dt * 2.0)
+                continue
             dist = math.hypot(self.visual_x - cr.x, self.visual_y - cr.y)
             if dist <= 2.6:
                 first_approach = cr.id not in self._critter_nearby
@@ -1292,6 +1558,11 @@ class TownRenderer:
         # 1. Live shimmering Town Portal takes top priority when active
         if p.town_portal_exists and self._portal_rect is not None and self._portal_rect.collidepoint(pos):
             return town.portal_tile, "portal", None
+
+        # 1b. Rare pre-dawn Poe Toaster visitor (silent mysterious figure)
+        if self._poe_toaster is not None and self._poe_toaster_rect is not None and self._poe_toaster_rect.collidepoint(pos):
+            pt = self._poe_toaster
+            return (int(round(pt["x"])), int(round(pt["y"]))), "poe_toaster", pt
 
         # 2. Outdoor NPCs (front-to-back order)
         for rect, npc in reversed(self._npc_rects):
@@ -2321,9 +2592,19 @@ class TownRenderer:
         for cr in town.active_critters(critter_depth):
             if cr.id in cel_critter_ids:
                 continue
-            # Perched ravens sort slightly above the landmark they perch upon (or high overhead when celebrating!)
-            tie = 24 if (cr.kind == "raven" and cel is not None) else (18 if cr.kind == "raven" else 7)
-            sort_y = (self.visual_y + 1.5) if (cr.kind == "raven" and cel is not None) else (float(cr.y) + (0.28 if cr.kind == "raven" else 0.14))
+            # Perched ravens sort slightly above the landmark they perch upon (or high overhead when celebrating/shuttling!)
+            if cr.id == "cemetery_raven" and cel is None:
+                rs = self._cemetery_raven_state
+                if rs.get("flying"):
+                    tie = 24
+                    sort_y = 33.5  # Soars cleanly overhead above cemetery obelisk & headstones
+                else:
+                    perch_b = self._cemetery_perch_building(town, str(rs.get("perch", "poe")))
+                    tie = 19
+                    sort_y = (float(perch_b.y + perch_b.h - 1) + 0.30) if perch_b is not None else (float(cr.y) + 0.30)
+            else:
+                tie = 24 if (cr.kind == "raven" and cel is not None) else (18 if cr.kind == "raven" else 7)
+                sort_y = (self.visual_y + 1.5) if (cr.kind == "raven" and cel is not None) else (float(cr.y) + (0.28 if cr.kind == "raven" else 0.14))
             draw_queue.append((sort_y, tie, "critter", cr))
         if p.town_portal_exists:
             draw_queue.append((float(pty) + 0.12, 6, "portal", None))
@@ -2332,6 +2613,8 @@ class TownRenderer:
             default_pos = [float(spot.x), float(spot.y)] if spot is not None else [float(p.town_x), float(p.town_y)]
             apos = self._ally_visual_pos.get(ally.id, default_pos)
             draw_queue.append((apos[1] + 0.20, 9 + idx, "ally", (ally, apos[0], apos[1])))
+        if self._poe_toaster is not None:
+            draw_queue.append((float(self._poe_toaster["y"]) + 0.21, 16, "poe_toaster", self._poe_toaster))
         draw_queue.append((self.visual_y + 0.22, 20, "player", None))
 
         draw_queue.sort(key=lambda item: (item[0], item[1]))
@@ -2342,6 +2625,7 @@ class TownRenderer:
         self._critter_rects = []
         self._ally_rects = []
         self._portal_rect = None
+        self._poe_toaster_rect = None
         nameplate_queue: list[tuple[int, int, str, str, tuple[int, int, int], bool, str | None]] = []
         speaker_anchors: dict[str, tuple[int, int, int, int]] = {}  # bark_key -> (mouth_x, mouth_y, head_top_y, facing_sign)
 
@@ -2594,16 +2878,16 @@ class TownRenderer:
                     b.id == "forge_annex" and b.is_under_construction(st)
                 )
                 is_side_stairway = b.action.startswith("side_stairway:")
-                is_morrison_nearby = (
-                    b.id == "cemetery_morrison_slab"
+                is_poet_epitaph_nearby = (
+                    b.id in ("cemetery_morrison_slab", "cemetery_poe_monument")
                     and tag_visible
-                    and math.hypot(self.visual_x - (b.x + 0.5), self.visual_y - (b.y + 0.5)) <= 2.35
+                    and math.hypot(self.visual_x - float(b.x), self.visual_y - float(b.y)) <= 2.35
                 )
                 if (
                     is_hov
                     or ((b.w >= 3 or is_expansion_bldg or is_side_stairway) and tag_visible)
                     or (cairn_bounty_ready and tag_visible)
-                    or is_morrison_nearby
+                    or is_poet_epitaph_nearby
                 ):
                     active_title = b.active_name(st)
                     active_sub = b.active_subtitle(st)
@@ -2618,6 +2902,23 @@ class TownRenderer:
                     elif b.id == "cemetery_morrison_slab":
                         lbl_title = active_title
                         lbl_sub = active_sub if is_hov else ""
+                    elif b.id == "cemetery_poe_monument":
+                        # Show the face the player is closest to: South/front vs North/reverse
+                        facing_reverse = (self.visual_y < float(b.y))
+                        lbl_title = (
+                            "Jam parce sepulto"
+                            if facing_reverse
+                            else "Hic Tandem Felicis Conduntur Reliquae"
+                        )
+                        has_offering = bool(getattr(p, "poe_offering_ready", False))
+                        if has_offering:
+                            lbl_sub = (
+                                "Cognac & three crimson roses — Click to claim boon"
+                                if is_hov
+                                else "Cognac & three crimson roses"
+                            )
+                        else:
+                            lbl_sub = active_sub if is_hov else ""
                     else:
                         lbl_title = (
                             f"{active_title} — Bounty Ready!"
@@ -2629,16 +2930,50 @@ class TownRenderer:
                             if (cairn_bounty_ready and is_hov)
                             else (active_sub if is_hov else "")
                         )
-                    lbl_acc = (92, 224, 138) if cairn_bounty_ready else b.accent_rgb
+                    lbl_acc = (92, 224, 138) if cairn_bounty_ready else (
+                        (236, 178, 86) if (b.id == "cemetery_poe_monument" and bool(getattr(p, "poe_offering_ready", False))) else b.accent_rgb
+                    )
+                    # Keep poet epitaph tag cleanly above any raven perched atop the crest/bust
+                    rs_ep = self._cemetery_raven_state
+                    raven_here = (
+                        not rs_ep.get("flying")
+                        and (
+                            (b.id == "cemetery_poe_monument" and rs_ep.get("perch") == "poe")
+                            or (b.id == "cemetery_morrison_slab" and rs_ep.get("perch") == "morrison")
+                        )
+                    )
+                    if b.id in ("cemetery_morrison_slab", "cemetery_poe_monument"):
+                        sub_extra = 18 if lbl_sub else 0
+                        lbl_y = (dy - 46 - sub_extra) if raven_here else (dy - 14 - sub_extra)
+                    else:
+                        lbl_y = tag_y
                     nameplate_queue.append((
                         foot_cx,
-                        tag_y - (4 if b.id == "cemetery_morrison_slab" else 0),
+                        lbl_y,
                         lbl_title,
                         lbl_sub,
                         lbl_acc,
                         is_hov,
                         None,
                     ))
+                # Render the Poe Toaster's cognac bottle & three crimson roses right at the foot of Poe's monument
+                if b.id == "cemetery_poe_monument" and bool(getattr(p, "poe_offering_ready", False)):
+                    off_w = max(24, int(round(ts * 0.72)))
+                    off_h = max(24, int(round(ts * 0.72)))
+                    off_spr = self.assets.get_town_sprite("prop_poe_offering", off_w, off_h)
+                    if off_spr is not None:
+                        ox_p = foot_cx - off_spr.get_width() // 2 + 4
+                        oy_p = foot_bottom - off_spr.get_height() + 8
+                        osh = self._get_contact_shadow(int(off_spr.get_width() * 0.88), max(6, int(off_spr.get_height() * 0.28)), peak_alpha=118)
+                        surface.blit(osh, (ox_p + (off_spr.get_width() - osh.get_width()) // 2, oy_p + off_spr.get_height() - osh.get_height() + 2))
+                        surface.blit(off_spr, (ox_p, oy_p))
+                        # Subtle pulsing moonlight-amber glint on the cognac & crimson petals (zero per-frame alloc)
+                        gp = 0.70 + 0.30 * math.sin(self._time * 2.8)
+                        town_lights.append((ox_p + off_spr.get_width() // 2, oy_p + off_spr.get_height() // 2, ts * 1.15, (232, 146, 86), 0.44 * gp, 48))
+                        off_rect = pygame.Rect(ox_p - 4, oy_p - 4, off_spr.get_width() + 8, off_spr.get_height() + 8)
+                        vis_off = off_rect.clip(viewport)
+                        if vis_off.width > 0 and vis_off.height > 0:
+                            self._building_hit_targets.append((vis_off, off_rect, None, b))
 
             elif kind == "prop":
                 pr = obj
@@ -2815,14 +3150,38 @@ class TownRenderer:
                         sh = self._get_contact_shadow(int(ts * 1.08), int(ts * 0.36), peak_alpha=134)
                         surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 4))
                         surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
-                elif pr.kind == "cemetery_headstones":
-                    hw = int(round(ts * 1.24 * pr.scale))
-                    hh = int(round(ts * 1.65 * pr.scale))
-                    spr = self.assets.get_town_sprite("prop_cemetery_headstones", hw, hh, flip_x=pr.flip_x)
+                elif pr.kind in (
+                    "cemetery_headstones",
+                    "cemetery_headstone_urn",
+                    "cemetery_headstone_gothic",
+                    "cemetery_headstone_twin",
+                    "cemetery_headstone_chest",
+                ):
+                    if pr.kind == "cemetery_headstone_chest":
+                        hw = int(round(ts * 1.48 * pr.scale))
+                        hh = int(round(ts * 1.24 * pr.scale))
+                        sh_w_fac = 1.12
+                    elif pr.kind == "cemetery_headstone_twin":
+                        hw = int(round(ts * 1.38 * pr.scale))
+                        hh = int(round(ts * 1.34 * pr.scale))
+                        sh_w_fac = 1.06
+                    elif pr.kind == "cemetery_headstone_urn":
+                        hw = int(round(ts * 1.26 * pr.scale))
+                        hh = int(round(ts * 1.82 * pr.scale))
+                        sh_w_fac = 0.98
+                    elif pr.kind == "cemetery_headstone_gothic":
+                        hw = int(round(ts * 1.22 * pr.scale))
+                        hh = int(round(ts * 1.78 * pr.scale))
+                        sh_w_fac = 0.96
+                    else:
+                        hw = int(round(ts * 1.24 * pr.scale))
+                        hh = int(round(ts * 1.65 * pr.scale))
+                        sh_w_fac = 0.96
+                    spr = self.assets.get_town_sprite(f"prop_{pr.kind}", hw, hh, flip_x=pr.flip_x)
                     if spr is not None:
                         foot_cx = psx_p + (pr.w * ts) // 2
                         foot_bottom = psy_p + pr.h * ts + 6
-                        sh = self._get_contact_shadow(int(ts * 0.96), int(ts * 0.32), peak_alpha=126)
+                        sh = self._get_contact_shadow(int(ts * sh_w_fac), int(ts * 0.34), peak_alpha=126)
                         surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 3))
                         surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
 
@@ -3030,7 +3389,48 @@ class TownRenderer:
                 anim_dy = 0
                 raven_flying = False
                 ox, oy = cr.offset_px
-                if cr.kind == "raven":
+                # Dedicated Poe <-> Morrison apex perch & shuttle flight for cemetery_raven
+                cemetery_perch_px: tuple[float, float] | None = None
+                cemetery_shuttle_px: tuple[float, float, float, float] | None = None  # (air_x, air_y, ground_y, lift_norm)
+                if cr.id == "cemetery_raven" and cel is None:
+                    rs = self._cemetery_raven_state
+                    if rs.get("flying"):
+                        p_src = self._cemetery_perch_screen_pos(viewport, town, st, str(rs.get("src", "poe")))
+                        p_dst = self._cemetery_perch_screen_pos(viewport, town, st, str(rs.get("dst", "morrison")))
+                        if p_src is not None and p_dst is not None:
+                            raven_flying = True
+                            dur = max(0.35, float(rs.get("dur", 1.45)))
+                            u = max(0.0, min(1.0, float(rs.get("t", 0.0)) / dur))
+                            s_ease = u * u * (3.0 - 2.0 * u)
+                            arc = math.sin(u * math.pi)
+                            wing_cycle = ("critter_raven_fly_up", "critter_raven_fly_mid", "critter_raven_fly_down", "critter_raven_fly_mid")
+                            if u > 0.80:
+                                sprite_key = "critter_raven_fly_mid"
+                                flap_lift = 0.0
+                            else:
+                                flap_step = int(self._time * 11.5) % 4
+                                sprite_key = wing_cycle[flap_step]
+                                flap_lift = (3.0 if flap_step == 2 else (-2.0 if flap_step == 0 else 0.5)) * arc
+                            air_x = p_src[0] + (p_dst[0] - p_src[0]) * s_ease
+                            base_y = p_src[1] + (p_dst[1] - p_src[1]) * s_ease
+                            lift_px = arc * 54.0 + flap_lift
+                            air_y = base_y - lift_px
+                            # Ground reference for subtle drifting shadow below airborne raven
+                            g_src_y = p_src[1] + ts * 1.65
+                            g_dst_y = p_dst[1] + ts * 1.65
+                            g_y = g_src_y + (g_dst_y - g_src_y) * s_ease
+                            flip_cr = (p_dst[0] > p_src[0])  # Native raven sprite faces LEFT
+                            cemetery_shuttle_px = (air_x, air_y, g_y, min(1.0, lift_px / 54.0))
+                            tw = int(round(ts * 1.44 * cr.scale))
+                            th = int(round(ts * 1.32 * cr.scale))
+                    else:
+                        cur_perch = str(rs.get("perch", "poe"))
+                        p_pos = self._cemetery_perch_screen_pos(viewport, town, st, cur_perch)
+                        if p_pos is not None:
+                            cemetery_perch_px = (p_pos[0], p_pos[1])
+                            # Face inward across the cemetery: LEFT from Poe (east), RIGHT from Morrison (west)
+                            flip_cr = (cur_perch == "morrison")
+                if cr.kind == "raven" and cemetery_perch_px is None and cemetery_shuttle_px is None:
                     if cel is not None:
                         # Joyous high-altitude celebratory orbits sweeping above the hero and cheering square!
                         raven_flying = True
@@ -3107,7 +3507,26 @@ class TownRenderer:
                     spr = self.assets.get_town_sprite(sprite_key, tw, th, flip_x=flip_cr)
                 if spr is not None:
                     # Hounds rest flat on their woven mat — zero vertical float or flying-carpet drop shadow!
-                    if raven_flying:
+                    if cemetery_shuttle_px is not None:
+                        air_x, air_y, g_y, lift_norm = cemetery_shuttle_px
+                        dx = int(round(air_x - spr.get_width() * 0.5))
+                        dy = int(round(air_y - spr.get_height() * 0.5))
+                        sh_w = max(12, int(round(24 * (1.0 - 0.35 * lift_norm))))
+                        sh_h = max(5, int(round(9 * (1.0 - 0.35 * lift_norm))))
+                        sh_a = int(round(88 * (1.0 - 0.52 * lift_norm)))
+                        if sh_a > 8:
+                            rsh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=sh_a)
+                            surface.blit(rsh, (int(round(air_x)) - sh_w // 2, int(round(g_y)) - sh_h // 2))
+                    elif cemetery_perch_px is not None:
+                        apex_x, apex_y = cemetery_perch_px
+                        # Lock the raven's claws firmly onto the curved marble crest / bust curls
+                        talon_u = 0.585 if flip_cr else 0.415
+                        dx = int(round(apex_x - spr.get_width() * talon_u))
+                        dy = int(round(apex_y - spr.get_height() * 0.94 + 2))
+                        # Tiny feathered contact shadow right beneath the claws on the pale marble
+                        psh = self._get_contact_shadow(max(8, int(round(spr.get_width() * 0.40))), 4, peak_alpha=108)
+                        surface.blit(psh, (int(round(apex_x)) - psh.get_width() // 2, int(round(apex_y)) - 1))
+                    elif raven_flying:
                         # Anchor flying sprite center cleanly onto the perched raven's body pivot so wings open in place
                         base_cx = csx + ts // 2 + ox
                         base_cy = csy + ts + oy - int(round(ts * 0.42 * cr.scale))
@@ -3119,8 +3538,7 @@ class TownRenderer:
                         sh_h = max(5, int(round(10 * (1.0 - 0.35 * lift_norm))))
                         sh_a = int(round(92 * (1.0 - 0.55 * lift_norm)))
                         if sh_a > 8:
-                            rsh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
-                            pygame.draw.ellipse(rsh, (6, 6, 10, sh_a), (0, 0, sh_w, sh_h))
+                            rsh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=sh_a)
                             surface.blit(rsh, (base_cx + anim_dx - sh_w // 2, csy + ts - sh_h // 2))
                     else:
                         dx = csx + (ts - spr.get_width()) // 2 + ox + anim_dx
@@ -3162,6 +3580,65 @@ class TownRenderer:
                         True,
                         f"critter:{cr.id}",
                     ))
+
+            elif kind == "poe_toaster":
+                pt = obj
+                tsx, tsy = self.tile_to_screen(viewport, town, float(pt["x"]), float(pt["y"]))
+                is_hov = (hover_kind == "poe_toaster")
+                dkey = str(pt.get("dir_key", "e"))
+                flp = bool(pt.get("flip_x", False))
+                phase = str(pt.get("phase", "approach"))
+                pt_h = max(48, int(round(ts * 1.48)))
+                pt_w = max(36, int(round(pt_h * (104.0 / 148.0))))
+                spr = self.assets.get_town_sprite(f"npc_poe_toaster_{dkey}", pt_w, pt_h, flip_x=flp)
+                if spr is not None:
+                    # Subtle solemn walking stride bob & silver-cane cadence; smooth fade entering/exiting western pines
+                    bob = 0
+                    if phase in ("approach", "depart"):
+                        bob = -int(round(abs(math.sin(float(pt.get("walk_phase", 0.0)))) * 2.5))
+                    elif phase == "toast":
+                        # Quiet solemn head-inclination / toast lift
+                        u_t = min(1.0, float(pt.get("phase_t", 0.0)) / 2.3)
+                        bob = -int(round(math.sin(u_t * math.pi) * 2.0))
+                    edge_alpha = 255
+                    if float(pt["x"]) < 1.8:
+                        edge_alpha = max(0, min(255, int(round(((float(pt["x"]) + 1.2) / 3.0) * 255.0))))
+                    if edge_alpha > 6:
+                        sh = self._get_contact_shadow(int(ts * 0.64), int(ts * 0.22), peak_alpha=int(142 * (edge_alpha / 255.0)))
+                        surface.blit(sh, (tsx + (ts - sh.get_width()) // 2, tsy + ts - sh.get_height() - 2))
+                        dx_pt = tsx + (ts - spr.get_width()) // 2
+                        dy_pt = tsy + ts - spr.get_height() + 2 + bob
+                        if edge_alpha < 252:
+                            spr_fade = spr.copy()
+                            spr_fade.set_alpha(edge_alpha)
+                            surface.blit(spr_fade, (dx_pt, dy_pt))
+                        else:
+                            spr_pop = self._enhance_entity_pop(spr, lift=1.10, ao_alpha=44)
+                            surface.blit(spr_pop, (dx_pt - 2, dy_pt - 2))
+                        # Subtle raised amber cognac glass glint during the silent toast
+                        if phase == "toast":
+                            u_t = min(1.0, float(pt.get("phase_t", 0.0)) / 2.3)
+                            glint_a = math.sin(u_t * math.pi)
+                            gx = dx_pt + int(round(spr.get_width() * 0.66))
+                            gy = dy_pt + int(round(spr.get_height() * (0.42 - 0.09 * glint_a)))
+                            if glint_a > 0.12:
+                                pygame.draw.circle(surface, (244, 186, 98), (gx, gy), 3)
+                                pygame.draw.circle(surface, (255, 238, 192), (gx, gy), 1)
+                                town_lights.append((gx, gy, ts * 1.05, (238, 162, 74), 0.42 * glint_a, 44))
+                        pt_rect = pygame.Rect(dx_pt + 6, dy_pt + 4, max(20, spr.get_width() - 12), max(28, spr.get_height() - 6))
+                        vis_pt = pt_rect.clip(viewport)
+                        if vis_pt.width > 0 and vis_pt.height > 0:
+                            self._poe_toaster_rect = vis_pt
+                        if is_hov:
+                            nameplate_queue.append((
+                                pt_rect.centerx,
+                                pt_rect.y - 6,
+                                "The Poe Toaster",
+                                "A silent midnight visitor in black coat and white scarf",
+                                (206, 204, 196),
+                                True,
+                                None,
+                            ))
 
             elif kind == "ally":
                 ally, ax, ay = obj
@@ -3916,6 +4393,10 @@ class TownRenderer:
                 sl_r = pygame.Rect(br.centerx - 4, br.centery - 2, 8, 5)
                 pygame.draw.rect(map_surf, (142, 138, 128), sl_r)
                 pygame.draw.rect(map_surf, ink, sl_r, 1)
+            elif b.id == "cemetery_poe_monument":
+                pr_r = pygame.Rect(br.centerx - 3, br.centery - 4, 6, 7)
+                pygame.draw.rect(map_surf, (166, 162, 152), pr_r, border_top_left_radius=3, border_top_right_radius=3)
+                pygame.draw.rect(map_surf, ink, pr_r, 1, border_top_left_radius=3, border_top_right_radius=3)
             else:
                 # Generic fallback for any future data-driven town building
                 r_col = tuple(max(40, min(204, int(c * 0.70))) for c in b.accent_rgb)

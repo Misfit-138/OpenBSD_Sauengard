@@ -211,6 +211,7 @@ class GameEngine:
         self.pending_hero_aura_fx: dict[str, Any] | None = None
         self.pending_town_bell_ring: bool = False
         self.pending_town_celebration: bool = False
+        self.pending_poe_toaster: bool = False
         self.pending_crimson_vanish_fx: dict[str, Any] | None = None
         self.pending_queen_demise: dict[str, Any] | None = None
         self._last_finished_hero_level: tuple[str, int] | None = None
@@ -1834,7 +1835,13 @@ class GameEngine:
             return res
         if act == "shrine":
             return self._prompt_tinbar_shrine()
-        if act in ("cemetery_mausoleum", "cemetery_obelisk", "cemetery_sarcophagus", "cemetery_morrison_slab"):
+        if act in (
+            "cemetery_mausoleum",
+            "cemetery_obelisk",
+            "cemetery_sarcophagus",
+            "cemetery_morrison_slab",
+            "cemetery_poe_monument",
+        ):
             return self._prompt_cemetery_epitaph(act)
         if act in ("s", "save"):
             return self.save_current_game()
@@ -2401,17 +2408,59 @@ class GameEngine:
             ]
         elif kind == "cemetery_morrison_slab":
             title = "ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ"
-            subtitle = "Fieldenberg Necropolis — Low Weathered Slab"
+            subtitle = "Fieldenberg Necropolis — Marble Bust & Weathered Slab"
             body = (
-                "Set flush along the mossy gravel lane lies a modest, cracked flat grey stone slab—no spire, "
-                "no crest, only a weathered bronze tablet bordered by smooth river pebbles, two dried crimson petals, "
-                "and half-melted stubs of tallow.\n\n"
+                "Beside the mossy gravel lane stands a weathered white-marble bust of a young poet with wind-swept curls, "
+                "set upon a low pedestal at the head of a cracked flat grey ledger slab. Smooth river pebbles and two dried "
+                "crimson petals rest near the tarnished bronze plaque:\n\n"
                 "  \"ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ\""
             )
             opts = [
-                PromptOption("pebble", "Leave a smooth pebble at the corner of the slab"),
+                PromptOption("pebble", "Leave a smooth pebble beside the bronze plaque"),
                 PromptOption("leave", "Step quietly back onto the lane"),
             ]
+        elif kind == "cemetery_poe_monument":
+            poe_bldg = self.town.building_by_id("cemetery_poe_monument") if hasattr(self.town, "building_by_id") else None
+            poe_y = poe_bldg.y if poe_bldg is not None else 29
+            facing_reverse = (p.town_y < poe_y)
+            if facing_reverse:
+                title = "Jam parce sepulto"
+                subtitle = "Fieldenberg Necropolis — Reverse of the Raven-Carved Stone"
+                body = (
+                    "Standing behind the weathered pale-marble monument, you read the terse Latin plea cut cleanly "
+                    "into the north face beneath creeping alpine moss:\n\n"
+                    "  \"Jam parce sepulto\""
+                )
+            else:
+                title = "Hic Tandem Felicis Conduntur Reliquae"
+                subtitle = "Fieldenberg Necropolis — Raven-Carved Marble Stone"
+                body = (
+                    "Across the quiet graveyard stands an upright, gracefully arched pale-marble stone carved with a "
+                    "solemn bas-relief raven above faded lines of chisel-work, dry autumn leaves gathered at its foot:\n\n"
+                    "  \"Hic Tandem Felicis Conduntur Reliquae\""
+                )
+            opts = []
+            if bool(getattr(p, "poe_offering_ready", False)):
+                body += (
+                    "\n\nFresh upon the mossy plinth rests a half-full dark bottle of aged cognac, a small crystal glass, "
+                    "and three deep crimson roses—left in silence by the midnight visitor."
+                )
+                opts.append(
+                    PromptOption(
+                        "amontillado",
+                        "Raise the Glass — Amontillado's Edge (+2 Initiative & +1 To-Hit next delve)",
+                    )
+                )
+                opts.append(
+                    PromptOption(
+                        "masque",
+                        "Take One Crimson Rose — Masque of the Red Death (Absorbs next poison or necrotic affliction)",
+                    )
+                )
+            opts.extend([
+                PromptOption("other_side", "Step around to read the reverse face" if not facing_reverse else "Step around to read the front face"),
+                PromptOption("leave", "Step quietly back onto the lane"),
+            ])
         else:
             title = "Tomb of the Pale Alchemist"
             subtitle = "Fieldenberg Necropolis — Draped Urn & Carved Sarcophagus"
@@ -2434,7 +2483,7 @@ class GameEngine:
 
         prompt = PendingPrompt(
             kind=f"town_{kind}",
-            title=f"{title.upper()}  —  {subtitle}",
+            title=f"{title}  —  {subtitle}" if kind in ("cemetery_morrison_slab", "cemetery_poe_monument") else f"{title.upper()}  —  {subtitle}",
             body=body,
             options=opts,
         )
@@ -2445,10 +2494,49 @@ class GameEngine:
             if kind == "cemetery_morrison_slab":
                 if choice in ("pebble", "p"):
                     lines = [
-                        "You set a small grey river pebble beside the dried crimson petals. The stone answers only with quiet mountain wind.",
+                        "You set a small grey river pebble beside the dried crimson petals. The marble bust answers only with quiet mountain wind.",
                         "The pebble settles gently against the mossy bronze edge beneath the chiselled Greek letters—ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ.",
                     ]
                     note = self._pick_fresh_line("cemetery_morrison_pebble", lines)
+                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    return [LogEvent(note, "lore")]
+            elif kind == "cemetery_poe_monument":
+                if choice in ("amontillado", "a") and bool(getattr(p, "poe_offering_ready", False)):
+                    p.poe_offering_ready = False
+                    p.poe_boon = {
+                        "id": "amontillados_edge",
+                        "name": "Amontillado's Edge",
+                        "initiative": 2,
+                        "to_hit": 1,
+                        "summary": "+2 INIT +1 HIT",
+                    }
+                    note = (
+                        "You raise the small glass toward the carved stone raven and take a quiet sip of aged cognac. "
+                        "A sharp, dark clarity steadies your hand — Amontillado's Edge (+2 Initiative, +1 To-Hit for your next delve)!"
+                    )
+                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    return [AudioEvent("sfx", "spell_cast", loop=False), LogEvent(note, "lore")]
+                if choice in ("masque", "m") and bool(getattr(p, "poe_offering_ready", False)):
+                    p.poe_offering_ready = False
+                    p.poe_boon = {
+                        "id": "masque_of_the_red_death",
+                        "name": "Masque of the Red Death",
+                        "charges": 1,
+                        "summary": "ROSE WARD",
+                    }
+                    note = (
+                        "You lift one crimson rose from the mossy plinth and tuck it beneath your cloak. "
+                        "Its petals feel cold as river iron — Masque of the Red Death (A crimson rose holding pestilence and venom at bay)!"
+                    )
+                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    return [AudioEvent("sfx", "spell_cast", loop=False), LogEvent(note, "lore")]
+                if choice in ("other_side", "o", "r"):
+                    poe_b = self.town.building_by_id("cemetery_poe_monument") if hasattr(self.town, "building_by_id") else None
+                    py = poe_b.y if poe_b is not None else 29
+                    if p.town_y < py:
+                        note = "On the front (south) face beneath the carved stone raven: \"Hic Tandem Felicis Conduntur Reliquae\"."
+                    else:
+                        note = "Along the reverse (north) face, three stark Latin words remain sharp in the marble: \"Jam parce sepulto\"."
                     self._prompt_cemetery_epitaph(kind, status_note=note)
                     return [LogEvent(note, "lore")]
             elif kind == "cemetery_mausoleum":
@@ -3034,6 +3122,16 @@ class GameEngine:
                     "info",
                 )
             )
+        if isinstance(p.poe_boon, dict):
+            pb_name = str(p.poe_boon.get("name") or "Poe Toaster Boon")
+            pb_id = str(p.poe_boon.get("id", ""))
+            p.poe_boon = None
+            if pb_id == "masque_of_the_red_death":
+                fade_msg = f"The crimson rose of {pb_name} sheds its last petal in the cold mountain wind of Fieldenberg."
+            else:
+                fade_msg = f"The dark clarity of {pb_name} fades in the cold mountain air of Fieldenberg."
+            events.append(LogEvent(fade_msg, "lore"))
+        p.poe_toaster_rolled_this_visit = False
         # Refresh Oswin's 1-per-delve Mystery Curio stock on return to town
         p.curio_offer = None
         events.extend(self._advance_town_expansion_on_return())
@@ -11833,6 +11931,32 @@ class GameEngine:
             events.append(AudioEvent("sfx", "victory_boss", loop=False))
             events.append(AudioEvent("music", "town", loop=True))
             events.append(LogEvent("Fieldenberg erupts in jubilant celebration! Townsfolk, Jenna, bar patrons, Shannon, and the ravens rush to greet you!", "victory"))
+            return self._finish(events)
+
+        if action == "trigger_poe_toaster":
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.pursuer = None
+            self.current_prompt = None
+            self._prompt_handler = None
+            p.in_town = True
+            p.in_a_pit = False
+            self.mode = GameMode.TOWN
+            # Set Fieldenberg clock to 01:19 AM (January 19 pre-dawn vigil) and place hero beside the cemetery lane
+            day_base = (int(p.world_minutes) // 1440) * 1440
+            p.world_minutes = float(day_base + 79)
+            p.poe_offering_ready = False
+            p.poe_toaster_rolled_this_visit = True
+            self._place_in_town((9, 30))
+            self.pending_poe_toaster = True
+            events.append(AudioEvent("music", "town", loop=True))
+            events.append(
+                LogEvent(
+                    "In the hushed pre-dawn chill of the necropolis, a tall figure in a black greatcoat and white scarf emerges from the western pines...",
+                    "lore",
+                )
+            )
             return self._finish(events)
 
         if action == "trigger_queen_demise":

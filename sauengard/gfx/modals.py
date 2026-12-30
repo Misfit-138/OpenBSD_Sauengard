@@ -2863,6 +2863,7 @@ class ModalRenderer:
             ("playtest:set_town_stage:next", f"Stg {p.town_expansion_stage}"),
             ("playtest:trigger_celebration", "Celebrate!"),
             ("playtest:trigger_queen_demise", "Queen Fall"),
+            ("playtest:trigger_poe_toaster", "Poe Toaster"),
         ]
         cols = 7
         gap = 6
@@ -2873,11 +2874,12 @@ class ModalRenderer:
                 pygame.Rect(pad_x + c * (cell_w + gap), y + r * 34, cell_w, 28),
                 aid,
                 lbl,
-                accent=BLOOD_BRIGHT if lbl == "Queen Fall" else (BORDER_GOLD if lbl in ("Town", "D20", "D25", "Celebrate!") else BORDER_IRON),
+                accent=BLOOD_BRIGHT if lbl in ("Queen Fall", "Poe Toaster") else (BORDER_GOLD if lbl in ("Town", "D20", "D25", "Celebrate!") else BORDER_IRON),
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))
-        y += 76
+        rows_used = (len(warps) + cols - 1) // cols
+        y += rows_used * 34 + 8
 
         # Row 3: Quick-Spawn Showcase Foes (Test Weapons, Spells, Floating/Hovering/Grounded Foes & Bosses!)
         lbl_m = self.fonts.small.render("SPAWN FOE FOR COMBAT & SPELL TESTING:", True, TEXT_GOLD)

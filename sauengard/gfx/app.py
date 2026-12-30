@@ -647,6 +647,11 @@ class SauengardApp:
             self.town_renderer.snap_to_player(self.engine, facing_dir="s")
             self.town_renderer.trigger_victory_celebration(self.engine)
 
+        if getattr(self.engine, "pending_poe_toaster", False):
+            self.engine.pending_poe_toaster = False
+            self.town_renderer.snap_to_player(self.engine, facing_dir="e")
+            self.town_renderer.trigger_poe_toaster(self.engine)
+
         has_portal_warp = any(
             isinstance(e, AudioEvent) and e.channel == "sfx" and e.track_id == "portal_warp"
             for e in res.events
@@ -2426,6 +2431,12 @@ class SauengardApp:
                         self.path_queue = path
                         self._pending_town_action = f"critter:{hobj.id}"
                 return
+            if hkind == "poe_toaster":
+                self._push_log(
+                    "The cloaked figure does not answer—only the pale gleam of a silver cane-head shifts beneath his hat brim.",
+                    "lore",
+                )
+                return
             # Clicking open ground enables Diablo-1 continuous hold-to-stroll alongside click-to-move
             self._mouse_hold_active = True
             if tile is not None:
@@ -2663,9 +2674,9 @@ class SauengardApp:
             p_arg = parts[2] if len(parts) > 2 else ""
             res = self.engine.playtest_action(p_act, p_arg)
             self._consume_result(res)
-            if p_act in ("warp_depth", "warp_town", "spawn_monster", "trigger_celebration", "trigger_queen_demise"):
+            if p_act in ("warp_depth", "warp_town", "spawn_monster", "trigger_celebration", "trigger_queen_demise", "trigger_poe_toaster"):
                 self.modals.sandbox_open = False
-                if p_act not in ("trigger_queen_demise", "trigger_celebration"):
+                if p_act not in ("trigger_queen_demise", "trigger_celebration", "trigger_poe_toaster"):
                     self.renderer.snap_to_player(self.engine)
         elif action_id == "open_grimoire":
             if self.modals.grimoire_open:

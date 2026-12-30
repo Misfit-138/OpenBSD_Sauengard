@@ -679,7 +679,7 @@
     {
       "id": "cemetery_morrison_slab",
       "name": "\u039a\u0391\u03a4\u0391 \u03a4\u039f\u039d \u0394\u0391\u0399\u039c\u039f\u039d\u0391 \u0395\u0391\u03a5\u03a4\u039f\u03a5",
-      "subtitle": "Low weathered stone slab \u2014 Pause beside the carved Greek epitaph",
+      "subtitle": "Weathered marble bust & stone slab \u2014 Pause beside the carved Greek epitaph",
       "sprite": "prop_cemetery_morrison_slab",
       "action": "cemetery_morrison_slab",
       "x": 7,
@@ -714,8 +714,56 @@
         0.5,
         0.5
       ],
-      "render_scale": 1.18,
-      "render_offset_y_px": 4,
+      "render_scale": 1.62,
+      "render_offset_y_px": 10,
+      "chimney_offset_tiles": null,
+      "enter_sfx": null,
+      "ambient_sfx": null
+    },
+    {
+      "id": "cemetery_poe_monument",
+      "name": "Hic Tandem Felicis Conduntur Reliquae",
+      "subtitle": "Weathered arched marble tablet \u2014 Read the carved Latin epitaph",
+      "sprite": "prop_cemetery_poe_monument",
+      "action": "cemetery_poe_monument",
+      "x": 13,
+      "y": 29,
+      "w": 1,
+      "h": 1,
+      "door_tiles": [
+        [
+          13,
+          30
+        ],
+        [
+          13,
+          28
+        ],
+        [
+          12,
+          29
+        ],
+        [
+          14,
+          29
+        ]
+      ],
+      "exit_tile": [
+        13,
+        30
+      ],
+      "accent_rgb": [
+        206,
+        204,
+        196
+      ],
+      "light_rgb": null,
+      "light_offset_tiles": [
+        0.5,
+        0.5
+      ],
+      "render_scale": 1.28,
+      "render_offset_y_px": 8,
       "chimney_offset_tiles": null,
       "enter_sfx": null,
       "ambient_sfx": null
@@ -1282,24 +1330,24 @@
       "id": "cemetery_raven",
       "kind": "raven",
       "name": "Necropolis Raven",
-      "subtitle": "A sleek raven keeping quiet vigil atop the draped funerary urn",
+      "subtitle": "A sleek raven keeping quiet vigil between the poets' stones",
       "sprite": "critter_raven",
-      "x": 12,
-      "y": 31,
+      "x": 13,
+      "y": 29,
       "min_depth": 1,
       "blocking": false,
       "facing_left": true,
-      "scale": 0.66,
+      "scale": 0.55,
       "offset_px": [
-        -6,
-        -90
+        0,
+        -88
       ],
       "react_sfx": "raven_caw",
       "interact_sfx": "raven_caw",
       "interact_lines": [
-        "The necropolis raven ruffles its obsidian feathers atop the draped stone urn and lets out a low, echoing croak.",
-        "One bright black eye follows you from the mossy urn as dry leaves stir across the tombstones.",
-        "The silent watcher of Fieldenberg's dead tilts its head\u2014as if weighing how many floors beneath the mountain you will survive."
+        "The raven lets out a low, dry croak and beats across the graveyard to the far poet's stone for a breather.",
+        "One bright black eye measures your approach before obsidian wings lift smoothly over the mossy obelisk.",
+        "Unwilling to share its quiet marble perch, the necropolis raven arcs gracefully to the opposite monument."
       ]
     }
   ],
@@ -1764,29 +1812,9 @@
       "flip_x": true
     },
     {
-      "kind": "cemetery_headstones",
+      "kind": "cemetery_headstone_urn",
       "x": 7,
       "y": 26,
-      "w": 1,
-      "h": 1,
-      "blocking": true,
-      "scale": 1.04,
-      "flip_x": false
-    },
-    {
-      "kind": "cemetery_headstones",
-      "x": 7,
-      "y": 29,
-      "w": 1,
-      "h": 1,
-      "blocking": true,
-      "scale": 0.94,
-      "flip_x": true
-    },
-    {
-      "kind": "cemetery_headstones",
-      "x": 8,
-      "y": 33,
       "w": 1,
       "h": 1,
       "blocking": true,
@@ -1794,23 +1822,33 @@
       "flip_x": false
     },
     {
-      "kind": "cemetery_headstones",
-      "x": 13,
+      "kind": "cemetery_headstone_gothic",
+      "x": 7,
       "y": 29,
       "w": 1,
       "h": 1,
       "blocking": true,
-      "scale": 0.98,
-      "flip_x": true
+      "scale": 1.02,
+      "flip_x": false
     },
     {
-      "kind": "cemetery_headstones",
+      "kind": "cemetery_headstone_twin",
+      "x": 8,
+      "y": 33,
+      "w": 1,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.12,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_headstone_chest",
       "x": 10,
       "y": 33,
       "w": 1,
       "h": 1,
       "blocking": true,
-      "scale": 0.96,
+      "scale": 1.14,
       "flip_x": false
     },
     {
@@ -1820,7 +1858,7 @@
       "w": 1,
       "h": 1,
       "blocking": true,
-      "scale": 0.92,
+      "scale": 0.98,
       "flip_x": false
     },
     {
@@ -1846,7 +1884,7 @@
     },
     {
       "kind": "pine",
-      "x": 8,
+      "x": 6,
       "y": 35,
       "blocking": true,
       "scale": 1.12

@@ -1129,6 +1129,14 @@ class GameHUD:
             badges.append((f"FORGE: {p.forge_buff.get('summary', 'HONED')}", (246, 176, 84)))
         if isinstance(p.shrine_blessing, dict):
             badges.append((f"WYRD: {p.shrine_blessing.get('summary', 'TUNED')}", (142, 212, 186)))
+        if isinstance(p.poe_boon, dict):
+            pb_id = str(p.poe_boon.get("id", ""))
+            if pb_id == "amontillados_edge":
+                badges.append(("AMONTILLADO: +2 INIT +1 HIT", (236, 178, 86)))
+            elif pb_id == "masque_of_the_red_death":
+                badges.append(("MASQUE OF RED DEATH: ROSE WARD", (218, 68, 82)))
+            else:
+                badges.append((str(p.poe_boon.get("name", "POE BOON")).upper(), (218, 172, 108)))
         if p.lockpicks > 0:
             badges.append((f"PICKS x{p.lockpicks}", TEXT_GOLD))
         if p.quantum_strength_effect:

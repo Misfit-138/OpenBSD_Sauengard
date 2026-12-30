@@ -110,7 +110,7 @@ SPELL_VFX_SPECS: dict[str, tuple[str, tuple[int, int, int], tuple[int, int, int]
     "quantum_spoken_word": ("spoken_word", (255, 228, 140), (195, 130, 255), 0.62, False),
     "moon_crusher": ("moon_crusher", (215, 220, 248), (162, 118, 255), 0.64, False),
     "skeletal_remains": ("bone_shards", (232, 224, 202), (115, 215, 110), 0.56, False),
-    "negative_energy_plague": ("plague", (120, 222, 98), (155, 68, 215), 0.58, False),
+    "negative_energy_plague": ("plague", (136, 62, 196), (214, 206, 228), 0.78, False),
 }
 
 
@@ -2027,12 +2027,112 @@ class CombatAnimManager:
 
         elif family in ("plague", "bone_shards", "petrify"):
             if family == "plague":
-                for k in range(7):
-                    a = k * (math.tau / 7.0) + u * 1.8
-                    dist = 8 + u * 24
-                    px = cx + int(math.cos(a) * dist)
-                    py = cy + int(math.sin(a) * dist) - int(u * 12)
-                    pygame.draw.circle(ov, (*(c1 if k % 2 == 0 else c2), int(165 * fade)), (px, py), int(12 + u * 8))
+                # Option 1 — Charnel Eclipse (Tier 6 Dark-Energy Siphon + Psychic Torment):
+                # Beat 1 (0.00-0.36): ragged pitch-black Void Bloom sucking torchlight out of the tile
+                # Beat 2 (0.18-0.76): obsidian shadow tendrils lashing inward + pale bone-ash mental agony arcs
+                # Beat 3 (0.64-1.00): violent inward eclipse implosion + drifting soot & ash cinders
+                ty_c = cy - 6  # Center on upper torso / head where mental agony strikes
+
+                # 1. Ragged Void Bloom (expands 0.0 -> 0.42, holds taut, snaps inward 0.64 -> 0.90)
+                if u < 0.92:
+                    if u < 0.36:
+                        b_env = math.sin((u / 0.36) * (math.pi * 0.5))
+                        b_scale = 0.35 + 0.65 * b_env
+                    elif u < 0.64:
+                        b_env = 1.0
+                        b_scale = 1.0 + 0.05 * math.sin((u - 0.36) * 26.0)
+                    else:
+                        cu = (u - 0.64) / 0.28
+                        b_env = max(0.0, 1.0 - cu * cu)
+                        b_scale = max(0.18, 1.0 - cu * 0.82)
+
+                    # Soft multi-lobe dark shadow clouds (absorbs torchlight cleanly without hard circles)
+                    lobes = (
+                        (0, 0, 34, 158),
+                        (-11, -7, 24, 118),
+                        (12, -5, 23, 112),
+                        (-8, 10, 22, 108),
+                        (10, 9, 21, 104),
+                    )
+                    for lx, ly, lrad, la in lobes:
+                        sx = cx + int(round(lx * b_scale))
+                        sy = ty_c + int(round(ly * b_scale))
+                        sr = max(4, int(round(lrad * b_scale)))
+                        pygame.draw.circle(ov, (8, 5, 14, int(la * b_env)), (sx, sy), sr)
+                    # Deep bruised-violet outer corona hugging the void rim
+                    corona_r = max(6, int(round(40 * b_scale)))
+                    pygame.draw.circle(ov, (88, 36, 138, int(92 * b_env)), (cx, ty_c), corona_r, 3)
+                    pygame.draw.circle(ov, (*c1, int(68 * b_env)), (cx, ty_c), max(5, corona_r - 5), 1)
+
+                    # Subtle dark siphon wisps pulling INWARD from outer gloom into the foe
+                    if u < 0.68:
+                        for wi in range(6):
+                            wu = (u * 1.9 + wi * 0.17) % 1.0
+                            wa = wi * (math.tau / 6.0) + 0.35 + u * 0.45
+                            r_out = 58.0 * (1.0 - wu * 0.72)
+                            r_in = max(8.0, r_out - 15.0)
+                            w_alpha = int(125 * math.sin(wu * math.pi) * b_env)
+                            if w_alpha > 8:
+                                p_a = (cx + int(math.cos(wa) * r_out), ty_c + int(math.sin(wa) * r_out))
+                                p_b = (cx + int(math.cos(wa + 0.14) * r_in), ty_c + int(math.sin(wa + 0.14) * r_in))
+                                pygame.draw.line(ov, (18, 10, 28, w_alpha), p_a, p_b, 3)
+                                pygame.draw.line(ov, (*c1, int(w_alpha * 0.85)), p_a, p_b, 1)
+
+                # 2. Jagged Obsidian Shadow Tendrils + Pale Bone-Ash Mental Agony Arcs (Beat 2)
+                if 0.14 <= u <= 0.82:
+                    t_env = math.sin(((u - 0.14) / 0.68) * math.pi)
+                    snap_in = 1.0 if u < 0.62 else max(0.15, 1.0 - ((u - 0.62) / 0.20) * 0.85)
+                    # 6 asymmetrical jagged dark tendrils coiling inward toward the enemy's head/chest
+                    base_angles = (-2.65, -1.85, -0.95, -0.25, 0.72, 2.15)
+                    for ti, ba in enumerate(base_angles):
+                        pts: list[tuple[int, int]] = []
+                        segs = 6
+                        r_start = (44.0 + (ti % 3) * 7.0) * snap_in
+                        for si in range(segs + 1):
+                            frac = si / float(segs)
+                            rad = r_start * (1.0 - frac * 0.78)
+                            curl = ba + frac * (0.52 if ti % 2 == 0 else -0.52) + math.sin(frac * 5.2 + u * 11.0 + ti * 1.7) * 0.18
+                            px = cx + int(round(math.cos(curl) * rad))
+                            py = ty_c - int(round(frac * 8.0)) + int(round(math.sin(curl) * rad * 0.85))
+                            pts.append((px, py))
+                        # Thick obsidian ink core + bruised ultraviolet edge highlight
+                        pygame.draw.lines(ov, (10, 6, 16, int(220 * t_env)), False, pts, 4)
+                        pygame.draw.lines(ov, (*c1, int(175 * t_env)), False, pts, 2)
+                        pygame.draw.lines(ov, (*c2, int(110 * t_env)), False, pts[-3:], 1)
+
+                    # Hairline pale-bone / ultraviolet psychic agony crackle around the foe's head
+                    head_y = cy - 14
+                    j_tick = int(u * 24.0)
+                    for pi in range(5):
+                        pa = pi * (math.tau / 5.0) + (j_tick * 0.63 + pi * 1.1)
+                        r1 = 7.0 * snap_in
+                        r2 = (16.0 + ((pi + j_tick) % 3) * 4.0) * snap_in
+                        r3 = (25.0 + ((pi * 2 + j_tick) % 4) * 3.0) * snap_in
+                        p_a = (cx + int(math.cos(pa) * r1), head_y + int(math.sin(pa) * r1 * 0.72))
+                        p_b = (cx + int(math.cos(pa + 0.24) * r2), head_y + int(math.sin(pa + 0.24) * r2 * 0.72))
+                        p_c = (cx + int(math.cos(pa - 0.14) * r3), head_y + int(math.sin(pa - 0.14) * r3 * 0.72))
+                        p_col = c2 if pi % 2 == 0 else (164, 112, 232)
+                        pygame.draw.lines(ov, (*p_col, int(215 * t_env)), False, [p_a, p_b, p_c], 1)
+
+                # 3. Charnel Implosion & Drifting Soot / Ash Motes (Beat 3: 0.64 -> 1.00)
+                if u >= 0.64:
+                    iu = (u - 0.64) / 0.36
+                    inv_fade = max(0.0, 1.0 - iu)
+                    # Crisp eclipse implosion ring (dark violet outer, razor bone-ash inner)
+                    ring_r = int(round(8 + iu * 44))
+                    pygame.draw.circle(ov, (20, 10, 32, int(205 * inv_fade)), (cx, ty_c), max(4, int(24 * inv_fade)))
+                    pygame.draw.circle(ov, (*c1, int(210 * inv_fade)), (cx, ty_c), ring_r, 3)
+                    pygame.draw.circle(ov, (*c2, int(195 * inv_fade)), (cx, ty_c), max(4, int(ring_r * 0.74)), 1)
+                    # Drifting soot, bone-ash & faint corpse-verdigris cinders rising out of the eclipse
+                    ash_pal = ((20, 14, 28), (188, 180, 202), (132, 92, 176), (118, 142, 118))
+                    for mi in range(16):
+                        ma = mi * (math.tau / 16.0) + (mi % 3) * 0.21
+                        md = (6.0 + (mi % 4) * 5.0) + iu * (24.0 + (mi % 3) * 11.0)
+                        mx = cx + int(round(math.cos(ma) * md))
+                        my = ty_c + int(round(math.sin(ma) * md * 0.78 - iu * (14.0 + (mi % 3) * 5.0)))
+                        mcol = ash_pal[mi % len(ash_pal)]
+                        mrad = 3 if (mi % 4 == 0) else (2 if mi % 2 == 0 else 1)
+                        pygame.draw.circle(ov, (*mcol, int(215 * inv_fade)), (mx, my), mrad)
             elif family == "bone_shards":
                 for k in range(9):
                     a = k * (math.tau / 9.0) + 0.2

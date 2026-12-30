@@ -150,3 +150,41 @@ Fonts & Libraries:
 ## 8. Maintenance Policy
 
 Whenever any new external audio file, sprite, font, or Python dependency is added to — or removed/replaced from — this repository, **update this file in the same commit** so the Steam commercial readiness ledger stays 100% accurate.
+
+---
+
+## 9. Commercial Steam Release Strategy & Complete Pre-Launch Checklist
+
+**Agreed Release Strategy:** Keep the current `Sauengard-graphical-pygame` branch as the original/tribute edition, and cut a dedicated **Commercial Steam Build** branch when ready to ship, executing every item below so the paid build ($1.99) is 100% legally and technically clean.
+
+### 9A. Visual, Character & IP Cleanups (Commercial Build Only)
+- [ ] **The Crimson Ghost + Cyclotrode Shard:** Swap in a bespoke grimdark skull sprite, rename the boss, and rename the **Cyclotrode Shard** relic (the *Cyclotrode* and *The Crimson Ghost* originate from the 1946 Republic Pictures serial, under corporate copyright until 2041, and the Fiend skull is trademarked by the Misfits).
+- [ ] **Jim Morrison Grave & Bust:** Remove Jim Morrison's bust and Greek epitaph (`ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ`) from Fieldenberg Cemetery (estate enforces commercial likeness/publicity rights). *(Edgar Allan Poe, d. 1849, his 1860 epitaph, Amontillado / Masque of the Red Death references, and Poe Toaster folklore are 100% public domain and safe to keep.)*
+- [ ] **Gojira (HIGH PRIORITY):** Rename the `Gojira` monster (plus bounties/bestiary/encounter lines) to an original abyssal titan name — `Gojira` is fiercely trademarked by Toho Co., Ltd. (*Godzilla*) and by the band Gojira.
+- [ ] **Metal Band Homage Monsters (Recommended Cleanup):**
+  - Rename `Corpsegrinder` / `Berserk Corpsegrinder` (registered stage name/trademark of George Fisher) to e.g. *Bonegrinder* / *Marrow-Hewer*.
+  - Optional low-risk cleanup: `Bolt Thrower` (band name, though descriptive crossbow term) and `Necrophagist` (band name, though English dictionary word).
+- [ ] **Font Trademark Check:** Replace `assets/fonts/MISFITS_.TTF` with a clean **SIL OFL 1.1** gothic display font so zero band-logo trademark risk exists in the paid build.
+- [ ] **Storefront Copy Rule:** Do **not** mention third-party game trademarks (`Diablo`, `Fate`, `Telengard`, `D&D`) on the Steam store page, capsules, or marketing blurbs. *(All current generic fantasy monsters & spells are clear of WotC Product Identity — zero Beholders, Mind Flayers, Umber Hulks, Displacer Beasts, etc.)*
+
+### 9B. Audio & Asset License Cleanups (Commercial Build Only)
+- [ ] **Replace or license Non-Commercial / Unverified Music (2 files):**
+  - `assets/audio/queen_confrontation.ogg` (*"Shadow"* — non-commercial only)
+  - `assets/audio/final_victory.ogg` (*"Epic Victory Music"* — unverified YouTube terms)
+- [ ] **Replace GPL-2.0-or-later SFX (4 files, *Battle for Wesnoth*):**
+  - `assets/sfx/enc_ghoul.ogg`, `enc_giant.ogg`, `enc_dragon.ogg`, `enc_queen.ogg` → rebuild using 100% original Python synthesis + CC0 samples.
+- [ ] **Decide on CC-BY-SA 3.0 (*Flare RPG*) Assets:**
+  - **2 Sprites:** `assets/sprites/monsters/dark_warrior.png`, `assets/sprites/monsters/spider.png` (easy to replace with bespoke art).
+  - **34 SFX files** (listed in Section 3B): commercial sale is permitted with attribution + ShareAlike notice on those files, **or** replace with CC0/Python synth for 100% proprietary SFX.
+
+### 9C. Technical, Packaging & Steamworks Checklist
+- [ ] **Standalone Distribution (PyInstaller `--onedir` / Nuitka):** Package Windows `.exe` (and optional Linux build for Steam Deck) with dynamically linked `pygame-ce` / SDL2 shared libraries to satisfy **LGPL-2.1**.
+- [ ] **User Save Directory (`sauengard/core/data_loader.py` & `audio.py`):** In frozen/Steam builds, store saves and `audio_settings.json` in `%APPDATA%\Sauengard\` (Windows) / `~/.local/share/Sauengard/` (Linux) instead of inside the install folder so Windows UAC / Steam updates never block writes and Steam Auto-Cloud works cleanly.
+- [ ] **Clean Steam Depot Staging:** Exclude legacy `sound/*.wav` (~80 MB duplicates + legacy CLI files), dev `saves/`, `tests/`, `GEMINI.md`, and `IMAGE_GEN_BACKLOG.md` from the Steam depot; **include** `LICENSE.txt`, `THIRD_PARTY_LICENSES.md`, `SIL - Open Font License.txt`, and the `LGPL-2.1` notice.
+- [ ] **Steamworks Admin & Disclosures:**
+  - $100 Steam Direct fee + Valve tax/bank onboarding.
+  - **Pre-Generated AI Content Disclosure** (mandatory on Steamworks for AI-generated static art; confirm zero runtime/live AI generation).
+  - **Mature Content Survey** (honestly disclose dark fantasy violence/gore and stylized character silhouettes).
+  - Storefront graphical assets (Steam capsules, 5+ 1920×1080 screenshots, gameplay trailer).
+- [x] **Already Steam-Ready:** Fullscreen/windowed toggle (`F11` / `Alt+Enter`), multi-resolution support (`1024×700` to `1920×1080`), mouse + keyboard + gamepad support, volume sliders + instant mute, clean exit to desktop, and offline/DRM-free play.
+

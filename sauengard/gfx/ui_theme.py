@@ -135,7 +135,7 @@ class SafeDisplayFont:
 
     @staticmethod
     def _normalize(text: str) -> str:
-        return text.replace("—", "-").replace("•", "-")
+        return text.replace("—", "-").replace("•", "-").replace("→", "->")
 
     def _word_space_px(self) -> int:
         """Return a legible proportional word-space width so wide gothic letters (T, Y, V) never crash into the next word."""

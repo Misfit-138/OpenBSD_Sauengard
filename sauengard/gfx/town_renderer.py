@@ -2565,7 +2565,7 @@ class TownRenderer:
                     nameplate_queue.append((
                         pcx,
                         self._portal_rect.y - 10,
-                        f"Town Portal  →  Depth {p.dungeon_level}",
+                        f"Town Portal — Depth {p.dungeon_level}",
                         "Walk through or click to return to the dungeon" if is_hov else "",
                         (118, 214, 255),
                         is_hov,

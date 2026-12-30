@@ -7046,7 +7046,7 @@ class GameEngine:
                 f"SPACE RIPS OPEN BENEATH YOUR BOOTS! Blinding violet Quantum Wyrdness wrenches you "
                 f"DOWNWARD from Depth {from_level} into DEPTH {new_floor.level}: {new_floor.name}!"
             )
-            banner_line = f"SHIFTED DEEPER: Depth {from_level}  →  Depth {new_floor.level} ({new_floor.name})"
+            banner_line = f"SHIFTED DEEPER: Depth {from_level} -> Depth {new_floor.level} ({new_floor.name})"
             log_cat = "warning"
         elif level_delta < 0:
             title = f"{source_label.upper()} — FLUNG UPWARD TO DEPTH {new_floor.level}!"
@@ -7054,7 +7054,7 @@ class GameEngine:
                 f"SPACE RIPS OPEN BENEATH YOUR BOOTS! Searing cyan-violet Quantum Wyrdness hurls you "
                 f"UPWARD from Depth {from_level} back to DEPTH {new_floor.level}: {new_floor.name}!"
             )
-            banner_line = f"SHIFTED UPWARD: Depth {from_level}  →  Depth {new_floor.level} ({new_floor.name})"
+            banner_line = f"SHIFTED UPWARD: Depth {from_level} -> Depth {new_floor.level} ({new_floor.name})"
             log_cat = "quantum"
         else:
             title = f"{source_label.upper()} — SPATIAL DISPLACEMENT!"
@@ -7345,8 +7345,8 @@ class GameEngine:
                 events.append(AudioEvent("sfx", "spell_mind", loop=False))
                 events.append(
                     LogEvent(
-                        f"Chaotic Bargain! Your {drain_s.capitalize()} DECREASES ({old_d} → {new_d}), "
-                        f"while your {gain_s.capitalize()} INCREASES ({old_g} → {new_g})!{hp_extra}",
+                        f"Chaotic Bargain! Your {drain_s.capitalize()} DECREASES ({old_d} -> {new_d}), "
+                        f"while your {gain_s.capitalize()} INCREASES ({old_g} -> {new_g})!{hp_extra}",
                         "quantum",
                     )
                 )

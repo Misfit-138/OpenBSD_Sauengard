@@ -222,6 +222,22 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
     eng.town_action("cemetery_poe_monument")
     assert eng.current_prompt is not None
     assert "Jam parce sepulto" in eng.current_prompt.body
+    assert any(o.key == "other_side" and "front face" in o.label for o in eng.current_prompt.options)
+
+    # Clicking "Step around to read the front face" physically steps to (13, 30) and flips the modal to the front epitaph!
+    eng.respond("other_side")
+    assert eng.current_prompt is not None
+    assert (p.town_x, p.town_y) == (13, 30)
+    assert "Hic Tandem Felicis Conduntur Reliquae" in eng.current_prompt.title
+    assert "Hic Tandem Felicis Conduntur Reliquae" in eng.current_prompt.body
+    assert any(o.key == "other_side" and "reverse face" in o.label for o in eng.current_prompt.options)
+
+    # Clicking "Step around to read the reverse face" steps back to (13, 28) and flips back to Jam parce sepulto!
+    eng.respond("other_side")
+    assert eng.current_prompt is not None
+    assert (p.town_x, p.town_y) == (13, 28)
+    assert "Jam parce sepulto" in eng.current_prompt.title
+    assert "Jam parce sepulto" in eng.current_prompt.body
     eng.respond("leave")
     # Closing a cemetery modal keeps the hero right where they stood (no jarring teleport to exit_tile)
     assert (p.town_x, p.town_y) == (13, 28)

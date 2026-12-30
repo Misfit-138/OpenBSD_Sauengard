@@ -2438,7 +2438,13 @@ class GameEngine:
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return self._finish([])
 
-    def _prompt_cemetery_epitaph(self, kind: str, *, status_note: str | None = None) -> StepResult:
+    def _prompt_cemetery_epitaph(
+        self,
+        kind: str,
+        *,
+        status_note: str | None = None,
+        poe_facing_reverse: bool | None = None,
+    ) -> StepResult:
         """Interactive Carved Epitaph curios inside Fieldenberg's Southwest Necropolis."""
         assert self.player is not None
         p = self.player
@@ -2503,7 +2509,7 @@ class GameEngine:
         elif kind == "cemetery_poe_monument":
             poe_bldg = self.town.building_by_id("cemetery_poe_monument") if hasattr(self.town, "building_by_id") else None
             poe_y = poe_bldg.y if poe_bldg is not None else 29
-            facing_reverse = (p.town_y < poe_y)
+            facing_reverse = (p.town_y < poe_y) if poe_facing_reverse is None else bool(poe_facing_reverse)
             if facing_reverse:
                 title = "Jam parce sepulto"
                 subtitle = "Fieldenberg Necropolis — Reverse of the Raven-Carved Stone"
@@ -2598,7 +2604,7 @@ class GameEngine:
                         "You raise the small glass toward the carved stone raven and take a quiet sip of aged cognac. "
                         "Amontillado's Edge — A sip of cellar fire that steadies the blade to strike first (+2 Initiative, +1 To-Hit for your next delve)!"
                     )
-                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    self._prompt_cemetery_epitaph(kind, status_note=note, poe_facing_reverse=facing_reverse)
                     return [AudioEvent("sfx", "spell_cast", loop=False), LogEvent(note, "lore")]
                 if choice in ("masque", "m") and bool(getattr(p, "poe_offering_ready", False)):
                     p.poe_offering_ready = False
@@ -2613,17 +2619,25 @@ class GameEngine:
                         "You lift one crimson rose from the mossy plinth and tuck it beneath your cloak. "
                         "Masque of the Red Death — A crimson rose holding pestilence and venom at bay!"
                     )
-                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    self._prompt_cemetery_epitaph(kind, status_note=note, poe_facing_reverse=facing_reverse)
                     return [AudioEvent("sfx", "spell_cast", loop=False), LogEvent(note, "lore")]
                 if choice in ("other_side", "o", "r"):
                     poe_b = self.town.building_by_id("cemetery_poe_monument") if hasattr(self.town, "building_by_id") else None
+                    px = poe_b.x if poe_b is not None else 13
                     py = poe_b.y if poe_b is not None else 29
-                    if p.town_y < py:
-                        note = "On the front (south) face beneath the carved stone raven: \"Hic Tandem Felicis Conduntur Reliquae\"."
-                    else:
-                        note = "Along the reverse (north) face, three stark Latin words remain sharp in the marble: \"Jam parce sepulto\"."
-                    self._prompt_cemetery_epitaph(kind, status_note=note)
-                    return [LogEvent(note, "lore")]
+                    new_reverse = not facing_reverse
+                    target_tx, target_ty = (px, py - 1) if new_reverse else (px, py + 1)
+                    if hasattr(self.town, "is_walkable") and self.town.is_walkable(
+                        target_tx, target_ty, town_stage=int(getattr(p, "town_expansion_stage", 0) or 0)
+                    ):
+                        p.town_x, p.town_y = target_tx, target_ty
+                    log_line = (
+                        "You step around behind the pale-marble monument to read its north face: \"Jam parce sepulto\"."
+                        if new_reverse
+                        else "You step around to the front of the raven-carved monument: \"Hic Tandem Felicis Conduntur Reliquae\"."
+                    )
+                    self._prompt_cemetery_epitaph(kind, poe_facing_reverse=new_reverse)
+                    return [LogEvent(log_line, "lore")]
             elif kind == "cemetery_mausoleum":
                 if choice in ("trace", "t"):
                     lines = [

@@ -40,7 +40,8 @@ def boost_monster_for_allies(monster: MonsterInstance, player: PlayerState) -> N
     if monster.to_hit_bonus < player.acumen:
         monster.to_hit_bonus = min(player.acumen, monster.to_hit_bonus + 2)
     # Reserve the Dreadnought epithet for bosses/elites instead of cluttering every regular mob
-    if monster.is_boss and "Dreadnought" not in monster.name:
+    # (The Crimson Ghost is always simply "The Crimson Ghost" — never "Dreadnought"!)
+    if monster.is_boss and monster.id != "CrimsonGhost" and "Dreadnought" not in monster.name:
         monster.name = f"{monster.name} Dreadnought"
         if monster.proper_name and monster.proper_name != "None" and "Dreadnought" not in monster.proper_name:
             monster.proper_name = f"{monster.proper_name} Dreadnought"
@@ -210,7 +211,8 @@ def spawn_monster_for_encounter(
         m.dot_multiplier = player.acumen
         m.experience_award = max(m.experience_award, 350 * depth)
         m.weapon_bonus = max(m.weapon_bonus, math.ceil(depth * 1.1))
-        m.proper_name = pick_unique_boss_name("elite", m.name, player.used_boss_names, rng)
+        if m.id != "CrimsonGhost":
+            m.proper_name = pick_unique_boss_name("elite", m.name, player.used_boss_names, rng)
         m.is_boss = True
         m.boss_kind = "elite"
     elif kind == "legendary":
@@ -221,7 +223,8 @@ def spawn_monster_for_encounter(
         m.armor_class += 2
         m.resistances = ["All"]
         m.weapon_bonus = max(m.weapon_bonus, math.ceil(player.acumen * 2.0))
-        m.proper_name = pick_unique_boss_name("legendary", m.name, player.used_boss_names, rng)
+        if m.id != "CrimsonGhost":
+            m.proper_name = pick_unique_boss_name("legendary", m.name, player.used_boss_names, rng)
         m.is_boss = True
         m.boss_kind = "legendary"
     elif kind == "exit":
@@ -255,7 +258,8 @@ def spawn_monster_for_encounter(
             m.number_of_hd = max(m.number_of_hd, min(max(1, expected_lvl), m.number_of_hd + 1 + (surplus_lvl // 2)))
         m.dot_multiplier = max(1, depth)
         m.experience_award = max(m.experience_award, 360 * depth + surplus_lvl * 140)
-        m.proper_name = pick_unique_boss_name("exit", m.name, player.used_boss_names, rng)
+        if m.id != "CrimsonGhost":
+            m.proper_name = pick_unique_boss_name("exit", m.name, player.used_boss_names, rng)
         m.is_boss = True
         m.boss_kind = "exit"
         m.escalated_warden = escalated_exit
@@ -358,7 +362,7 @@ def check_pre_combat_reaction(
     # 2. Quick-move pickpocket & escape (homage to classic Telengard!)
     if rng.d20() == 20:
         pronoun = _monster_pronoun(monster)
-        logs = [LogEvent(f"The {monster.display_name} makes a quick move...", "warning")]
+        logs = [LogEvent(f"{monster.cap_named_ref} makes a quick move...", "warning")]
 
         # Helper to snatch a loose pack or belt item (used on normal theft or aborted equipped snatch)
         def _steal_loose() -> tuple[str | None, str | None]:
@@ -973,7 +977,7 @@ def attempt_evade(player: PlayerState, monster: MonsterInstance, rng: DiceRoller
     m_math = f"d20:{m_roll}{monster.dexterity_modifier:+d} DEX"
     if evade_total >= m_total or p_roll == 20:
         return True, LogEvent(f"You slip away from {monster.named_ref} into the darkness! ({evade_total} [{p_math}] vs {m_total} [{m_math}])", "info")
-    return False, LogEvent(f"The {monster.display_name} blocks your escape! ({evade_total} [{p_math}] vs {m_total} [{m_math}])", "warning")
+    return False, LogEvent(f"{monster.cap_named_ref} blocks your escape! ({evade_total} [{p_math}] vs {m_total} [{m_math}])", "warning")
 
 
 # ---------------------------------------------------------------------------
@@ -1531,7 +1535,7 @@ def _monster_melee_attack(
             events.append(AudioEvent("sfx", atk_sfx, loop=False))
             if phrase:
                 events.append(LogEvent(phrase, "combat"))
-            events.append(LogEvent(f"{crit_txt}The {monster.display_name} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
+            events.append(LogEvent(f"{crit_txt}{monster.cap_named_ref} hits ({total} vs AC {player.armor_class}) for {dmg} damage!", "damage"))
             events.append(CombatFxEvent("crit" if is_crit else "damage", "player", dmg, (220, 50, 50), f"-{dmg}", source="monster", effect_id=anim_id))
             # Gentle Diablo 1 defensive gear wear on landed blows (armor/active shield/boots)
             active_def = (player.armor, player.boots) if player.wielded_weapon.two_handed else (player.armor, player.shield, player.boots)
@@ -1556,7 +1560,7 @@ def _monster_melee_attack(
             events.append(CombatFxEvent("miss", "player", 0, (195, 208, 225), def_lbl, source="monster", effect_id=f"{def_eff}:{anim_id}"))
         else:
             events.append(AudioEvent("sfx", "sword_miss", loop=False))
-            events.append(LogEvent(f"The {monster.display_name} misses you ({total} vs AC {player.armor_class}).", "combat"))
+            events.append(LogEvent(f"{monster.cap_named_ref} misses you ({total} vs AC {player.armor_class}).", "combat"))
             events.append(CombatFxEvent("miss", "player", 0, (170, 170, 180), "MISS", source="monster", effect_id=f"melee_miss:{anim_id}"))
     return events
 
@@ -1568,7 +1572,7 @@ def _monster_quantum_attack(monster: MonsterInstance, player: PlayerState, rng: 
     anim_id = classify_monster_attack_anim(phrase, is_quantum=True)
     roll = rng.d20()
     if roll == 1:
-        events.append(LogEvent(f"The {monster.display_name}'s Quantum assault fails miserably (nat 1)!", "quantum"))
+        events.append(LogEvent(f"{monster.cap_named_ref}'s Quantum assault fails miserably (nat 1)!", "quantum"))
         events.append(CombatFxEvent("miss", "player", 0, (175, 145, 225), "FIZZLED", source="monster", effect_id=f"resist:{anim_id}"))
         return events
 
@@ -1754,7 +1758,7 @@ def monster_turn_vs_allies(
                         loop=False,
                     )
                 )
-                events.append(LogEvent(f"The {monster.display_name} blasts {ally.name} with Quantum Energy for {dmg} damage!", "combat"))
+                events.append(LogEvent(f"{monster.cap_named_ref} blasts {ally.name} with Quantum Energy for {dmg} damage!", "combat"))
                 events.append(
                     CombatFxEvent(
                         "crit" if crit > 1 else "damage",
@@ -1783,7 +1787,7 @@ def monster_turn_vs_allies(
                         loop=False,
                     )
                 )
-                events.append(LogEvent(f"The {monster.display_name} strikes {ally.name} for {dmg} damage!", "combat"))
+                events.append(LogEvent(f"{monster.cap_named_ref} strikes {ally.name} for {dmg} damage!", "combat"))
                 events.append(
                     CombatFxEvent(
                         "crit" if crit > 1 else "damage",

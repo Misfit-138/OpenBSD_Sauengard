@@ -2817,7 +2817,7 @@ class ModalRenderer:
             ("FireGiant", "Fire Giant"),
             ("AncientDragon", "Ancient Dragon"),
             ("AshAutokrator", "Ash Autokrator"),
-            ("CrimsonGhost", "Crimson Ghost"),
+            ("CrimsonGhost", "The Crimson Ghost"),
             ("WickedQueenJannbrielle", "Wicked Queen"),
             ("TheDeafOne", "The Deaf One"),
         ]

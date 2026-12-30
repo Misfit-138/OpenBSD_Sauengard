@@ -673,6 +673,12 @@ class MonsterInstance:
         return f"the {self.name}"
 
     @property
+    def cap_named_ref(self) -> str:
+        """Sentence-initial prose reference ('The Ghoul', 'The Crimson Ghost', 'Queen Jannbrielle the Wicked')."""
+        ref = self.named_ref
+        return (ref[0].upper() + ref[1:]) if ref else ref
+
+    @property
     def evil_bonus(self) -> int:
         if self.evil_bonus_override is not None:
             return self.evil_bonus_override

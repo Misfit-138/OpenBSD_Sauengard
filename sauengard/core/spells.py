@@ -346,7 +346,7 @@ def _resolve_banish_family(
         return SpellResult(
             failed=True,
             failure_kind="unaffected",
-            events=[LogEvent(f"The {monster.display_name} is not undead!", "warning")],
+            events=[LogEvent(f"{monster.cap_named_ref} is not undead!", "warning")],
         )
     if meta.get("living_only") and monster.undead:
         return SpellResult(
@@ -358,7 +358,7 @@ def _resolve_banish_family(
         return SpellResult(
             failed=True,
             failure_kind="immune",
-            events=[LogEvent(f"The {monster.display_name} is IMMUNE to {meta['name']}!", "warning")],
+            events=[LogEvent(f"{monster.cap_named_ref} is IMMUNE to {meta['name']}!", "warning")],
         )
 
     vuln = player.acumen if _is_vulnerable(monster, tag) else 0
@@ -453,7 +453,7 @@ def _resolve_incapacitate_kill(
         return SpellResult(
             failed=True,
             failure_kind="immune",
-            events=[LogEvent(f"The {monster.display_name} is IMMUNE to {meta['name']}!", "warning")],
+            events=[LogEvent(f"{monster.cap_named_ref} is IMMUNE to {meta['name']}!", "warning")],
         )
 
     vuln = player.acumen if _is_vulnerable(monster, tag) else 0
@@ -472,7 +472,7 @@ def _resolve_incapacitate_kill(
         )
     ]
     if not stage1_ok:
-        events.append(LogEvent(f"The {monster.display_name} shakes off {meta['name']}!", "combat"))
+        events.append(LogEvent(f"{monster.cap_named_ref} shakes off {meta['name']}!", "combat"))
         events.append(CombatFxEvent("miss", "monster", 0, (170, 170, 180), "RESISTED"))
         return SpellResult(failed=True, failure_kind="resisted", events=events)
 
@@ -587,7 +587,7 @@ def _spell_petrifaction(player: PlayerState, monster: MonsterInstance | None, me
         return SpellResult(
             failed=True,
             failure_kind="immune",
-            events=[LogEvent(f"The {monster.display_name} is IMMUNE to Petrifaction!", "warning")],
+            events=[LogEvent(f"{monster.cap_named_ref} is IMMUNE to Petrifaction!", "warning")],
         )
 
     vuln_dc = player.acumen if _is_vulnerable(monster, "Petrifaction") else 0
@@ -596,7 +596,7 @@ def _spell_petrifaction(player: PlayerState, monster: MonsterInstance | None, me
     player_dc = player.base_dc + player.acumen + player.wisdom_modifier + vuln_dc + _level_advantage(player, monster)
 
     events: list[LogEvent | CombatFxEvent] = [
-        LogEvent(f"Stone creeps across the {monster.display_name}'s flesh—it is PETRIFIED!", "quantum")
+        LogEvent(f"Stone creeps across {monster.named_ref}'s flesh—it is PETRIFIED!", "quantum")
     ]
     total_fails = 0
     total_dmg = 0
@@ -608,20 +608,20 @@ def _spell_petrifaction(player: PlayerState, monster: MonsterInstance | None, me
         events.append(CombatFxEvent("crit", "monster", dmg, _vfx_color(meta), f"PETRIFY -{dmg}"))
         if monster.is_dead:
             monster.gold = 0
-            events.append(LogEvent(f"The {monster.display_name} crumbles into lifeless rubble! (XP only, no gold or loot.)", "quantum"))
+            events.append(LogEvent(f"{monster.cap_named_ref} crumbles into lifeless rubble! (XP only, no gold or loot.)", "quantum"))
             return SpellResult(banished_or_erased=True, events=events)
 
         total_fails += 1
         if total_fails >= 3:
             monster.gold = 0
-            events.append(LogEvent(f"The {monster.display_name} turns permanently to solid stone! (XP only, no gold or loot.)", "quantum"))
+            events.append(LogEvent(f"{monster.cap_named_ref} turns permanently to solid stone! (XP only, no gold or loot.)", "quantum"))
             return SpellResult(banished_or_erased=True, events=events)
 
         save = rng.d20() + monster.constitution_modifier + res
         if save >= player_dc:
-            events.append(LogEvent(f"The {monster.display_name} cracks free of the stone (CON {save} vs DC {player_dc})!", "combat"))
+            events.append(LogEvent(f"{monster.cap_named_ref} cracks free of the stone (CON {save} vs DC {player_dc})!", "combat"))
             return SpellResult(events=events)
-        events.append(LogEvent(f"The {monster.display_name} remains frozen in stone (CON {save} vs DC {player_dc})!", "quantum"))
+        events.append(LogEvent(f"{monster.cap_named_ref} remains frozen in stone (CON {save} vs DC {player_dc})!", "quantum"))
 
 
 @register_spell("gravity_well")
@@ -633,7 +633,7 @@ def _spell_gravity_well(player: PlayerState, monster: MonsterInstance | None, me
         return SpellResult(
             failed=True,
             failure_kind="immune",
-            events=[LogEvent(f"The {monster.display_name} is IMMUNE to Gravity Well!", "warning")],
+            events=[LogEvent(f"{monster.cap_named_ref} is IMMUNE to Gravity Well!", "warning")],
         )
 
     vuln = _is_vulnerable(monster, "Gravity Well")
@@ -643,7 +643,7 @@ def _spell_gravity_well(player: PlayerState, monster: MonsterInstance | None, me
     player_dc = player.base_dc + player.acumen + player.wisdom_modifier + vuln_dc + _level_advantage(player, monster)
 
     events: list[LogEvent | CombatFxEvent] = [
-        LogEvent(f"A crushing Quantum Gravity Singularity collapses around the {monster.display_name}!", "quantum")
+        LogEvent(f"A crushing Quantum Gravity Singularity collapses around {monster.named_ref}!", "quantum")
     ]
     initial = rng.roll(10, 10)
     monster.reduce_health(initial)
@@ -651,7 +651,7 @@ def _spell_gravity_well(player: PlayerState, monster: MonsterInstance | None, me
     events.append(CombatFxEvent("spell", "monster", initial, _vfx_color(meta), f"GRAVITY -{initial}"))
     if monster.is_dead:
         monster.gold = 0
-        events.append(LogEvent(f"The {monster.display_name} is crushed out of existence! (XP only, no gold or loot.)", "quantum"))
+        events.append(LogEvent(f"{monster.cap_named_ref} is crushed out of existence! (XP only, no gold or loot.)", "quantum"))
         return SpellResult(banished_or_erased=True, events=events)
 
     while True:
@@ -661,14 +661,14 @@ def _spell_gravity_well(player: PlayerState, monster: MonsterInstance | None, me
         events.append(CombatFxEvent("crit", "monster", dmg, _vfx_color(meta), f"CRUSH -{dmg}"))
         if monster.is_dead:
             monster.gold = 0
-            events.append(LogEvent(f"The {monster.display_name} vanishes into the singularity! (XP only, no gold or loot.)", "quantum"))
+            events.append(LogEvent(f"{monster.cap_named_ref} vanishes into the singularity! (XP only, no gold or loot.)", "quantum"))
             return SpellResult(banished_or_erased=True, events=events)
 
         save = rng.d20() + monster.strength_modifier
         if save >= player_dc:
-            events.append(LogEvent(f"The {monster.display_name} tears free of the singularity (STR {save} vs DC {player_dc})!", "combat"))
+            events.append(LogEvent(f"{monster.cap_named_ref} tears free of the singularity (STR {save} vs DC {player_dc})!", "combat"))
             return SpellResult(events=events)
-        events.append(LogEvent(f"Gravity pins the {monster.display_name} down (STR {save} vs DC {player_dc})!", "quantum"))
+        events.append(LogEvent(f"Gravity pins {monster.named_ref} down (STR {save} vs DC {player_dc})!", "quantum"))
 
 
 # ---------------------------------------------------------------------------
@@ -704,7 +704,7 @@ def _direct_offensive(
         return SpellResult(
             failed=True,
             failure_kind="immune",
-            events=[LogEvent(f"The {monster.display_name} is IMMUNE to {meta['name']}!", "warning")],
+            events=[LogEvent(f"{monster.cap_named_ref} is IMMUNE to {meta['name']}!", "warning")],
         )
 
     q_roll = rng.d20()
@@ -749,13 +749,13 @@ def _direct_offensive(
 
     if full_hit:
         dmg = calc_full(n_val, crit, bonus)
-        events.append(LogEvent(f"{meta['name']} engulfs the {monster.display_name} for {dmg} damage!", "damage"))
+        events.append(LogEvent(f"{meta['name']} engulfs {monster.named_ref} for {dmg} damage!", "damage"))
     else:
         dmg = calc_partial(n_val, crit, bonus)
         if dmg > 0:
-            events.append(LogEvent(f"The {monster.display_name} partially resists {meta['name']}, taking {dmg} damage.", "combat"))
+            events.append(LogEvent(f"{monster.cap_named_ref} partially resists {meta['name']}, taking {dmg} damage.", "combat"))
         else:
-            events.append(LogEvent(f"The {monster.display_name} completely evades {meta['name']}!", "combat"))
+            events.append(LogEvent(f"{monster.cap_named_ref} completely evades {meta['name']}!", "combat"))
 
     if dmg > 0:
         events.append(CombatFxEvent("crit" if crit == 2 else "spell", "monster", dmg, _vfx_color(meta), f"-{dmg}"))
@@ -768,7 +768,7 @@ def _direct_offensive(
             monster.gold = 0
             events.append(
                 LogEvent(
-                    f"The {monster.display_name} is DISENTANGLED across all realities—nothing remains! (XP only, no gold or loot.)",
+                    f"{monster.cap_named_ref} is DISENTANGLED across all realities—nothing remains! (XP only, no gold or loot.)",
                     "quantum",
                 )
             )
@@ -898,7 +898,7 @@ def _spell_spoken_word(player: PlayerState, monster: MonsterInstance | None, met
         return SpellResult(
             failed=True,
             failure_kind="immune",
-            events=[LogEvent(f"The {monster.display_name} is IMMUNE to Quantum Spoken Word!", "warning")],
+            events=[LogEvent(f"{monster.cap_named_ref} is IMMUNE to Quantum Spoken Word!", "warning")],
         )
 
     q_roll = rng.d20()
@@ -915,7 +915,7 @@ def _spell_spoken_word(player: PlayerState, monster: MonsterInstance | None, met
         return SpellResult(
             damage=dmg,
             events=[
-                LogEvent(f"You utter the single impossible Word—the {monster.display_name} drops dead instantly!", "quantum"),
+                LogEvent(f"You utter the single impossible Word—{monster.named_ref} drops dead instantly!", "quantum"),
                 CombatFxEvent("crit", "monster", dmg, _vfx_color(meta), "SPOKEN WORD"),
             ],
         )
@@ -924,7 +924,7 @@ def _spell_spoken_word(player: PlayerState, monster: MonsterInstance | None, met
         failed=True,
         failure_kind="resisted",
         events=[
-            LogEvent(f"The {monster.display_name} is too vital for the Spoken Word to claim it!", "combat"),
+            LogEvent(f"{monster.cap_named_ref} is too vital for the Spoken Word to claim it!", "combat"),
             CombatFxEvent("miss", "monster", 0, (180, 180, 190), "TOO STRONG"),
         ],
     )
@@ -970,7 +970,7 @@ def cast_vozzbozz_spell(ally: Ally, monster: MonsterInstance, rng: DiceRoller) -
     if monster.hit_points < 100:
         dmg = monster.hit_points if monster.hit_points < 125 else 0
         events.append(AudioEvent("sfx", "spell_death", loop=False))
-        events.append(LogEvent(f"Vozzbozz speaks the Quantum Word of Kill—the {monster.display_name} falls dead!", "quantum"))
+        events.append(LogEvent(f"Vozzbozz speaks the Quantum Word of Kill—{monster.named_ref} falls dead!", "quantum"))
         events.append(
             CombatFxEvent(
                 "crit",
@@ -1010,7 +1010,7 @@ def cast_vozzbozz_spell(ally: Ally, monster: MonsterInstance, rng: DiceRoller) -
         color = (145, 55, 180)
 
     events.append(AudioEvent("sfx", SPELL_SFX.get(spell_choice, "spell_void"), loop=False))
-    events.append(LogEvent(f"Vozzbozz unleashes {label} upon the {monster.display_name} for {dmg} damage!", "quantum"))
+    events.append(LogEvent(f"Vozzbozz unleashes {label} upon {monster.named_ref} for {dmg} damage!", "quantum"))
     events.append(
         CombatFxEvent(
             "spell",

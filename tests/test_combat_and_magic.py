@@ -95,6 +95,15 @@ def test_bug2_boss_spawner_creates_fresh_instances() -> None:
     assert b1.name.count("Dreadnought") == 1
     assert b2.name.count("Dreadnought") == 1
 
+    # The Crimson Ghost must ALWAYS be simply "The Crimson Ghost" — never "Dreadnought" or a random epithet!
+    for kind in ("crimson_ghost_duel1", "crimson_ghost_duel2", "elite", "legendary", "exit"):
+        cg = spawn_monster_for_encounter(data, p, kind, DiceRoller(seed=13), monster_id="CrimsonGhost")
+        assert cg.name == "The Crimson Ghost"
+        assert cg.proper_name == "The Crimson Ghost"
+        assert cg.display_name == "The Crimson Ghost"
+        assert cg.named_ref == "The Crimson Ghost"
+        assert "Dreadnought" not in cg.display_name
+
 
 def test_bug3_monster_likes_you_never_loops_infinitely() -> None:
     data = load_game_data()

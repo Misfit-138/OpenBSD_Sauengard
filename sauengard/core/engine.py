@@ -9993,7 +9993,7 @@ class GameEngine:
             # Beat 2: the thieving monster disappears from the map tile right before the player's eyes!
             self.active_monster = None
             self.last_combat_tile = None
-            vanish_body = "\n".join(lg.text for lg in vanish_logs) or f"The {monster.display_name} vanishes into the shadows!"
+            vanish_body = "\n".join(lg.text for lg in vanish_logs) or f"{monster.cap_named_ref} vanishes into the shadows!"
             prompt_vanish = PendingPrompt(
                 kind="theft_vanished",
                 title=f"{monster.display_name} Vanishes!",

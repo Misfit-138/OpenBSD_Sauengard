@@ -1107,7 +1107,8 @@ class SauengardApp:
                         if hkind == "portal" and p_cur.town_portal_exists:
                             target_tile = self.engine.town.portal_tile
                         elif hkind == "building" and hobj is not None:
-                            target_tile = self.engine.town.nearest_walkable_door(hobj, orig, town_stage=st_c, unlocked_stairways=ust_c)
+                            if not hobj.action.startswith("cemetery_"):
+                                target_tile = self.engine.town.nearest_walkable_door(hobj, orig, town_stage=st_c, unlocked_stairways=ust_c)
                         elif hkind == "npc" and hobj is not None:
                             target_tile = self.engine.town.nearest_talk_tile(hobj, orig, town_stage=st_c, unlocked_stairways=ust_c)
                         elif hkind == "ally" and hobj is not None:

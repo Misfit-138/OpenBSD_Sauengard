@@ -1295,7 +1295,15 @@ def test_male_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monkey
         assert _MALE_V2_WEAPON_RIG["ne"]["behind"] is True
         assert _MALE_V2_WEAPON_RIG["n"]["behind"] is True
 
-        # 3. Clean + debug rendering succeeds across all key weapons & armors and produces distinct E/NE/N silhouettes
+        # 3. Male SE heavy-weapon clearance keeps ShortSword & GreatSword unchanged while clearing shield rim for blunt/axe/maul
+        from sauengard.gfx.paperdoll import _get_hero_rig_and_pose
+        _, h_sw, a_sw, _ = _get_hero_rig_and_pose("male", "se", "wpn_shortsword")
+        _, h_gs, a_gs, _ = _get_hero_rig_and_pose("male", "se", "wpn_greatsword")
+        _, h_mc, a_mc, _ = _get_hero_rig_and_pose("male", "se", "wpn_iron_mace")
+        assert h_sw == h_gs == (44.5, 69.0) and a_sw == a_gs == 29.0
+        assert h_mc[0] < h_sw[0] and h_mc[1] > h_sw[1] and a_mc < a_sw
+
+        # 4. Clean + debug rendering succeeds across all key weapons & armors and produces distinct E/NE/N silhouettes
         appear = {"build": "warrior", "portrait": "warrior_grim"}
         e_img = pygame.image.tobytes(render_player_paperdoll(appear, armor_id="ScaleMail", weapon_id="BattleAxe", shield_id="KiteShield", size=128, direction="e", root=root), "RGBA")
         ne_img = pygame.image.tobytes(render_player_paperdoll(appear, armor_id="ScaleMail", weapon_id="BattleAxe", shield_id="KiteShield", size=128, direction="ne", root=root), "RGBA")
@@ -1303,6 +1311,88 @@ def test_male_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monkey
         assert len({e_img, ne_img, n_img}) == 3
         dbg_s = render_player_paperdoll(appear, armor_id="PaddedArmor", weapon_id="IronMace", shield_id="Buckler", size=256, direction="s", debug_sockets=True, root=root)
         assert dbg_s.get_size() == (256, 256)
+    finally:
+        pygame.quit()
+
+
+def test_female_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monkeypatch) -> None:
+    """Female Hero uses the same upward 5-angle rig, local-space foreshortening, closed fists, and <=0.5px grip lock across all 18 weapons & SE walk frames."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from pathlib import Path
+    from sauengard.gfx.paperdoll import (
+        _FEMALE_V2_WEAPON_GRIPS,
+        _FEMALE_V2_WEAPON_NATIVE_DEG,
+        _FEMALE_V2_WEAPON_RIG,
+        _load_layer,
+        _transform_hero_v2_weapon,
+        render_player_paperdoll,
+    )
+
+    pygame.init()
+    try:
+        pygame.display.set_mode((256, 256))
+        root = Path(__file__).resolve().parents[1]
+
+        wpn_files = sorted((root / "assets" / "sprites" / "hero" / "female_v2").glob("wpn_*.png"))
+        assert len(wpn_files) == 18
+        for wf_path in wpn_files:
+            wkey = wf_path.stem
+            assert wkey in _FEMALE_V2_WEAPON_GRIPS, f"Missing Female grip pivot for {wkey}"
+            assert wkey in _FEMALE_V2_WEAPON_NATIVE_DEG, f"Missing Female native shaft angle for {wkey}"
+            raw = _load_layer(root, "female_v2", wkey)
+            assert raw is not None
+            raw256 = pygame.transform.smoothscale(raw, (256, 256))
+            for d in ("s", "se", "e", "ne", "n"):
+                hx, hy = _FEMALE_V2_WEAPON_RIG[d]["hand"]
+                hand_dest = (float(hx) * 2.0, float(hy) * 2.0)
+                _, _, world_grip = _transform_hero_v2_weapon(
+                    raw256, wkey, gender="female", w_can=256, sc=2.0, base_dir=d, is_2h_wpn=("great" in wkey or "maul" in wkey), hand_dest=hand_dest
+                )
+                assert abs(world_grip[0] - hand_dest[0]) <= 0.51
+                assert abs(world_grip[1] - hand_dest[1]) <= 0.51
+
+        # Consistent UPWARD ready stance across all 5 angles + distortion-free local-space foreshortening
+        for d in ("s", "se", "e", "ne", "n"):
+            ang = float(_FEMALE_V2_WEAPON_RIG[d]["target_angle_deg"])
+            assert 0.0 < ang < 180.0, f"Female {d} weapon must point UPWARD, got {ang}"
+        assert 135.0 <= float(_FEMALE_V2_WEAPON_RIG["s"]["target_angle_deg"]) <= 145.0
+        assert 20.0 <= float(_FEMALE_V2_WEAPON_RIG["se"]["target_angle_deg"]) <= 28.0
+        assert 18.0 <= float(_FEMALE_V2_WEAPON_RIG["e"]["target_angle_deg"]) <= 22.0
+        assert 42.0 <= float(_FEMALE_V2_WEAPON_RIG["ne"]["target_angle_deg"]) <= 48.0
+        assert 65.0 <= float(_FEMALE_V2_WEAPON_RIG["n"]["target_angle_deg"]) <= 72.0
+        assert (
+            float(_FEMALE_V2_WEAPON_RIG["e"]["target_angle_deg"])
+            < float(_FEMALE_V2_WEAPON_RIG["ne"]["target_angle_deg"])
+            < float(_FEMALE_V2_WEAPON_RIG["n"]["target_angle_deg"])
+        )
+        assert (float(_FEMALE_V2_WEAPON_RIG["s"]["length_scale"]), float(_FEMALE_V2_WEAPON_RIG["s"]["width_scale"])) == (0.88, 1.00)
+        assert (float(_FEMALE_V2_WEAPON_RIG["se"]["length_scale"]), float(_FEMALE_V2_WEAPON_RIG["se"]["width_scale"])) == (0.94, 1.00)
+        assert (float(_FEMALE_V2_WEAPON_RIG["e"]["length_scale"]), float(_FEMALE_V2_WEAPON_RIG["e"]["width_scale"])) == (1.00, 1.00)
+        assert (float(_FEMALE_V2_WEAPON_RIG["ne"]["length_scale"]), float(_FEMALE_V2_WEAPON_RIG["ne"]["width_scale"])) == (0.84, 0.96)
+        assert (float(_FEMALE_V2_WEAPON_RIG["n"]["length_scale"]), float(_FEMALE_V2_WEAPON_RIG["n"]["width_scale"])) == (0.76, 0.92)
+        assert _FEMALE_V2_WEAPON_RIG["s"]["closed_fist"] is True
+        assert _FEMALE_V2_WEAPON_RIG["se"]["closed_fist"] is True
+        assert _FEMALE_V2_WEAPON_RIG["se"]["weapon_over_shield"] is True
+        assert _FEMALE_V2_WEAPON_RIG["e"]["closed_fist"] is True
+        assert _FEMALE_V2_WEAPON_RIG["ne"]["behind"] is True
+        assert _FEMALE_V2_WEAPON_RIG["n"]["behind"] is True
+
+        # Distinct E / NE / N renders and clean 4-frame Diagonal SE Walk frames
+        appear = {"build": "valkyrie", "portrait": "valkyrie_raven"}
+        e_img = pygame.image.tobytes(render_player_paperdoll(appear, armor_id="ScaleMail", weapon_id="BattleAxe", shield_id="Buckler", size=128, direction="e", root=root), "RGBA")
+        ne_img = pygame.image.tobytes(render_player_paperdoll(appear, armor_id="ScaleMail", weapon_id="BattleAxe", shield_id="Buckler", size=128, direction="ne", root=root), "RGBA")
+        n_img = pygame.image.tobytes(render_player_paperdoll(appear, armor_id="ScaleMail", weapon_id="BattleAxe", shield_id="Buckler", size=128, direction="n", root=root), "RGBA")
+        assert len({e_img, ne_img, n_img}) == 3
+        walk_bytes = {
+            pygame.image.tobytes(
+                render_player_paperdoll(appear, armor_id="PaddedArmor", weapon_id="ShortSword", shield_id="NoShield", size=128, direction="se", walk_frame=wf, root=root),
+                "RGBA",
+            )
+            for wf in (1, 2, 3, 7)
+        }
+        assert len(walk_bytes) == 4
     finally:
         pygame.quit()
 

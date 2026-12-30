@@ -372,7 +372,7 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "male": {
         "se": {
             "wpn": (-27, 0, True, False),
-            "shd": (-2, 1, False, False),
+            "shd": (2, -1, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, True),
@@ -409,7 +409,7 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "female": {
         "se": {
             "wpn": (-23, 1, True, False),
-            "shd": (-10, 4, False, False),
+            "shd": (-2, 2, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, False),
@@ -567,7 +567,145 @@ _MALE_V2_WEAPON_RIG: dict[str, dict[str, object]] = {
     },
 }
 
-# Exact hand/glove/gauntlet palettes sampled from each male armor tier's native sprites:
+# Male SE-only clearance override for blunt/axe/flail/maul heads (keeps ShortSword & GreatSword as-is,
+# and NEVER touches Male S, E, NE, or N which are approved and locked).
+_MALE_SE_HEAVY_WEAPON_KEYS: frozenset[str] = frozenset({
+    "wpn_iron_mace",
+    "wpn_morningstar",
+    "wpn_battle_axe",
+    "wpn_short_axe",
+    "wpn_great_axe",
+    "wpn_elvish_axe",
+    "wpn_quantum_axe",
+    "wpn_spiked_flail",
+    "wpn_elven_flail",
+    "wpn_quantum_flail",
+    "wpn_iron_war_maul",
+    "wpn_obsidian_maul",
+})
+_MALE_SE_HEAVY_HAND: tuple[float, float] = (42.5, 70.8)
+_MALE_SE_HEAVY_ANGLE_DEG: float = 19.0
+_MALE_SE_HEAVY_FIST_ANGLE_DEG: float = -71.0
+
+# ---------------------------------------------------------------------------
+# Female Hero Explicit Grip-Pivot Rig, 5-Angle Foreshortening & Closed-Fist Layering
+# ---------------------------------------------------------------------------
+# Measured in native 128x128 female_v2 weapon sprite coordinates (auto-scaled to 256x256 canvas).
+# Swords pivot at exact center of wrapped leather grip (t=7.5px from butt, right below crossguard);
+# IronMace, Morningstar, BattleAxe, Flails & Mauls pivot ~18-20% up from butt (capped <=7.5px butt
+# extension so zero shaft pokes behind her sleek hip in Right (E) while leaving a crisp butt below fist in S).
+_FEMALE_V2_WEAPON_GRIPS: dict[str, tuple[float, float]] = {
+    "wpn_shortsword": (45.2, 72.7),
+    "wpn_broadsword": (45.2, 72.7),
+    "wpn_greatsword": (45.2, 72.7),
+    "wpn_elvish_sword": (45.2, 72.7),
+    "wpn_quantum_sword": (45.2, 72.7),
+    "wpn_wyrd_sword": (45.2, 72.7),
+    "wpn_short_axe": (44.6, 71.8),
+    "wpn_battle_axe": (44.6, 72.5),
+    "wpn_great_axe": (44.8, 71.6),
+    "wpn_elvish_axe": (44.8, 71.6),
+    "wpn_quantum_axe": (44.8, 71.6),
+    "wpn_iron_mace": (50.3, 75.5),
+    "wpn_morningstar": (51.5, 77.0),
+    "wpn_spiked_flail": (49.4, 76.6),
+    "wpn_elven_flail": (50.4, 78.9),
+    "wpn_quantum_flail": (50.4, 78.9),
+    "wpn_iron_war_maul": (56.8, 82.1),
+    "wpn_obsidian_maul": (56.2, 80.5),
+}
+
+_FEMALE_V2_WEAPON_NATIVE_DEG: dict[str, float] = {
+    "wpn_shortsword": 138.4,
+    "wpn_broadsword": 138.1,
+    "wpn_greatsword": 138.0,
+    "wpn_elvish_sword": 138.0,
+    "wpn_quantum_sword": 138.0,
+    "wpn_wyrd_sword": 138.0,
+    "wpn_short_axe": 139.9,
+    "wpn_battle_axe": 145.1,
+    "wpn_great_axe": 129.2,
+    "wpn_elvish_axe": 131.0,
+    "wpn_quantum_axe": 131.0,
+    "wpn_iron_mace": 138.8,
+    "wpn_morningstar": 139.3,
+    "wpn_spiked_flail": 136.7,
+    "wpn_elven_flail": 137.2,
+    "wpn_quantum_flail": 136.5,
+    "wpn_iron_war_maul": 136.9,
+    "wpn_obsidian_maul": 137.1,
+}
+
+# Exact same UPWARD 5-angle combat-ready progression & local-space foreshortening ported to Female Hero:
+#   - S  (0 deg):   UP-AND-LEFT  at 140 deg (~10:30 o'clock), len=0.88, wid=1.00, closed fist
+#   - SE (45 deg):  UP-AND-RIGHT at  24 deg (~2:05 o'clock), len=0.94, wid=1.00, IN FRONT of torso & shield, closed fist
+#   - E  (90 deg):  UP-AND-RIGHT at  20 deg (~2:15 o'clock), len=1.00, wid=1.00, near-side closed fist
+#   - NE (135 deg): UP-AND-RIGHT at  45 deg (~1:30 o'clock), len=0.84, wid=0.96, behind torso/right shoulder
+#   - N  (180 deg): STEEP UP-RIGHT at 68 deg (~12:30 o'clock), len=0.76, wid=0.92, behind right arm/torso/hair
+_FEMALE_V2_WEAPON_RIG: dict[str, dict[str, object]] = {
+    "s": {
+        "hand": (48.0, 71.2),
+        "flip_x": False,
+        "target_angle_deg": 140.0,
+        "length_scale": 0.88,
+        "width_scale": 1.00,
+        "depth_shade": 1.00,
+        "behind": False,
+        "weapon_over_shield": True,
+        "closed_fist": True,
+        "fist_angle_deg": 50.0,
+    },
+    "se": {
+        "hand": (52.0, 73.6),
+        "flip_x": True,
+        "target_angle_deg": 24.0,
+        "length_scale": 0.94,
+        "width_scale": 1.00,
+        "depth_shade": 1.00,
+        "behind": False,
+        "weapon_over_shield": True,
+        "closed_fist": True,
+        "fist_angle_deg": -66.0,
+    },
+    "e": {
+        "hand": (63.5, 74.0),
+        "flip_x": True,
+        "target_angle_deg": 20.0,
+        "length_scale": 1.00,
+        "width_scale": 1.00,
+        "depth_shade": 1.00,
+        "behind": False,
+        "weapon_over_shield": True,
+        "closed_fist": True,
+        "fist_angle_deg": -70.0,
+    },
+    "ne": {
+        "hand": (73.5, 72.5),
+        "flip_x": True,
+        "target_angle_deg": 45.0,
+        "length_scale": 0.84,
+        "width_scale": 0.96,
+        "depth_shade": 0.95,
+        "behind": True,
+        "weapon_over_shield": False,
+        "closed_fist": False,
+        "fist_angle_deg": 0.0,
+    },
+    "n": {
+        "hand": (79.5, 71.5),
+        "flip_x": True,
+        "target_angle_deg": 68.0,
+        "length_scale": 0.76,
+        "width_scale": 0.92,
+        "depth_shade": 0.90,
+        "behind": True,
+        "weapon_over_shield": False,
+        "closed_fist": False,
+        "fist_angle_deg": 0.0,
+    },
+}
+
+# Exact hand/glove/gauntlet palettes sampled from each male & female armor tier's native sprites:
 # (outline, dark_shadow, midtone, highlight, is_armored_gauntlet)
 _MALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], bool]] = {
     "armor_padded": ((26, 16, 10), (62, 42, 30), (114, 83, 64), (156, 122, 96), False),
@@ -578,7 +716,37 @@ _MALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, in
     "armor_full_plate": ((20, 21, 24), (50, 50, 48), (104, 106, 104), (172, 174, 170), True),
 }
 
-_MALE_FIST_CACHE: dict[tuple[str, str, int], pygame.Surface] = {}
+_FEMALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], bool]] = {
+    "armor_padded": ((52, 38, 30), (152, 118, 96), (198, 168, 148), (226, 202, 184), False),
+    "armor_leather": ((48, 36, 28), (146, 114, 92), (194, 164, 144), (224, 200, 180), False),
+    "armor_studded": ((46, 34, 26), (144, 112, 90), (192, 162, 142), (224, 198, 180), False),
+    "armor_scale": ((46, 36, 28), (146, 114, 94), (194, 164, 146), (224, 200, 182), False),
+    "armor_half_plate": ((50, 38, 30), (150, 118, 96), (196, 166, 146), (224, 200, 180), False),
+    "armor_full_plate": ((17, 19, 16), (32, 35, 30), (64, 66, 62), (124, 126, 120), True),
+}
+
+_MALE_FIST_CACHE: dict[tuple[str, str, str, int, int], pygame.Surface] = {}
+
+
+def _get_hero_rig_and_pose(
+    gender: str,
+    base_dir: str,
+    wpn_key: str | None,
+) -> tuple[dict[str, object] | None, tuple[float, float], float, float]:
+    """Return `(rig_dict, hand_128, target_angle_deg, fist_angle_deg)` for Male or Female v2 heroes."""
+    rigs = _FEMALE_V2_WEAPON_RIG if gender == "female" else _MALE_V2_WEAPON_RIG
+    rig = rigs.get(base_dir)
+    if rig is None:
+        return None, (0.0, 0.0), 0.0, 0.0
+    hand = rig["hand"]
+    target_deg = float(rig["target_angle_deg"])
+    fist_deg = float(rig["fist_angle_deg"])
+    # Male Hero SE-only touch-up: clear shield/off-hand overlap on blunt/axe/maul heads (ShortSword & GreatSword unchanged)
+    if gender == "male" and base_dir == "se" and wpn_key in _MALE_SE_HEAVY_WEAPON_KEYS:
+        hand = _MALE_SE_HEAVY_HAND
+        target_deg = _MALE_SE_HEAVY_ANGLE_DEG
+        fist_deg = _MALE_SE_HEAVY_FIST_ANGLE_DEG
+    return rig, (float(hand[0]), float(hand[1])), target_deg, fist_deg
 
 
 def _rotate_surface_track_pivot(
@@ -602,10 +770,11 @@ def _rotate_surface_track_pivot(
     return rot, (rw * 0.5 + rx, rh * 0.5 + ry)
 
 
-def _transform_male_v2_weapon(
+def _transform_hero_v2_weapon(
     w_surf: pygame.Surface,
     wpn_key: str,
     *,
+    gender: str = "male",
     w_can: int,
     sc: float,
     base_dir: str,
@@ -613,7 +782,7 @@ def _transform_male_v2_weapon(
     hand_dest: tuple[float, float],
     extra_angle_deg: float = 0.0,
 ) -> tuple[pygame.Surface, tuple[int, int], tuple[float, float]]:
-    """Transform a Male Hero weapon in LOCAL shaft space around `(grip_x, grip_y)` and lock it onto `hand_dest`.
+    """Transform a Male or Female Hero weapon in LOCAL shaft space around `(grip_x, grip_y)` and lock onto `hand_dest`.
 
     Pipeline order (distortion-free — NEVER squashes weapon heads in screen-X!):
       1. Optional horizontal flip (`flip_x`)
@@ -626,15 +795,18 @@ def _transform_male_v2_weapon(
 
     Returns `(transformed_surf, (pos_x, pos_y), (world_grip_x, world_grip_y))`.
     """
-    rig = _MALE_V2_WEAPON_RIG[base_dir]
+    rig, _, target_deg, _ = _get_hero_rig_and_pose(gender, base_dir, wpn_key)
+    assert rig is not None
     w_flip = bool(rig["flip_x"])
-    target_deg = float(rig["target_angle_deg"])
     len_scale = float(rig["length_scale"])
     wid_scale = float(rig["width_scale"])
     depth_shade = float(rig.get("depth_shade", 1.0))
 
-    gx_128, gy_128 = _MALE_V2_WEAPON_GRIPS.get(wpn_key, (48.8, 69.8))
-    native_deg = _MALE_V2_WEAPON_NATIVE_DEG.get(wpn_key, 141.0)
+    grips_tbl = _FEMALE_V2_WEAPON_GRIPS if gender == "female" else _MALE_V2_WEAPON_GRIPS
+    native_tbl = _FEMALE_V2_WEAPON_NATIVE_DEG if gender == "female" else _MALE_V2_WEAPON_NATIVE_DEG
+    default_grip = (44.4, 72.0) if gender == "female" else (48.8, 69.8)
+    gx_128, gy_128 = grips_tbl.get(wpn_key, default_grip)
+    native_deg = native_tbl.get(wpn_key, 138.0 if gender == "female" else 141.0)
     gx = gx_128 * sc
     gy = gy_128 * sc
     surf = w_surf
@@ -685,23 +857,51 @@ def _transform_male_v2_weapon(
     return surf, (pos_x, pos_y), world_grip
 
 
-def _get_male_closed_fist_overlay(
+def _transform_male_v2_weapon(
+    w_surf: pygame.Surface,
+    wpn_key: str,
+    *,
+    w_can: int,
+    sc: float,
+    base_dir: str,
+    is_2h_wpn: bool,
+    hand_dest: tuple[float, float],
+    extra_angle_deg: float = 0.0,
+) -> tuple[pygame.Surface, tuple[int, int], tuple[float, float]]:
+    """Backwards-compatible wrapper for Male Hero local-space weapon transform."""
+    return _transform_hero_v2_weapon(
+        w_surf,
+        wpn_key,
+        gender="male",
+        w_can=w_can,
+        sc=sc,
+        base_dir=base_dir,
+        is_2h_wpn=is_2h_wpn,
+        hand_dest=hand_dest,
+        extra_angle_deg=extra_angle_deg,
+    )
+
+
+def _get_hero_closed_fist_overlay(
     armor_key: str,
     base_dir: str,
     sc: float,
+    *,
+    gender: str = "male",
+    fist_angle_deg: float | None = None,
 ) -> pygame.Surface:
-    """Build and cache a sculpted 3D closed-fist / wrapped-fingers foreground overlay matched to `armor_key`."""
+    """Build and cache a sculpted 3D closed-fist / wrapped-fingers foreground overlay matched to `armor_key` and `gender`."""
+    rigs = _FEMALE_V2_WEAPON_RIG if gender == "female" else _MALE_V2_WEAPON_RIG
+    fist_ang = float(rigs[base_dir]["fist_angle_deg"]) if fist_angle_deg is None else float(fist_angle_deg)
     sc_key = int(round(sc * 10.0))
-    cache_key = (armor_key, base_dir, sc_key)
+    ang_key = int(round(fist_ang))
+    cache_key = (gender, armor_key, base_dir, sc_key, ang_key)
     cached = _MALE_FIST_CACHE.get(cache_key)
     if cached is not None:
         return cached
 
-    outline, dark, mid, hi, armored = _MALE_V2_FIST_PALETTES.get(
-        armor_key, _MALE_V2_FIST_PALETTES["armor_padded"]
-    )
-    rig = _MALE_V2_WEAPON_RIG[base_dir]
-    fist_ang = float(rig["fist_angle_deg"])
+    pal_tbl = _FEMALE_V2_FIST_PALETTES if gender == "female" else _MALE_V2_FIST_PALETTES
+    outline, dark, mid, hi, armored = pal_tbl.get(armor_key, pal_tbl["armor_padded"])
 
     # Draw crisp clenched fist at canonical 256px scale (30x30 centered at (15, 15)) with horizontal finger ridges
     # designed to wrap perpendicular to a vertical 90-deg shaft, then rotate by `target_angle_deg - 90`!
@@ -709,12 +909,18 @@ def _get_male_closed_fist_overlay(
     raw = pygame.Surface((sz, sz), pygame.SRCALPHA)
     cx, cy = 15, 15
 
-    if base_dir == "s":
-        fw, fh = 13, 14
-    elif base_dir == "se":
-        fw, fh = 12, 13
+    if gender == "female":
+        if armored:
+            fw, fh = (11, 12)
+        else:
+            fw, fh = (10, 11) if base_dir == "s" else (11, 12)
     else:
-        fw, fh = 13, 14
+        if base_dir == "s":
+            fw, fh = 13, 14
+        elif base_dir == "se":
+            fw, fh = 12, 13
+        else:
+            fw, fh = 13, 14
 
     x0 = cx - fw // 2
     y0 = cy - fh // 2
@@ -724,44 +930,80 @@ def _get_male_closed_fist_overlay(
     pygame.draw.rect(raw, (*dark, 255), pygame.Rect(x0, y0, fw, fh), border_radius=3)
     pygame.draw.rect(raw, (*mid, 255), pygame.Rect(x0, y0, fw - 1, fh - 1), border_radius=3)
 
-    # 2. Four/three distinct curled finger ridges separated by crisp dark creases wrapping tightly across the handle
-    step_y = 4
+    # 2. Three distinct curled finger ridges separated by crisp dark creases wrapping tightly across the handle
+    step_y = 3 if gender == "female" else 4
     finger_ys = (y0 + 1, y0 + 1 + step_y, y0 + 1 + step_y * 2)
+    ridge_h = 2 if gender == "female" else 3
     for fi, fy in enumerate(finger_ys):
-        if fy + 2 > y0 + fh:
+        if fy + ridge_h > y0 + fh:
             continue
         f_col = hi if (fi == 0 or (armored and fi == 1)) else mid
-        ridge_h = 3
         pygame.draw.rect(raw, (*f_col, 255), pygame.Rect(x0 + 1, fy, max(2, fw - 3), min(ridge_h, y0 + fh - fy)), border_radius=1)
         if fi in (0, 1):
             glint = (
-                min(255, hi[0] + (28 if armored else 20)),
-                min(255, hi[1] + (28 if armored else 18)),
+                min(255, hi[0] + (28 if armored else 18)),
+                min(255, hi[1] + (28 if armored else 16)),
                 min(255, hi[2] + (30 if armored else 14)),
             )
-            pygame.draw.line(raw, (*glint, 255), (x0 + 2, fy), (x0 + max(4, fw - 4), fy), 1)
+            pygame.draw.line(raw, (*glint, 255), (x0 + 2, fy), (x0 + max(3, fw - 4), fy), 1)
         crease_y = fy + ridge_h
         if crease_y < y0 + fh - 1:
             pygame.draw.line(raw, (*dark, 245), (x0 + 1, crease_y), (x0 + fw - 2, crease_y), 1)
 
     # 3. Wrapped thumb cap locking firmly across the top-inner corner of the curled knuckles
-    thumb_x = (x0 + fw - 5) if base_dir == "s" else (x0 + 1)
-    thumb_rect = pygame.Rect(thumb_x, y0 - 1, 6, 5)
+    tw, th = (5, 4) if gender == "female" else (6, 5)
+    thumb_x = (x0 + fw - tw + 1) if base_dir == "s" else (x0 + 1)
+    thumb_rect = pygame.Rect(thumb_x, y0 - 1, tw, th)
     pygame.draw.ellipse(raw, (*outline, 255), thumb_rect.inflate(2, 2))
     pygame.draw.ellipse(raw, (*mid, 255), thumb_rect)
-    pygame.draw.line(raw, (*hi, 255), (thumb_x + 1, y0), (thumb_x + 4, y0), 1)
+    pygame.draw.line(raw, (*hi, 255), (thumb_x + 1, y0), (thumb_x + max(2, tw - 2), y0), 1)
 
     if abs(fist_ang) > 0.5:
         raw = pygame.transform.rotozoom(raw, fist_ang, 1.0)
 
     if abs(sc - 2.0) > 0.02:
         rw, rh = raw.get_size()
-        tw = max(4, int(round(rw * (sc / 2.0))))
-        th = max(4, int(round(rh * (sc / 2.0))))
-        raw = pygame.transform.smoothscale(raw, (tw, th))
+        tw_s = max(4, int(round(rw * (sc / 2.0))))
+        th_s = max(4, int(round(rh * (sc / 2.0))))
+        raw = pygame.transform.smoothscale(raw, (tw_s, th_s))
 
     _MALE_FIST_CACHE[cache_key] = raw
     return raw
+
+
+def _get_male_closed_fist_overlay(
+    armor_key: str,
+    base_dir: str,
+    sc: float,
+) -> pygame.Surface:
+    """Backwards-compatible wrapper for Male Hero closed fist overlay."""
+    return _get_hero_closed_fist_overlay(armor_key, base_dir, sc, gender="male")
+
+
+def _erase_front_hanging_fingers(
+    body_surf: pygame.Surface,
+    sc: float,
+    *,
+    gender: str = "male",
+    hand_dx: int = 0,
+    hand_dy: int = 0,
+) -> pygame.Surface:
+    """Trim 100% of the relaxed dangling right fingertips in Front (S) so only the clenched fist grips the weapon."""
+    out = body_surf.copy()
+    w, h = out.get_size()
+    if gender == "female":
+        # Verified pixel map across all 6 female armors: hanging fingers end at x<=50.5, hip/tasset begins at x>=51.0
+        rx0, ry0, rx1, ry1 = 44.0, 71.5, 50.6, 79.0
+    else:
+        # Verified pixel map across all 6 male armors: hanging fingers end at x<=48.5, tunic begins at x>=49.0
+        rx0, ry0, rx1, ry1 = 39.5, 74.5, 48.9, 82.0
+    x0 = max(0, int(round(rx0 * sc)) + hand_dx)
+    y0 = max(0, int(round(ry0 * sc)) + hand_dy)
+    x1 = min(w, int(round(rx1 * sc)) + hand_dx)
+    y1 = min(h, int(round(ry1 * sc)) + hand_dy)
+    if x1 > x0 and y1 > y0:
+        out.fill((0, 0, 0, 0), pygame.Rect(x0, y0, x1 - x0, y1 - y0))
+    return out
 
 
 def _erase_male_front_hanging_fingers(
@@ -771,17 +1013,8 @@ def _erase_male_front_hanging_fingers(
     hand_dx: int = 0,
     hand_dy: int = 0,
 ) -> pygame.Surface:
-    """Trim 100% of the relaxed dangling right fingertips in Male Front (S) so only the clenched fist grips the weapon."""
-    out = body_surf.copy()
-    w, h = out.get_size()
-    # Verified pixel map across all 6 armors: hanging fingers end at x<=48.5, tunic begins at x>=49.0
-    x0 = max(0, int(round(39.5 * sc)) + hand_dx)
-    y0 = max(0, int(round(74.5 * sc)) + hand_dy)
-    x1 = min(w, int(round(48.9 * sc)) + hand_dx)
-    y1 = min(h, int(round(82.0 * sc)) + hand_dy)
-    if x1 > x0 and y1 > y0:
-        out.fill((0, 0, 0, 0), pygame.Rect(x0, y0, x1 - x0, y1 - y0))
-    return out
+    """Backwards-compatible wrapper for Male Front (S) finger eraser."""
+    return _erase_front_hanging_fingers(body_surf, sc, gender="male", hand_dx=hand_dx, hand_dy=hand_dy)
 
 
 WALK_CYCLE_FRAMES: int = 8
@@ -1252,8 +1485,9 @@ def render_player_paperdoll(
         sc = w_can / 128.0
         canvas = pygame.Surface((w_can, h_can), pygame.SRCALPHA)
         layout = _V2_GEAR_LAYOUT[gender][base_dir]
-        use_male_rig = (gender == "male" and base_dir in _MALE_V2_WEAPON_RIG)
-        male_rig = _MALE_V2_WEAPON_RIG[base_dir] if use_male_rig else None
+        wpn_key = _resolve_v2_weapon(weapon_id)
+        is_2h_wpn = _is_two_handed_weapon_id(weapon_id)
+        hero_rig, hero_hand_128, _, hero_fist_ang = _get_hero_rig_and_pose(gender, base_dir, wpn_key)
 
         def _fit_canvas(surf: pygame.Surface | None) -> pygame.Surface | None:
             if surf is None:
@@ -1268,9 +1502,9 @@ def render_player_paperdoll(
         c_back_dx, c_back_dy, cloak_over_body = layout["cloak_back"]
         c_front_dx, c_front_dy, show_cloak_front = layout["cloak_front"]
         w_dx, w_dy, w_flip, w_behind = layout["wpn"]
-        if male_rig is not None:
-            w_flip = bool(male_rig["flip_x"])
-            w_behind = bool(male_rig["behind"])
+        if hero_rig is not None:
+            w_flip = bool(hero_rig["flip_x"])
+            w_behind = bool(hero_rig["behind"])
         s_dx, s_dy, s_flip, s_behind = layout["shd"]
         b_dx, b_dy, show_boots = layout["boots"]
 
@@ -1309,7 +1543,30 @@ def render_player_paperdoll(
             boots_baked = (base_dir in ("se", "ne"))
             theta = 2.0 * math.pi * (wf - 1) / float(WALK_CYCLE_FRAMES)
             stride = math.sin(theta)
-            if base_dir in ("s", "n"):
+            if hero_rig is not None:
+                # Keep closed-fist + weapon grip locked to the hero's moving torso/arm with subtle combat sway
+                if base_dir in ("s", "n"):
+                    wpn_anim_dx = torso_dx
+                    wpn_anim_dy = torso_dy - _spx(stride * 0.9)
+                    wpn_angle = -stride * 5.5 + torso_tilt_deg * 0.6
+                    shd_anim_dx = torso_dx
+                    shd_anim_dy = torso_dy + _spx(stride * 1.1)
+                    shd_angle = stride * 3.5 + torso_tilt_deg * 0.45
+                elif base_dir == "e":
+                    wpn_anim_dx = torso_dx - _spx(stride * 1.0)
+                    wpn_anim_dy = torso_dy + _spx(stride * 0.7)
+                    wpn_angle = -stride * 7.5 + torso_tilt_deg * 0.55
+                    shd_anim_dx = torso_dx + _spx(stride * 1.2)
+                    shd_anim_dy = torso_dy - _spx(stride * 0.8)
+                    shd_angle = stride * 4.0 + torso_tilt_deg * 0.4
+                else:
+                    wpn_anim_dx = torso_dx - _spx(stride * 0.8)
+                    wpn_anim_dy = torso_dy + _spx(stride * 0.6)
+                    wpn_angle = -stride * 6.5 + torso_tilt_deg * 0.5
+                    shd_anim_dx = torso_dx + _spx(stride * 1.1)
+                    shd_anim_dy = torso_dy - _spx(stride * 0.8)
+                    shd_angle = stride * 3.8 + torso_tilt_deg * 0.4
+            elif base_dir in ("s", "n"):
                 wpn_anim_dx = torso_dx
                 wpn_anim_dy = torso_dy - _spx(stride * 2.1)
                 wpn_angle = -stride * 8.0 + torso_tilt_deg * 0.6
@@ -1336,8 +1593,8 @@ def render_player_paperdoll(
             body_to_draw, torso_dx, torso_dy, idle_breath = _animate_v2_idle(v2_armor, boots_surf, idf)
             boots_baked = (boots_surf is not None)
             y_ov_idle = 87.0 * sc
-            if male_rig is not None:
-                wpn_hand_y = float(male_rig["hand"][1]) * sc
+            if hero_rig is not None:
+                wpn_hand_y = float(hero_hand_128[1]) * sc
             else:
                 wpn_hand_y = (73.0 if gender == "female" else 70.0) * sc + float(w_dy)
             shd_hand_y = (63.0 if gender == "female" else 49.0) * sc + float(s_dy)
@@ -1417,27 +1674,26 @@ def render_player_paperdoll(
             else None
         )
 
-        wpn_key = _resolve_v2_weapon(weapon_id)
-        is_2h_wpn = _is_two_handed_weapon_id(weapon_id)
         w_surf = _fit_canvas(_load_layer(base_root, v2_folder, wpn_key)) if wpn_key else None
 
-        male_hand_dest: tuple[float, float] | None = None
-        male_world_grip: tuple[float, float] | None = None
-        gx_raw, gy_raw = ((46.0 * sc, 73.0 * sc) if gender == "female" else (48.0 * sc, 70.0 * sc))
+        hero_hand_dest: tuple[float, float] | None = None
+        hero_world_grip: tuple[float, float] | None = None
+        gx_raw, gy_raw = ((44.4 * sc, 72.0 * sc) if gender == "female" else (48.0 * sc, 70.0 * sc))
         w_pos = (w_dx + wpn_anim_dx, w_dy + wpn_anim_dy)
 
-        if male_rig is not None and wpn_key is not None:
-            hx_128, hy_128 = male_rig["hand"]
-            male_hand_dest = (float(hx_128) * sc + float(wpn_anim_dx), float(hy_128) * sc + float(wpn_anim_dy))
+        if hero_rig is not None and wpn_key is not None:
+            hx_128, hy_128 = hero_hand_128
+            hero_hand_dest = (float(hx_128) * sc + float(wpn_anim_dx), float(hy_128) * sc + float(wpn_anim_dy))
             if w_surf is not None:
-                w_surf, w_pos, male_world_grip = _transform_male_v2_weapon(
+                w_surf, w_pos, hero_world_grip = _transform_hero_v2_weapon(
                     w_surf,
                     wpn_key,
+                    gender=gender,
                     w_can=w_can,
                     sc=sc,
                     base_dir=base_dir,
                     is_2h_wpn=is_2h_wpn,
-                    hand_dest=male_hand_dest,
+                    hand_dest=hero_hand_dest,
                     extra_angle_deg=wpn_angle,
                 )
         else:
@@ -1488,11 +1744,12 @@ def render_player_paperdoll(
                 )
 
         body_draw_pos = (torso_dx, torso_dy) if (combat_pose and wf == 0) else (0, 0)
-        if male_rig is not None and base_dir == "s" and w_surf is not None:
-            # Replace/trim the relaxed hanging right fingers in Male Front (S) so the closed fist cleanly grips the handle
-            body_to_draw = _erase_male_front_hanging_fingers(
+        if hero_rig is not None and base_dir == "s" and w_surf is not None:
+            # Replace/trim the relaxed hanging right fingers in Front (S) so the closed fist cleanly grips the handle
+            body_to_draw = _erase_front_hanging_fingers(
                 body_to_draw,
                 sc,
+                gender=gender,
                 hand_dx=wpn_anim_dx - body_draw_pos[0],
                 hand_dy=wpn_anim_dy - body_draw_pos[1],
             )
@@ -1522,17 +1779,23 @@ def render_player_paperdoll(
         if c_front is not None:
             canvas.blit(c_front, (c_front_dx + torso_dx, c_front_dy + torso_dy))
 
-        # 5. Foreground weapon & shield (+ 3-layer closed-fist grip overlay for Male S/SE/E!)
-        wpn_over_shd = bool(male_rig is not None and male_rig.get("weapon_over_shield"))
+        # 5. Foreground weapon & shield (+ 3-layer closed-fist grip overlay for S/SE/E!)
+        wpn_over_shd = bool(hero_rig is not None and hero_rig.get("weapon_over_shield"))
         if s_surf is not None and not s_behind and wpn_over_shd:
             canvas.blit(s_surf, s_pos)
         if w_surf is not None and not w_behind:
             canvas.blit(w_surf, w_pos)
-            if male_rig is not None and male_hand_dest is not None:
-                if bool(male_rig["closed_fist"]):
-                    fist_ov = _get_male_closed_fist_overlay(armor_key, base_dir, sc)
-                    fx = int(round(male_hand_dest[0])) - fist_ov.get_width() // 2
-                    fy = int(round(male_hand_dest[1])) - fist_ov.get_height() // 2
+            if hero_rig is not None and hero_hand_dest is not None:
+                if bool(hero_rig["closed_fist"]):
+                    fist_ov = _get_hero_closed_fist_overlay(
+                        armor_key,
+                        base_dir,
+                        sc,
+                        gender=gender,
+                        fist_angle_deg=hero_fist_ang + wpn_angle,
+                    )
+                    fx = int(round(hero_hand_dest[0])) - fist_ov.get_width() // 2
+                    fy = int(round(hero_hand_dest[1])) - fist_ov.get_height() // 2
                     canvas.blit(fist_ov, (fx, fy))
             elif wf == 0 and not combat_pose:
                 # Female hero untouched: preserve existing hand patch behavior
@@ -1564,13 +1827,13 @@ def render_player_paperdoll(
             canvas.blit(aura, (_spx(32) + torso_dx, _spx(28) + torso_dy))
 
         # Optional diagnostic socket overlay (3px cyan crosshair at hand socket + 3px magenta dot at transformed grip)
-        if debug_sockets and male_hand_dest is not None:
-            hx_i, hy_i = int(round(male_hand_dest[0])), int(round(male_hand_dest[1]))
+        if debug_sockets and hero_hand_dest is not None:
+            hx_i, hy_i = int(round(hero_hand_dest[0])), int(round(hero_hand_dest[1]))
             arm_len = max(3, int(round(3.0 * (sc / 2.0))))
             pygame.draw.line(canvas, (0, 255, 255, 255), (hx_i - arm_len, hy_i), (hx_i + arm_len, hy_i), 1)
             pygame.draw.line(canvas, (0, 255, 255, 255), (hx_i, hy_i - arm_len), (hx_i, hy_i + arm_len), 1)
-            if male_world_grip is not None:
-                gx_i, gy_i = int(round(male_world_grip[0])), int(round(male_world_grip[1]))
+            if hero_world_grip is not None:
+                gx_i, gy_i = int(round(hero_world_grip[0])), int(round(hero_world_grip[1]))
                 pygame.draw.rect(canvas, (255, 0, 255, 255), pygame.Rect(gx_i - 1, gy_i - 1, 3, 3))
 
         scaled = pygame.transform.smoothscale(canvas, (size, size))

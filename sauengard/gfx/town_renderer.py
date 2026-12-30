@@ -989,11 +989,11 @@ class TownRenderer:
             (2.8, 30.0),
             (6.0, 30.0),
             (9.4, 30.18),
-            (11.8, 30.48),
-            (13.0, 30.12),
+            (11.8, 30.36),
+            (12.80, 29.88),
         ]
         out_wps = [
-            (11.8, 30.48),
+            (11.8, 30.36),
             (9.4, 30.18),
             (6.0, 30.0),
             (2.8, 30.0),
@@ -1004,7 +1004,7 @@ class TownRenderer:
             "y": 30.0,
             "dir_key": "e",
             "flip_x": False,
-            "phase": "approach",  # approach -> regard -> toast -> depart
+            "phase": "approach",  # approach -> regard -> toast -> kneel -> rise -> depart
             "phase_t": 0.0,
             "walk_phase": 0.0,
             "in_wps": in_wps,
@@ -1072,18 +1072,30 @@ class TownRenderer:
         elif phase == "regard":
             pt["dir_key"] = "n"
             pt["flip_x"] = False
-            if pt["phase_t"] >= 3.5:
+            if pt["phase_t"] >= 2.5:
                 pt["phase"] = "toast"
                 pt["phase_t"] = 0.0
         elif phase == "toast":
-            pt["dir_key"] = "n"
+            pt["dir_key"] = "toast"
             pt["flip_x"] = False
-            if not pt["offering_placed"] and pt["phase_t"] >= 1.15:
+            if pt["phase_t"] >= 2.2:
+                pt["phase"] = "kneel"
+                pt["phase_t"] = 0.0
+        elif phase == "kneel":
+            pt["dir_key"] = "kneel"
+            pt["flip_x"] = False
+            # Set the cognac bottle, glass & three crimson roses onto the plinth as his hand reaches the stone
+            if not pt["offering_placed"] and pt["phase_t"] >= 0.85:
                 pt["offering_placed"] = True
                 p.poe_offering_ready = True
-                # Quiet midnight acknowledgment from the raven watching atop the stone
                 self._pending_ambient_sfx.append(("raven_caw", 0.26))
-            if pt["phase_t"] >= 2.3:
+            if pt["phase_t"] >= 1.8:
+                pt["phase"] = "rise"
+                pt["phase_t"] = 0.0
+        elif phase == "rise":
+            pt["dir_key"] = "n"
+            pt["flip_x"] = False
+            if pt["phase_t"] >= 0.8:
                 pt["phase"] = "depart"
                 pt["phase_t"] = 0.0
                 pt["wp_idx"] = 0
@@ -2151,8 +2163,9 @@ class TownRenderer:
         *,
         accent: tuple[int, int, int] = BORDER_GOLD,
         prominent: bool = False,
-    ) -> None:
-        """Render a crisp, compact carved-brass medieval town nameplate (never ballooning over neighbors)."""
+        avoid_rects: list[pygame.Rect] | None = None,
+    ) -> pygame.Rect:
+        """Render a crisp, compact carved-brass medieval town nameplate, shifting clear of ravens/actors."""
         tiny = self._get_tiny_font()
         title_font = self.fonts.small if prominent else tiny
         t_surf = title_font.render(title, True, TEXT_BONE if prominent else (228, 214, 184))
@@ -2184,9 +2197,55 @@ class TownRenderer:
         bw = content_w + pad_x * 2
         bh = t_surf.get_height() + (sub_h + 2 if sub_surfs else 0) + pad_y * 2
 
-        bx = max(viewport.x + 6, min(viewport.right - bw - 6, cx - bw // 2))
-        by = max(viewport.y + 8, min(viewport.bottom - bh - 8, top_y - bh))
+        def _clamp_box(rx: int, ry: int) -> pygame.Rect:
+            cx0 = max(viewport.x + 6, min(viewport.right - bw - 6, rx))
+            cy0 = max(viewport.y + 8, min(viewport.bottom - bh - 8, ry))
+            return pygame.Rect(cx0, cy0, bw, bh)
 
+        base_rect = _clamp_box(cx - bw // 2, top_y - bh)
+        best_rect = base_rect
+        if avoid_rects:
+            def _overlap_area(r: pygame.Rect) -> int:
+                tot = 0
+                for ar in avoid_rects:
+                    if r.colliderect(ar):
+                        inter = r.clip(ar)
+                        tot += inter.width * inter.height
+                return tot
+
+            if _overlap_area(base_rect) > 0:
+                cands: list[tuple[pygame.Rect, int]] = []
+                # 1. Strongly prefer shifting cleanly HIGHER above colliding ravens/actors (never drops onto stone face!)
+                for ar in avoid_rects:
+                    if base_rect.colliderect(ar):
+                        cands.append((_clamp_box(base_rect.x, ar.top - bh - 6), 0))
+                for dy_up in (18, 34, 52, 72):
+                    cands.append((_clamp_box(base_rect.x, base_rect.y - dy_up), 10))
+                # 2. Next prefer stepping cleanly to the unobstructed left/right side
+                for ar in avoid_rects:
+                    if base_rect.colliderect(ar):
+                        cands.append((_clamp_box(ar.left - bw - 8, base_rect.y), 40))
+                        cands.append((_clamp_box(ar.right + 8, base_rect.y), 40))
+                        cands.append((_clamp_box(ar.left - bw - 8, ar.top - bh - 4), 45))
+                        cands.append((_clamp_box(ar.right + 8, ar.top - bh - 4), 45))
+                # 3. Last resort (when clamped at top viewport edge): tuck cleanly below the entire plinth/actor
+                cands.append((_clamp_box(base_rect.x, top_y + 116), 90))
+                for ar in avoid_rects:
+                    if base_rect.colliderect(ar):
+                        cands.append((_clamp_box(base_rect.x, ar.bottom + 8), 110))
+
+                best_score = (_overlap_area(base_rect), 999999, 0)
+                for cand, pref_bias in cands:
+                    ov = _overlap_area(cand)
+                    dist_pen = abs(cand.centerx - base_rect.centerx) + abs(cand.centery - base_rect.centery)
+                    sc = (ov, pref_bias, dist_pen)
+                    if sc < best_score:
+                        best_score = sc
+                        best_rect = cand
+                        if ov == 0 and pref_bias == 0 and dist_pen <= 64:
+                            break
+
+        bx, by = best_rect.x, best_rect.y
         plate = pygame.Surface((bw, bh), pygame.SRCALPHA)
         bg_alpha = 228 if prominent else 160
         border_alpha = 235 if prominent else 148
@@ -2199,6 +2258,7 @@ class TownRenderer:
             for s_surf in sub_surfs:
                 surface.blit(s_surf, (bx + (bw - s_surf.get_width()) // 2, sy_off))
                 sy_off += s_surf.get_height() + 1
+        return best_rect
 
     @staticmethod
     def _blur_surface(surf: pygame.Surface, radius: int) -> pygame.Surface:
@@ -2878,9 +2938,15 @@ class TownRenderer:
                     b.id == "forge_annex" and b.is_under_construction(st)
                 )
                 is_side_stairway = b.action.startswith("side_stairway:")
+                pt_active = self._poe_toaster
+                toaster_near_monument = (
+                    pt_active is not None
+                    and math.hypot(float(pt_active["x"]) - float(b.x), float(pt_active["y"]) - float(b.y)) <= 3.8
+                )
                 is_poet_epitaph_nearby = (
                     b.id in ("cemetery_morrison_slab", "cemetery_poe_monument")
                     and tag_visible
+                    and not toaster_near_monument
                     and math.hypot(self.visual_x - float(b.x), self.visual_y - float(b.y)) <= 2.35
                 )
                 if (
@@ -3597,14 +3663,15 @@ class TownRenderer:
                     if phase in ("approach", "depart"):
                         bob = -int(round(abs(math.sin(float(pt.get("walk_phase", 0.0)))) * 2.5))
                     elif phase == "toast":
-                        # Quiet solemn head-inclination / toast lift
-                        u_t = min(1.0, float(pt.get("phase_t", 0.0)) / 2.3)
-                        bob = -int(round(math.sin(u_t * math.pi) * 2.0))
+                        # Gentle 1px solemn toast lift as he holds the raised crystal glass
+                        u_t = min(1.0, float(pt.get("phase_t", 0.0)) / 2.2)
+                        bob = -int(round(math.sin(u_t * math.pi) * 1.5))
                     edge_alpha = 255
                     if float(pt["x"]) < 1.8:
                         edge_alpha = max(0, min(255, int(round(((float(pt["x"]) + 1.2) / 3.0) * 255.0))))
                     if edge_alpha > 6:
-                        sh = self._get_contact_shadow(int(ts * 0.64), int(ts * 0.22), peak_alpha=int(142 * (edge_alpha / 255.0)))
+                        sh_scale = 0.74 if phase == "kneel" else 0.64
+                        sh = self._get_contact_shadow(int(ts * sh_scale), int(ts * 0.22), peak_alpha=int(142 * (edge_alpha / 255.0)))
                         surface.blit(sh, (tsx + (ts - sh.get_width()) // 2, tsy + ts - sh.get_height() - 2))
                         dx_pt = tsx + (ts - spr.get_width()) // 2
                         dy_pt = tsy + ts - spr.get_height() + 2 + bob
@@ -3615,16 +3682,13 @@ class TownRenderer:
                         else:
                             spr_pop = self._enhance_entity_pop(spr, lift=1.10, ao_alpha=44)
                             surface.blit(spr_pop, (dx_pt - 2, dy_pt - 2))
-                        # Subtle raised amber cognac glass glint during the silent toast
+                        # Soft warm amber moonlight shimmer centered on the raised crystal cognac glass (0.834, 0.137)
                         if phase == "toast":
-                            u_t = min(1.0, float(pt.get("phase_t", 0.0)) / 2.3)
-                            glint_a = math.sin(u_t * math.pi)
-                            gx = dx_pt + int(round(spr.get_width() * 0.66))
-                            gy = dy_pt + int(round(spr.get_height() * (0.42 - 0.09 * glint_a)))
-                            if glint_a > 0.12:
-                                pygame.draw.circle(surface, (244, 186, 98), (gx, gy), 3)
-                                pygame.draw.circle(surface, (255, 238, 192), (gx, gy), 1)
-                                town_lights.append((gx, gy, ts * 1.05, (238, 162, 74), 0.42 * glint_a, 44))
+                            u_t = min(1.0, float(pt.get("phase_t", 0.0)) / 2.2)
+                            glint_a = 0.50 + 0.50 * math.sin(u_t * math.pi)
+                            gx = dx_pt + int(round(spr.get_width() * 0.834))
+                            gy = dy_pt + int(round(spr.get_height() * 0.137))
+                            town_lights.append((gx, gy, ts * 0.92, (242, 166, 76), 0.34 * glint_a, 24))
                         pt_rect = pygame.Rect(dx_pt + 6, dy_pt + 4, max(20, spr.get_width() - 12), max(28, spr.get_height() - 6))
                         vis_pt = pt_rect.clip(viewport)
                         if vis_pt.width > 0 and vis_pt.height > 0:
@@ -3687,10 +3751,10 @@ class TownRenderer:
                 sh = self._get_contact_shadow(int(ts * 0.68), int(ts * 0.22), peak_alpha=158)
                 surface.blit(sh, (hsx + (ts - sh.get_width()) // 2 + bx, hsy + ts - sh.get_height() - 2 + by))
                 p_pop = self._enhance_entity_pop(p_tok, lift=1.13, ao_alpha=50)
-                surface.blit(
-                    p_pop,
-                    (hsx + (ts - p_tok.get_width()) // 2 + bx - 2, hsy + ts - p_tok.get_height() + by - 2),
-                )
+                hero_dx = hsx + (ts - p_tok.get_width()) // 2 + bx
+                hero_dy = hsy + ts - p_tok.get_height() + by
+                surface.blit(p_pop, (hero_dx - 2, hero_dy - 2))
+                hero_draw_rect = pygame.Rect(hero_dx + 6, hero_dy + 2, max(16, p_tok.get_width() - 12), max(24, p_tok.get_height() - 4))
                 # Gentle personal lantern/ambient visibility cushion so the hero stays crisp in pine outskirts at midnight
                 if lantern_power > 0.12:
                     town_lights.append((
@@ -3773,10 +3837,33 @@ class TownRenderer:
             pygame.draw.circle(snow_surf, scol, (fx, fy), rad)
         surface.blit(snow_surf, viewport.topleft)
 
+        # Build protected screen boxes (ravens, Poe Toaster, hero) so tooltips/epitaphs NEVER cover key actors!
+        protected_rects: list[pygame.Rect] = []
+        for crect_v, cr_v in self._critter_rects:
+            if cr_v.kind == "raven":
+                protected_rects.append(crect_v.inflate(4, 4))
+        if self._poe_toaster_rect is not None:
+            protected_rects.append(self._poe_toaster_rect.inflate(8, 8))
+        if "hero_draw_rect" in locals():
+            protected_rects.append(hero_draw_rect.inflate(4, 4))
+
+        placed_tags: list[pygame.Rect] = list(protected_rects)
+
         # 7a. Subtle persistent building/portal tags first (behind speech bubbles)
         for cx_n, ty_n, ttl, sub, acc, prom, _bkey in nameplate_queue:
             if not prom:
-                self._draw_nameplate(surface, viewport, cx_n, ty_n, ttl, sub, accent=acc, prominent=False)
+                p_rect = self._draw_nameplate(
+                    surface,
+                    viewport,
+                    cx_n,
+                    ty_n,
+                    ttl,
+                    sub,
+                    accent=acc,
+                    prominent=False,
+                    avoid_rects=placed_tags,
+                )
+                placed_tags.append(p_rect.inflate(4, 4))
 
         # 7b. Quiet Tristram-style proximal speech bubbles with spiked tails aimed at each speaker's mouth
         from sauengard.core.events import GameMode
@@ -3814,7 +3901,8 @@ class TownRenderer:
                 )
                 active_bark_rects[bkey] = brect
 
-        # 8. Hovered/prominent identification tags ALWAYS render on top and stack cleanly clear of speech bubbles
+        # 8. Hovered/prominent identification tags ALWAYS render on top and dodge ravens, Poe Toaster, hero & speech bubbles
+        hover_avoid = list(protected_rects) + [r.inflate(4, 4) for r in active_bark_rects.values()]
         for cx_n, ty_n, ttl, sub, acc, prom, bkey in nameplate_queue:
             if not prom:
                 continue
@@ -3826,7 +3914,18 @@ class TownRenderer:
                 else:
                     # Near the top edge of the viewport: place tag neatly beneath the speaker's boots
                     adj_y = min(viewport.bottom - 10, ty_n + ts + 56)
-            self._draw_nameplate(surface, viewport, cx_n, adj_y, ttl, sub, accent=acc, prominent=True)
+            p_rect = self._draw_nameplate(
+                surface,
+                viewport,
+                cx_n,
+                adj_y,
+                ttl,
+                sub,
+                accent=acc,
+                prominent=True,
+                avoid_rects=hover_avoid,
+            )
+            hover_avoid.append(p_rect.inflate(4, 4))
 
         # 9. Tab-toggled Fieldenberg Village Mini-Map (top-right corner, matching dungeon automap chrome)
         if show_automap:

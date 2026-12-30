@@ -242,8 +242,26 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
             "npc_poe_toaster_e",
             "npc_poe_toaster_ne",
             "npc_poe_toaster_n",
+            "npc_poe_toaster_toast",
+            "npc_poe_toaster_kneel",
         ):
             assert app.assets.get_town_sprite(key, 128, 128) is not None, f"Missing sprite {key}"
+
+        # Verify smart tooltip avoidance shifts a colliding nameplate cleanly off a protected raven/Toaster rect
+        test_surf = pygame.Surface((640, 480))
+        test_vp = pygame.Rect(0, 0, 640, 480)
+        raven_box = pygame.Rect(290, 180, 40, 32)
+        placed_np = tr._draw_nameplate(
+            test_surf,
+            test_vp,
+            310,
+            208,
+            "Hic Tandem Felicis Conduntur Reliquae",
+            "Cognac & three crimson roses",
+            prominent=True,
+            avoid_rects=[raven_box],
+        )
+        assert not placed_np.colliderect(raven_box), f"Nameplate {placed_np} overlapped protected raven box {raven_box}"
 
         assert tr._cemetery_raven_state["perch"] == "poe"
         assert tr._cemetery_raven_state["flying"] is False
@@ -272,7 +290,7 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
         assert tr._cemetery_raven_state["flying"] is True
         assert tr._cemetery_raven_state["dst"] == "poe"
 
-        # 4. Poe Toaster F9 trigger & full 8-dir ritual lifecycle (approach -> regard -> toast -> offering -> depart)
+        # 4. Poe Toaster F9 trigger & full 6-phase ritual (approach -> regard -> toast -> kneel & place -> rise -> depart)
         p.is_playtest = True
         res_pt = eng.playtest_action("trigger_poe_toaster")
         assert eng.pending_poe_toaster is True
@@ -287,33 +305,39 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
         assert tr._poe_toaster_dir_from_vec(-1.0, 1.0) == ("se", True)
         assert tr._poe_toaster_dir_from_vec(0.0, -1.0) == ("n", False)
         assert tr._poe_toaster_dir_from_vec(-1.0, -1.0) == ("ne", True)
-        # Advance full ritual (~22s total at 0.05s/tick) until Poe Toaster finishes and departs off-screen left
-        saw_regard = False
-        saw_toast = False
-        for _ in range(560):
+        # Advance full ritual (~24s total at 0.05s/tick) until Poe Toaster finishes and departs off-screen left
+        phases_seen: list[str] = []
+        offering_phase = None
+        for _ in range(620):
+            was_ready = p.poe_offering_ready
             tr.update(eng, 0.05)
             if tr._poe_toaster is not None:
-                if tr._poe_toaster["phase"] == "regard":
-                    saw_regard = True
-                elif tr._poe_toaster["phase"] == "toast":
-                    saw_toast = True
+                ph = str(tr._poe_toaster["phase"])
+                if not phases_seen or phases_seen[-1] != ph:
+                    phases_seen.append(ph)
+                if not was_ready and p.poe_offering_ready:
+                    offering_phase = ph
             if not tr.is_poe_toaster_active:
                 break
-        assert saw_regard and saw_toast
+        assert phases_seen == ["approach", "regard", "toast", "kneel", "rise", "depart"]
+        assert offering_phase == "kneel"
         assert p.poe_offering_ready is True
         assert tr.is_poe_toaster_active is False
     finally:
         pygame.quit()
 
-    # 5. Claim Boon #1: Amontillado's Edge (+2 Initiative, +1 To-Hit), verify save/load & town-return expiry
+    # 5. Claim Boon #1: Amontillado's Edge (+2 Initiative, +1 To-Hit) with Option A tagline, verify save/load & town-return expiry
     p.town_x, p.town_y = 13, 30
     eng.town_action("cemetery_poe_monument")
+    assert "A sip of cellar fire that steadies the blade to strike first" in eng.current_prompt.body
+    assert "A crimson rose holding pestilence and venom at bay" in eng.current_prompt.body
     assert any(o.key == "amontillado" for o in eng.current_prompt.options)
     assert any(o.key == "masque" for o in eng.current_prompt.options)
     eng.respond("amontillado")
     assert p.poe_offering_ready is False
     assert p.poe_initiative_bonus == 2
     assert p.poe_to_hit_bonus == 1
+    assert p.poe_boon is not None and "cellar fire" in str(p.poe_boon.get("tagline", ""))
     eng.respond("leave")
 
     # Verify roll_initiative reflects +2 Amontillado

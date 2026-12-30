@@ -283,7 +283,9 @@
     "npc_poe_toaster_se": "assets/town/npc_poe_toaster_se.png",
     "npc_poe_toaster_e": "assets/town/npc_poe_toaster_e.png",
     "npc_poe_toaster_ne": "assets/town/npc_poe_toaster_ne.png",
-    "npc_poe_toaster_n": "assets/town/npc_poe_toaster_n.png"
+    "npc_poe_toaster_n": "assets/town/npc_poe_toaster_n.png",
+    "npc_poe_toaster_toast": "assets/town/npc_poe_toaster_toast.png",
+    "npc_poe_toaster_kneel": "assets/town/npc_poe_toaster_kneel.png"
   },
   "ui": {
     "cursor_skeleton_hand": "assets/ui/cursor_skeleton_hand.png"

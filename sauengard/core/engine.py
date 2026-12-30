@@ -2443,18 +2443,20 @@ class GameEngine:
             if bool(getattr(p, "poe_offering_ready", False)):
                 body += (
                     "\n\nFresh upon the mossy plinth rests a half-full dark bottle of aged cognac, a small crystal glass, "
-                    "and three deep crimson roses—left in silence by the midnight visitor."
+                    "and three deep crimson roses—left in silence by the midnight visitor.\n"
+                    "  • Amontillado's Edge — A sip of cellar fire that steadies the blade to strike first (+2 Initiative & +1 To-Hit).\n"
+                    "  • Masque of the Red Death — A crimson rose holding pestilence and venom at bay (absorbs next poison or necrotic affliction)."
                 )
                 opts.append(
                     PromptOption(
                         "amontillado",
-                        "Raise the Glass — Amontillado's Edge (+2 Initiative & +1 To-Hit next delve)",
+                        "Raise the Glass — Amontillado's Edge (A sip of cellar fire: +2 Init & +1 Hit)",
                     )
                 )
                 opts.append(
                     PromptOption(
                         "masque",
-                        "Take One Crimson Rose — Masque of the Red Death (Absorbs next poison or necrotic affliction)",
+                        "Take One Crimson Rose — Masque of the Red Death (Holds pestilence & venom at bay)",
                     )
                 )
             opts.extend([
@@ -2506,13 +2508,14 @@ class GameEngine:
                     p.poe_boon = {
                         "id": "amontillados_edge",
                         "name": "Amontillado's Edge",
+                        "tagline": "A sip of cellar fire that steadies the blade to strike first.",
                         "initiative": 2,
                         "to_hit": 1,
                         "summary": "+2 INIT +1 HIT",
                     }
                     note = (
                         "You raise the small glass toward the carved stone raven and take a quiet sip of aged cognac. "
-                        "A sharp, dark clarity steadies your hand — Amontillado's Edge (+2 Initiative, +1 To-Hit for your next delve)!"
+                        "Amontillado's Edge — A sip of cellar fire that steadies the blade to strike first (+2 Initiative, +1 To-Hit for your next delve)!"
                     )
                     self._prompt_cemetery_epitaph(kind, status_note=note)
                     return [AudioEvent("sfx", "spell_cast", loop=False), LogEvent(note, "lore")]
@@ -2521,12 +2524,13 @@ class GameEngine:
                     p.poe_boon = {
                         "id": "masque_of_the_red_death",
                         "name": "Masque of the Red Death",
+                        "tagline": "A crimson rose holding pestilence and venom at bay.",
                         "charges": 1,
                         "summary": "ROSE WARD",
                     }
                     note = (
                         "You lift one crimson rose from the mossy plinth and tuck it beneath your cloak. "
-                        "Its petals feel cold as river iron — Masque of the Red Death (A crimson rose holding pestilence and venom at bay)!"
+                        "Masque of the Red Death — A crimson rose holding pestilence and venom at bay!"
                     )
                     self._prompt_cemetery_epitaph(kind, status_note=note)
                     return [AudioEvent("sfx", "spell_cast", loop=False), LogEvent(note, "lore")]

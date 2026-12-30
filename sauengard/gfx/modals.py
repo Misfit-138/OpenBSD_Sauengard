@@ -1080,6 +1080,30 @@ class ModalRenderer:
             target_port_w = max(108, int(target_port_h * 0.77))
             art = self.assets.get_artwork(prompt.portrait, target_port_w, target_port_h) if prompt.portrait else None
 
+        # Responsive modal header layout: ensure long titles (e.g., Latin epitaphs + subtitles) NEVER spill past the ornate gold frame!
+        title_max_w = max(160, box_w - 44)
+        raw_title = prompt.title or ""
+        title_render_lines: list[tuple[Any, str, bool]] = []  # (font, text, is_subtitle)
+        if self.fonts.heading.size(raw_title)[0] <= title_max_w:
+            title_render_lines.append((self.fonts.heading, raw_title, False))
+        else:
+            sep = "  —  " if "  —  " in raw_title else (" — " if " — " in raw_title else None)
+            if sep is not None:
+                main_t, sub_t = [seg.strip() for seg in raw_title.split(sep, 1)]
+                main_font = self.fonts.heading if self.fonts.heading.size(main_t)[0] <= title_max_w else self.fonts.body_bold
+                for ln in wrap_text(main_t, main_font, title_max_w)[:2]:
+                    title_render_lines.append((main_font, ln, False))
+                for ln in wrap_text(sub_t, self.fonts.small, title_max_w)[:2]:
+                    title_render_lines.append((self.fonts.small, ln, True))
+            else:
+                t_font = self.fonts.body_bold
+                for ln in wrap_text(raw_title, t_font, title_max_w)[:2]:
+                    title_render_lines.append((t_font, ln, False))
+        if not title_render_lines:
+            title_render_lines.append((self.fonts.heading, raw_title, False))
+        title_block_h = sum((26 if fnt is self.fonts.heading else (21 if fnt is self.fonts.body_bold else 18)) for fnt, _, _ in title_render_lines)
+        title_extra_h = max(0, title_block_h - 26)
+
         text_w = box_w - 48 - ((art.get_width() + 20) if art is not None else 0)
         enc_stats = str(ctx.get("stats_line", "")) if is_encounter else ""
         enc_traits = str(ctx.get("traits_line", "")) if is_encounter else ""
@@ -1088,7 +1112,7 @@ class ModalRenderer:
         body_font = self.fonts.body
         if is_bottom_dock:
             # Dynamically fit dungeon & guardian descriptions cleanly above the option buttons with zero truncation!
-            fixed_dock_h = 82 + enc_extra_h + options_block
+            fixed_dock_h = 82 + title_extra_h + enc_extra_h + options_block
             avail_text_h = max(body_line_h * 2, max_box_h - fixed_dock_h)
             wrapped_regular = wrap_text(prompt.body, self.fonts.body, text_w)
             if len(wrapped_regular) * body_line_h > avail_text_h:
@@ -1111,7 +1135,7 @@ class ModalRenderer:
             max_body = 9
             body_lines = wrap_text(prompt.body, body_font, text_w)[:max_body]
         else:
-            avail_text_h = max(body_line_h * 4, max_box_h - 106 - options_block - enc_extra_h)
+            avail_text_h = max(body_line_h * 4, max_box_h - 106 - title_extra_h - options_block - enc_extra_h)
             wrapped_regular = wrap_text(prompt.body, body_font, text_w)
             if len(wrapped_regular) * body_line_h <= avail_text_h:
                 body_lines = wrapped_regular
@@ -1126,8 +1150,8 @@ class ModalRenderer:
             (art.get_height() + 6) if art is not None else 0,
             len(body_lines) * body_line_h + enc_extra_h + (112 if is_death else (8 if is_bottom_dock else 14)),
         )
-        min_box_h = 132 if is_bottom_dock else 240
-        box_h = min(max_box_h, max(min_box_h, (66 if is_bottom_dock else 76) + header_block + options_block + 16))
+        min_box_h = (132 if is_bottom_dock else 240) + title_extra_h
+        box_h = min(max_box_h, max(min_box_h, (66 if is_bottom_dock else 76) + title_extra_h + header_block + options_block + 16))
 
         if is_bottom_dock:
             # Dock cleanly along the bottom edge of the viewport so Hero, Allies, Prop & Monster stay 100% unobstructed!
@@ -1257,10 +1281,14 @@ class ModalRenderer:
             title_col = QUANTUM_BRIGHT
         else:
             title_col = TEXT_GOLD
-        draw_text_shadow(surface, self.fonts.heading, prompt.title, title_col, (box.x + 22, box.y + 15))
-        draw_divider(surface, box.x + 22, box.y + 47, box.width - 44, BORDER_GOLD if (is_boss_enc or is_teleporter_event or is_cube_event) else border)
+        ty_cur = box.y + 15
+        sub_col = (196, 178, 146) if title_col == TEXT_GOLD else tuple(max(40, int(c * 0.82)) for c in title_col)
+        for t_fnt, t_ln, is_sub in title_render_lines:
+            draw_text_shadow(surface, t_fnt, t_ln, sub_col if is_sub else title_col, (box.x + 22, ty_cur))
+            ty_cur += 26 if t_fnt is self.fonts.heading else (21 if t_fnt is self.fonts.body_bold else 18)
+        draw_divider(surface, box.x + 22, box.y + 47 + title_extra_h, box.width - 44, BORDER_GOLD if (is_boss_enc or is_teleporter_event or is_cube_event) else border)
 
-        content_top = box.y + 58
+        content_top = box.y + 58 + title_extra_h
         text_x = box.x + 22
         if art is not None:
             pr = pygame.Rect(box.x + 22, content_top, art.get_width(), art.get_height())

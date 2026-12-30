@@ -120,6 +120,26 @@ TOWN_NPC_SPECS: dict[str, dict[str, Any]] = {
         "cheer_lift": 8.5,
         "cheer_tilt": 5.5,
     },
+    "npc_poe_toaster": {
+        "mode": "cane_coat",
+        "hip_ratio": 0.58,
+        "hem_ratio": 0.79,
+        "stride_px": 12.5,
+        "bob_px": 2.4,
+        "breath_px": 1.8,
+        "cheer_lift": 4.0,
+        "cheer_tilt": 1.8,
+    },
+}
+
+# Measured 104x148 anatomical bounds for Poe Toaster's rigid silver-tipped cane & coat hem per direction:
+# (cane_x0, cane_x1, cane_y0, hand_x, hand_y, hem_y, leg_cleft_x)
+_POE_TOASTER_DIR_META: dict[str, tuple[int, int, int, int, int, int, int]] = {
+    "e":  (63, 68, 88, 65, 86, 117, 52),
+    "ne": (70, 77, 86, 74, 83, 119, 46),
+    "se": (47, 52, 86, 49, 84, 119, 51),
+    "s":  (26, 33, 85, 30, 82, 118, 53),
+    "n":  (70, 76, 85, 73, 82, 118, 50),
 }
 
 _DEFAULT_SPEC: dict[str, Any] = {
@@ -202,13 +222,22 @@ def _compose_idle_breath(raw: pygame.Surface, spec: dict[str, Any], idle_frame: 
     return out
 
 
-def _compose_walk_frame(
+def _compose_cane_coat_walk(
     raw: pygame.Surface,
     spec: dict[str, Any],
     walk_frame: int,
-    cardinal_dir: str,
+    dir_key: str,
 ) -> pygame.Surface:
-    """Synthesize one articulated 8-frame walking stride on a padded canvas."""
+    """Synthesize an authentic 8-frame Victorian gentleman cane-stride walk cycle.
+
+    Separates the rigid silver-tipped walking cane below the gloved hand from the
+    flowing black Inverness overcoat and stepping boots so:
+      1. Both legs visibly stride in anti-phase beneath the coat hem (with far-leg
+         depth shading on side profile so near/far boots read clearly).
+      2. The long wool coat trails and billows softly with the stride.
+      3. The straight silver-tipped cane pivots rigidly around the gloved hand
+         without ever bending or detaching.
+    """
     rw, rh = raw.get_size()
     cw, ch = rw + _PAD_X * 2, rh + _PAD_TOP + _PAD_BOT
     out = pygame.Surface((cw, ch), pygame.SRCALPHA)
@@ -218,7 +247,171 @@ def _compose_walk_frame(
     lift_a = max(0.0, stride)
     lift_b = max(0.0, -stride)
 
+    bob_px = float(spec.get("bob_px", 2.4))
+    stride_px = float(spec.get("stride_px", 12.5))
+    hip_ratio = float(spec.get("hip_ratio", 0.58))
+
+    sx = rw / 104.0
+    sy = rh / 148.0
+    mx0, mx1, my0, mhx, mhy, mhem, mcleft = _POE_TOASTER_DIR_META.get(
+        dir_key, _POE_TOASTER_DIR_META["e"]
+    )
+    cane_x0 = max(0, int(round(mx0 * sx)))
+    cane_x1 = min(rw - 1, int(round(mx1 * sx)))
+    cane_y0 = max(0, int(round(my0 * sy)))
+    hand_x = int(round(mhx * sx))
+    hand_y = int(round(mhy * sy))
+    y_hem = min(rh - 6, max(int(round(rh * hip_ratio)) + 8, int(round(mhem * sy))))
+    cleft_x = max(4, min(rw - 5, int(round(mcleft * sx))))
+
+    y_hip = int(round(rh * hip_ratio))
+    y_upper_end = min(rh, y_hip + 10)
+    torso_dy = int(round(-abs(math.cos(theta)) * bob_px + bob_px * 0.25))
+    torso_dx = int(round(-stride * 1.4)) if dir_key in ("n", "s") else int(round(stride * 1.6))
+
+    # Separate rigid cane shaft (below hand) from body/coat/boots
+    body = raw.copy()
+    cane_rect = pygame.Rect(cane_x0, cane_y0, max(1, cane_x1 - cane_x0 + 1), max(1, rh - cane_y0))
+    cane_strip = raw.subsurface(cane_rect).copy()
+    body.fill((0, 0, 0, 0), cane_rect)
+
+    # 1. Stepping boots & trousers below the Inverness coat hem (1px step + 2px overlap -> ZERO horizontal slits!)
+    leg_top = max(y_hip + 4, y_hem - 6)
+    leg_h = max(6, rh - leg_top)
+    leg_span = float(max(1, leg_h))
+    if dir_key == "e":
+        # Extract clean single trouser+shoe silhouette (trim far-foot toe nub behind knee)
+        lx0 = max(0, int(round(38 * sx)))
+        lx1 = min(rw, int(round(58 * sx)))
+        leg_src = body.subsurface(pygame.Rect(lx0, leg_top, max(1, lx1 - lx0), rh - leg_top)).copy()
+        nub_x = int(round(53 * sx)) - lx0
+        nub_y1 = int(round(133 * sy)) - leg_top
+        if 0 < nub_x < leg_src.get_width() and nub_y1 > 0:
+            leg_src.fill((0, 0, 0, 0), pygame.Rect(nub_x, 0, leg_src.get_width() - nub_x, min(leg_src.get_height(), nub_y1)))
+
+        # Depth-shaded far leg (~26% darker so near vs far boots separate clearly at 1x gameplay scale)
+        far_leg = leg_src.copy()
+        shade = pygame.Surface(far_leg.get_size(), pygame.SRCALPHA)
+        shade.fill((180, 180, 194, 255))
+        far_leg.blit(shade, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+
+        lh_tot = leg_src.get_height()
+        l_span_e = float(max(1, lh_tot))
+        # Draw far leg first (behind), then near leg (in front) with bold anti-phase stride & heel lift
+        for lsurf, s_val, l_val, y_persp in (
+            (far_leg, -stride, lift_b, -2),
+            (leg_src, stride, lift_a, 0),
+        ):
+            for dy_row in range(0, lh_tot):
+                sh = min(2, lh_tot - dy_row)
+                t = dy_row / l_span_e
+                dx_l = int(round(s_val * stride_px * (0.16 + 0.96 * t)))
+                dy_l = int(round(-l_val * 5.2 * t + (0.0 if l_val > 0.0 else 0.8 * t))) + y_persp
+                out.blit(
+                    lsurf,
+                    (_PAD_X + lx0 + dx_l, _PAD_TOP + leg_top + dy_row + dy_l),
+                    pygame.Rect(0, dy_row, lsurf.get_width(), sh),
+                )
+    elif dir_key in ("ne", "se"):
+        # 3/4 diagonal views: left & right boots tucked smoothly under coat hem, striding in anti-phase!
+        diag_stride = stride_px * 0.68
+        for dy_row in range(0, leg_h):
+            sh = min(2, leg_h - dy_row)
+            y = leg_top + dy_row
+            t = dy_row / leg_span
+            dx_a = int(round(stride * diag_stride * t))
+            dy_a = int(round(-lift_a * 4.8 * t + lift_b * 1.0 * t))
+            dx_b = int(round(-stride * diag_stride * t))
+            dy_b = int(round(-lift_b * 4.8 * t + lift_a * 1.0 * t))
+            out.blit(body, (_PAD_X + dx_a, _PAD_TOP + y + dy_a), pygame.Rect(0, y, cleft_x, sh))
+            out.blit(body, (_PAD_X + cleft_x + dx_b, _PAD_TOP + y + dy_b), pygame.Rect(cleft_x, y, rw - cleft_x, sh))
+    else:
+        # Front (S) & Back (N): alternating foreshortened knee-lift & hip sway
+        left_half = body.subsurface(pygame.Rect(0, leg_top, cleft_x, leg_h))
+        right_half = body.subsurface(pygame.Rect(cleft_x, leg_top, rw - cleft_x, leg_h))
+        lh_a = max(4, int(round(leg_h * (1.0 - lift_a * 0.16))))
+        lh_b = max(4, int(round(leg_h * (1.0 - lift_b * 0.16))))
+        out.blit(
+            pygame.transform.smoothscale(left_half, (cleft_x, lh_a)),
+            (_PAD_X + int(round(lift_a * 1.4)), _PAD_TOP + leg_top + int(round(-lift_a * 4.8 + lift_b * 1.2))),
+        )
+        out.blit(
+            pygame.transform.smoothscale(right_half, (rw - cleft_x, lh_b)),
+            (_PAD_X + cleft_x - int(round(lift_b * 1.4)), _PAD_TOP + leg_top + int(round(-lift_b * 4.8 + lift_a * 1.2))),
+        )
+
+    # 2. Flowing black Victorian overcoat skirt (y_hip .. y_hem + 1) — 1px step + 2px overlap -> ZERO slits!
+    coat_end = min(rh, y_hem + 1)
+    coat_h = max(1, coat_end - y_hip)
+    coat_span = float(coat_h)
+    coat_amp = 4.8 if dir_key == "e" else (3.6 if dir_key in ("ne", "se") else 2.4)
+    for dy_row in range(0, coat_h):
+        sh = min(2, coat_h - dy_row)
+        y = y_hip + dy_row
+        t = dy_row / coat_span
+        sway = (-stride * coat_amp * (t ** 1.25)) + math.sin(theta - 1.35 * t) * 1.3 * t
+        lift_c = -abs(stride) * 1.6 * (t ** 1.15)
+        out.blit(
+            body,
+            (_PAD_X + int(round(torso_dx * (1.0 - t) + sway)), _PAD_TOP + y + int(round(torso_dy * (1.0 - t * 0.7) + lift_c))),
+            pygame.Rect(0, y, rw, sh),
+        )
+
+    # 3. Upper torso, capelet, white scarf & wide-brimmed fedora riding smoothly with stately cadence
+    upper = body.subsurface(pygame.Rect(0, 0, rw, y_upper_end))
+    sway_deg = -stride * 1.45
+    if abs(sway_deg) >= 0.30:
+        rot_upper = pygame.transform.rotozoom(upper, sway_deg, 1.0)
+        rx = _PAD_X + torso_dx + (rw - rot_upper.get_width()) // 2
+        ry = _PAD_TOP + torso_dy + (y_upper_end - rot_upper.get_height()) // 2
+        out.blit(rot_upper, (rx, ry))
+    else:
+        out.blit(upper, (_PAD_X + torso_dx, _PAD_TOP + torso_dy))
+
+    # 4. Rigid silver-tipped walking cane pivoting strictly around his gloved hand (realistic forward-biased plant!)
+    if dir_key == "e":
+        # Forward reach (+12.5 deg) as he plants ahead; gentle back-pass (-4.5 deg) so cane never clips front boot
+        cane_deg = (stride * 12.5) if stride >= 0.0 else (stride * 4.5)
+    elif dir_key in ("ne", "se"):
+        cane_deg = (stride * 8.5) if stride >= 0.0 else (stride * 3.5)
+    else:
+        cane_deg = stride * 2.8
+
+    # Place cane into a pivot-centered square canvas so rotozoom locks (hand_x, hand_y) to exact center!
+    max_r = max(cane_strip.get_height() + 8, cane_strip.get_width() + 8)
+    piv_sz = max_r * 2
+    piv_surf = pygame.Surface((piv_sz, piv_sz), pygame.SRCALPHA)
+    off_x = cane_x0 - hand_x
+    off_y = cane_y0 - hand_y
+    piv_surf.blit(cane_strip, (max_r + off_x, max_r + off_y))
+    rot_cane = pygame.transform.rotozoom(piv_surf, cane_deg, 1.0) if abs(cane_deg) >= 0.35 else piv_surf
+    hand_dst_x = _PAD_X + torso_dx + hand_x
+    hand_dst_y = _PAD_TOP + torso_dy + hand_y
+    out.blit(rot_cane, (hand_dst_x - rot_cane.get_width() // 2, hand_dst_y - rot_cane.get_height() // 2))
+
+    return out
+
+
+def _compose_walk_frame(
+    raw: pygame.Surface,
+    spec: dict[str, Any],
+    walk_frame: int,
+    cardinal_dir: str,
+) -> pygame.Surface:
+    """Synthesize one articulated 8-frame walking stride on a padded canvas."""
     mode = str(spec.get("mode", "biped"))
+    if mode == "cane_coat":
+        return _compose_cane_coat_walk(raw, spec, walk_frame, cardinal_dir)
+
+    rw, rh = raw.get_size()
+    cw, ch = rw + _PAD_X * 2, rh + _PAD_TOP + _PAD_BOT
+    out = pygame.Surface((cw, ch), pygame.SRCALPHA)
+
+    theta = math.tau * ((walk_frame - 1) % TOWN_WALK_FRAMES) / float(TOWN_WALK_FRAMES)
+    stride = math.sin(theta)
+    lift_a = max(0.0, stride)
+    lift_b = max(0.0, -stride)
+
     bob_px = float(spec.get("bob_px", 3.2))
     stride_px = float(spec.get("stride_px", 10.5))
     hip_ratio = float(spec.get("hip_ratio", 0.66))

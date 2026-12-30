@@ -305,6 +305,53 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
         assert tr._poe_toaster_dir_from_vec(-1.0, 1.0) == ("se", True)
         assert tr._poe_toaster_dir_from_vec(0.0, -1.0) == ("n", False)
         assert tr._poe_toaster_dir_from_vec(-1.0, -1.0) == ("ne", True)
+        # Verify Poe Toaster uses articulated 8-frame cane-coat walking animation (not a static gliding sprite)
+        from sauengard.gfx.town_npc_anim import TOWN_WALK_FRAMES, render_town_npc_frame
+
+        for dk in ("e", "ne", "se", "s", "n"):
+            raw_pt = app.assets.get_town_sprite_raw(f"npc_poe_toaster_{dk}")
+            assert raw_pt is not None
+            f1, fp1 = render_town_npc_frame(raw_pt, "npc_poe_toaster", dk, 58, 82, anim_mode="walk", frame_idx=1)
+            f3, fp3 = render_town_npc_frame(raw_pt, "npc_poe_toaster", dk, 58, 82, anim_mode="walk", frame_idx=3)
+            f7, fp7 = render_town_npc_frame(raw_pt, "npc_poe_toaster", dk, 58, 82, anim_mode="walk", frame_idx=7)
+            assert f1.get_size() == f3.get_size() == f7.get_size()
+            assert fp1 == fp3 == fp7 > 0
+            assert pygame.image.tobytes(f1, "RGBA") != pygame.image.tobytes(f3, "RGBA")
+            assert pygame.image.tobytes(f3, "RGBA") != pygame.image.tobytes(f7, "RGBA")
+        # Render mid-stride frame in TownRenderer to verify live draw integration
+        surf_pt = pygame.Surface((860, 620), pygame.SRCALPHA)
+        tr._poe_toaster["x"] = 8.0
+        tr.update(eng, 0.25)
+        assert int(tr._poe_toaster["walk_phase"]) >= 1
+        tr.draw(surf_pt, surf_pt.get_rect(), eng, path_queue=[], hover_info=None)
+        tr.trigger_poe_toaster(eng)
+
+        # Verify Jahns stands cleanly in front of his cottage (never depth-sorted behind jahns_chemist)
+        jahns_bldg = eng.town.building_by_id("jahns_chemist")
+        jahns_npc = next(n for n in eng.town.npcs if n.id == "jahns")
+        assert jahns_bldg is not None
+        assert float(jahns_npc.y) + 0.18 > float(jahns_bldg.sort_y) + 0.15
+        assert all(eng.town.is_walkable(tx, ty, town_stage=0) for tx, ty in jahns_npc.talk_tiles)
+        assert all(eng.town.is_walkable(tx, ty, town_stage=0) for tx, ty in jahns_bldg.door_tiles)
+
+        # Verify long Latin monument titles ("Jam parce sepulto" & front epitaph) stay strictly inside the modal frame
+        for test_y in (28, 30):
+            p.town_x, p.town_y = 13, test_y
+            eng.town_action("cemetery_poe_monument")
+            assert eng.current_prompt is not None
+            m_surf = pygame.Surface((960, 680), pygame.SRCALPHA)
+            m_vp = pygame.Rect(0, 0, 960, 680)
+            app.modals.draw_prompt(m_surf, m_vp, eng.current_prompt, (0, 0), player=p)
+            # Outer gold frame is at most box_w=656 + 2*rim(22) = 700px wide centered at x=480 -> [130..830]
+            # Confirm zero bright title/text pixels leaked outside the frame (left < 115 or right >= 845)!
+            leaked = 0
+            for yy in range(0, 680):
+                for xx in (*range(0, 115), *range(845, 960)):
+                    c = m_surf.get_at((xx, yy))
+                    if c.r > 80 or c.g > 80 or c.b > 80:
+                        leaked += 1
+            assert leaked == 0, f"Prompt header overflowed outside modal frame ({leaked} px) for town_y={test_y}"
+            eng.respond("leave")
         # Advance full ritual (~24s total at 0.05s/tick) until Poe Toaster finishes and departs off-screen left
         phases_seen: list[str] = []
         sarc = eng.town.building_by_id("cemetery_sarcophagus")

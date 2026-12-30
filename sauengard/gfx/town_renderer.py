@@ -1066,7 +1066,7 @@ class TownRenderer:
             else:
                 pt["x"] += (dx / dist) * step
                 pt["y"] += (dy / dist) * step
-                pt["walk_phase"] = float(pt.get("walk_phase", 0.0)) + dt * 5.2
+                pt["walk_phase"] = float(pt.get("walk_phase", 0.0)) + dt * 9.5
                 dkey, flp = self._poe_toaster_dir_from_vec(dx, dy)
                 pt["dir_key"] = dkey
                 pt["flip_x"] = flp
@@ -1122,7 +1122,7 @@ class TownRenderer:
             else:
                 pt["x"] += (dx / dist) * step
                 pt["y"] += (dy / dist) * step
-                pt["walk_phase"] = float(pt.get("walk_phase", 0.0)) + dt * 5.2
+                pt["walk_phase"] = float(pt.get("walk_phase", 0.0)) + dt * 9.5
                 dkey, flp = self._poe_toaster_dir_from_vec(dx, dy)
                 pt["dir_key"] = dkey
                 pt["flip_x"] = flp
@@ -3656,6 +3656,12 @@ class TownRenderer:
                     ))
 
             elif kind == "poe_toaster":
+                from sauengard.gfx.town_npc_anim import (
+                    TOWN_IDLE_FRAMES,
+                    TOWN_WALK_FRAMES,
+                    render_town_npc_frame,
+                )
+
                 pt = obj
                 tsx, tsy = self.tile_to_screen(viewport, town, float(pt["x"]), float(pt["y"]))
                 is_hov = (hover_kind == "poe_toaster")
@@ -3664,16 +3670,44 @@ class TownRenderer:
                 phase = str(pt.get("phase", "approach"))
                 pt_h = max(48, int(round(ts * 1.48)))
                 pt_w = max(36, int(round(pt_h * (104.0 / 148.0))))
-                spr = self.assets.get_town_sprite(f"npc_poe_toaster_{dkey}", pt_w, pt_h, flip_x=flp)
-                if spr is not None:
-                    # Subtle solemn walking stride bob & silver-cane cadence; smooth fade entering/exiting western pines
-                    bob = 0
-                    if phase in ("approach", "depart"):
-                        bob = -int(round(abs(math.sin(float(pt.get("walk_phase", 0.0)))) * 2.5))
-                    elif phase == "toast":
+                foot_pad_px = 0
+                bob = 0
+                if phase in ("approach", "depart", "regard", "rise") and dkey in ("e", "ne", "se", "s", "n"):
+                    raw_pt = self.assets.get_town_sprite_raw(f"npc_poe_toaster_{dkey}")
+                    if raw_pt is not None:
+                        if phase in ("approach", "depart"):
+                            wf_pt = 1 + (int(float(pt.get("walk_phase", 0.0))) % TOWN_WALK_FRAMES)
+                            spr, foot_pad_px = render_town_npc_frame(
+                                raw_pt,
+                                "npc_poe_toaster",
+                                dkey,
+                                pt_w,
+                                pt_h,
+                                anim_mode="walk",
+                                frame_idx=wf_pt,
+                                flip_x=flp,
+                            )
+                        else:
+                            idle_pt = 1 + (int(self._time * 2.0) % TOWN_IDLE_FRAMES)
+                            spr, foot_pad_px = render_town_npc_frame(
+                                raw_pt,
+                                "npc_poe_toaster",
+                                dkey,
+                                pt_w,
+                                pt_h,
+                                anim_mode="idle",
+                                frame_idx=idle_pt,
+                                flip_x=flp,
+                            )
+                    else:
+                        spr = self.assets.get_town_sprite(f"npc_poe_toaster_{dkey}", pt_w, pt_h, flip_x=flp)
+                else:
+                    spr = self.assets.get_town_sprite(f"npc_poe_toaster_{dkey}", pt_w, pt_h, flip_x=flp)
+                    if phase == "toast":
                         # Gentle 1px solemn toast lift as he holds the raised crystal glass
                         u_t = min(1.0, float(pt.get("phase_t", 0.0)) / 2.2)
                         bob = -int(round(math.sin(u_t * math.pi) * 1.5))
+                if spr is not None:
                     edge_alpha = 255
                     if float(pt["x"]) < 1.8:
                         edge_alpha = max(0, min(255, int(round(((float(pt["x"]) + 1.2) / 3.0) * 255.0))))
@@ -3682,7 +3716,7 @@ class TownRenderer:
                         sh = self._get_contact_shadow(int(ts * sh_scale), int(ts * 0.22), peak_alpha=int(142 * (edge_alpha / 255.0)))
                         surface.blit(sh, (tsx + (ts - sh.get_width()) // 2, tsy + ts - sh.get_height() - 2))
                         dx_pt = tsx + (ts - spr.get_width()) // 2
-                        dy_pt = tsy + ts - spr.get_height() + 2 + bob
+                        dy_pt = tsy + ts - spr.get_height() + 2 + foot_pad_px + bob
                         if edge_alpha < 252:
                             spr_fade = spr.copy()
                             spr_fade.set_alpha(edge_alpha)
@@ -3697,7 +3731,7 @@ class TownRenderer:
                             gx = dx_pt + int(round(spr.get_width() * 0.834))
                             gy = dy_pt + int(round(spr.get_height() * 0.137))
                             town_lights.append((gx, gy, ts * 0.92, (242, 166, 76), 0.34 * glint_a, 24))
-                        pt_rect = pygame.Rect(dx_pt + 6, dy_pt + 4, max(20, spr.get_width() - 12), max(28, spr.get_height() - 6))
+                        pt_rect = pygame.Rect(dx_pt + 6, dy_pt + 4, max(20, spr.get_width() - 12), max(28, spr.get_height() - 6 - foot_pad_px))
                         vis_pt = pt_rect.clip(viewport)
                         if vis_pt.width > 0 and vis_pt.height > 0:
                             self._poe_toaster_rect = vis_pt

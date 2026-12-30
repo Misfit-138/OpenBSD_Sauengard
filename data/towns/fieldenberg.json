@@ -39,11 +39,18 @@
     "##,,,,,...........sss............,,,##",
     "##,,,,,...........sss............,,,##",
     "##,,,,,........,,.sss.,,,,,,,....,,,##",
-    "##,,,,,,,,,,,,,,,.sss.,,,,,,,,,,,,,,##",
-    "####,,,,,,,,,,,,,.sss.,,,,,,,,,,,,####",
-    "####,,,,,,,,,,,,,.sss.,,,,,,,,,,,,####",
-    "########,,,,,,,,,.sss.,,,,,,,,########",
-    "###############,,.....,###############",
+    "##,,,,,,.s.,,,,,,.sss.,,,,,,,,,,,,,,##",
+    "###,,,,,,s,,,,,,,,sss.,,,,,,,,,,,,####",
+    "##,,,,,,,s,,,,,,,,sss.,,,,,,,,,,,,####",
+    "##,,...sssss,,,,,,sss.,,,,,,,,########",
+    "##,,..s,,s,,sssssssss.,,,,,,,,########",
+    "##,,..s..s.s,,,,,.....,,,,,,,,########",
+    "##,,..sssssss,,,,,,,,,,,,,,,,,########",
+    "##,,..s,,,s,,,,,,,,,,,,,,,,,,,########",
+    "##,,..sssssss,,,,,,,,,,,,,,,,,########",
+    "##,,,,,,,,,,,,,,,,,,,,,,,,,,,#########",
+    "###,,,,,,,,,,,,,,,,,,,,,,,,,##########",
+    "######,,,,,,,,,,,,,,,,,,,#############",
     "######################################"
   ],
   "buildings": [
@@ -264,7 +271,7 @@
     },
     {
       "id": "jahns_chemist",
-      "name": "Jahns — Quantum Chemist",
+      "name": "Jahns \u2014 Quantum Chemist",
       "subtitle": "Healing draughts, antidotes, Quantum elixirs, and Scrolls of Town Portal",
       "sprite": "bldg_chemist",
       "action": "chemist",
@@ -493,13 +500,13 @@
       "min_town_stage": 2,
       "construction_sprite": "bldg_scaffolding",
       "construction_name": "Merchant Stall (Under Construction)",
-      "construction_subtitle": "Fresh pine beams, saw-horses, and hammers — a traveling peddler is setting up shop",
+      "construction_subtitle": "Fresh pine beams, saw-horses, and hammers \u2014 a traveling peddler is setting up shop",
       "construction_sfx": "ambient_carpentry"
     },
     {
       "id": "forge_annex",
       "name": "Lucino's Tempering Forge",
-      "subtitle": "Expanded bellows & quench-barrel — Masterwork Tempering (+1) unlocked",
+      "subtitle": "Expanded bellows & quench-barrel \u2014 Masterwork Tempering (+1) unlocked",
       "sprite": "bldg_forge_annex",
       "action": "forge_annex",
       "x": 32,
@@ -542,8 +549,132 @@
       "min_town_stage": 4,
       "construction_sprite": "bldg_scaffolding",
       "construction_name": "Forge Expansion (Under Construction)",
-      "construction_subtitle": "Timber scaffolding beside Lucino's smithy — a tempering furnace is being raised",
+      "construction_subtitle": "Timber scaffolding beside Lucino's smithy \u2014 a tempering furnace is being raised",
       "construction_sfx": "ambient_carpentry"
+    },
+    {
+      "id": "cemetery_mausoleum",
+      "name": "Vault of the First Delvers",
+      "subtitle": "Moss-draped ashlar sepulchre \u2014 Inspect the weathered bronze epitaph",
+      "sprite": "prop_cemetery_mausoleum",
+      "action": "cemetery_mausoleum",
+      "x": 4,
+      "y": 27,
+      "w": 2,
+      "h": 2,
+      "door_tiles": [
+        [
+          6,
+          28
+        ],
+        [
+          5,
+          29
+        ]
+      ],
+      "exit_tile": [
+        6,
+        28
+      ],
+      "accent_rgb": [
+        168,
+        192,
+        184
+      ],
+      "light_rgb": null,
+      "light_offset_tiles": [
+        0.5,
+        0.7
+      ],
+      "render_scale": 1.16,
+      "render_offset_y_px": 10,
+      "chimney_offset_tiles": null,
+      "enter_sfx": null,
+      "ambient_sfx": null
+    },
+    {
+      "id": "cemetery_obelisk",
+      "name": "Obelisk of the Fallen",
+      "subtitle": "Carved hourglass & laurel monument \u2014 Read the roll of fallen delvers",
+      "sprite": "prop_cemetery_obelisk",
+      "action": "cemetery_obelisk",
+      "x": 9,
+      "y": 29,
+      "w": 1,
+      "h": 1,
+      "door_tiles": [
+        [
+          9,
+          30
+        ],
+        [
+          8,
+          29
+        ],
+        [
+          10,
+          29
+        ]
+      ],
+      "exit_tile": [
+        9,
+        30
+      ],
+      "accent_rgb": [
+        196,
+        188,
+        162
+      ],
+      "light_rgb": null,
+      "light_offset_tiles": [
+        0.5,
+        0.5
+      ],
+      "render_scale": 1.24,
+      "render_offset_y_px": 8,
+      "chimney_offset_tiles": null,
+      "enter_sfx": null,
+      "ambient_sfx": null
+    },
+    {
+      "id": "cemetery_sarcophagus",
+      "name": "Tomb of the Pale Alchemist",
+      "subtitle": "Cracked limestone sarcophagus & draped urn \u2014 Read the carved epitaph",
+      "sprite": "prop_cemetery_sarcophagus",
+      "action": "cemetery_sarcophagus",
+      "x": 11,
+      "y": 31,
+      "w": 2,
+      "h": 1,
+      "door_tiles": [
+        [
+          11,
+          30
+        ],
+        [
+          12,
+          30
+        ]
+      ],
+      "exit_tile": [
+        11,
+        30
+      ],
+      "accent_rgb": [
+        182,
+        152,
+        214
+      ],
+      "light_rgb": null,
+      "light_offset_tiles": [
+        0.5,
+        0.5
+      ],
+      "render_scale": 1.16,
+      "render_offset_y_px": 8,
+      "chimney_offset_tiles": null,
+      "enter_sfx": null,
+      "ambient_sfx": null
     }
   ],
   "npcs": [
@@ -577,26 +708,26 @@
       ],
       "barks": {
         "idle": [
-          "Right tool for the right beast—swords for flesh, maces for bone, axes for scales!",
+          "Right tool for the right beast\u2014swords for flesh, maces for bone, axes for scales!",
           "Steel's still warm if ye need an edge, a flail, or a repair.",
-          "Don't hack skeletons with a short sword—come grab a mace or war-maul!",
+          "Don't hack skeletons with a short sword\u2014come grab a mace or war-maul!",
           "Two-handed steel hits like thunder, though your shield stays slung on your back.",
-          "A thick shield's cheaper than a headstone, friend—unless your maul ends 'em first."
+          "A thick shield's cheaper than a headstone, friend\u2014unless your maul ends 'em first."
         ],
         "low_hp": [
-          "You're bleeding badly—get over to Jenna's hearth at the Slumbering Bear!",
+          "You're bleeding badly\u2014get over to Jenna's hearth at the Slumbering Bear!",
           "Rough crawl down there? Patch yourself up and let me mend that mail."
         ],
         "portal": [
-          "Don't leave that blue rift gaping too long—things listen below.",
+          "Don't leave that blue rift gaping too long\u2014things listen below.",
           "Portal's humming loud today. Need a quick whetstone before diving back?"
         ],
         "deep": [
-          "Dragons and plate knights below? Bring a cleaving axe and a crushing flail—swap with [X]!",
-          "Wraiths laugh at dull iron—carry tempered, Elven, or wyrd-forged steel into the deep."
+          "Dragons and plate knights below? Bring a cleaving axe and a crushing flail\u2014swap with [X]!",
+          "Wraiths laugh at dull iron\u2014carry tempered, Elven, or wyrd-forged steel into the deep."
         ],
         "boss_slain": [
-          "Word's all over the square—you brought down {boss}! Drinks are on me tonight.",
+          "Word's all over the square\u2014you brought down {boss}! Drinks are on me tonight.",
           "Let me inspect that edge after tangling with {boss}. Fine work, friend."
         ],
         "bounty_slain": [
@@ -605,7 +736,7 @@
         ],
         "construction": [
           "Hear those saws and mallets? First real building Fieldenberg's seen in ten winters!",
-          "Timber's going up fast—folks finally reckon the mountain might let us live."
+          "Timber's going up fast\u2014folks finally reckon the mountain might let us live."
         ],
         "hopeful": [
           "Oswin's cart drew two trade wagons up the lane already. Good for business.",
@@ -613,19 +744,19 @@
         ],
         "thriving": [
           "New tempering hearth's burning white-hot! Bring me mundane steel and I'll forge it Masterwork.",
-          "Fieldenberg's got a pulse again—iron, trade, and real lanternlight down the road."
+          "Fieldenberg's got a pulse again\u2014iron, trade, and real lanternlight down the road."
         ],
         "queen_slain": [
           "By the forge! You slew Queen Jannbrielle! Fieldenberg will sing your name for a hundred winters!",
           "The Wyrd Sword gleams at your hip... yet Bramwell says a deeper silence still stirs below."
         ],
         "deaf_one_slain": [
-          "The Deaf One is dust! Even the iron on my anvil rings true again—Hail the Savior of Sauengard!",
+          "The Deaf One is dust! Even the iron on my anvil rings true again\u2014Hail the Savior of Sauengard!",
           "Nothing in the Shattered Depths can match a blade forged in triumph like yours."
         ],
         "crimson_cairn": [
           "Swear on my anvil, no mason in Fieldenberg chiseled that grinning skull into the cairn overnight...",
-          "Touched that skull-etching on the cairn at dawn—cold stone, yet it smelled faintly of red lightning."
+          "Touched that skull-etching on the cairn at dawn\u2014cold stone, yet it smelled faintly of red lightning."
         ]
       }
     },
@@ -659,13 +790,13 @@
       ],
       "barks": {
         "idle": [
-          "Careful—that violet flask's humming again.",
+          "Careful\u2014that violet flask's humming again.",
           "A Scroll of Wyrd Reprieve's worth ten times its weight in gold.",
           "Never drink anything glowing green without asking me first.",
-          "Fresh healing draughts—still warm from the alembic!"
+          "Fresh healing draughts\u2014still warm from the alembic!"
         ],
         "low_hp": [
-          "You look half-dissolved! Step inside—I've fresh healing draughts.",
+          "You look half-dissolved! Step inside\u2014I've fresh healing draughts.",
           "Venom or steel? Either way, let's get a vial into you."
         ],
         "portal": [
@@ -674,7 +805,7 @@
         ],
         "deep": [
           "Wyrd mist is seeping up the well-shafts. Queen Jannbrielle stirs.",
-          "My glassware's been rattling since dusk—something ancient's awake down there."
+          "My glassware's been rattling since dusk\u2014something ancient's awake down there."
         ],
         "boss_slain": [
           "My barometers steadied the very hour you felled {boss}! Remarkable!",
@@ -685,7 +816,7 @@
           "Splendid work on {bounty}! Half the village is talking about you."
         ],
         "construction": [
-          "Sawdust in my reagent trays—yet I can't even be cross! The town is growing again.",
+          "Sawdust in my reagent trays\u2014yet I can't even be cross! The town is growing again.",
           "Carpenters hammering in Fieldenberg! Who would have believed it a month ago?"
         ],
         "hopeful": [
@@ -693,16 +824,16 @@
           "Even the mist feels less sour since you pushed back the upper halls."
         ],
         "thriving": [
-          "Lucino's new forge glow warms half the square—and merchants are trading safely again!",
+          "Lucino's new forge glow warms half the square\u2014and merchants are trading safely again!",
           "Fieldenberg hasn't felt this alive since before Tinbar's smoke darkened the pass."
         ],
         "queen_slain": [
-          "The Queen is vanquished! My barometers finally ceased their shrieking—yet a deeper void hums past Depth 20!",
+          "The Queen is vanquished! My barometers finally ceased their shrieking\u2014yet a deeper void hums past Depth 20!",
           "Splendid triumph over Jannbrielle! If you pursue the Deaf One below, stock twice the elixirs!"
         ],
         "deaf_one_slain": [
           "The Architect of Silence is undone! The Quantum ley-lines beneath Fieldenberg sing pure gold!",
-          "Unbelievable! You shattered the Deaf One's Sanctum—the Shattered Depths beyond belong to legends alone."
+          "Unbelievable! You shattered the Deaf One's Sanctum\u2014the Shattered Depths beyond belong to legends alone."
         ]
       }
     },
@@ -742,12 +873,12 @@
           "Still got all ten fingers? You're ahead of most."
         ],
         "low_hp": [
-          "Hah—you crawled back out in one piece. Go drink at the well.",
+          "Hah\u2014you crawled back out in one piece. Go drink at the well.",
           "Look at that blood on your mail. Don't die on my doorstep."
         ],
         "portal": [
           "Fancy blue doorway in the square. Saves wear on my iron steps.",
-          "Keep an eye on that portal—cold wind's blowing out of it."
+          "Keep an eye on that portal\u2014cold wind's blowing out of it."
         ],
         "deep": [
           "Never seen Wyrd mist climb this high before. Keep your steel sharp down there.",
@@ -755,7 +886,7 @@
         ],
         "boss_slain": [
           "Hah! You actually put {boss} in the dirt! Had to wipe my chalk-slate twice.",
-          "Been watching this gate twenty years—never thought I'd see {boss} felled."
+          "Been watching this gate twenty years\u2014never thought I'd see {boss} felled."
         ],
         "bounty_slain": [
           "Crossed {bounty} off the board, eh? The gate's been quieter since.",
@@ -763,23 +894,23 @@
         ],
         "construction": [
           "Hammers ringing in the square instead of alarm bells. Almost forgot that sound.",
-          "Carving new beams in Fieldenberg—means folk believe we'll see spring."
+          "Carving new beams in Fieldenberg\u2014means folk believe we'll see spring."
         ],
         "hopeful": [
           "Even the ravens aren't screaming like they used to. You're turning the tide.",
           "A peddler cart in the square! First merchant brave enough to stay overnight."
         ],
         "thriving": [
-          "Look at those new road lanterns glowing south—Fieldenberg's standing tall again.",
+          "Look at those new road lanterns glowing south\u2014Fieldenberg's standing tall again.",
           "Forty-seven went down before you. You're the one who broke the mountain's grip."
         ],
         "queen_slain": [
-          "Hah! Queen Jannbrielle's crown lies in the ash! Yet the Deaf One fled deeper—Depth 21 awaits beneath the gate.",
+          "Hah! Queen Jannbrielle's crown lies in the ash! Yet the Deaf One fled deeper\u2014Depth 21 awaits beneath the gate.",
           "Never thought these old eyes would see the Wicked Queen fall. Walk proud, hero!"
         ],
         "deaf_one_slain": [
           "Both the Queen and the Deaf One laid low! You've conquered the Black Mountain itself.",
-          "The Shattered Depths past Depth 25 still echo—only a legend dares walk them now."
+          "The Shattered Depths past Depth 25 still echo\u2014only a legend dares walk them now."
         ],
         "crimson_cairn": [
           "Was smooth granite at dusk, I swear it! Come dawn, that grinning skull was carved deep into the cairn.",
@@ -823,7 +954,7 @@
           "Do you ever dream of Tinbar's old market square?"
         ],
         "low_hp": [
-          "Mercy—you're hurt! Rest at the Slumbering Bear or drink from the well.",
+          "Mercy\u2014you're hurt! Rest at the Slumbering Bear or drink from the well.",
           "Please don't go back down there bleeding like that..."
         ],
         "portal": [
@@ -840,14 +971,14 @@
         ],
         "bounty_slain": [
           "I heard {bounty} is dead! Folk in the inn actually laughed tonight.",
-          "You cleared {bounty} from the dark—people are starting to look up again."
+          "You cleared {bounty} from the dark\u2014people are starting to look up again."
         ],
         "construction": [
           "Fresh-cut pine and hammering... it smells like a real town rebuilding.",
           "Seeing new timbers rise in the square warms me more than these coals."
         ],
         "hopeful": [
-          "Oswin brought cloth and salted fish from the south road—we're not cut off anymore!",
+          "Oswin brought cloth and salted fish from the south road\u2014we're not cut off anymore!",
           "Even Jenna's singing behind the bar again. You've changed this place."
         ],
         "thriving": [
@@ -856,7 +987,7 @@
         ],
         "queen_slain": [
           "Tinbar is avenged! The Wicked Queen is dead... thank you from the bottom of my heart.",
-          "People are weeping with relief in the inn—you freed the whole valley!"
+          "People are weeping with relief in the inn\u2014you freed the whole valley!"
         ],
         "deaf_one_slain": [
           "The Deaf One is gone... I swear I heard Tinbar's old valley bells ringing in the wind tonight.",
@@ -895,14 +1026,14 @@
       "min_town_stage": 2,
       "barks": {
         "idle": [
-          "Fine lockpicks, honest prybars—and one mystery curio fresh from the coast!",
+          "Fine lockpicks, honest prybars\u2014and one mystery curio fresh from the coast!",
           "Heard the Black Mountain was getting quieter. Where heroes tread, coin follows!",
-          "Never touch an iron safe bare-handed—buy a pick from Oswin first.",
+          "Never touch an iron safe bare-handed\u2014buy a pick from Oswin first.",
           "Care to try your luck on today's wrapped relic? One per delve!"
         ],
         "low_hp": [
-          "Oof—you look like you argued with an ogre! Grab a draught before you browse.",
-          "Tough delve? Patch up first—dead customers never settle tabs."
+          "Oof\u2014you look like you argued with an ogre! Grab a draught before you browse.",
+          "Tough delve? Patch up first\u2014dead customers never settle tabs."
         ],
         "portal": [
           "Ooh, a live Town Portal! Mind if I sketch the runes? No? Fair enough.",
@@ -914,19 +1045,19 @@
         ],
         "bounty_slain": [
           "With {bounty} out of the way, my mule didn't bolt once on the mountain road!",
-          "Word of {bounty}'s end reached the valley tollhouse—business is booming!"
+          "Word of {bounty}'s end reached the valley tollhouse\u2014business is booming!"
         ],
         "construction": [
           "Lucino's raising a whole tempering annex! Soon we'll be a proper market town!",
-          "Love the sound of saws and hammers—smells like fresh gold to me."
+          "Love the sound of saws and hammers\u2014smells like fresh gold to me."
         ],
         "thriving": [
-          "Look at this square now—warm lanterns, roaring forge, full tavern! Glad I stayed.",
-          "Best trade post north of old Tinbar—and all thanks to your blade."
+          "Look at this square now\u2014warm lanterns, roaring forge, full tavern! Glad I stayed.",
+          "Best trade post north of old Tinbar\u2014and all thanks to your blade."
         ],
         "queen_slain": [
           "The Wicked Queen is dead! Caravans will pour up this mountain road by midsummer!",
-          "Wait—you're chasing the Deaf One past Depth 20?! Take every lockpick and relic I've got!"
+          "Wait\u2014you're chasing the Deaf One past Depth 20?! Take every lockpick and relic I've got!"
         ],
         "deaf_one_slain": [
           "Queen Jannbrielle AND the Deaf One! I'm hanging a gilded lantern on my cart in your honor!",
@@ -942,7 +1073,7 @@
       "y": 11,
       "facing_dir": "se",
       "facing_left": false,
-      "subtitle": "Shadow Elf Ally — Resting in the Inn's lantern shadow",
+      "subtitle": "Shadow Elf Ally \u2014 Resting in the Inn's lantern shadow",
       "accent_rgb": [
         174,
         142,
@@ -954,7 +1085,7 @@
         "I watch the alleys while you rest. Old habit."
       ],
       "chat_lines": [
-        "Si'Kira leans effortlessly against the damp timber shadows beside the Inn. \"Fieldenberg smells of pine resin and mutton stew—better than the rot below. When you step back through the gate, I'll be right at your flank.\"",
+        "Si'Kira leans effortlessly against the damp timber shadows beside the Inn. \"Fieldenberg smells of pine resin and mutton stew\u2014better than the rot below. When you step back through the gate, I'll be right at your flank.\"",
         "\"That shaggy hound Shannon knows every footstep in the square,\" Si'Kira murmurs with a rare, faint smile. \"Good instincts. We could use more of those down in the Catacombs.\"",
         "Si'Kira tests the balance of her dark steel blade. \"Stock your potions with Jahns and check your cloak. The deeper halls don't forgive loud footsteps.\""
       ]
@@ -965,7 +1096,7 @@
       "y": 8,
       "facing_dir": "sw",
       "facing_left": true,
-      "subtitle": "Barbarian Ally — Standing sentry by the Crypt steps",
+      "subtitle": "Barbarian Ally \u2014 Standing sentry by the Crypt steps",
       "accent_rgb": [
         228,
         122,
@@ -988,21 +1119,21 @@
       "y": 13,
       "facing_dir": "nw",
       "facing_left": true,
-      "subtitle": "Dwarven Ally — Admiring Lucino's forge & stonework",
+      "subtitle": "Dwarven Ally \u2014 Admiring Lucino's forge & stonework",
       "accent_rgb": [
         232,
         178,
         96
       ],
       "barks": [
-        "Not bad temper on Lucino's steel—for surface work!",
+        "Not bad temper on Lucino's steel\u2014for surface work!",
         "Smell that coal-smoke? Almost feels like home.",
         "Ready whenever your pack is sorted, friend."
       ],
       "chat_lines": [
         "Magnus strokes his braided beard while eyeing Lucino's blazing hearth. \"Good bellows, honest iron, and a smith who doesn't water down his quench-oil. I could listen to that anvil all evening!\"",
         "\"Don't skimp on armor or a sturdy shield down in the tunnels,\" Magnus rumbles, tapping his thick breastplate. \"Stone hits hard, and giants hit harder.\"",
-        "Magnus lifts his battle-axe cleanly across one shoulder. \"Say the word and we march back into the mountain—my boots are itching for proper granite.\""
+        "Magnus lifts his battle-axe cleanly across one shoulder. \"Say the word and we march back into the mountain\u2014my boots are itching for proper granite.\""
       ]
     },
     {
@@ -1011,7 +1142,7 @@
       "y": 21,
       "facing_dir": "ne",
       "facing_left": false,
-      "subtitle": "Quantum Wizard Ally — Debating Wyrdness near Jahns's shop",
+      "subtitle": "Quantum Wizard Ally \u2014 Debating Wyrdness near Jahns's shop",
       "accent_rgb": [
         156,
         128,
@@ -1023,9 +1154,9 @@
         "My staff is charged. Whenever you are ready to weave."
       ],
       "chat_lines": [
-        "Vozzbozz gestures irritably toward the glowing apothecary windows. \"Bright fellow, that Jahns—truly! Yet he insists on corking Quantum condensates in ordinary lime-glass. Still, his Town Portal scrolls are impeccably inked.\"",
+        "Vozzbozz gestures irritably toward the glowing apothecary windows. \"Bright fellow, that Jahns\u2014truly! Yet he insists on corking Quantum condensates in ordinary lime-glass. Still, his Town Portal scrolls are impeccably inked.\"",
         "\"Feel the faint hum under these cobblestones?\" Vozzbozz asks softly, eyes gleaming. \"Queen Jannbrielle's Wyrdness reaches even the roots of Fieldenberg. We must end her reign below.\"",
-        "Vozzbozz taps the ferrule of his staff against the damp stone. \"Rest at the Slumbering Bear Inn to replenish your Quantum Units before we return—the deep sanctums demand every spark we can muster.\""
+        "Vozzbozz taps the ferrule of his staff against the damp stone. \"Rest at the Slumbering Bear Inn to replenish your Quantum Units before we return\u2014the deep sanctums demand every spark we can muster.\""
       ]
     }
   ],
@@ -1034,7 +1165,7 @@
       "id": "shannon_hound",
       "kind": "hound",
       "name": "Shannon",
-      "subtitle": "Old Tavern Hound of the Slumbering Bear — Click to pet",
+      "subtitle": "Old Tavern Hound of the Slumbering Bear \u2014 Click to pet",
       "sprite": "critter_hound",
       "x": 10,
       "y": 12,
@@ -1051,7 +1182,7 @@
       "interact_lines": [
         "You crouch beside the Inn steps and scratch Shannon behind his shaggy ears. His tail thumps warmly against the wool mat.",
         "Shannon lets out a low, contented huff and leans his greying muzzle into your gauntlet.",
-        "The old tavern hound blinks drowsily up at you—smelling faintly of hearth-smoke and Jenna's stew."
+        "The old tavern hound blinks drowsily up at you\u2014smelling faintly of hearth-smoke and Jenna's stew."
       ],
       "bark_lines": [
         "*thump-thump*",
@@ -1101,6 +1232,30 @@
       "interact_sfx": "raven_caw",
       "interact_lines": [
         "The crypt raven stares down into the dark portcullis, ruffling its glossy wings against the chill draft."
+      ]
+    },
+    {
+      "id": "cemetery_raven",
+      "kind": "raven",
+      "name": "Necropolis Raven",
+      "subtitle": "A sleek raven keeping quiet vigil atop the draped funerary urn",
+      "sprite": "critter_raven",
+      "x": 12,
+      "y": 31,
+      "min_depth": 1,
+      "blocking": false,
+      "facing_left": true,
+      "scale": 0.66,
+      "offset_px": [
+        -6,
+        -90
+      ],
+      "react_sfx": "raven_caw",
+      "interact_sfx": "raven_caw",
+      "interact_lines": [
+        "The necropolis raven ruffles its obsidian feathers atop the draped stone urn and lets out a low, echoing croak.",
+        "One bright black eye follows you from the mossy urn as dry leaves stir across the tombstones.",
+        "The silent watcher of Fieldenberg's dead tilts its head\u2014as if weighing how many floors beneath the mountain you will survive."
       ]
     }
   ],
@@ -1483,20 +1638,6 @@
     },
     {
       "kind": "pine",
-      "x": 6,
-      "y": 25,
-      "blocking": true,
-      "scale": 1.12
-    },
-    {
-      "kind": "pine",
-      "x": 10,
-      "y": 26,
-      "blocking": true,
-      "scale": 1.06
-    },
-    {
-      "kind": "pine",
       "x": 34,
       "y": 19,
       "blocking": true,
@@ -1525,31 +1666,207 @@
     },
     {
       "kind": "pine",
-      "x": 15,
+      "x": 26,
       "y": 27,
+      "blocking": true,
+      "scale": 1.06
+    },
+    {
+      "kind": "lantern",
+      "x": 7,
+      "y": 24,
+      "blocking": true
+    },
+    {
+      "kind": "lantern",
+      "x": 11,
+      "y": 24,
+      "blocking": true
+    },
+    {
+      "kind": "lantern",
+      "x": 8,
+      "y": 28,
+      "blocking": true
+    },
+    {
+      "kind": "cemetery_gate",
+      "x": 8,
+      "y": 25,
+      "w": 3,
+      "h": 1,
+      "blocking": false,
+      "scale": 1.04,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_wall",
+      "x": 5,
+      "y": 25,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.02,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_wall",
+      "x": 3,
+      "y": 26,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.02,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_wall",
+      "x": 5,
+      "y": 34,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.02,
+      "flip_x": true
+    },
+    {
+      "kind": "cemetery_wall",
+      "x": 12,
+      "y": 33,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.02,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_mausoleum",
+      "x": 12,
+      "y": 26,
+      "w": 2,
+      "h": 2,
+      "blocking": true,
+      "scale": 0.96,
+      "flip_x": true
+    },
+    {
+      "kind": "cemetery_sarcophagus",
+      "x": 4,
+      "y": 31,
+      "w": 2,
+      "h": 1,
+      "blocking": true,
+      "scale": 0.96,
+      "flip_x": true
+    },
+    {
+      "kind": "cemetery_headstones",
+      "x": 7,
+      "y": 26,
+      "w": 1,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.04,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_headstones",
+      "x": 7,
+      "y": 29,
+      "w": 1,
+      "h": 1,
+      "blocking": true,
+      "scale": 0.94,
+      "flip_x": true
+    },
+    {
+      "kind": "cemetery_headstones",
+      "x": 7,
+      "y": 33,
+      "w": 1,
+      "h": 1,
+      "blocking": true,
+      "scale": 1.06,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_headstones",
+      "x": 13,
+      "y": 29,
+      "w": 1,
+      "h": 1,
+      "blocking": true,
+      "scale": 0.98,
+      "flip_x": true
+    },
+    {
+      "kind": "cemetery_headstones",
+      "x": 10,
+      "y": 33,
+      "w": 1,
+      "h": 1,
+      "blocking": true,
+      "scale": 0.96,
+      "flip_x": false
+    },
+    {
+      "kind": "cemetery_headstones",
+      "x": 14,
+      "y": 31,
+      "w": 1,
+      "h": 1,
+      "blocking": true,
+      "scale": 0.92,
+      "flip_x": false
+    },
+    {
+      "kind": "pine",
+      "x": 2,
+      "y": 27,
+      "blocking": true,
+      "scale": 1.12
+    },
+    {
+      "kind": "pine",
+      "x": 2,
+      "y": 31,
+      "blocking": true,
+      "scale": 1.16
+    },
+    {
+      "kind": "pine",
+      "x": 3,
+      "y": 34,
+      "blocking": true,
+      "scale": 1.08
+    },
+    {
+      "kind": "pine",
+      "x": 8,
+      "y": 35,
+      "blocking": true,
+      "scale": 1.12
+    },
+    {
+      "kind": "pine",
+      "x": 15,
+      "y": 34,
+      "blocking": true,
+      "scale": 1.1
+    },
+    {
+      "kind": "pine",
+      "x": 17,
+      "y": 32,
       "blocking": true,
       "scale": 1.08
     },
     {
       "kind": "pine",
       "x": 22,
-      "y": 27,
+      "y": 32,
       "blocking": true,
-      "scale": 1.1
-    },
-    {
-      "kind": "pine",
-      "x": 12,
-      "y": 27,
-      "blocking": true,
-      "scale": 1.04
-    },
-    {
-      "kind": "pine",
-      "x": 26,
-      "y": 27,
-      "blocking": true,
-      "scale": 1.06
+      "scale": 1.12
     }
   ]
 }

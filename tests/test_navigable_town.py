@@ -371,8 +371,11 @@ def test_wave1_sensory_footsteps_door_foley_wildlife_barks_and_depth_mood(
         assert "lucino" in app.town_renderer._active_barks
         assert app.town_renderer._active_barks["lucino"]["text"] in lucino_npc.barks["low_hp"]
 
-        # Positional ambient audio queue emitted forge clink near Lucino's Blacksmith
+        # Positional ambient audio queue emits synchronized forge clink on Lucino's Frame 3 hammer strike
         cues = app.town_renderer.pop_ambient_sfx()
+        for _ in range(4):
+            app.town_renderer.update(app.engine, 0.16)
+            cues.extend(app.town_renderer.pop_ambient_sfx())
         assert any(track == "ambient_forge_clink" and 0.1 <= vol <= 0.6 for track, vol in cues)
 
         # Render Depth 11 haunted Wyrd-mist mood + Crypt Raven without errors (stand on Crypt causeway)

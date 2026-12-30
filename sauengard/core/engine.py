@@ -1834,6 +1834,8 @@ class GameEngine:
             return res
         if act == "shrine":
             return self._prompt_tinbar_shrine()
+        if act in ("cemetery_mausoleum", "cemetery_obelisk", "cemetery_sarcophagus"):
+            return self._prompt_cemetery_epitaph(act)
         if act in ("s", "save"):
             return self.save_current_game()
         if act in ("i", "inventory", "m", "manage"):
@@ -2344,6 +2346,142 @@ class GameEngine:
                     LogEvent(toss_note, "lore"),
                 ]
             return self._leave_town_building("well")
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
+    def _prompt_cemetery_epitaph(self, kind: str, *, status_note: str | None = None) -> StepResult:
+        """Interactive Carved Epitaph curios inside Fieldenberg's Southwest Necropolis."""
+        assert self.player is not None
+        p = self.player
+        trophies = self.carved_boss_trophies()
+
+        if kind == "cemetery_mausoleum":
+            title = "Vault of the First Delvers"
+            subtitle = "Fieldenberg Necropolis — Weathered Bronze Epitaph"
+            body = (
+                "Moss clings to the ashlar gable and hourglass-and-wreath pediment of Fieldenberg's oldest stone sepulchre. "
+                "Beside the rusted wrought-iron grille, a verdigris bronze plaque remembers the first four delvers who entered "
+                "the Black Mountain before Tinbar burned:\n\n"
+                "  \"HERE LIE NO BONES—ONLY NAMES CARVED AGAINST THE FORGETTING.\n"
+                "   • Captain Halvar Stone — Claimed by the Skeleton King's Ossuary (Depth 5)\n"
+                "   • Mira the Lantern-Bearer — Lost to the Dwarven Deep-Faults (Depth 11)\n"
+                "   • Brother Corvin — Silenced in the Long Hallway (Depth 20)\n"
+                "   Walk soft beneath the mountain, traveler; stone remembers every footfall.\""
+            )
+            opts = [
+                PromptOption("trace", "Trace the lower bronze warning"),
+                PromptOption("peer", "Peer through the rusted iron grille"),
+                PromptOption("leave", "Step back onto the cobbled lane"),
+            ]
+        elif kind == "cemetery_obelisk":
+            title = "Obelisk of the Fallen"
+            subtitle = "Fieldenberg Necropolis — Roll of the Black Mountain"
+            deepest = max(1, int(getattr(p, "max_dungeon_level", p.dungeon_level) or p.dungeon_level))
+            deed_line = (
+                f"Your Own Living Mark: {p.name} (Lv {p.level}) — Deepest Reached: Depth {deepest}  •  "
+                f"Foes Felled: {p.vanquished_foes}  •  Boss Trophies: {len(trophies)}"
+            )
+            if p.deaf_one_slain:
+                deed_line += "\nBeneath the wreath, fresh chisel-strokes read: \"SILENCED THE ARCHITECT OF SILENCE.\""
+            elif p.queen_slain:
+                deed_line += "\nBeneath the wreath, fresh chisel-strokes read: \"BROKE THE REIGN OF QUEEN JANNBRIELLE.\""
+            body = (
+                "A tapering limestone obelisk rises above rusted iron bollards and creeping ivy. Beneath a carved "
+                "winged hourglass and laurel wreath, shallow chiselled rows preserve the epitaphs of forgotten delvers:\n\n"
+                "  • Ser Aldric of the Ash — \"He held the stair so two novices might climb home.\"\n"
+                "  • Lyra of Tinbar — \"Her candle failed on Depth 12; her map still guides the living.\"\n"
+                "  • Torin Flint-Hand — \"Broke his warhammer on an iron dragon and laughed at the dark.\"\n\n"
+                f"{deed_line}"
+            )
+            opts = [
+                PromptOption("stone", "Set a quiet river stone upon the plinth"),
+                PromptOption("read", "Read the worn inscription along the base"),
+                PromptOption("leave", "Step back onto the cobbled lane"),
+            ]
+        else:
+            title = "Tomb of the Pale Alchemist"
+            subtitle = "Fieldenberg Necropolis — Draped Urn & Carved Sarcophagus"
+            body = (
+                "Just beyond Jahns's garden wall rests a cracked limestone sarcophagus crowned by a shrouded stone urn. "
+                "Dark ivy threads through deeply cut lettering along the side panel:\n\n"
+                "  \"MASTER VAELEN — FIRST KEEPER OF FIELDENBERG'S ALEMBIC\n"
+                "   He distilled cold starlight against the Wyrd, and walked the catacombs ten winters unharmed—\n"
+                "   until a red-lit phantom crackling with dead lightning met him in the lower halls.\n"
+                "   Heed his final ledger: when the torchlight turns to crimson static, strike hard or flee.\""
+            )
+            opts = [
+                PromptOption("relief", "Examine the carved laurel & hourglass relief"),
+                PromptOption("listen", "Pause in silence beside the draped urn"),
+                PromptOption("leave", "Step back onto the cobbled lane"),
+            ]
+
+        if status_note:
+            body += f"\n\n{status_note}"
+
+        prompt = PendingPrompt(
+            kind=f"town_{kind}",
+            title=f"{title.upper()}  —  {subtitle}",
+            body=body,
+            options=opts,
+        )
+
+        def _handle(choice: str) -> list[Any]:
+            if choice in ("leave", "l", "q", "esc"):
+                return self._leave_town_building(kind)
+            if kind == "cemetery_mausoleum":
+                if choice in ("trace", "t"):
+                    lines = [
+                        "Your fingertips trace the tarnished bottom verse: \"Count your torches before Depth 10; the dark beneath the dwarf-halls drinks oil twice as fast.\"",
+                        "Under a smear of lichen, a hurried scratch reads: \"Do not face Queen Jannbrielle alone—seek Sikira and the lost company first.\"",
+                        "Cold bronze bites through your glove as you read the final line: \"No cross marks our rest—only iron, stone, and the mountain's long memory.\"",
+                    ]
+                    note = self._pick_fresh_line("cemetery_mausoleum_trace", lines)
+                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    return [LogEvent(note, "lore")]
+                if choice in ("peer", "p"):
+                    lines = [
+                        "Through the rusted iron bars, narrow moss-slick steps descend into dry darkness. Neat stone niches hold sealed ash urns—undisturbed for generations.",
+                        "A chill draft rises from the stone stair inside, smelling faintly of dried cedar, candle-wax, and ancient mountain limestone.",
+                    ]
+                    note = self._pick_fresh_line("cemetery_mausoleum_peer", lines)
+                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    return [LogEvent(note, "lore")]
+            elif kind == "cemetery_obelisk":
+                if choice in ("stone", "s"):
+                    lines = [
+                        "You place a smooth grey river pebble beside the carved laurel wreath. The necropolis raven watches silently from the far tomb.",
+                        "The small stone clicks softly against the mossy plinth—an old Fieldenberg custom wishing safe footing to those who still walk below.",
+                    ]
+                    note = self._pick_fresh_line("cemetery_obelisk_stone", lines)
+                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    return [LogEvent(note, "lore")]
+                if choice in ("read", "r"):
+                    lines = [
+                        "Along the cracked lower step, an older hand carved: \"Hourglass empties, laurel fades; only the chronicle endures.\"",
+                        "Half-buried in moss at the base, weathered runes mark the year Fieldenberg was founded atop the Black Mountain's shoulder.",
+                    ]
+                    note = self._pick_fresh_line("cemetery_obelisk_read", lines)
+                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    return [LogEvent(note, "lore")]
+            else:
+                if choice in ("relief", "r"):
+                    lines = [
+                        "Beneath the carved laurel wreath, a tiny alembic and winged hourglass are chiseled side-by-side—Jahns still stamps the same mark on his elixir corks.",
+                        "Someone—likely Jahns himself—recently brushed the dead pine needles from Master Vaelen's epitaph and tucked a sprig of dried silverleaf into the crack.",
+                    ]
+                    note = self._pick_fresh_line("cemetery_sarcophagus_relief", lines)
+                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    return [LogEvent(note, "lore")]
+                if choice in ("listen", "l"):
+                    lines = [
+                        "Only mountain wind moving through the wrought-iron railings and the distant, rhythmic ring of Lucino's hammer across the square.",
+                        "For a fleeting moment, a faint violet hum drifts over the wall from Jahns's neighboring cottage—as though the old apprentice still keeps his master's vigil.",
+                    ]
+                    note = self._pick_fresh_line("cemetery_sarcophagus_listen", lines)
+                    self._prompt_cemetery_epitaph(kind, status_note=note)
+                    return [LogEvent(note, "lore")]
+            return self._leave_town_building(kind)
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
         return self._finish([])

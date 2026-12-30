@@ -263,7 +263,13 @@
     "prop_signpost": "assets/town/prop_signpost.png",
     "prop_stone_fence_barrels": "assets/town/prop_stone_fence_barrels.png",
     "prop_portal_dais": "assets/town/prop_portal_dais.png",
-    "portal_vortex_core": "assets/town/portal_vortex_core.png"
+    "portal_vortex_core": "assets/town/portal_vortex_core.png",
+    "prop_cemetery_mausoleum": "assets/town/prop_cemetery_mausoleum.png",
+    "prop_cemetery_obelisk": "assets/town/prop_cemetery_obelisk.png",
+    "prop_cemetery_sarcophagus": "assets/town/prop_cemetery_sarcophagus.png",
+    "prop_cemetery_headstones": "assets/town/prop_cemetery_headstones.png",
+    "prop_cemetery_gate": "assets/town/prop_cemetery_gate.png",
+    "prop_cemetery_wall": "assets/town/prop_cemetery_wall.png"
   },
   "ui": {
     "cursor_skeleton_hand": "assets/ui/cursor_skeleton_hand.png"

@@ -17,10 +17,10 @@ from sauengard.gfx.town_renderer import TownRenderer
 
 
 def test_expanded_fieldenberg_dimensions_multi_tile_props_and_full_reachability() -> None:
-    """Verify 38x30 Fieldenberg layout, multi-tile cottage footprints, and 100% A* reachability across all stages."""
+    """Verify 38x37 Fieldenberg layout (incl. SW Necropolis), multi-tile props, and 100% A* reachability across all stages."""
     data = load_game_data()
     town = data.town("fieldenberg")
-    assert (town.width, town.height) == (38, 30)
+    assert (town.width, town.height) == (38, 37)
 
     # New scenic hamlet set-dressing props are present and cottages block their full 3x2 footprints
     kinds = {pr.kind for pr in town.props}
@@ -139,3 +139,51 @@ def test_town_brisk_stride_hamlet_assets_and_tab_minimap(monkeypatch: pytest.Mon
         app.render_frame()
     finally:
         pygame.quit()
+
+
+def test_pere_lachaise_cemetery_epitaphs_extra_raven_and_sprites(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify SW Père Lachaise Cemetery is navigable, keeps existing ravens intact + adds cemetery_raven, and opens all 3 carved epitaphs."""
+    eng = GameEngine(rng=DiceRoller(seed=77))
+    eng.new_game("EpitaphReader", world_seed=77, skip_intro=True)
+    town = eng.town
+
+    # 1. Existing ravens (cairn_raven & crypt_raven) remain unchanged + new dedicated cemetery_raven is present
+    critter_by_id = {c.id: c for c in town.critters}
+    assert "cairn_raven" in critter_by_id and (critter_by_id["cairn_raven"].x, critter_by_id["cairn_raven"].y) == (22, 16)
+    assert "crypt_raven" in critter_by_id and (critter_by_id["crypt_raven"].x, critter_by_id["crypt_raven"].y) == (20, 5)
+    assert "cemetery_raven" in critter_by_id and critter_by_id["cemetery_raven"].kind == "raven"
+    assert "cemetery_raven" in {c.id for c in town.active_critters(depth=1)}
+
+    # 2. All 3 interactive Carved Epitaph monuments open prompts, respond to lore choices, and exit cleanly to TOWN
+    for action, inspect_choice in (
+        ("cemetery_mausoleum", "trace"),
+        ("cemetery_obelisk", "stone"),
+        ("cemetery_sarcophagus", "relief"),
+    ):
+        res = eng.town_action(action)
+        assert eng.mode == GameMode.PROMPT
+        assert eng.current_prompt is not None
+        assert eng.current_prompt.kind == f"town_{action}"
+        res2 = eng.respond(inspect_choice)
+        assert any(getattr(e, "category", "") == "lore" for e in res2.events)
+        assert eng.mode == GameMode.PROMPT
+        eng.respond("leave")
+        assert eng.mode == GameMode.TOWN
+
+    # 3. All 6 Père Lachaise 2.5D sprites load cleanly via AssetManager
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1280, height=760)
+    try:
+        for key in (
+            "prop_cemetery_mausoleum",
+            "prop_cemetery_obelisk",
+            "prop_cemetery_sarcophagus",
+            "prop_cemetery_headstones",
+            "prop_cemetery_gate",
+            "prop_cemetery_wall",
+        ):
+            assert app.assets.get_town_sprite(key, 160, 160) is not None, f"Missing cemetery sprite {key}"
+    finally:
+        pygame.quit()
+

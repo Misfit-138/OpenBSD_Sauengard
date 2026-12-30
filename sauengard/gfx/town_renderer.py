@@ -2282,6 +2282,10 @@ class TownRenderer:
                 draw_queue.append((float(pr.y) + 0.04, 2, "prop", pr))
             elif pr.kind in ("cottage_slate", "cottage_woodcutter"):
                 draw_queue.append((float(pr.y + pr.h - 1) + 0.14, 4, "prop", pr))
+            elif pr.kind == "cemetery_gate":
+                draw_queue.append((float(pr.y) + 0.26, 4, "prop", pr))
+            elif pr.kind in ("cemetery_mausoleum", "cemetery_sarcophagus", "cemetery_obelisk", "cemetery_headstones", "cemetery_wall"):
+                draw_queue.append((float(pr.y + pr.h - 1) + 0.12, 4, "prop", pr))
             elif pr.kind == "stone_fence_barrels":
                 draw_queue.append((float(pr.y + pr.h - 1) + 0.10, 3, "prop", pr))
             else:
@@ -2725,6 +2729,64 @@ class TownRenderer:
                         sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
                         pygame.draw.ellipse(sh, (5, 5, 8, 124), (0, 0, sh_w, sh_h))
                         surface.blit(sh, (foot_cx - sh_w // 2, foot_bottom - sh_h + 2))
+                        surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
+                elif pr.kind == "cemetery_gate":
+                    gw = int(round(pr.w * ts * 1.16 * pr.scale))
+                    gh = int(round(ts * 2.95 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_cemetery_gate", gw, gh, flip_x=pr.flip_x)
+                    if spr is not None:
+                        foot_cx = psx_p + (pr.w * ts) // 2
+                        foot_bottom = psy_p + pr.h * ts + 10
+                        surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
+                elif pr.kind == "cemetery_wall":
+                    ww = int(round(max(ts * 1.25, pr.w * ts * 1.12) * pr.scale))
+                    wh = int(round(ts * 1.95 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_cemetery_wall", ww, wh, flip_x=pr.flip_x)
+                    if spr is not None:
+                        foot_cx = psx_p + (pr.w * ts) // 2
+                        foot_bottom = psy_p + pr.h * ts + 8
+                        sh = self._get_contact_shadow(int(max(ts * 0.9, pr.w * ts * 0.95)), int(ts * 0.30), peak_alpha=118)
+                        surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 2))
+                        surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
+                elif pr.kind == "cemetery_mausoleum":
+                    mw = int(round(pr.w * ts * 1.22 * pr.scale))
+                    mh = int(round((pr.h + 1.15) * ts * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_cemetery_mausoleum", mw, mh, flip_x=pr.flip_x)
+                    if spr is not None:
+                        foot_cx = psx_p + (pr.w * ts) // 2
+                        foot_bottom = psy_p + pr.h * ts + 10
+                        sh = self._get_contact_shadow(int(pr.w * ts * 1.06), int(pr.h * ts * 0.44), peak_alpha=142)
+                        surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 4))
+                        surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
+                elif pr.kind == "cemetery_sarcophagus":
+                    sw = int(round(pr.w * ts * 1.12 * pr.scale))
+                    sh_p = int(round(ts * 2.10 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_cemetery_sarcophagus", sw, sh_p, flip_x=pr.flip_x)
+                    if spr is not None:
+                        foot_cx = psx_p + (pr.w * ts) // 2
+                        foot_bottom = psy_p + pr.h * ts + 8
+                        sh = self._get_contact_shadow(int(pr.w * ts * 1.02), int(ts * 0.42), peak_alpha=136)
+                        surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 4))
+                        surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
+                elif pr.kind == "cemetery_obelisk":
+                    ow = int(round(ts * 1.38 * pr.scale))
+                    oh = int(round(ts * 2.45 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_cemetery_obelisk", ow, oh, flip_x=pr.flip_x)
+                    if spr is not None:
+                        foot_cx = psx_p + (pr.w * ts) // 2
+                        foot_bottom = psy_p + pr.h * ts + 8
+                        sh = self._get_contact_shadow(int(ts * 1.08), int(ts * 0.36), peak_alpha=134)
+                        surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 4))
+                        surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
+                elif pr.kind == "cemetery_headstones":
+                    hw = int(round(ts * 1.24 * pr.scale))
+                    hh = int(round(ts * 1.65 * pr.scale))
+                    spr = self.assets.get_town_sprite("prop_cemetery_headstones", hw, hh, flip_x=pr.flip_x)
+                    if spr is not None:
+                        foot_cx = psx_p + (pr.w * ts) // 2
+                        foot_bottom = psy_p + pr.h * ts + 6
+                        sh = self._get_contact_shadow(int(ts * 0.96), int(ts * 0.32), peak_alpha=126)
+                        surface.blit(sh, (foot_cx - sh.get_width() // 2, foot_bottom - sh.get_height() + 3))
                         surface.blit(spr, (foot_cx - spr.get_width() // 2, foot_bottom - spr.get_height()))
 
             elif kind == "portal":
@@ -3707,6 +3769,7 @@ class TownRenderer:
             "iron_stash": "Stash",
             "ancient_stairway_lvl1": "Lv 1",
             "ancient_stairway_lvl2": "Lv 2",
+            "cemetery_obelisk": "Necropolis",
         }
         label_offsets = {
             "black_mountain_crypt": (0, 19),
@@ -3720,6 +3783,7 @@ class TownRenderer:
             "iron_stash": (4, 12),
             "ancient_stairway_lvl1": (0, 14),
             "ancient_stairway_lvl2": (0, 14),
+            "cemetery_obelisk": (0, 16),
         }
         pending_labels: list[tuple[int, int, str, tuple[int, int, int]]] = []
 
@@ -3800,6 +3864,17 @@ class TownRenderer:
                 pygame.draw.rect(map_surf, (120, 88, 54), sr, border_radius=1)
                 pygame.draw.rect(map_surf, ink, sr, 1, border_radius=1)
                 pygame.draw.line(map_surf, (198, 162, 82), (sr.x + 1, sr.centery), (sr.right - 2, sr.centery), 1)
+            elif b.id == "cemetery_mausoleum":
+                self._draw_map_pitched_roof(map_surf, br.inflate(-1, -1), (138, 142, 126), (92, 96, 82), chimney=False)
+            elif b.id == "cemetery_obelisk":
+                cx_o, cy_o = br.center
+                pts_o = [(cx_o, cy_o - 6), (cx_o + 3, cy_o + 4), (cx_o - 3, cy_o + 4)]
+                pygame.draw.polygon(map_surf, (158, 154, 138), pts_o)
+                pygame.draw.polygon(map_surf, ink, pts_o, 1)
+            elif b.id == "cemetery_sarcophagus":
+                sr_c = pygame.Rect(br.x + 1, br.centery - 3, max(8, br.w - 2), 6)
+                pygame.draw.rect(map_surf, (148, 144, 130), sr_c, border_radius=1)
+                pygame.draw.rect(map_surf, ink, sr_c, 1, border_radius=1)
             else:
                 # Generic fallback for any future data-driven town building
                 r_col = tuple(max(40, min(204, int(c * 0.70))) for c in b.accent_rgb)

@@ -1197,3 +1197,32 @@ def test_highres_hero_tokens_walk_idle_and_wargear_turntable() -> None:
         assert inv.preview_direction == before_kb
     finally:
         pygame.quit()
+
+
+def test_doppelganger_taller_than_male_player(monkeypatch) -> None:
+    """Doppelganger and BerserkDoppelganger should stand ~4 inches (+3..+6px crown height) taller than the male hero."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.gfx.assets import AssetManager
+
+    pygame.init()
+    try:
+        pygame.display.set_mode((320, 240))
+        engine = GameEngine()
+        engine.new_game("Aldric", appearance={"portrait": "warrior_grim", "build": "warrior"})
+        am = AssetManager(engine.data)
+        p_surf = am.get_player_sprite(engine.player, direction="se")
+        p_bb = p_surf.get_bounding_rect(min_alpha=140)
+        p_crown = p_surf.get_height() - p_bb.top
+        for mid in ("Doppelganger", "BerserkDoppelganger"):
+            d_surf = am.get_monster_sprite(mid)
+            d_bb = d_surf.get_bounding_rect(min_alpha=140)
+            d_crown = d_surf.get_height() - d_bb.top
+            assert 3 <= (d_crown - p_crown) <= 6, (
+                f"Expected {mid} crown ~4px taller than male hero ({p_crown}px), got {d_crown}px"
+            )
+            assert d_bb.height > p_bb.height
+    finally:
+        pygame.quit()
+

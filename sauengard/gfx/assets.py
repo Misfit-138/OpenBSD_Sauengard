@@ -979,8 +979,8 @@ class AssetManager:
     # Fixes very dark male warrior portraits (`hero_warrior_grim` / `hero_warrior_hooded`, raw lum ~28/255)
     # and tightens waist-wide portraits so every face reads crisply in the 44x44 Hero Sheet frame!
     _HERO_PORTRAIT_TUNING: dict[str, tuple[tuple[float, float, float], tuple[float, float, float]]] = {
-        "portrait.hero_warrior_grim": ((0.50, 0.24, 0.56), (0.54, 1.28, 4.0)),
-        "portrait.hero_warrior_hooded": ((0.50, 0.24, 0.56), (0.54, 1.28, 4.0)),
+        "portrait.hero_warrior_grim": ((0.47, 0.34, 0.66), (0.82, 1.09, 4.0)),
+        "portrait.hero_warrior_hooded": ((0.47, 0.37, 0.68), (0.80, 1.10, 5.0)),
         "portrait.hero_warrior_veteran": ((0.50, 0.31, 0.84), (0.92, 1.04, 2.0)),
         "portrait.hero_valkyrie_raven": ((0.50, 0.24, 0.68), (0.80, 1.08, 4.0)),
         "portrait.hero_valkyrie_auburn": ((0.50, 0.20, 0.56), (0.84, 1.06, 3.0)),

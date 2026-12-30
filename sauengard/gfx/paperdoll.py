@@ -408,36 +408,36 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     },
     "female": {
         "se": {
-            "wpn": (-3, 0, False, False),
-            "shd": (-5, 6, False, False),
+            "wpn": (5, 1, False, False),
+            "shd": (-10, 4, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
-            "boots": (0, 0, True),
+            "boots": (0, 0, False),
         },
         "s": {
-            "wpn": (0, 2, False, False),
-            "shd": (-7, 9, False, False),
+            "wpn": (4, 2, False, False),
+            "shd": (-11, 7, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (1, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
-            "wpn": (-27, 2, True, False),
-            "shd": (-13, 7, False, True),
+            "wpn": (-25, 2, True, False),
+            "shd": (-15, 5, False, True),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
-            "wpn": (-7, 2, True, True),
-            "shd": (6, 8, True, True),
+            "wpn": (-11, 2, True, True),
+            "shd": (9, 6, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
-            "wpn": (0, 2, True, True),
-            "shd": (6, 9, True, True),
+            "wpn": (-5, 2, True, True),
+            "shd": (10, 7, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
@@ -460,9 +460,9 @@ def _find_leg_cleft_line(surf: pygame.Surface, base_dir: str, gender: str) -> tu
     sc = w / 128.0
     default_128 = (61.0, 59.0)
     if base_dir == "se":
-        default_128 = (64.0, 49.0) if gender == "female" else (61.0, 45.0)
+        default_128 = (64.0, 62.0) if gender == "female" else (61.0, 45.0)
     elif base_dir == "ne":
-        default_128 = (62.0, 58.0)
+        default_128 = (64.0, 62.0) if gender == "female" else (62.0, 58.0)
     elif base_dir == "e":
         default_128 = (63.0, 59.0)
     default = (default_128[0] * sc, default_128[1] * sc)
@@ -648,44 +648,83 @@ def _animate_v2_body(
             out.blit(leg_src, (ndx, y_hip + dy_row + ndy), pygame.Rect(0, dy_row, w, rh))
 
     elif base_dir in ("se", "ne"):
-        # 3/4 views: articulated two-segment knee-bend stride along detected inter-leg cleft + subtle forward lean
-        torso_dx = int(round((stride * 1.1 + 0.8) * sc))
-        torso_tilt_deg = -(2.2 + 0.8 * abs(stride))
+        # 3/4 diagonal views: true along-diagonal passing stride with zero sideways crab-straddle!
+        torso_dx = int(round((stride * 0.9 + 0.6) * sc))
+        torso_tilt_deg = -(2.0 + 0.7 * abs(stride))
         leg_span = float(max(1, y_foot_end - y_hip))
 
         leg_combined = body_surf.copy()
         if boots_surf is not None:
             leg_combined.blit(boots_surf, (0, 0))
-        leg_shaded = _tint_surface(leg_combined, (212, 208, 218))
-
-        if base_dir == "se":
-            amp_a = (9.2 if stride > 0 else 5.2) * sc
-            amp_b = (5.2 if stride > 0 else 9.2) * sc
-        else:
-            amp_a = 7.6 * sc
-            amp_b = 7.6 * sc
+        leg_shaded = _tint_surface(leg_combined, (206, 202, 214))
 
         y_ref = 82.0 * sc
         y_cleft_span = max(1.0, 34.0 * sc)
+        # Draw receding/far leg first, leading/near leg in front so legs cross cleanly like a real stride!
         for dy_row in range(0, y_foot_end - y_hip, row_step):
             rh = min(row_step, (y_foot_end - y_hip) - dy_row)
             y = y_hip + dy_row
             t = dy_row / leg_span
-            cx = int(round(x_top + (x_bot - x_top) * ((y - y_ref) / y_cleft_span)))
+            u_cleft = max(0.0, min(1.0, (y - y_ref) / y_cleft_span))
+            cx = int(round(x_top + (x_bot - x_top) * u_cleft))
             cx = max(int(round(12 * sc)), min(w - int(round(12 * sc)), cx))
-
+            # Below the trailing ankle (sole rows where only one boot extends lower), keep the entire boot sole on its owning leg
+            if y >= int(round(114 * sc)):
+                y_end_strip = min(h, y + rh)
+                row_xs = [
+                    xx for xx in range(max(0, int(round(36 * sc))), min(w, int(round(92 * sc))))
+                    if any(leg_combined.get_at((xx, yy)).a > 30 for yy in range(y, y_end_strip))
+                ]
+                if row_xs:
+                    # Check if there is an interior transparent gap (>= 3px) separating two boots on this strip
+                    gap_x = None
+                    for i in range(len(row_xs) - 1):
+                        if row_xs[i + 1] - row_xs[i] >= max(3, int(round(2 * sc))):
+                            gap_x = (row_xs[i] + row_xs[i + 1]) // 2
+                            break
+                    if gap_x is not None:
+                        cx = gap_x
+                    else:
+                        # Only one boot extends this low: assign the entire sole cleanly to Left (A) or Right (B)
+                        sole_mid = 0.5 * (row_xs[0] + row_xs[-1])
+                        if sole_mid < w * 0.5:
+                            cx = min(w - 1, row_xs[-1] + 2)
+                        else:
+                            cx = max(1, row_xs[0] - 2)
             knee_u = max(0.0, (t - 0.48) / 0.52)
-            # Viewer-left leg (leg A)
-            dx_a = int(round(stride * amp_a * t - (lift_b * 3.0 * sc * (knee_u ** 1.35))))
-            lift_ya = int(round(-lift_a * 4.2 * sc * t + lift_b * 0.9 * sc * t))
-            src_a = leg_shaded if lift_b > 0.25 else leg_combined
-            out.blit(src_a, (dx_a, y + lift_ya), pygame.Rect(0, y, cx, rh))
 
-            # Viewer-right leg (leg B)
-            dx_b = int(round(-stride * amp_b * t - (lift_a * 3.0 * sc * (knee_u ** 1.35))))
-            lift_yb = int(round(-lift_b * 4.2 * sc * t + lift_a * 0.9 * sc * t))
-            src_b = leg_shaded if lift_a > 0.25 else leg_combined
-            out.blit(src_b, (cx + dx_b, y + lift_yb), pygame.Rect(cx, y, w - cx, rh))
+            if base_dir == "se":
+                if gender == "female":
+                    # Sleek upright SE stance: natural narrow-track diagonal scissoring along down-right vector
+                    dx_a = int(round(stride * 5.2 * sc * t - (lift_b * 1.8 * sc * (knee_u ** 1.3))))
+                    dx_b = int(round(-stride * 5.2 * sc * t - (lift_a * 1.8 * sc * (knee_u ** 1.3))))
+                    # Perspective diagonal depth: forward foot steps slightly lower (+y), trailing foot lifts & recedes (-y)
+                    lift_ya = int(round(-lift_a * 3.6 * sc * t + lift_b * 1.4 * sc * t + stride * 1.4 * sc * t))
+                    lift_yb = int(round(-lift_b * 3.6 * sc * t + lift_a * 1.4 * sc * t - stride * 1.4 * sc * t))
+                else:
+                    # Male SE pose starts in wide combat stride: swing strongly inward on pass, cap outward splay!
+                    amp_a = (8.8 if stride > 0 else 1.8) * sc
+                    amp_b = (1.8 if stride > 0 else 8.8) * sc
+                    dx_a = int(round(stride * amp_a * t - (lift_b * 2.0 * sc * (knee_u ** 1.3))))
+                    dx_b = int(round(-stride * amp_b * t - (lift_a * 2.0 * sc * (knee_u ** 1.3))))
+                    lift_ya = int(round(-lift_a * 3.8 * sc * t + lift_b * 1.0 * sc * t))
+                    lift_yb = int(round(-lift_b * 3.8 * sc * t + lift_a * 1.0 * sc * t))
+            else:
+                # NE (3/4 back-right, walking diagonally away up-right): tight horizontal swing + receding depth foreshortening
+                dx_a = int(round(stride * 3.6 * sc * t))
+                dx_b = int(round(-stride * 3.6 * sc * t))
+                lift_ya = int(round(-lift_a * 4.4 * sc * t + lift_b * 1.3 * sc * t))
+                lift_yb = int(round(-lift_b * 4.4 * sc * t + lift_a * 1.3 * sc * t))
+
+            src_a = leg_shaded if lift_b > 0.22 else leg_combined
+            src_b = leg_shaded if lift_a > 0.22 else leg_combined
+            if lift_a >= lift_b:
+                # Leg B trailing/planted, Leg A crossing in front or lifting
+                out.blit(src_b, (cx + dx_b, y + lift_yb), pygame.Rect(cx, y, w - cx, rh))
+                out.blit(src_a, (dx_a, y + lift_ya), pygame.Rect(0, y, cx, rh))
+            else:
+                out.blit(src_a, (dx_a, y + lift_ya), pygame.Rect(0, y, cx, rh))
+                out.blit(src_b, (cx + dx_b, y + lift_yb), pygame.Rect(cx, y, w - cx, rh))
 
     else:
         # Front (S) and Back (N) views: unmistakable perspective stepping stride + hip/shoulder counter-roll!

@@ -3760,7 +3760,7 @@ class TownRenderer:
             elif b.id == "forge_annex":
                 self._draw_map_pitched_roof(map_surf, br.inflate(2, 2), (120, 104, 92), (82, 68, 60), chimney=False)
             elif b.id == "jahns_chemist":
-                self._draw_map_pitched_roof(map_surf, br.inflate(-2, -2), (128, 96, 138), (88, 62, 100), chimney=True)
+                self._draw_map_pitched_roof(map_surf, br.inflate(-2, -2), (104, 110, 74), (68, 74, 48), chimney=True)
             elif b.id == "curio_cart":
                 # Striped Venetian crimson & ochre merchant wagon awning
                 cr = br.inflate(-2, -2)

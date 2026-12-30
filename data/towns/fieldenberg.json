@@ -301,14 +301,14 @@
         255
       ],
       "light_offset_tiles": [
-        0.64,
+        0.68,
         0.72
       ],
-      "render_scale": 1.16,
+      "render_scale": 1.24,
       "render_offset_y_px": 14,
       "chimney_offset_tiles": [
-        0.6,
-        0.08
+        0.62,
+        0.095
       ],
       "enter_sfx": "door_chemist",
       "ambient_sfx": "ambient_alembic"

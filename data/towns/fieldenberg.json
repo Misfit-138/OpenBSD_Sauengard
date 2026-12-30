@@ -552,24 +552,24 @@
       "name": "Lucino",
       "title": "Master Blacksmith",
       "sprite": "npc_lucino",
-      "x": 26,
+      "x": 28,
       "y": 11,
       "action": "blacksmith",
       "talk_tiles": [
         [
-          25,
-          11
-        ],
-        [
-          26,
+          28,
           12
         ],
         [
-          25,
+          29,
+          12
+        ],
+        [
+          27,
           12
         ]
       ],
-      "facing_left": true,
+      "facing_left": false,
       "accent_rgb": [
         236,
         146,

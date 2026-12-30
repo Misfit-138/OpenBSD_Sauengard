@@ -551,6 +551,7 @@ class TownRenderer:
             unlocked_npc_ids.add(npc.id)
             target = _claim_slot(prefer_inner=False)
             home_return_anchor = npc.talk_tiles[0] if npc.talk_tiles else (npc.x, npc.y)
+            start_pt = home_return_anchor if npc.id == "lucino" else (npc.x, npc.y)
             actors.append({
                 "id": npc.id,
                 "kind": "npc",
@@ -565,12 +566,12 @@ class TownRenderer:
                     "oswin_peddler": 1.21,
                 }.get(npc.id, 1.22),
                 "accent": npc.accent_rgb,
-                "x": float(npc.x),
-                "y": float(npc.y),
-                "home": (npc.x, npc.y),
+                "x": float(start_pt[0]),
+                "y": float(start_pt[1]),
+                "home": start_pt,
                 "return_anchor": home_return_anchor,
                 "target": target,
-                "path": _path_to((npc.x, npc.y), target),
+                "path": _path_to(start_pt, target),
                 "facing": "s",
                 "walk_phase": 0.0,
                 "speed": self._rng.uniform(3.1, 3.7),
@@ -1131,7 +1132,34 @@ class TownRenderer:
             elif dist > 3.2:
                 self._critter_nearby.discard(cr.id)
 
-        # 4. Subtle positional building ambient soundscape (hearth crackle, forge clink, carpentry saw/hammer, etc.)
+        # 3b. Lucino's live hammering-on-the-anvil cycle: sparks & soft clink fire on the EXACT hammer impact frame!
+        from sauengard.gfx.town_npc_anim import sample_lucino_forge_frame
+
+        lucino_celebrating = bool(
+            self._celebration is not None
+            and any(a.get("npc_id") == "lucino" and a.get("state") in ("rush", "cheer", "return") for a in self._celebration.get("actors", []))
+        )
+        _, is_impact = sample_lucino_forge_frame(self._time)
+        was_impact = bool(getattr(self, "_lucino_was_impact", False))
+        self._lucino_was_impact = is_impact and not lucino_celebrating
+        if is_impact and not was_impact and not lucino_celebrating:
+            for b in town.buildings:
+                if b.action == "blacksmith" and b.is_unlocked(p.unlocked_town_stairways, town_stage=st):
+                    self._spawn_forge_sparks(b)
+                    bx = b.x + b.w * 0.625
+                    by = b.y + b.h * 0.74
+                    dist_f = math.hypot(self.visual_x - bx, self.visual_y - by)
+                    # Distance-attenuated anvil clink when within earshot (throttled lightly so it stays musical)
+                    clink_cd = float(getattr(self, "_lucino_clink_cd", 0.0))
+                    if dist_f <= 7.5 and clink_cd <= 0.0:
+                        falloff = max(0.0, 1.0 - (dist_f / 7.5))
+                        self._pending_ambient_sfx.append(("ambient_forge_clink", 0.14 + 0.28 * (falloff ** 1.15)))
+                        self._lucino_clink_cd = 1.15
+                    break
+        if hasattr(self, "_lucino_clink_cd") and self._lucino_clink_cd > 0.0:
+            self._lucino_clink_cd = max(0.0, self._lucino_clink_cd - dt)
+
+        # 4. Subtle positional building ambient soundscape (hearth crackle, carpentry saw/hammer, etc.)
         self._ambient_timer -= dt
         if self._ambient_timer <= 0.0:
             self._ambient_timer = self._rng.uniform(4.8, 7.6)
@@ -1143,6 +1171,8 @@ class TownRenderer:
                     continue
                 sfx_id = b.active_ambient_sfx(st)
                 if not sfx_id:
+                    continue
+                if b.action == "blacksmith" and (lucino_celebrating or float(getattr(self, "_lucino_clink_cd", 0.0)) > 0.0):
                     continue
                 bx = b.x + b.w * 0.5
                 by = b.y + b.h * 0.5
@@ -1160,24 +1190,28 @@ class TownRenderer:
                 self._pending_ambient_sfx.append((best_sfx, vol))
                 if best_sfx == "ambient_carpentry":
                     self._spawn_carpentry_sawdust(best_bldg)
-                elif best_sfx == "ambient_forge_clink" or best_bldg.action in ("blacksmith", "forge_annex"):
+                elif best_bldg.action == "forge_annex":
                     self._spawn_forge_sparks(best_bldg)
 
     def _spawn_forge_sparks(self, bldg: TownBuilding) -> None:
-        """Emit a subtle burst of golden-orange hammer sparks from Lucino's forge threshold."""
-        origin_x = float(bldg.x) + bldg.w * 0.44
-        origin_y = float(bldg.y) + bldg.h * 0.78
+        """Emit a crisp burst of golden-orange hammer sparks directly off Lucino's iron anvil face."""
+        if bldg.action == "blacksmith":
+            origin_x = float(bldg.x) + bldg.w * 0.625
+            origin_y = float(bldg.y) + bldg.h * 0.74
+        else:
+            origin_x = float(bldg.x) + bldg.w * 0.46
+            origin_y = float(bldg.y) + bldg.h * 0.76
         for _ in range(7):
-            ang = self._rng.uniform(-2.6, -0.5)
-            spd = self._rng.uniform(0.32, 0.85)
+            ang = self._rng.uniform(-2.65, -0.45)
+            spd = self._rng.uniform(0.35, 0.92)
             self._forge_sparks.append({
-                "x": origin_x + self._rng.uniform(-0.18, 0.18),
-                "y": origin_y + self._rng.uniform(-0.10, 0.10),
+                "x": origin_x + self._rng.uniform(-0.12, 0.12),
+                "y": origin_y + self._rng.uniform(-0.08, 0.08),
                 "vx": math.cos(ang) * spd,
-                "vy": math.sin(ang) * spd - 0.35,
+                "vy": math.sin(ang) * spd - 0.38,
                 "age": 0.0,
-                "ttl": self._rng.uniform(0.55, 0.95),
-                "hot": 1.0 if self._rng.random() < 0.5 else 0.0,
+                "ttl": self._rng.uniform(0.50, 0.88),
+                "hot": 1.0 if self._rng.random() < 0.58 else 0.0,
             })
         if len(self._forge_sparks) > 28:
             self._forge_sparks = self._forge_sparks[-28:]
@@ -2262,9 +2296,13 @@ class TownRenderer:
                     if actor.get("critter_id"):
                         cel_critter_ids.add(actor["critter_id"])
                     draw_queue.append((float(actor["y"]) + 0.19, 8, "celebrant", actor))
+        lucino_npc_obj: TownNPC | None = None
         for npc in town.npcs:
             if not npc.is_unlocked(st) or npc.id in cel_npc_ids:
                 continue
+            if npc.id == "lucino":
+                lucino_npc_obj = npc
+                continue  # Lucino stays busy hammering on the anvil INSIDE his open forge alcove!
             draw_queue.append((float(npc.y) + 0.18, 8, "npc", npc))
         critter_depth = max(p.dungeon_level, 10) if cel is not None else p.dungeon_level
         for cr in town.active_critters(critter_depth):
@@ -2316,19 +2354,74 @@ class TownRenderer:
                     dy = foot_bottom - spr.get_height()
                     surface.blit(spr, (dx, dy))
                     rect = pygame.Rect(dx, dy, spr.get_width(), spr.get_height())
-                    # Chimney woodsmoke / forge embers
+
+                    # Lucino hammering live on the iron anvil inside his open forge alcove (never stands idle outside!)
+                    if b.action == "blacksmith" and lucino_npc_obj is not None:
+                        from sauengard.gfx.town_npc_anim import (
+                            render_lucino_hammer_frame,
+                            sample_lucino_forge_frame,
+                        )
+
+                        h_sheet = self.assets.get_town_sprite_raw("npc_lucino_hammer_4f")
+                        if h_sheet is not None:
+                            h_frame, h_impact = sample_lucino_forge_frame(self._time)
+                            l_h = max(44, int(round(spr.get_height() * 0.315)))
+                            l_spr = render_lucino_hammer_frame(h_sheet, l_h, h_frame)
+                            anvil_px = dx + int(round(spr.get_width() * 0.636))
+                            anvil_py = dy + int(round(spr.get_height() * 0.760))
+                            lx = anvil_px - int(round(l_spr.get_width() * 0.635))
+                            ly = anvil_py - int(round(l_spr.get_height() * 0.609))
+                            # Grounded shadow beneath Lucino's boots on the forge flagstones
+                            l_sh = self._get_contact_shadow(int(l_spr.get_width() * 0.48), int(ts * 0.19), peak_alpha=136)
+                            surface.blit(l_sh, (lx + int(l_spr.get_width() * 0.19), ly + l_spr.get_height() - l_sh.get_height() - 1))
+                            l_pop = self._enhance_entity_pop(l_spr, lift=1.10, ao_alpha=42)
+                            surface.blit(l_pop, (lx - 2, ly - 2))
+                            # Crisp white-hot anvil impact flash directly on the strike frame!
+                            if h_impact:
+                                pygame.draw.circle(surface, (255, 232, 148), (anvil_px, anvil_py), 4)
+                                pygame.draw.circle(surface, (255, 168, 62), (anvil_px, anvil_py), 7, 1)
+                                town_lights.append((anvil_px, anvil_py, ts * 1.45, (255, 174, 72), 0.72, 68))
+                            l_rect = pygame.Rect(lx + 8, ly + 8, max(24, l_spr.get_width() - 16), max(24, l_spr.get_height() - 10))
+                            vis_l = l_rect.clip(viewport)
+                            if vis_l.width > 0 and vis_l.height > 0:
+                                self._npc_rects.append((vis_l, lucino_npc_obj))
+                            mouth_x = lx + int(l_spr.get_width() * 0.48)
+                            mouth_y = ly + int(l_spr.get_height() * 0.30)
+                            speaker_anchors["lucino"] = (mouth_x, mouth_y, ly + int(l_spr.get_height() * 0.16), 1)
+                            if hover_kind == "npc" and hover_obj is lucino_npc_obj:
+                                nameplate_queue.append((
+                                    mouth_x,
+                                    ly + int(l_spr.get_height() * 0.12),
+                                    lucino_npc_obj.name,
+                                    lucino_npc_obj.title,
+                                    lucino_npc_obj.accent_rgb,
+                                    True,
+                                    "lucino",
+                                ))
+
+                    # Cached chimney woodsmoke / forge embers (zero per-frame Surface allocations!)
                     if b.chimney_offset_tiles is not None:
                         ch_x = dx + int(spr.get_width() * b.chimney_offset_tiles[0])
                         ch_y = dy + int(spr.get_height() * b.chimney_offset_tiles[1])
                         is_forge = (b.action == "blacksmith")
+                        smoke_cache = getattr(self, "_smoke_puff_cache", None)
+                        if smoke_cache is None:
+                            smoke_cache = {}
+                            self._smoke_puff_cache = smoke_cache
                         for puff in range(4):
                             phase = (self._time * 0.55 + puff * 0.25) % 1.0
                             px_s = ch_x + int(math.sin(self._time * 1.6 + puff * 2.1) * 8 * phase) + int(phase * 10)
                             py_s = ch_y - int(phase * 46)
                             prad = int(5 + phase * 11)
-                            palpha = int((1.0 - phase) * 62)
-                            ps = pygame.Surface((prad * 2 + 2, prad * 2 + 2), pygame.SRCALPHA)
-                            pygame.draw.circle(ps, (130, 134, 146, palpha), (prad + 1, prad + 1), prad)
+                            palpha = max(4, (int((1.0 - phase) * 62) // 4) * 4)
+                            skey = (prad, palpha)
+                            ps = smoke_cache.get(skey)
+                            if ps is None:
+                                if len(smoke_cache) >= 192:
+                                    smoke_cache.clear()
+                                ps = pygame.Surface((prad * 2 + 2, prad * 2 + 2), pygame.SRCALPHA)
+                                pygame.draw.circle(ps, (130, 134, 146, palpha), (prad + 1, prad + 1), prad)
+                                smoke_cache[skey] = ps
                             surface.blit(ps, (px_s - prad, py_s - prad))
                             if is_forge and puff % 2 == 0:
                                 ex = ch_x + int(math.cos(self._time * 4.5 + puff) * 14 * phase)

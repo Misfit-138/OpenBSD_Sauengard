@@ -28,6 +28,7 @@ TOWN_WALK_FRAMES: int = 8
 TOWN_CHEER_FRAMES: int = 6
 TOWN_IDLE_FRAMES: int = 6
 HOUND_TROT_FRAMES: int = 4
+LUCINO_HAMMER_FRAMES: int = 4
 
 # Padding added around raw source PNG during articulation so swinging boots/tools/skirts never clip
 _PAD_X: int = 16
@@ -463,6 +464,55 @@ def render_hound_trot_frame(
     res = (fitted, foot_pad_px)
     _FRAME_CACHE[cache_key] = res
     return res
+
+
+def sample_lucino_forge_frame(elapsed_s: float) -> tuple[int, bool]:
+    """Return `(frame_idx 1..4, is_impact_frame)` for Lucino's weighted 3-strike + inspect anvil cadence.
+
+    Organic blacksmith rhythm (~4.8s cycle):
+      - 3 rhythmic strikes (`1.28s` each): wind-up (1) -> fast downswing (2) -> anvil IMPACT (3) -> rebound (4)
+      - Brief `0.96s` pause holding Frame 4 inspecting the glowing steel before the next 3-blow burst.
+    """
+    strike_dur = 1.28
+    inspect_dur = 0.96
+    cycle = strike_dur * 3.0 + inspect_dur
+    t = float(elapsed_s) % cycle
+    if t >= strike_dur * 3.0:
+        return (4, False)
+    u = (t % strike_dur) / strike_dur
+    if u < 0.42:
+        return (1, False)  # Heavy wind-up raise
+    if u < 0.56:
+        return (2, False)  # Fast crisp downswing
+    if u < 0.74:
+        return (3, True)   # ANVIL IMPACT!
+    return (4, False)      # Muscular rebound
+
+
+def render_lucino_hammer_frame(
+    sheet: pygame.Surface,
+    target_h: int,
+    frame_idx: int,
+) -> pygame.Surface:
+    """Slice, scale, and cache one frame (1..4) from Lucino's 4-column anvil hammering sheet."""
+    th = max(1, int(target_h))
+    f_idx = 1 + ((int(frame_idx) - 1) % LUCINO_HAMMER_FRAMES) if frame_idx > 0 else 4
+    cache_key = ("npc_lucino_hammer_4f", "e", th, th, "hammer", f_idx, False)
+    cached = _FRAME_CACHE.get(cache_key)
+    if cached is not None:
+        return cached[0]
+    if len(_FRAME_CACHE) >= _MAX_FRAME_CACHE:
+        for old_k in list(_FRAME_CACHE.keys())[: _MAX_FRAME_CACHE // 4]:
+            _FRAME_CACHE.pop(old_k, None)
+
+    sw, sh = sheet.get_size()
+    cell_w = max(1, sw // LUCINO_HAMMER_FRAMES)
+    col = (f_idx - 1) % LUCINO_HAMMER_FRAMES
+    cell = sheet.subsurface(pygame.Rect(col * cell_w, 0, cell_w, sh))
+    tw = max(1, int(round(th * (cell_w / max(1.0, float(sh))))))
+    fitted = pygame.transform.smoothscale(cell, (tw, th))
+    _FRAME_CACHE[cache_key] = (fitted, 0)
+    return fitted
 
 
 def render_town_npc_frame(

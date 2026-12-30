@@ -1258,3 +1258,61 @@ def test_celebrate_25s_unrepeating_banter_and_hound_4frame_trot(monkeypatch: pyt
     finally:
         pygame.quit()
 
+
+def test_lucino_hammers_inside_forge_synced_with_sparks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Lucino stays busy hammering at the anvil inside his forge alcove (never stands idly outside) with impact-synced sparks."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    from sauengard.gfx.town_npc_anim import (
+        LUCINO_HAMMER_FRAMES,
+        render_lucino_hammer_frame,
+        sample_lucino_forge_frame,
+    )
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app._consume_result(app.engine.new_game("Playtest"))
+        app.splash_active = False
+        p = app.engine.player
+        assert p is not None
+        p.town_x, p.town_y = 28, 13
+        tr = app.town_renderer
+        tr.snap_to_player(app.engine, facing_dir="n")
+
+        # 1. Lucino's 4-frame hammering sheet loads & caches 4 distinct frames cleanly
+        sheet = app.assets.get_town_sprite_raw("npc_lucino_hammer_4f")
+        assert sheet is not None and sheet.get_width() >= 600
+        frames = [render_lucino_hammer_frame(sheet, 80, f) for f in range(1, LUCINO_HAMMER_FRAMES + 1)]
+        assert len({pygame.image.tobytes(f, "RGBA") for f in frames}) == LUCINO_HAMMER_FRAMES
+        assert render_lucino_hammer_frame(sheet, 80, 1) is frames[0]
+
+        # 2. Lucino is inside the Blacksmith building footprint (not outside at 26,11) & registered as clickable at his anvil
+        lucino = next(n for n in app.engine.town.npcs if n.id == "lucino")
+        forge = next(b for b in app.engine.town.buildings if b.action == "blacksmith")
+        assert forge.x <= lucino.x < forge.x + forge.w and forge.y <= lucino.y < forge.y + forge.h
+
+        # 3. Advancing through one strike cycle triggers anvil impact sparks right on Frame 3!
+        tr._forge_sparks.clear()
+        tr._time = 0.0
+        tr._lucino_was_impact = False
+        saw_impact = False
+        peak_sparks = 0
+        for _ in range(30):
+            tr.update(app.engine, 0.05)
+            fidx, is_imp = sample_lucino_forge_frame(tr._time)
+            if is_imp:
+                saw_impact = True
+            peak_sparks = max(peak_sparks, len(tr._forge_sparks))
+        assert saw_impact
+        assert peak_sparks >= 5, f"Hammer impact should burst sparks directly off Lucino's anvil (peak={peak_sparks})"
+
+        # 4. Rendering places Lucino's clickable hitbox right inside the Blacksmith building rect
+        app.render_frame()
+        lucino_rects = [r for r, n in tr._npc_rects if n.id == "lucino"]
+        assert len(lucino_rects) == 1
+        forge_rects = [r for r, b in tr._building_rects if b.action == "blacksmith"]
+        assert forge_rects and forge_rects[0].colliderect(lucino_rects[0])
+    finally:
+        pygame.quit()
+
+

@@ -118,8 +118,8 @@ def test_fieldenberg_victory_celebration_rush_cheers_and_dispersal(monkeypatch, 
     assert len(tr._active_barks) <= 3, "Celebration speech bubbles must stay cleanly staggered (never stacked clutter)"
     assert tr.is_celebrating is True
 
-    # Advance through graceful dispersal back to posts & inn doorway
-    for _ in range(500):
+    # Advance through the 26s+ 3-act celebration and graceful dispersal back to posts & inn doorway
+    for _ in range(1050):
         tr.update(eng, 1.0 / 30.0)
         if not tr.is_celebrating:
             break

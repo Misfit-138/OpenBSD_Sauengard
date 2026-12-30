@@ -36,6 +36,18 @@ TEXT_MUTED = (142, 134, 124)
 TEXT_GOLD = (206, 184, 146)
 COIN_GOLD = (216, 180, 98)
 
+# Left Hero Sheet high-contrast 3-tier parchment-pewter ladder:
+# Tier 1: moderately bright warm parchment-pewter labels (GOLD, STR, SHD, etc.)
+HUD_LABEL = (196, 186, 168)
+# Tier 2: crisp light parchment subtitles & neutral gear stat tags
+HUD_SUBTITLE = (224, 216, 202)
+# Tier 2+: luminous ivory values & equipped gear names (one clear shade brighter than HUD_LABEL)
+HUD_VALUE = (242, 236, 224)
+HUD_VALUE_BRIGHT = (252, 248, 238)
+# Tier 3: gleaming minted gold for GP, positive stat modifiers, and upgraded gear bonuses
+HUD_GOLD_BRIGHT = (248, 214, 122)
+HUD_COIN_BRIGHT = (252, 218, 108)
+
 BLOOD_DARK = (46, 14, 18)
 BLOOD_RED = (168, 32, 42)
 BLOOD_BRIGHT = (228, 68, 74)

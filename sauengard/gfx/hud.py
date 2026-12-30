@@ -17,6 +17,12 @@ from sauengard.gfx.ui_theme import (
     BORDER_IRON,
     COIN_GOLD,
     EMERALD_OK,
+    HUD_COIN_BRIGHT,
+    HUD_GOLD_BRIGHT,
+    HUD_LABEL,
+    HUD_SUBTITLE,
+    HUD_VALUE,
+    HUD_VALUE_BRIGHT,
     LOG_COLORS,
     NECRO_PURPLE,
     OVERAGE_GLOW,
@@ -719,9 +725,9 @@ class GameHUD:
             pygame.draw.rect(surface, BORDER_GOLD, p_box, 1, border_radius=4)
 
         hdr_x = p_box.right + 10
-        draw_text_shadow(surface, self.fonts.heading, p.name, TEXT_GOLD, (hdr_x, y))
+        draw_text_shadow(surface, self.fonts.heading, p.name, (236, 212, 162), (hdr_x, y))
         lvl_txt = f"Lv {p.level} ({p.level}d{p.hit_dice}) • QLv {p.quantum_level} • AC {p.armor_class} • XP {p.experience}"
-        surface.blit(self.fonts.small.render(lvl_txt, True, TEXT_SOFT), (hdr_x, y + 28))
+        draw_text_shadow(surface, self.fonts.small, lvl_txt, HUD_SUBTITLE, (hdr_x, y + 28))
         y += 54
 
         # Glossy Beveled HP & Quantum Resource Bars (with synced crimson heartbeat pulse at <= 35% HP!)
@@ -943,12 +949,12 @@ class GameHUD:
         gold_r = pygame.Rect(x, y, sum_half, summary_h)
         slain_r = pygame.Rect(x + sum_half + 6, y, w - sum_half - 6, summary_h)
         for card_r, lbl, val_str, val_col, bdr in (
-            (gold_r, "GOLD", f"{p.gold:,} GP", COIN_GOLD, (66, 60, 56)),
-            (slain_r, "FOES SLAIN", f"{p.vanquished_foes}", TEXT_BONE, (66, 44, 48)),
+            (gold_r, "GOLD", f"{p.gold:,} GP", HUD_COIN_BRIGHT, (88, 78, 66)),
+            (slain_r, "FOES SLAIN", f"{p.vanquished_foes}", HUD_VALUE_BRIGHT, (86, 56, 62)),
         ):
             pygame.draw.rect(surface, PANEL_INNER, card_r, border_radius=3)
             pygame.draw.rect(surface, bdr, card_r, 1, border_radius=3)
-            surface.blit(self.fonts.micro.render(lbl, True, TEXT_MUTED), (card_r.x + 7, card_r.y + 4))
+            surface.blit(self.fonts.micro.render(lbl, True, HUD_LABEL), (card_r.x + 7, card_r.y + 4))
             vs = self.fonts.micro.render(val_str, True, val_col)
             surface.blit(vs, (card_r.right - vs.get_width() - 7, card_r.y + 4))
         y += summary_h + 6
@@ -971,10 +977,10 @@ class GameHUD:
             cy = y + row * (card_h + 5)
             card_r = pygame.Rect(cx, cy, card_w, card_h)
             pygame.draw.rect(surface, PANEL_RAISED, card_r, border_radius=3)
-            pygame.draw.rect(surface, (52, 47, 56), card_r, 1, border_radius=3)
-            surface.blit(self.fonts.micro.render(lbl, True, TEXT_MUTED), (cx + 6, cy + 5))
+            pygame.draw.rect(surface, (68, 62, 74), card_r, 1, border_radius=3)
+            surface.blit(self.fonts.micro.render(lbl, True, HUD_LABEL), (cx + 6, cy + 5))
             v_str = f"{val} ({mod:+d})"
-            v_col = TEXT_GOLD if mod > 0 else (BLOOD_BRIGHT if mod < 0 else TEXT_BONE)
+            v_col = HUD_GOLD_BRIGHT if mod > 0 else ((248, 102, 108) if mod < 0 else HUD_VALUE_BRIGHT)
             v_surf = self.fonts.micro.render(v_str, True, v_col)
             surface.blit(v_surf, (card_r.right - v_surf.get_width() - 6, cy + 5))
         y += card_h * 2 + 10
@@ -985,15 +991,15 @@ class GameHUD:
         ws_val = engine.effective_wyrd_sight() if engine.mode != GameMode.TOWN else p.wyrd_sight
         ws_r = pygame.Rect(x, y, sense_half, sense_h)
         st_r = pygame.Rect(x + sense_half + 6, y, w - sense_half - 6, sense_h)
-        ws_col = QUANTUM_BRIGHT if ws_val >= 4.0 else (TEXT_GOLD if ws_val >= 3.1 else TEXT_SOFT)
-        st_col = EMERALD_OK if p.stealth > 0 else TEXT_SOFT
+        ws_col = (208, 174, 255) if ws_val >= 4.0 else (HUD_GOLD_BRIGHT if ws_val >= 3.1 else HUD_VALUE)
+        st_col = (116, 236, 152) if p.stealth > 0 else HUD_VALUE
         for card_r, lbl, val_str, val_col, bdr in (
-            (ws_r, "WYRD-SIGHT", f"{ws_val:.1f}", ws_col, (76, 56, 98)),
-            (st_r, "STEALTH", f"{p.stealth:+d}" if p.stealth != 0 else "0", st_col, (52, 68, 58)),
+            (ws_r, "WYRD-SIGHT", f"{ws_val:.1f}", ws_col, (92, 68, 118)),
+            (st_r, "STEALTH", f"{p.stealth:+d}" if p.stealth != 0 else "0", st_col, (68, 92, 76)),
         ):
             pygame.draw.rect(surface, PANEL_INNER, card_r, border_radius=3)
             pygame.draw.rect(surface, bdr, card_r, 1, border_radius=3)
-            surface.blit(self.fonts.micro.render(lbl, True, TEXT_MUTED), (card_r.x + 6, card_r.y + 4))
+            surface.blit(self.fonts.micro.render(lbl, True, HUD_LABEL), (card_r.x + 6, card_r.y + 4))
             vs = self.fonts.micro.render(val_str, True, val_col)
             surface.blit(vs, (card_r.right - vs.get_width() - 6, card_r.y + 4))
         y += sense_h + 6
@@ -1016,18 +1022,18 @@ class GameHUD:
             pygame.draw.rect(surface, PANEL_INNER, r, border_radius=3)
             if wear_penalty <= -2:
                 bdr_col = BLOOD_BRIGHT
-                stat_col = BLOOD_BRIGHT
+                stat_col = (248, 92, 96)
                 stat_txt = f"{stat} !"
             elif wear_penalty == -1:
-                bdr_col = (218, 154, 62)
-                stat_col = (236, 174, 78)
+                bdr_col = (228, 166, 72)
+                stat_col = (248, 188, 88)
                 stat_txt = f"{stat} *"
             else:
-                bdr_col = (62, 54, 68) if highlight else (44, 40, 50)
-                stat_col = TEXT_GOLD if highlight else TEXT_SOFT
+                bdr_col = (78, 70, 84) if highlight else (58, 53, 66)
+                stat_col = HUD_GOLD_BRIGHT if highlight else HUD_SUBTITLE
                 stat_txt = stat
             pygame.draw.rect(surface, bdr_col, r, 1, border_radius=3)
-            t_surf = self.fonts.micro.render(tag, True, TEXT_MUTED)
+            t_surf = self.fonts.micro.render(tag, True, HUD_LABEL)
             s_surf = self.fonts.micro.render(stat_txt, True, stat_col)
             surface.blit(t_surf, (rx + 5, ry + 4))
             surface.blit(s_surf, (r.right - s_surf.get_width() - 5, ry + 4))
@@ -1040,7 +1046,15 @@ class GameHUD:
                 while len(trimmed) > 4 and self.fonts.micro.size(trimmed + "...")[0] > max_name_w:
                     trimmed = trimmed[:-1].rstrip()
                 disp = trimmed + "..."
-            name_col = stat_col if wear_penalty < 0 else (TEXT_BONE if highlight else TEXT_SOFT)
+            is_empty_slot = name in ("No Shield", "Bare Fists")
+            if wear_penalty < 0:
+                name_col = stat_col
+            elif highlight:
+                name_col = HUD_VALUE_BRIGHT
+            elif is_empty_slot:
+                name_col = HUD_SUBTITLE
+            else:
+                name_col = HUD_VALUE
             n_surf = self.fonts.micro.render(disp, True, name_col)
             surface.blit(n_surf, (rx + 5 + t_surf.get_width() + 5, ry + 4))
 
@@ -1160,12 +1174,21 @@ class GameHUD:
         # Recruited Allies (Bug 5 fixed — every active ally shown independently!)
         allies = p.active_allies()
         if allies:
-            surface.blit(self.fonts.micro.render("COMPANIONS", True, TEXT_GOLD), (x, y))
+            surface.blit(self.fonts.micro.render("COMPANIONS", True, HUD_GOLD_BRIGHT), (x, y))
             y += 17
             for ally in allies:
-                st_txt = "RETREATING" if ally.retreating else f"HP {ally.hit_points}/{ally.maximum_hit_points}  AC {ally.armor_class}"
-                col = TEXT_MUTED if ally.retreating else TEXT_BONE
-                surface.blit(self.fonts.small.render(f"• {ally.name}: {st_txt}", True, col), (x + 4, y))
+                if ally.retreating:
+                    surface.blit(
+                        self.fonts.small.render(f"• {ally.name}: RETREATING", True, HUD_LABEL),
+                        (x + 4, y),
+                    )
+                else:
+                    name_s = self.fonts.small.render(f"• {ally.name}: ", True, HUD_VALUE_BRIGHT)
+                    surface.blit(name_s, (x + 4, y))
+                    low_ally = ally.maximum_hit_points > 0 and ally.hit_points <= max(1, int(ally.maximum_hit_points * 0.35))
+                    stat_col = (248, 112, 112) if low_ally else HUD_SUBTITLE
+                    st_txt = f"HP {ally.hit_points}/{ally.maximum_hit_points}  AC {ally.armor_class}"
+                    surface.blit(self.fonts.small.render(st_txt, True, stat_col), (x + 4 + name_s.get_width(), y))
                 y += 18
             y += 4
 
@@ -1317,8 +1340,8 @@ class GameHUD:
 
         draw_divider(surface, x, y + 2, w, BORDER_GOLD)
         y += 8
-        draw_text_shadow(surface, self.fonts.heading, "CHRONICLE", TEXT_GOLD, (x + 2, y))
-        scroll_hint = self.fonts.micro.render("scroll with wheel", True, TEXT_MUTED)
+        draw_text_shadow(surface, self.fonts.heading, "CHRONICLE", (236, 212, 162), (x + 2, y))
+        scroll_hint = self.fonts.micro.render("scroll with wheel", True, HUD_LABEL)
         surface.blit(scroll_hint, (x + w - scroll_hint.get_width() - 2, y + 8))
         y += 30
 

@@ -2642,7 +2642,11 @@ class SauengardApp:
         elif action_id.startswith("load_save:"):
             path = Path(action_id.split(":", 1)[1])
             self.renderer.lighting.clear_floor_cache()
-            res = self.engine.load_saved_game(path)
+            try:
+                res = self.engine.load_saved_game(path)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                self.engine.log_history.append(LogEvent(f"Could not load {path.name}: {exc}", "warning"))
+                return
             self._consume_result(res)
             self.renderer.snap_to_player(self.engine)
         elif action_id == "cutscene_scroll_down":
@@ -2849,7 +2853,7 @@ class SauengardApp:
 
             # Adjacent recruited Allies standing around the square
             near_allies: list[tuple[int, str]] = []
-            for ally in p.allies:
+            for ally in p.active_allies():
                 spot = self.engine.town.ally_spot(ally.id)
                 if spot is not None and max(abs(origin[0] - spot.x), abs(origin[1] - spot.y)) <= 1:
                     near_allies.append((abs(origin[0] - spot.x) + abs(origin[1] - spot.y), ally.id))

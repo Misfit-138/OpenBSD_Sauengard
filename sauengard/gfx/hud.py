@@ -1520,16 +1520,30 @@ class GameHUD:
             surface.blit(hint, (x, rect.y + 23))
             return
 
-        gap = 6
-        avail_w = max(200, rect.width - 20 - gap * (len(specs) - 1))
+        gap = 6 if rect.width >= 760 else 4
+        pad_l = 10 if rect.width >= 760 else 6
+        pad_r = 8 if rect.width >= 760 else 6
+        avail_w = max(200, rect.width - pad_l - pad_r - gap * max(0, len(specs) - 1))
         total_w = sum(s[5] for s in specs)
         scale = min(1.0, avail_w / max(1, total_w))
 
-        x = rect.x + 10
-        for aid, lbl, hk, en, acc, raw_bw in specs:
-            bw = max(62, int(round(raw_bw * scale)))
-            if x + bw > rect.right - 8:
-                bw = max(56, rect.right - 8 - x)
+        # Compute widths strictly fitting within avail_w so no button ever clips past rect.right
+        widths = [max(44, int(round(s[5] * scale))) for s in specs]
+        overflow = sum(widths) - avail_w
+        while overflow > 0:
+            shrunk = False
+            for idx in sorted(range(len(widths)), key=lambda i: widths[i], reverse=True):
+                if overflow <= 0:
+                    break
+                if widths[idx] > 42:
+                    widths[idx] -= 1
+                    overflow -= 1
+                    shrunk = True
+            if not shrunk:
+                break
+
+        x = rect.x + pad_l
+        for (aid, lbl, hk, en, acc, _raw_bw), bw in zip(specs, widths):
             btn = UIButton(pygame.Rect(x, y, bw, 38), aid, lbl, enabled=en, hotkey=hk, accent=acc)
             self.buttons.append(btn)
             is_foc = (engine.mode == GameMode.COMBAT and combat_focus_action == aid and en)

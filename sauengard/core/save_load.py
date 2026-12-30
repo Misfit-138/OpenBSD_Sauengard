@@ -8,7 +8,9 @@ explored fog-of-war tiles, cleared OSR rooms, and campaign flags.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 from pathlib import Path
 
 from sauengard.core.data_loader import get_save_directory
@@ -41,13 +43,30 @@ def suspend_path_for(name: str, save_dir: Path | None = None) -> Path:
     return directory / f"{sanitize_save_name(name)}{SUSPEND_SUFFIX}"
 
 
+def _atomic_write_text(target: Path, payload: str, *, keep_backup: bool = False) -> None:
+    """Flush & fsync to a temporary sibling file before atomically replacing `target`."""
+    tmp = target.with_name(target.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(payload)
+        fh.flush()
+        try:
+            os.fsync(fh.fileno())
+        except OSError:
+            pass
+    if keep_backup and target.is_file():
+        bak = target.with_name(target.name + ".bak")
+        try:
+            shutil.copy2(target, bak)
+        except OSError:
+            pass
+    tmp.replace(target)
+
+
 def save_game(player: PlayerState, save_dir: Path | None = None) -> Path:
     """Write permanent player + campaign state atomically to JSON and clear any stale suspend file."""
     target = save_path_for(player.name, save_dir=save_dir)
-    tmp = target.with_suffix(".json.tmp")
     payload = json.dumps(player.to_dict(), indent=2) + "\n"
-    tmp.write_text(payload, encoding="utf-8")
-    tmp.replace(target)
+    _atomic_write_text(target, payload, keep_backup=True)
     # A permanent Fieldenberg save supersedes any prior mid-delve suspend snapshot
     susp = suspend_path_for(player.name, save_dir=save_dir)
     if susp.exists():
@@ -61,10 +80,8 @@ def save_game(player: PlayerState, save_dir: Path | None = None) -> Path:
 def save_suspend_game(player: PlayerState, save_dir: Path | None = None) -> Path:
     """Write a single-use dungeon suspend snapshot that auto-deletes the moment it is resumed."""
     target = suspend_path_for(player.name, save_dir=save_dir)
-    tmp = target.with_name(target.name + ".tmp")
     payload = json.dumps(player.to_dict(), indent=2) + "\n"
-    tmp.write_text(payload, encoding="utf-8")
-    tmp.replace(target)
+    _atomic_write_text(target, payload, keep_backup=False)
     return target
 
 
@@ -75,10 +92,16 @@ def load_game(path: Path, *, consume_suspend: bool = True) -> PlayerState:
     atomically deleted once parsed so mid-dungeon suspends respect real life without allowing
     save-scumming.
     """
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict) or "name" not in raw:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Corrupted Sauengard save file: {path.name}") from exc
+    if not isinstance(raw, dict) or not isinstance(raw.get("name"), str) or not raw["name"].strip():
         raise ValueError(f"Invalid Sauengard save file: {path.name}")
-    player = PlayerState.from_dict(raw)
+    try:
+        player = PlayerState.from_dict(raw)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"Malformed Sauengard save data in {path.name}: {exc}") from exc
     if consume_suspend and is_suspend_path(path):
         try:
             path.unlink()
@@ -98,6 +121,8 @@ def list_saves(save_dir: Path | None = None) -> list[dict[str, str | int | bool]
     def _read_entry(path: Path, *, suspended: bool) -> dict[str, str | int | bool] | None:
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict) or not isinstance(raw.get("name"), str) or not raw["name"].strip():
+                return None
             return {
                 "path": str(path),
                 "filename": path.name,
@@ -108,7 +133,7 @@ def list_saves(save_dir: Path | None = None) -> list[dict[str, str | int | bool]
                 "in_town": bool(raw.get("in_town", True)),
                 "suspended": suspended,
             }
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, TypeError):
             return None
 
     # First index permanent town saves (`*.json` excluding `*.suspend.json`)

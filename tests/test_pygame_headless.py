@@ -1264,10 +1264,11 @@ def test_male_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monkey
                 assert abs(world_grip[0] - hand_dest[0]) <= 0.51
                 assert abs(world_grip[1] - hand_dest[1]) <= 0.51
 
-        # 2. Strict progressive 3D yaw progression across Right (E) -> Back-R (NE) -> Back (N)
+        # 2. Strict progressive 3D yaw & depth foreshortening across Right (E) -> Back-R (NE) -> Back (N)
         assert float(_MALE_V2_WEAPON_RIG["e"]["foreshorten_x"]) == 1.0
         assert 0.70 <= float(_MALE_V2_WEAPON_RIG["ne"]["foreshorten_x"]) <= 0.80
         assert 0.45 <= float(_MALE_V2_WEAPON_RIG["n"]["foreshorten_x"]) <= 0.60
+        assert 0.40 <= float(_MALE_V2_WEAPON_RIG["n"]["foreshorten_y"]) <= 0.52
         assert float(_MALE_V2_WEAPON_RIG["e"]["rot_deg"]) < float(_MALE_V2_WEAPON_RIG["ne"]["rot_deg"]) < float(_MALE_V2_WEAPON_RIG["n"]["rot_deg"])
         assert _MALE_V2_WEAPON_RIG["s"]["closed_fist"] is True
         assert _MALE_V2_WEAPON_RIG["se"]["closed_fist"] is True

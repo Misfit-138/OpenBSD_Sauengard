@@ -474,28 +474,33 @@ _MALE_V2_WEAPON_GRIPS: dict[str, tuple[float, float]] = {
     "wpn_obsidian_maul": (55.0, 74.5),
 }
 
-# Exact Male Hero right-hand sockets (128px reference space), physically consistent 5-angle
-# rotation + horizontal foreshortening progression (S -> SE -> E -> NE -> N), and Z-order:
-#   - S  (0 deg):   Grounded down-outward carry (~29 deg off vertical, sx=0.86), closed fist over grip
-#   - SE (45 deg):  Forward-right low-ready (-16 deg, sx=0.95) anchored in real clenched fist, clear of shields
-#   - E  (90 deg):  Full right profile (+20 deg ready angle, sx=1.00), near-side closed fist, butt clear of hip
-#   - NE (135 deg): Turned 45 deg deeper (+54 deg visual, sx=0.74), behind right arm/torso silhouette
-#   - N  (180 deg): Direct rear mirror (+72 deg visual, sx=0.52), tucked steeply behind arm/torso/backpack
+# Exact Male Hero right-hand sockets (128px reference space), physically consistent 180-deg 3D
+# weapon progression (S -> SE -> E -> NE -> N), dual-axis foreshortening, and Z-order:
+#   - S  (0 deg):   Forward-downward carry at hip (~25 deg outward-down, sx=0.80, sy=0.86), bold closed fist
+#   - SE (45 deg):  Downward-right low-ready (-16 deg, sx=0.95, sy=0.98) in real clenched fist, clear of shields
+#   - E  (90 deg):  Full right profile (+20 deg East ready, sx=1.00, sy=1.00), near-side closed fist, clear of hip
+#   - NE (135 deg): Away-right into depth (~44 deg top-right, sx=0.72, sy=0.88), behind right arm/torso
+#   - N  (180 deg): Straight North into depth (~78 deg near-vertical, sx=0.56, sy=0.46 ~46% length!),
+#                   heavily foreshortened end-on/edge-on from behind, tucked alongside right arm/shoulder
 _MALE_V2_WEAPON_RIG: dict[str, dict[str, object]] = {
     "s": {
         "hand": (43.5, 73.5),
         "flip_x": False,
-        "rot_deg": 94.0,
-        "foreshorten_x": 0.86,
+        "rot_deg": 98.0,
+        "foreshorten_x": 0.80,
+        "foreshorten_y": 0.86,
+        "depth_shade": 1.00,
         "behind": False,
         "closed_fist": True,
-        "fist_angle_deg": -28.0,
+        "fist_angle_deg": -24.0,
     },
     "se": {
         "hand": (44.5, 69.0),
         "flip_x": True,
         "rot_deg": -56.0,
         "foreshorten_x": 0.95,
+        "foreshorten_y": 0.98,
+        "depth_shade": 1.00,
         "behind": False,
         "closed_fist": True,
         "fist_angle_deg": 16.0,
@@ -505,24 +510,30 @@ _MALE_V2_WEAPON_RIG: dict[str, dict[str, object]] = {
         "flip_x": True,
         "rot_deg": -20.0,
         "foreshorten_x": 1.00,
+        "foreshorten_y": 1.00,
+        "depth_shade": 1.00,
         "behind": False,
         "closed_fist": True,
         "fist_angle_deg": -18.0,
     },
     "ne": {
-        "hand": (79.0, 74.0),
+        "hand": (79.5, 73.5),
         "flip_x": True,
-        "rot_deg": 6.0,
-        "foreshorten_x": 0.74,
+        "rot_deg": -2.0,
+        "foreshorten_x": 0.72,
+        "foreshorten_y": 0.88,
+        "depth_shade": 0.94,
         "behind": True,
         "closed_fist": False,
         "fist_angle_deg": 0.0,
     },
     "n": {
-        "hand": (83.0, 73.5),
+        "hand": (85.5, 73.0),
         "flip_x": True,
-        "rot_deg": 18.0,
-        "foreshorten_x": 0.52,
+        "rot_deg": 40.0,
+        "foreshorten_x": 0.56,
+        "foreshorten_y": 0.46,
+        "depth_shade": 0.86,
         "behind": True,
         "closed_fist": False,
         "fist_angle_deg": 0.0,
@@ -532,12 +543,12 @@ _MALE_V2_WEAPON_RIG: dict[str, dict[str, object]] = {
 # Exact hand/glove/gauntlet palettes sampled from each male armor tier's native sprites:
 # (outline, dark_shadow, midtone, highlight, is_armored_gauntlet)
 _MALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], bool]] = {
-    "armor_padded": ((30, 19, 13), (62, 43, 31), (108, 79, 61), (146, 114, 90), False),
-    "armor_leather": ((28, 18, 13), (54, 36, 26), (98, 71, 55), (134, 104, 84), False),
-    "armor_studded": ((24, 17, 13), (46, 35, 28), (86, 67, 54), (118, 96, 80), False),
-    "armor_scale": ((26, 24, 24), (54, 46, 40), (94, 89, 84), (150, 144, 136), True),
-    "armor_half_plate": ((26, 24, 26), (56, 48, 42), (96, 92, 86), (148, 146, 140), True),
-    "armor_full_plate": ((22, 23, 26), (50, 50, 48), (100, 102, 100), (164, 166, 162), True),
+    "armor_padded": ((26, 16, 10), (62, 42, 30), (114, 83, 64), (156, 122, 96), False),
+    "armor_leather": ((24, 15, 10), (54, 36, 26), (104, 75, 58), (144, 112, 90), False),
+    "armor_studded": ((22, 15, 11), (46, 34, 26), (92, 71, 57), (128, 104, 86), False),
+    "armor_scale": ((22, 20, 22), (54, 46, 42), (98, 94, 89), (158, 152, 144), True),
+    "armor_half_plate": ((22, 21, 24), (56, 48, 44), (102, 98, 92), (158, 156, 150), True),
+    "armor_full_plate": ((20, 21, 24), (50, 50, 48), (104, 106, 104), (172, 174, 170), True),
 }
 
 _MALE_FIST_CACHE: dict[tuple[str, str, int], pygame.Surface] = {}
@@ -560,8 +571,9 @@ def _transform_male_v2_weapon(
       1. Optional horizontal flip (`flip_x`)
       2. Optional 2H scale (`1.06x` — bold 2H presence without clipping canvas edges)
       3. Rotation by `pose_rot_deg + extra_angle_deg` around `(grip_x, grip_y)`
-      4. Screen-space horizontal foreshortening (`foreshorten_x`) tracking exact transformed grip
-      5. Integer translation so `(grip_x, grip_y)` lands on `hand_dest` to the exact pixel
+      4. Dual-axis 3D perspective foreshortening (`foreshorten_x`, `foreshorten_y`) tracking exact transformed grip
+      5. Optional subtle depth darkening when receding away from camera (`Back-R NE`, `Back N`)
+      6. Integer translation so `(grip_x, grip_y)` lands on `hand_dest` to the exact pixel
 
     Returns `(transformed_surf, (pos_x, pos_y), (world_grip_x, world_grip_y))`.
     """
@@ -571,6 +583,8 @@ def _transform_male_v2_weapon(
     w_flip = bool(rig["flip_x"])
     pose_rot = float(rig["rot_deg"])
     foreshorten_x = float(rig["foreshorten_x"])
+    foreshorten_y = float(rig.get("foreshorten_y", 1.0))
+    depth_shade = float(rig.get("depth_shade", 1.0))
 
     gx_128, gy_128 = _MALE_V2_WEAPON_GRIPS.get(wpn_key, (49.0, 70.0))
     gx = gx_128 * sc
@@ -603,11 +617,18 @@ def _transform_male_v2_weapon(
         gx = rw * 0.5 + rx
         gy = rh * 0.5 + ry
 
-    if abs(foreshorten_x - 1.0) > 0.005:
+    if abs(foreshorten_x - 1.0) > 0.005 or abs(foreshorten_y - 1.0) > 0.005:
         rw, rh = surf.get_size()
         fw = max(4, int(round(rw * foreshorten_x)))
-        surf = pygame.transform.smoothscale(surf, (fw, rh))
+        fh = max(4, int(round(rh * foreshorten_y)))
+        surf = pygame.transform.smoothscale(surf, (fw, fh))
         gx *= fw / float(max(1, rw))
+        gy *= fh / float(max(1, rh))
+
+    if depth_shade < 0.995:
+        sh_v = max(140, min(255, int(round(255.0 * depth_shade))))
+        surf = surf.copy()
+        surf.fill((sh_v, sh_v, min(255, sh_v + 6), 255), special_flags=pygame.BLEND_RGBA_MULT)
 
     pos_x = int(round(hand_dest[0] - gx))
     pos_y = int(round(hand_dest[1] - gy))
@@ -633,14 +654,14 @@ def _get_male_closed_fist_overlay(
     rig = _MALE_V2_WEAPON_RIG[base_dir]
     fist_ang = float(rig["fist_angle_deg"])
 
-    # Draw crisp fist geometry at canonical 256px scale (26x26 patch centered at (13, 13)) then scale to `sc`
-    sz = 26
+    # Draw crisp, unmistakably clenched fist geometry at canonical 256px scale (28x28 centered at (14, 14))
+    sz = 28
     raw = pygame.Surface((sz, sz), pygame.SRCALPHA)
-    cx, cy = 13, 13
+    cx, cy = 14, 14
 
-    # Match each angle's painted hand footprint cleanly so zero uncurled lower fingertips peek out
+    # Bold clenched fist silhouette covering the weapon grip cleanly across Front (S), 3/4 Right (SE), & Right (E)
     if base_dir == "s":
-        fw, fh = 10, 11
+        fw, fh = 12, 12
     elif base_dir == "se":
         fw, fh = 12, 12
     else:
@@ -655,34 +676,34 @@ def _get_male_closed_fist_overlay(
     # Main lit knuckle mass
     pygame.draw.rect(raw, (*mid, 255), pygame.Rect(x0, y0, fw - 1, fh - 1), border_radius=3)
 
-    # 2. Three distinct curled finger ridges separated by 1px shadow creases wrapping across the handle
-    step_y = 3 if fh <= 11 else 4
+    # 2. Three distinct curled finger ridges separated by 1px dark creases wrapping tightly across the handle
+    step_y = 4
     finger_ys = (y0 + 1, y0 + 1 + step_y, y0 + 1 + step_y * 2)
     for fi, fy in enumerate(finger_ys):
         if fy + 2 > y0 + fh:
             continue
         f_col = hi if (fi == 0 or (armored and fi == 1)) else mid
-        ridge_h = 2 if step_y == 3 else 3
+        ridge_h = 3
         pygame.draw.rect(raw, (*f_col, 255), pygame.Rect(x0 + 1, fy, max(2, fw - 3), min(ridge_h, y0 + fh - fy)), border_radius=1)
-        # Specular knuckle glint on top-left of upper/middle finger
+        # Specular knuckle highlight across top-left of upper/middle knuckles
         if fi in (0, 1):
             glint = (
-                min(255, hi[0] + (24 if armored else 14)),
-                min(255, hi[1] + (24 if armored else 12)),
-                min(255, hi[2] + (26 if armored else 10)),
+                min(255, hi[0] + (28 if armored else 18)),
+                min(255, hi[1] + (28 if armored else 16)),
+                min(255, hi[2] + (30 if armored else 14)),
             )
-            pygame.draw.line(raw, (*glint, 255), (x0 + 2, fy), (x0 + max(3, fw - 5), fy), 1)
-        # Inter-finger crease below each curled finger
+            pygame.draw.line(raw, (*glint, 255), (x0 + 2, fy), (x0 + max(4, fw - 4), fy), 1)
+        # Crisp inter-finger crease below each curled finger
         crease_y = fy + ridge_h
         if crease_y < y0 + fh - 1:
-            pygame.draw.line(raw, (*dark, 235), (x0 + 1, crease_y), (x0 + fw - 2, crease_y), 1)
+            pygame.draw.line(raw, (*dark, 245), (x0 + 1, crease_y), (x0 + fw - 2, crease_y), 1)
 
-    # 3. Wrapped thumb cap locking across the upper-inner corner of the fist
-    thumb_x = (x0 + fw - 4) if base_dir == "s" else (x0 + 1)
-    thumb_rect = pygame.Rect(thumb_x, y0 - 1, 5, 4)
+    # 3. Wrapped thumb cap locking firmly over the top-inner side of the curled fingers
+    thumb_x = (x0 + fw - 5) if base_dir == "s" else (x0 + 1)
+    thumb_rect = pygame.Rect(thumb_x, y0 - 1, 6, 5)
     pygame.draw.ellipse(raw, (*outline, 255), thumb_rect.inflate(2, 2))
     pygame.draw.ellipse(raw, (*mid, 255), thumb_rect)
-    pygame.draw.line(raw, (*hi, 255), (thumb_x + 1, y0), (thumb_x + 3, y0), 1)
+    pygame.draw.line(raw, (*hi, 255), (thumb_x + 1, y0), (thumb_x + 4, y0), 1)
 
     if abs(fist_ang) > 0.5:
         raw = pygame.transform.rotozoom(raw, fist_ang, 1.0)
@@ -704,13 +725,13 @@ def _erase_male_front_hanging_fingers(
     hand_dx: int = 0,
     hand_dy: int = 0,
 ) -> pygame.Surface:
-    """Trim the relaxed dangling right fingertips in Male Front (S) so the closed fist cleanly grips the weapon."""
+    """Trim 100% of the relaxed dangling right fingertips in Male Front (S) so only the clenched fist grips the weapon."""
     out = body_surf.copy()
     w, h = out.get_size()
-    # Dangling open fingers sit cleanly at x=39.5..48.2, y=74.8..82.0 (128-ref) clear of the tunic/belt at x>=48.5
+    # Verified pixel map across all 6 armors: hanging fingers end at x<=48.5, tunic begins at x>=49.0
     x0 = max(0, int(round(39.5 * sc)) + hand_dx)
-    y0 = max(0, int(round(74.8 * sc)) + hand_dy)
-    x1 = min(w, int(round(48.2 * sc)) + hand_dx)
+    y0 = max(0, int(round(74.5 * sc)) + hand_dy)
+    x1 = min(w, int(round(48.9 * sc)) + hand_dx)
     y1 = min(h, int(round(82.0 * sc)) + hand_dy)
     if x1 > x0 and y1 > y0:
         out.fill((0, 0, 0, 0), pygame.Rect(x0, y0, x1 - x0, y1 - y0))

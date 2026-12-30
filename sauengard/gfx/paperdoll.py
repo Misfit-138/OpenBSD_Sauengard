@@ -372,35 +372,35 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "male": {
         "se": {
             "wpn": (-4, 0, False, False),
-            "shd": (-4, 2, False, False),
+            "shd": (-2, 1, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, True),
         },
         "s": {
             "wpn": (-4, 7, False, False),
-            "shd": (-7, 10, False, False),
+            "shd": (-5, 23, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (3, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
             "wpn": (-11, 8, True, False),
-            "shd": (-6, 9, False, True),
+            "shd": (-13, 21, False, True),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
             "wpn": (-4, 6, True, True),
-            "shd": (1, 10, True, True),
+            "shd": (5, 22, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
             "wpn": (4, 7, True, True),
-            "shd": (5, 10, True, True),
+            "shd": (4, 23, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
@@ -409,35 +409,35 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
     "female": {
         "se": {
             "wpn": (-3, 0, False, False),
-            "shd": (-3, 1, False, False),
+            "shd": (-5, 6, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, True),
             "boots": (0, 0, True),
         },
         "s": {
             "wpn": (0, 2, False, False),
-            "shd": (-6, 2, False, False),
+            "shd": (-7, 9, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (1, 1, True),
             "boots": (0, 0, False),
         },
         "e": {
             "wpn": (-27, 2, True, False),
-            "shd": (-5, 1, False, True),
+            "shd": (-13, 7, False, True),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "ne": {
             "wpn": (-7, 2, True, True),
-            "shd": (1, 1, True, True),
+            "shd": (6, 8, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "n": {
             "wpn": (0, 2, True, True),
-            "shd": (4, 1, True, True),
+            "shd": (6, 9, True, True),
             "cloak_back": (0, 0, True),
             "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
@@ -948,16 +948,21 @@ def render_player_paperdoll(
                 shd_anim_dy = torso_dy - _spx(stride * 1.3)
                 shd_angle = stride * 4.5 + torso_tilt_deg * 0.4
         elif idf > 0:
-            # Subtle planted chest-breathing & gentle weapon/shield settle while standing still
+            # Subtle planted chest-breathing: sync weapon & shield EXACTLY to each hand's vertical displacement
+            # inside `_animate_v2_idle`'s linear [0..y_overlap] stretch so hilt & shield never slide out of the fist!
             body_to_draw, torso_dx, torso_dy, idle_breath = _animate_v2_idle(v2_armor, boots_surf, idf)
             boots_baked = (boots_surf is not None)
-            fwd = 1 if w_flip else -1
+            y_ov_idle = 87.0 * sc
+            wpn_hand_y = (73.0 if gender == "female" else 70.0) * sc + float(w_dy)
+            shd_hand_y = (63.0 if gender == "female" else 49.0) * sc + float(s_dy)
+            wpn_breath_frac = max(0.0, min(1.0, (y_ov_idle - wpn_hand_y) / y_ov_idle))
+            shd_breath_frac = max(0.0, min(1.0, (y_ov_idle - shd_hand_y) / y_ov_idle))
             wpn_anim_dx = torso_dx
-            wpn_anim_dy = torso_dy
-            wpn_angle = fwd * (idle_breath * 2.2 - 1.0)
+            wpn_anim_dy = int(round(torso_dy * wpn_breath_frac))
+            wpn_angle = 0.0
             shd_anim_dx = torso_dx
-            shd_anim_dy = int(round(torso_dy * 0.85))
-            shd_angle = -fwd * (idle_breath * 1.1 - 0.5)
+            shd_anim_dy = int(round(torso_dy * shd_breath_frac))
+            shd_angle = 0.0
         elif combat_pose:
             # Directional sign: flipped weapons point right (E/NE/N), unflipped point left (S/SE)
             fwd = 1 if w_flip else -1

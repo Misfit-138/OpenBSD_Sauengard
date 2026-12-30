@@ -255,8 +255,27 @@ _UNICODE_SERIF_CANDIDATES: tuple[str, ...] = (
 _VERIFIED_UNICODE_SERIF_FAMILY: str | None = None
 
 
+_GREEK_VERIFY_CHARS: str = "ΚΑΤΟΝΔΙΜΕΥΩ"
+
+
 def _load_unicode_serif_font(size: int, *, bold: bool = False) -> pygame.font.Font:
-    """Load a classical serif system font verified to render Greek & extended Unicode (no tofu boxes)."""
+    """Load bundled SIL OFL Liberation Serif (guaranteed Greek & Unicode on Windows/Linux/macOS), with verified SysFont fallback."""
+    fonts_dir = get_project_root() / "assets" / "fonts"
+    bundled = (
+        (fonts_dir / "LiberationSerif-Bold.ttf", fonts_dir / "LiberationSerif-Regular.ttf")
+        if bold
+        else (fonts_dir / "LiberationSerif-Regular.ttf", fonts_dir / "LiberationSerif-Bold.ttf")
+    )
+    for path in bundled:
+        if path.is_file():
+            try:
+                f = pygame.font.Font(str(path), size)
+                if bold and "Bold" not in path.name:
+                    f.set_bold(True)
+                return f
+            except pygame.error:
+                pass
+
     global _VERIFIED_UNICODE_SERIF_FAMILY
     if _VERIFIED_UNICODE_SERIF_FAMILY is not None:
         return pygame.font.SysFont(_VERIFIED_UNICODE_SERIF_FAMILY, size, bold=bold)
@@ -266,9 +285,8 @@ def _load_unicode_serif_font(size: int, *, bold: bool = False) -> pygame.font.Fo
                 continue
             cand = pygame.font.SysFont(fam, size, bold=bold)
             tofu = pygame.image.tobytes(cand.render("\u2603", True, (255, 255, 255)), "RGBA")
-            delta = pygame.image.tobytes(cand.render("Δ", True, (255, 255, 255)), "RGBA")
-            omega = pygame.image.tobytes(cand.render("Ω", True, (255, 255, 255)), "RGBA")
-            if delta != tofu and omega != tofu and delta != omega:
+            glyphs = [pygame.image.tobytes(cand.render(ch, True, (255, 255, 255)), "RGBA") for ch in _GREEK_VERIFY_CHARS]
+            if all(g != tofu for g in glyphs) and len(set(glyphs)) >= len(_GREEK_VERIFY_CHARS) - 1:
                 _VERIFIED_UNICODE_SERIF_FAMILY = fam
                 return cand
         except Exception:

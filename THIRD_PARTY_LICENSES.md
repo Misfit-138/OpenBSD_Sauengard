@@ -97,6 +97,7 @@ All remaining files in `assets/sfx/` — including `enc_arcane.ogg`, `enc_brute.
 | File | Font Name | License File Included | License | Steam Commercial Status |
 | :--- | :--- | :--- | :--- | :--- |
 | `assets/fonts/Gothica-Book.ttf` | Gothica Book | [SIL - Open Font License.txt](assets/fonts/SIL%20-%20Open%20Font%20License.txt) | **SIL OFL 1.1** | ✅ 100% Commercial-Safe (ship OFL text with build) |
+| `assets/fonts/LiberationSerif-Regular.ttf` & `LiberationSerif-Bold.ttf` | Liberation Serif (Google / Red Hat, `github.com/liberationfonts`) | [SIL - Open Font License.txt](assets/fonts/SIL%20-%20Open%20Font%20License.txt) | **SIL OFL 1.1** | ✅ 100% Commercial-Safe (bundled Greek/Unicode serif fallback; ship OFL text with build) |
 | `assets/fonts/MISFITS_.TTF` | Misfits Display Font | [public-domain.txt](assets/fonts/public-domain.txt) | **CC0 1.0 (Public Domain)** | ⚠️ Copyright-free, **but** band-logo fan font carries potential trademark risk in commercial sales; verify or swap to an OFL gothic font before Steam |
 
 ---
@@ -141,7 +142,7 @@ Sprites:
   Clint Bellanger & Flare Contributors (github.com/flareteam/flare-game, CC-BY-SA 3.0)
 
 Fonts & Libraries:
-- Gothica-Book font licensed under SIL Open Font License 1.1
+- Gothica-Book and Liberation Serif fonts licensed under SIL Open Font License 1.1
 - Built with Python (PSF 2.0), pygame-ce (LGPL-2.1), and Pillow (MIT-CMU)
 ```
 

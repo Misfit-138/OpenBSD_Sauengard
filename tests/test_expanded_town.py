@@ -377,12 +377,13 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
             eng.respond("leave")
         p.poe_offering_ready = False
 
-        # Verify Greek epitaph ("ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ") renders real classical Greek glyphs (never tofu squares!)
-        for fnt in (app.fonts.heading, app.fonts.body, app.fonts.small):
+        # Verify Greek epitaph ("ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ") renders ALL 10 unique Greek glyphs (never tofu squares on Windows/Linux!)
+        greek_chars = "ΚΑΤΟΝΔΙΜΕΥ"
+        for fnt in (app.fonts.heading, app.fonts.body, app.fonts.small, tr._get_tiny_font()):
             b_tofu = pygame.image.tobytes(fnt.render("\u2603", True, (255, 255, 255)), "RGBA")
-            b_delta = pygame.image.tobytes(fnt.render("Δ", True, (255, 255, 255)), "RGBA")
-            b_omega = pygame.image.tobytes(fnt.render("Ω", True, (255, 255, 255)), "RGBA")
-            assert b_delta != b_tofu and b_omega != b_tofu and b_delta != b_omega
+            glyph_bytes = [pygame.image.tobytes(fnt.render(ch, True, (255, 255, 255)), "RGBA") for ch in greek_chars]
+            assert all(gb != b_tofu for gb in glyph_bytes), "Missing Greek glyph rendered as tofu!"
+            assert len(set(glyph_bytes)) >= len(greek_chars) - 1
             g_surf = fnt.render("ΚΑΤΑ ΤΟΝ ΔΑΙΜΟΝΑ ΕΑΥΤΟΥ", True, (235, 224, 198))
             assert g_surf.get_width() > 60 and g_surf.get_height() >= 10
         # Advance full ritual (~24s total at 0.05s/tick) until Poe Toaster finishes and departs off-screen left

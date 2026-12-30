@@ -197,8 +197,10 @@ def test_renderer_integration_mid_stride_and_pit_mode() -> None:
     renderer.draw(screen, viewport, engine)
     assert len(renderer.lighting._cached_polygon) >= 8
 
-    # Uncharted Pit skips persistent exploration mask (returns None)
+    # Uncharted Pit skips persistent exploration mask (returns None) and has zero live wall sconces
     engine.floor.is_pit = True
+    renderer._live_sconces_cache_key = None
+    assert renderer._get_floor_live_sconces(engine.floor, "pit") == []
     mask = renderer.lighting.stamp_exploration(
         engine.floor,
         renderer.visual_x + 0.5,
@@ -208,3 +210,62 @@ def test_renderer_integration_mid_stride_and_pit_mode() -> None:
         set(),
     )
     assert mask is None
+
+
+def test_unified_wall_sconce_distant_corridor_los_and_zero_wall_bleed() -> None:
+    """Distant hallway sconce glows in LOS beyond hero torch; sconce behind a solid wall leaks zero light."""
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    pygame.init()
+    screen = pygame.display.set_mode((1280, 760))
+    viewport = pygame.Rect(272, 48, 736, 664)
+
+    from sauengard.core.dungeon_gen import DungeonFloor
+
+    # Build hallway y=10..11 (x=2..14) + unexplored side room y=4..7 (x=4..10) separated by wall y=8..9
+    grid = [["*" for _ in range(18)] for _ in range(16)]
+    for x in range(2, 15):
+        grid[10][x] = "."
+        grid[11][x] = "."
+    for y in range(4, 8):
+        for x in range(4, 11):
+            grid[y][x] = "."
+
+    fl = DungeonFloor(
+        level=1,
+        biome_id="catacombs",
+        name="Hallway Sconce Test",
+        casual_name="Catacombs",
+        intro="",
+        width=18,
+        height=16,
+        grid=grid,
+    )
+
+    data = load_game_data()
+    assets = AssetManager(data)
+    engine = GameEngine(data)
+    engine.new_game("SconceTester")
+    engine.floor = fl
+    engine.player.x, engine.player.y = 4, 10
+    engine.player.explored_tiles[fl.floor_key] = []
+    engine._update_fov()
+
+    renderer = DungeonRenderer(assets)
+    # Place one distant sconce down the open hallway at (9, 9) (~5 tiles east)
+    # and one hidden sconce inside the unexplored room behind the wall at (6, 3).
+    renderer._wall_sconce_kind = lambda f, tx, ty, b="": 2 if (tx, ty) in ((9, 9), (6, 3)) else 0
+    renderer._live_sconces_cache_key = None
+    renderer.snap_to_player(engine)
+    renderer.draw(screen, viewport, engine)
+
+    # Distant hallway sconce at (9, 9) illuminates the flagstones at (9, 10) well beyond hero's torch
+    sx_hall, sy_hall = renderer.tile_to_screen(viewport, 9, 10)
+    col_hall = screen.get_at((sx_hall + renderer.ts // 2, sy_hall + 12))
+    assert col_hall.r > 25, f"Expected distant LOS hallway sconce to illuminate corridor, got {col_hall}"
+
+    # Hidden sconce at (6, 3) behind the solid north wall MUST leak zero light into (6, 4)
+    sx_hid, sy_hid = renderer.tile_to_screen(viewport, 6, 4)
+    col_hid = screen.get_at((sx_hid + renderer.ts // 2, sy_hid + 12))
+    assert (col_hid.r, col_hid.g, col_hid.b) == (0, 0, 0), f"Wall sconce leaked through wall: {col_hid}"
+

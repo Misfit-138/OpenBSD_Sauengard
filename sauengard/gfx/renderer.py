@@ -24,7 +24,7 @@ from sauengard.core.dungeon_gen import PIT_ARCHETYPES
 from sauengard.core.engine import GameEngine
 from sauengard.core.events import GameMode
 from sauengard.gfx.assets import AssetManager
-from sauengard.gfx.lighting import DungeonLightingEngine
+from sauengard.gfx.lighting import DungeonLightingEngine, point_in_visibility_polygon
 
 
 def draw_hero_aura_fx(
@@ -1014,15 +1014,57 @@ class DungeonRenderer:
         # Tight Diablo-1 physical torch pool + subtle organic flame flicker (~2-4%, never strobing)
         base_torch = engine.effective_torch_radius(floor)
         torch_radius = base_torch + 0.05 * math.sin(self._time * 6.4) + 0.03 * math.cos(self._time * 11.7)
-        # Update cached 2D visibility polygon & persistent soft exploration mask before drawing tiles
-        # so spatial culling skips pitch-black unexplored tiles while covering every soft feathered pixel!
+        # Update cached 2D visibility polygon (extended to viewport edges for distant hallway sconces)
+        # & persistent soft exploration mask before drawing tiles so spatial culling skips pitch-black void.
         lit_cull_tiles = self.lighting.prepare_frame(
             floor,
             ox=hero_ox,
             oy=hero_oy,
             torch_radius_tiles=base_torch,
             explored_tiles=explored,
+            viewport=viewport,
         )
+        vis_poly = self.lighting.current_visibility_polygon
+
+        # Gather viewport-culled live wall sconces that lie strictly within the hero's continuous LOS polygon
+        # so distant hallway sconces cast warm pools down open corridors without bleeding through walls!
+        sconce_lights: list[tuple[int, int, float, tuple[int, int, int]]] = []
+        emissive_flames: list[tuple[int, int, int, int]] = []
+        sconce_cull_tiles: set[tuple[int, int]] = set()
+        wh = self.assets.wall_height
+        face_top = ts - wh
+        for stx, sty in self._get_floor_live_sconces(floor, active_biome_id):
+            if not (min_tx - 2 <= stx <= max_tx + 2 and min_ty - 2 <= sty <= max_ty + 2):
+                continue
+            # Check continuous visibility polygon against the sconce's south-facing wall & floor threshold
+            if not (
+                point_in_visibility_polygon(stx + 0.5, sty + 0.84, vis_poly)
+                or point_in_visibility_polygon(stx + 0.5, sty + 1.06, vis_poly)
+            ):
+                continue
+            ssx, ssy = self.tile_to_screen(viewport, stx, sty)
+            scx = ssx + ts // 2
+            sby = ssy + face_top + wh // 2 + 2
+            # Desynced organic per-sconce flicker seeded from (stx, sty)
+            s_phase = stx * 2.17 + sty * 1.73
+            s_flick = (
+                0.62 * math.sin(self._time * 8.4 + s_phase)
+                + 0.38 * math.cos(self._time * 14.1 + s_phase * 1.31)
+            )
+            s_rad = ts * (1.76 + 0.08 * s_flick)
+            s_tint = (
+                252,
+                max(210, min(252, int(round(234 + 12 * s_flick)))),
+                max(176, min(236, int(round(202 + 14 * s_flick)))),
+            )
+            # Offset light origin slightly south along the wall normal onto lower masonry/floor seam
+            sconce_lights.append((scx, sby + 4, s_rad, s_tint))
+            emissive_flames.append((scx, sby, stx, sty))
+            # Ensure floor & wall tiles illuminated by this distant LOS sconce are drawn beneath the lightmap
+            for dty in range(max(0, sty), min(floor.height, sty + 3)):
+                for dtx in range(max(0, stx - 2), min(floor.width, stx + 3)):
+                    sconce_cull_tiles.add((dtx, dty))
+
         # 1A Telengard Homage: Depth 1 Catacombs uses warm Ironstone/Terracotta-Brown masonry;
         # Depths 2-5 shift into cold tomb-slate bedrock.
         tile_style_variant = (
@@ -1040,7 +1082,12 @@ class DungeonRenderer:
         for ty in range(min_ty, max_ty + 1):
             for tx in range(min_tx, max_tx + 1):
                 in_vis = (tx, ty) in visible
-                if not in_vis and (tx, ty) not in lit_cull_tiles and (tx, ty) not in explored:
+                if (
+                    not in_vis
+                    and (tx, ty) not in lit_cull_tiles
+                    and (tx, ty) not in sconce_cull_tiles
+                    and (tx, ty) not in explored
+                ):
                     continue
 
                 sx, sy = self.tile_to_screen(viewport, tx, ty)
@@ -2051,7 +2098,7 @@ class DungeonRenderer:
                     flip_x=q_flip,
                 )
 
-        # 5a-ii. Continuous 2D Visibility-Polygon Dynamic Torchlight + Soft Persistent Fog-of-War (BLEND_RGBA_MULT)
+        # 5a-ii. Unified Continuous 2D Dynamic Lightmap (Hero Torch + Wall Sconces + Soft Persistent Fog-of-War)
         self.lighting.render_lightmap(
             surface,
             viewport,
@@ -2066,7 +2113,13 @@ class DungeonRenderer:
             time_sec=self._time,
             explored_tiles=explored,
             local_lights=local_lights,
+            sconce_lights=sconce_lights,
         )
+
+        # 5a-ii-b. Emissive flame tongues strictly for LOS-visible wall sconces (bright fire core above lightmap;
+        #          sconces in explored memory stay dimmed by the lightmap, unexplored sconces remain hidden)
+        if emissive_flames:
+            self._draw_emissive_sconce_flames(surface, emissive_flames)
 
         # 5a-iii. 2A Wyrd-Sight Threat Fringe: shifting shadows & glinting eyes peering from the pitch-black outer rim
         for fsx, fsy, fmid, fident, fseed in fringe_threats:
@@ -4155,18 +4208,80 @@ class DungeonRenderer:
         self._entity_pop_cache[key] = (tok, out)
         return out
 
-    def _wall_sconce_kind(self, floor: DungeonFloor, tx: int, ty: int) -> int:
-        """Return 0 (none), 1 (burnt-out cold iron sconce), or 2 (lit flickering torch sconce) for south walls."""
+    def _wall_sconce_kind(self, floor: DungeonFloor, tx: int, ty: int, biome_id: str = "") -> int:
+        """Return 0 (none), 1 (burnt-out cold iron sconce), or 2 (lit flickering torch sconce) for south walls.
+
+        Scales rarity by dungeon biome:
+        - Uncharted Pits: 0 live wall torches (burnt-out cold iron sconces only).
+        - Deep / ancient realms: ultra-rare live torches (~1.5% of south walls), more dead iron sconces.
+        - Upper / constructed levels (Catacombs, Dwarven Tunnels, etc.): rare live torches (~3% overall).
+        """
         # Space sconces on a clean 2-tile checkerboard lattice so two sconces never sit side-by-side
         if (tx % 2) != 0:
             return 0
         h = self._tile_hash(floor.floor_key, tx, ty)
         bucket = h % 100
+        if floor.is_pit or biome_id == "pit":
+            return 1 if bucket < 9 else 0
+        if biome_id in ("granite_sanctums", "deep_realms", "abyssal_vault", "wyrd_sanctum"):
+            if bucket < 3:
+                return 2  # ~3% of even-x south walls (~1.5% overall) -> ultra-rare ancient flame
+            if bucket < 13:
+                return 1
+            return 0
         if bucket < 6:
             return 2  # ~6% of even-x south-facing walls (~3% overall) have a live guttering wall torch
         if bucket < 13:
             return 1  # ~7% of even-x south-facing walls have a cold burnt-out sconce & soot streak
         return 0
+
+    def _get_floor_live_sconces(self, floor: DungeonFloor, biome_id: str) -> list[tuple[int, int]]:
+        """Cache all live south-facing wall sconce tiles on `floor` once per floor load (0 per-frame scan!)."""
+        cache_key = (floor.floor_key, id(floor), biome_id)
+        if getattr(self, "_live_sconces_cache_key", None) == cache_key:
+            return self._live_sconces_cache
+        out: list[tuple[int, int]] = []
+        if not floor.is_pit and biome_id != "pit":
+            fw = floor.width
+            fh = floor.height
+            grid = floor.grid
+            for ty in range(fh - 1):
+                row = grid[ty]
+                below = grid[ty + 1]
+                for tx in range(fw):
+                    if row[tx] == "*" and below[tx] != "*":
+                        if self._wall_sconce_kind(floor, tx, ty, biome_id) == 2:
+                            out.append((tx, ty))
+        self._live_sconces_cache_key = cache_key
+        self._live_sconces_cache = out
+        return out
+
+    def _draw_emissive_sconce_flames(
+        self,
+        surface: pygame.Surface,
+        emissive_flames: list[tuple[int, int, int, int]],
+    ) -> None:
+        """Render crisp emissive flickering flame cores strictly for LOS-visible wall sconces after lightmap."""
+        for cx, by, tx, ty in emissive_flames:
+            phase = tx * 2.17 + ty * 1.73
+            flick = math.sin(self._time * 10.6 + phase)
+            flick2 = math.cos(self._time * 16.4 + phase * 1.27)
+            sway = int(round(flick * 1.6))
+            fh = 8 + int(round(flick2 * 1.5))
+            # Outer amber flame tongue
+            pygame.draw.polygon(
+                surface,
+                (224, 98, 30),
+                [(cx - 3, by - 2), (cx + sway, by - 2 - fh), (cx + 3, by - 2)],
+            )
+            # Bright golden inner flame
+            pygame.draw.polygon(
+                surface,
+                (250, 192, 82),
+                [(cx - 2, by - 2), (cx + sway, by - 1 - int(fh * 0.72)), (cx + 2, by - 2)],
+            )
+            # White-hot pinpoint heart
+            surface.set_at((cx, by - 4), (255, 244, 208))
 
     def _get_wall_detail_surface(self, biome_id: str, variant: int) -> pygame.Surface:
         """Build and cache a low-contrast biome-specific south-facing masonry fixture overlay."""
@@ -4270,39 +4385,24 @@ class DungeonRenderer:
         wh = self.assets.wall_height
         face_top = ts - wh
 
-        sconce = self._wall_sconce_kind(floor, tx, ty)
+        sconce = self._wall_sconce_kind(floor, tx, ty, biome_id)
         if sconce == 2:
-            # Live guttering iron wall torch sconce!
+            # Live iron wall torch sconce bracket & soot (light pool is unified into lighting.render_lightmap,
+            # and crisp emissive flame core is drawn post-lightmap strictly when inside continuous LOS!)
             cx = sx + ts // 2
             by = sy + face_top + wh // 2 + 2
-            # Soot smudge above torch
-            soot = pygame.Surface((16, 18), pygame.SRCALPHA)
-            pygame.draw.ellipse(soot, (8, 6, 8, 95), (2, 2, 12, 14))
+            soot = getattr(self, "_sconce_soot_surf", None)
+            if soot is None:
+                soot = pygame.Surface((16, 18), pygame.SRCALPHA)
+                pygame.draw.ellipse(soot, (8, 6, 8, 95), (2, 2, 12, 14))
+                self._sconce_soot_surf = soot
             surface.blit(soot, (cx - 8, by - 16))
             # Forged iron bracket & cup
             pygame.draw.rect(surface, (20, 18, 20), (cx - 2, by, 4, 10))
             pygame.draw.rect(surface, (62, 54, 48), (cx - 4, by - 2, 8, 4), border_radius=1)
             pygame.draw.line(surface, (124, 106, 86), (cx - 3, by - 2), (cx + 2, by - 2), 1)
-            # Animated flickering flame tongue (only visibly lit when inside FOV, dim ember when remembered)
-            flick = math.sin(self._time * 11.4 + tx * 2.1 + ty * 1.7)
-            flick2 = math.cos(self._time * 17.8 + tx * 0.9)
-            sway = int(round(flick * 1.6))
-            fh = 8 + int(round(flick2 * 1.5))
-            if in_vis:
-                pygame.draw.polygon(
-                    surface,
-                    (218, 92, 28),
-                    [(cx - 3, by - 2), (cx + sway, by - 2 - fh), (cx + 3, by - 2)],
-                )
-                pygame.draw.polygon(
-                    surface,
-                    (246, 182, 72),
-                    [(cx - 2, by - 2), (cx + sway, by - 1 - int(fh * 0.72)), (cx + 2, by - 2)],
-                )
-                surface.set_at((cx, by - 4), (255, 240, 198))
-                # Register this lit wall sconce so it punches a cozy warm pool through the darkness lightmap!
-                l_rad = ts * (1.28 + 0.08 * flick)
-                local_lights.append((cx, by - 3, l_rad, (242, 138, 54), 34))
+            # Subtle muted ember inside the iron cup so explored-memory sconces stay quiet under dim ambient
+            pygame.draw.rect(surface, (118, 64, 34), (cx - 1, by - 4, 2, 2))
             return
         if sconce == 1:
             surface.blit(self._get_wall_detail_surface(biome_id, 1), (sx, sy))

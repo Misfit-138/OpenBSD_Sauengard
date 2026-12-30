@@ -195,6 +195,129 @@ def extract_local_occluder_segments(
     return segments, occ_hash
 
 
+def _extract_cell_segments_all_faces(
+    floor: Any,
+    cx: int,
+    cy: int,
+    r_int: int,
+) -> tuple[list[tuple[float, float, float, float, int]], int]:
+    """Extract all exposed, merged wall/door segments around integer cell `(cx, cy)` within `r_int`.
+
+    Each segment carries a face normal code (`0=N, 1=S, 2=W, 3=E, 4=diag_seal`) so continuous
+    sub-tile frames can reuse this cached segment list and back-face cull in O(segments) without
+    re-scanning the tile grid every frame!
+    """
+    fw = int(floor.width)
+    fh = int(floor.height)
+    grid = floor.grid
+    is_opaque_fn = getattr(floor, "is_opaque", None)
+
+    def _is_solid(tx: int, ty: int) -> bool:
+        if tx < 0 or tx >= fw or ty < 0 or ty >= fh:
+            return True
+        if is_opaque_fn is not None:
+            return bool(is_opaque_fn(tx, ty))
+        return grid[ty][tx] == "*"
+
+    min_x = max(0, cx - r_int)
+    max_x = min(fw - 1, cx + r_int)
+    min_y = max(0, cy - r_int)
+    max_y = min(fh - 1, cy + r_int)
+    r_cull_sq = (r_int + 1.15) * (r_int + 1.15)
+
+    h_n: dict[int, list[tuple[float, float]]] = {}
+    h_s: dict[int, list[tuple[float, float]]] = {}
+    v_w: dict[int, list[tuple[float, float]]] = {}
+    v_e: dict[int, list[tuple[float, float]]] = {}
+    diag_seals: list[tuple[float, float, float, float, int]] = []
+
+    occ_hash = 2166136261
+    for ty in range(min_y, max_y + 1):
+        dy = ty - cy
+        dy2 = dy * dy
+        if dy2 > r_cull_sq:
+            continue
+        row = grid[ty]
+        for tx in range(min_x, max_x + 1):
+            dx = tx - cx
+            if dx * dx + dy2 > r_cull_sq:
+                continue
+            solid = bool(is_opaque_fn(tx, ty)) if is_opaque_fn is not None else (row[tx] == "*")
+            if not solid:
+                continue
+            occ_hash = ((occ_hash ^ ((tx * 73856093) ^ (ty * 19349663))) * 16777619) & 0xFFFFFFFF
+
+            n_open = not _is_solid(tx, ty - 1)
+            s_open = not _is_solid(tx, ty + 1)
+            w_open = not _is_solid(tx - 1, ty)
+            e_open = not _is_solid(tx + 1, ty)
+
+            if not (n_open or s_open or w_open or e_open):
+                if (
+                    _is_solid(tx - 1, ty - 1)
+                    and _is_solid(tx + 1, ty - 1)
+                    and _is_solid(tx - 1, ty + 1)
+                    and _is_solid(tx + 1, ty + 1)
+                ):
+                    continue
+
+            x0 = tx + (_INSET_SIDE if w_open else 0.0)
+            x1 = (tx + 1.0) - (_INSET_SIDE if e_open else 0.0)
+            y0 = ty + (_INSET_NORTH if n_open else 0.0)
+            y1 = (ty + 1.0) - (_INSET_SOUTH if s_open else 0.0)
+
+            if n_open or (not _is_solid(tx - 1, ty - 1)) or (not _is_solid(tx + 1, ty - 1)):
+                h_n.setdefault(int(round(y0 * 100.0)), []).append((x0, x1))
+            if s_open or (not _is_solid(tx - 1, ty + 1)) or (not _is_solid(tx + 1, ty + 1)):
+                h_s.setdefault(int(round(y1 * 100.0)), []).append((x0, x1))
+            if w_open or (not _is_solid(tx - 1, ty - 1)) or (not _is_solid(tx - 1, ty + 1)):
+                v_w.setdefault(int(round(x0 * 100.0)), []).append((y0, y1))
+            if e_open or (not _is_solid(tx + 1, ty - 1)) or (not _is_solid(tx + 1, ty + 1)):
+                v_e.setdefault(int(round(x1 * 100.0)), []).append((y0, y1))
+
+            if n_open and w_open and _is_solid(tx - 1, ty - 1):
+                diag_seals.append((float(tx), float(ty), x0, y0, 4))
+            if n_open and e_open and _is_solid(tx + 1, ty - 1):
+                diag_seals.append((float(tx + 1), float(ty), x1, y0, 4))
+            if s_open and w_open and _is_solid(tx - 1, ty + 1):
+                diag_seals.append((float(tx), float(ty + 1), x0, y1, 4))
+            if s_open and e_open and _is_solid(tx + 1, ty + 1):
+                diag_seals.append((float(tx + 1), float(ty + 1), x1, y1, 4))
+
+    tagged: list[tuple[float, float, float, float, int]] = []
+    for ax, ay, bx, by in _merge_axis_segments(h_n, vertical=False):
+        tagged.append((ax, ay, bx, by, 0))
+    for ax, ay, bx, by in _merge_axis_segments(h_s, vertical=False):
+        tagged.append((ax, ay, bx, by, 1))
+    for ax, ay, bx, by in _merge_axis_segments(v_w, vertical=True):
+        tagged.append((ax, ay, bx, by, 2))
+    for ax, ay, bx, by in _merge_axis_segments(v_e, vertical=True):
+        tagged.append((ax, ay, bx, by, 3))
+    tagged.extend(diag_seals)
+    return tagged, occ_hash
+
+
+def point_in_visibility_polygon(
+    px: float,
+    py: float,
+    poly: list[tuple[float, float]],
+) -> bool:
+    """Fast ray-crossing test checking whether continuous world point `(px, py)` lies inside `poly`."""
+    n = len(poly)
+    if n < 3:
+        return False
+    inside = False
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if (yi > py) != (yj > py):
+            if px < (xj - xi) * (py - yi) / (yj - yi) + xi:
+                inside = not inside
+        j = i
+    return inside
+
+
 def compute_visibility_polygon(
     ox: float,
     oy: float,
@@ -340,6 +463,10 @@ class DungeonLightingEngine:
         self._cached_seg_count: int = 0
         self.poly_recompute_count: int = 0
 
+        # Integer-cell exposed-segment cache (rebuilt only when crossing an integer tile or door/wall change)
+        self._seg_cell_cache_key: tuple[str, int, int, int, int, int] | None = None
+        self._seg_cell_cache: list[tuple[float, float, float, float, int]] = []
+
         # Persistent per-floor soft exploration masks: floor_key -> Surface (RGB, 8 px/tile)
         self._exp_masks: dict[str, pygame.Surface] = {}
         self._exp_floor_ids: dict[str, int] = {}
@@ -350,11 +477,13 @@ class DungeonLightingEngine:
         # Frame-prepared state shared between prepare_frame() and render_lightmap()
         self._prepared_poly: list[tuple[float, float]] = []
         self._prepared_exp_mask: pygame.Surface | None = None
-        self._prepared_key: tuple[str, float, float, float] | None = None
+        self._prepared_key: tuple[str, float, float, float, float] | None = None
 
         # Pre-baked smooth radial gradient masters (built ONCE, zero per-frame Python pixel loops!)
         self._torch_master: pygame.Surface | None = None
         self._torch_scaled_cache: dict[tuple[int, tuple[int, int, int]], pygame.Surface] = {}
+        self._sconce_master: pygame.Surface | None = None
+        self._sconce_cache: dict[tuple[int, tuple[int, int, int]], pygame.Surface] = {}
         self._local_light_master: pygame.Surface | None = None
         self._local_light_cache: dict[tuple[int, tuple[int, int, int]], pygame.Surface] = {}
         self._exp_disc_cache: dict[int, pygame.Surface] = {}
@@ -386,7 +515,23 @@ class DungeonLightingEngine:
             self._exp_last_stamp_pos.pop(floor_key, None)
             self._exp_cull_tiles.pop(floor_key, None)
         self._poly_cache_floor = ""
+        self._seg_cell_cache_key = None
         self._prepared_key = None
+
+    def viewport_visibility_radius(self, viewport: pygame.Rect | None, torch_radius_tiles: float) -> float:
+        """Compute raycast visibility boundary extending to the camera viewport edges (for distant hallway sconces)."""
+        base_outer_tiles = max(2.2, torch_radius_tiles * 1.58)
+        min_vis = base_outer_tiles * 1.08 + 0.25
+        if viewport is None or viewport.width <= 8 or viewport.height <= 8:
+            return min_vis
+        # Cover full viewport width/height to edges (+1.15 tiles for dock lift & corner sconces)
+        vp_extent_tiles = max(viewport.width * 0.5, viewport.height * 0.5) / float(self.ts) + 1.15
+        return max(min_vis, vp_extent_tiles)
+
+    @property
+    def current_visibility_polygon(self) -> list[tuple[float, float]]:
+        """Most recently prepared/computed continuous 2D visibility polygon in world tile coordinates."""
+        return self._prepared_poly or self._cached_polygon
 
     # ------------------------------------------------------------------
     # Pre-baked smooth radial falloff gradients (inverse-square + smoothstep)
@@ -561,6 +706,75 @@ class DungeonLightingEngine:
         self._seed_blob_surf = surf
         return surf
 
+    def _ensure_sconce_master(self) -> pygame.Surface:
+        """Pre-bake ONE 96x96 warm inverse-square wall-sconce gradient clipped against the wall cap above.
+
+        South-facing wall sconces illuminate the masonry face around their iron bracket (`dy >= -0.22`)
+        and the flagstones below (`dy > 0`), tapering smoothly to zero across `dy in [-0.30, -0.14]`
+        so zero light ever bleeds backward/upward over the wall they are mounted on (0 ms per-frame cost).
+        """
+        if self._sconce_master is not None:
+            return self._sconce_master
+        sz = 96
+        surf = pygame.Surface((sz, sz))
+        surf.fill((0, 0, 0))
+        half = (sz - 1) * 0.5
+        inv_tail = 1.0 / (1.0 - 1.0 / 6.8)
+        px_arr = pygame.PixelArray(surf)
+        bayer = ((0.0, 0.5), (0.75, 0.25))
+        for y in range(sz):
+            dy = (y - half) / half
+            # Smooth half-plane wall clip: 0 above the wall cap (dy <= -0.28), 1 on masonry & floor (dy >= -0.12)
+            if dy <= -0.28:
+                continue
+            if dy < -0.12:
+                t_clip = (dy + 0.28) / 0.16
+                wall_clip = t_clip * t_clip * (3.0 - 2.0 * t_clip)
+            else:
+                wall_clip = 1.0
+            dy2 = dy * dy
+            brow = bayer[y & 1]
+            for x in range(sz):
+                dx = (x - half) / half
+                d2 = dx * dx + dy2
+                if d2 >= 1.0:
+                    continue
+                d = math.sqrt(d2)
+                ss = 1.0 - d * d * (3.0 - 2.0 * d)
+                inv_sq = max(0.0, (1.0 / (1.0 + 5.8 * d2) - 1.0 / 6.8) * inv_tail)
+                intensity = min(1.0, (inv_sq * 0.58 + (ss ** 1.35) * 0.54)) * wall_clip
+                warm_t = min(1.0, d * 1.15)
+                cr = 255.0
+                cg = 212.0 * (1.0 - 0.34 * warm_t)
+                cb = 136.0 * ((1.0 - warm_t * 0.72) ** 1.55)
+                dith = brow[x & 1] - 0.375
+                r = max(0, min(255, int(cr * intensity + dith)))
+                g = max(0, min(255, int(cg * intensity + dith)))
+                b = max(0, min(255, int(cb * intensity + dith)))
+                px_arr[x, y] = (r, g, b)
+        del px_arr
+        self._sconce_master = surf
+        return surf
+
+    def _get_sconce_radial(self, radius_px: int, tint_rgb: tuple[int, int, int]) -> pygame.Surface:
+        """Return cached smooth south-clipped radial gradient for a wall sconce at low-res scale."""
+        r = max(6, ((int(round(radius_px)) + 1) // 2) * 2)
+        qtint = (tint_rgb[0] & 0xF8, tint_rgb[1] & 0xF8, tint_rgb[2] & 0xF8)
+        key = (r, qtint)
+        cached = self._sconce_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._sconce_cache) > 160:
+            for k_old in list(self._sconce_cache.keys())[:48]:
+                self._sconce_cache.pop(k_old, None)
+        master = self._ensure_sconce_master()
+        diam = r * 2 + 2
+        surf = pygame.transform.smoothscale(master, (diam, diam))
+        if qtint != (248, 248, 248):
+            surf.fill(qtint, special_flags=pygame.BLEND_RGB_MULT)
+        self._sconce_cache[key] = surf
+        return surf
+
     # ------------------------------------------------------------------
     # Visibility Polygon Caching & Persistent Soft Exploration Mask
     # ------------------------------------------------------------------
@@ -576,81 +790,101 @@ class DungeonLightingEngine:
 
         Recomputes ONLY when the hero's continuous `(ox, oy)` moves beyond `_POS_CACHE_EPS`,
         the active radius changes meaningfully, the floor changes, or a local wall/door
-        occlusion state changes.
+        occlusion state changes. Uses an integer-cell exposed-segment cache so full-viewport
+        raycast range (~8-9 tiles) still runs at 100+ FPS during continuous walking.
         """
         fkey = floor.floor_key
-        # Check fast local occlusion signature only if position is within cache epsilon
+        cx = int(math.floor(ox))
+        cy = int(math.floor(oy))
+        r_int = max(2, int(math.ceil(light_radius_tiles)) + 1)
+        occ_hash = self._quick_cell_occlusion_hash(floor, cx, cy, r_int)
+
         same_floor = (fkey == self._poly_cache_floor)
         pos_close = (
             same_floor
             and abs(ox - self._poly_cache_ox) <= _POS_CACHE_EPS
             and abs(oy - self._poly_cache_oy) <= _POS_CACHE_EPS
-            and abs(light_radius_tiles - self._poly_cache_r) <= 0.03
+            and abs(light_radius_tiles - self._poly_cache_r) <= 0.05
+            and occ_hash == self._poly_cache_occ_hash
         )
         if pos_close and self._cached_polygon:
-            # Verify local wall/door occlusion hasn't changed (e.g., door opened/closed)
-            occ_hash = self._quick_local_occlusion_hash(floor, ox, oy, light_radius_tiles)
-            if occ_hash == self._poly_cache_occ_hash:
-                return self._cached_polygon
+            return self._cached_polygon
 
-        segments, occ_hash = extract_local_occluder_segments(floor, ox, oy, light_radius_tiles)
-        poly = compute_visibility_polygon(ox, oy, segments, light_radius_tiles)
+        # Reuse cached exposed merged wall segments for this integer cell unless tile/door changed!
+        cell_key = (fkey, id(floor), cx, cy, r_int, occ_hash)
+        if self._seg_cell_cache_key != cell_key:
+            tagged, _ = _extract_cell_segments_all_faces(floor, cx, cy, r_int)
+            self._seg_cell_cache_key = cell_key
+            self._seg_cell_cache = tagged
+
+        # Fast O(segments) back-face cull against exact continuous float origin (ox, oy)
+        front_segs: list[tuple[float, float, float, float]] = []
+        for ax, ay, bx, by, fdir in self._seg_cell_cache:
+            if fdir == 0:
+                if oy >= ay:
+                    continue
+            elif fdir == 1:
+                if oy <= ay:
+                    continue
+            elif fdir == 2:
+                if ox >= ax:
+                    continue
+            elif fdir == 3:
+                if ox <= ax:
+                    continue
+            front_segs.append((ax, ay, bx, by))
+
+        # Enclose with tight bounding box at `light_radius_tiles`
+        bx0 = ox - light_radius_tiles - 0.08
+        bx1 = ox + light_radius_tiles + 0.08
+        by0 = oy - light_radius_tiles - 0.08
+        by1 = oy + light_radius_tiles + 0.08
+        front_segs.append((bx0, by0, bx1, by0))
+        front_segs.append((bx1, by0, bx1, by1))
+        front_segs.append((bx1, by1, bx0, by1))
+        front_segs.append((bx0, by1, bx0, by0))
+
+        poly = compute_visibility_polygon(ox, oy, front_segs, light_radius_tiles)
         self._poly_cache_floor = fkey
         self._poly_cache_ox = ox
         self._poly_cache_oy = oy
         self._poly_cache_r = light_radius_tiles
         self._poly_cache_occ_hash = occ_hash
         self._cached_polygon = poly
-        self._cached_seg_count = len(segments)
+        self._cached_seg_count = len(front_segs)
         self.poly_recompute_count += 1
         return poly
 
     @staticmethod
-    def _quick_local_occlusion_hash(floor: Any, ox: float, oy: float, radius: float) -> int:
-        """Ultra-fast local hash over solid border tiles inside `[ox±R, oy±R]` to detect door/wall edits."""
+    def _quick_cell_occlusion_hash(floor: Any, cx: int, cy: int, r_int: int) -> int:
+        """Ultra-fast raw solid-cell hash inside `[cx±r_int, cy±r_int]` to detect any wall/door edit."""
         fw = int(floor.width)
         fh = int(floor.height)
         grid = floor.grid
         is_opaque_fn = getattr(floor, "is_opaque", None)
 
-        def _is_solid(tx: int, ty: int) -> bool:
-            if tx < 0 or tx >= fw or ty < 0 or ty >= fh:
-                return True
-            if is_opaque_fn is not None:
-                return bool(is_opaque_fn(tx, ty))
-            return grid[ty][tx] == "*"
-
-        min_x = max(0, int(math.floor(ox - radius)) - 1)
-        max_x = min(fw - 1, int(math.ceil(ox + radius)) + 1)
-        min_y = max(0, int(math.floor(oy - radius)) - 1)
-        max_y = min(fh - 1, int(math.ceil(oy + radius)) + 1)
-        r_cull_sq = (radius + 1.15) * (radius + 1.15)
+        min_x = max(0, cx - r_int)
+        max_x = min(fw - 1, cx + r_int)
+        min_y = max(0, cy - r_int)
+        max_y = min(fh - 1, cy + r_int)
+        r_cull_sq = (r_int + 1.15) * (r_int + 1.15)
         h = 2166136261
         for ty in range(min_y, max_y + 1):
-            dy_c = (ty + 0.5) - oy
-            dy_c2 = dy_c * dy_c
-            if dy_c2 > r_cull_sq:
+            dy = ty - cy
+            dy2 = dy * dy
+            if dy2 > r_cull_sq:
                 continue
             row = grid[ty]
-            for tx in range(min_x, max_x + 1):
-                dx_c = (tx + 0.5) - ox
-                if dx_c * dx_c + dy_c2 > r_cull_sq:
-                    continue
-                solid = bool(is_opaque_fn(tx, ty)) if is_opaque_fn is not None else (row[tx] == "*")
-                if not solid:
-                    continue
-                if (
-                    _is_solid(tx, ty - 1)
-                    and _is_solid(tx, ty + 1)
-                    and _is_solid(tx - 1, ty)
-                    and _is_solid(tx + 1, ty)
-                    and _is_solid(tx - 1, ty - 1)
-                    and _is_solid(tx + 1, ty - 1)
-                    and _is_solid(tx - 1, ty + 1)
-                    and _is_solid(tx + 1, ty + 1)
-                ):
-                    continue
-                h = ((h ^ ((tx * 73856093) ^ (ty * 19349663))) * 16777619) & 0xFFFFFFFF
+            if is_opaque_fn is None:
+                for tx in range(min_x, max_x + 1):
+                    dx = tx - cx
+                    if dx * dx + dy2 <= r_cull_sq and row[tx] == "*":
+                        h = ((h ^ ((tx * 73856093) ^ (ty * 19349663))) * 16777619) & 0xFFFFFFFF
+            else:
+                for tx in range(min_x, max_x + 1):
+                    dx = tx - cx
+                    if dx * dx + dy2 <= r_cull_sq and is_opaque_fn(tx, ty):
+                        h = ((h ^ ((tx * 73856093) ^ (ty * 19349663))) * 16777619) & 0xFFFFFFFF
         return h
 
     def _ensure_exploration_mask(
@@ -868,15 +1102,17 @@ class DungeonLightingEngine:
         oy: float,
         torch_radius_tiles: float,
         explored_tiles: set[tuple[int, int]],
+        viewport: pygame.Rect | None = None,
     ) -> set[tuple[int, int]]:
         """Update cached visibility polygon & persistent exploration mask before tile drawing.
 
+        Extends the visibility polygon out to the camera viewport edges (when `viewport` is
+        provided) so distant wall sconces down open corridors remain visible in LOS while
+        still clamping persistent exploration stamping to the hero's personal torch reach.
         Returns the spatial-culling set of tiles that may receive non-black light or explored
-        ambient on this frame (tiles outside this set sit in pitch-black unexplored space and
-        are completely skipped).
+        ambient on this frame.
         """
-        base_outer_tiles = max(2.2, torch_radius_tiles * 1.58)
-        vis_radius_tiles = base_outer_tiles * 1.08 + 0.25
+        vis_radius_tiles = self.viewport_visibility_radius(viewport, torch_radius_tiles)
         exp_radius_tiles = max(1.8, torch_radius_tiles * 1.32)
 
         poly = self.get_visibility_polygon(floor, ox, oy, vis_radius_tiles)
@@ -884,7 +1120,13 @@ class DungeonLightingEngine:
 
         self._prepared_poly = poly
         self._prepared_exp_mask = exp_mask
-        self._prepared_key = (floor.floor_key, round(ox, 4), round(oy, 4), round(torch_radius_tiles, 3))
+        self._prepared_key = (
+            floor.floor_key,
+            round(ox, 4),
+            round(oy, 4),
+            round(torch_radius_tiles, 3),
+            round(vis_radius_tiles, 2),
+        )
 
         return self.tile_render_cull_set(floor, ox, oy, torch_radius_tiles, explored_tiles)
 
@@ -908,11 +1150,14 @@ class DungeonLightingEngine:
         time_sec: float,
         explored_tiles: set[tuple[int, int]],
         local_lights: list[tuple[int, int, float, tuple[int, int, int], int]],
+        sconce_lights: list[tuple[int, int, float, tuple[int, int, int]]] | None = None,
     ) -> list[tuple[float, float]]:
-        """Compute/reuse visibility polygon, update soft exploration mask, and composite lightmap.
+        """Compute/reuse visibility polygon, update soft exploration mask, and composite unified lightmap.
 
-        Uses hardware/SDL-accelerated `pygame.transform.smoothscale` and `pygame.BLEND_RGBA_MULT`
-        on a 1/4-resolution lightmap for silky penumbra edges and locked 60+ FPS.
+        Combines hero torchlight, south-clipped wall sconces, and glowing landmarks onto the SAME
+        1/4-resolution lightmap via `pygame.BLEND_RGBA_ADD`, clips the combined light field strictly
+        against the viewport-wide visibility polygon (`BLEND_RGBA_MULT`), merges with cool explored
+        ambient (`BLEND_RGBA_MAX`), upscales via `smoothscale`, and composites via `BLEND_RGBA_MULT`.
         """
         vw, vh = viewport.width, viewport.height
         if vw <= 8 or vh <= 8:
@@ -951,11 +1196,17 @@ class DungeonLightingEngine:
         # Active outer falloff radius (inverse-square tail reaches ~1.58x effective torch pool)
         base_outer_tiles = max(2.2, torch_radius_tiles * 1.58)
         flickered_outer_tiles = base_outer_tiles * (1.0 + flicker_wave)
-        # Visibility polygon radius uses stable base radius (so idle flicker NEVER invalidates cache!)
-        vis_radius_tiles = base_outer_tiles * 1.08 + 0.25
+        # Visibility polygon extends to camera viewport edges so distant hallway sconces remain visible in LOS!
+        vis_radius_tiles = self.viewport_visibility_radius(viewport, torch_radius_tiles)
 
         # 1 & 2. Reuse frame-prepared visibility polygon & soft exploration mask (or compute on demand)
-        prep_key = (floor.floor_key, round(ox, 4), round(oy, 4), round(torch_radius_tiles, 3))
+        prep_key = (
+            floor.floor_key,
+            round(ox, 4),
+            round(oy, 4),
+            round(torch_radius_tiles, 3),
+            round(vis_radius_tiles, 2),
+        )
         if self._prepared_key == prep_key:
             poly = self._prepared_poly
             exp_mask = self._prepared_exp_mask
@@ -965,8 +1216,6 @@ class DungeonLightingEngine:
             exp_mask = self.stamp_exploration(floor, ox, oy, poly, exp_radius_tiles, explored_tiles)
 
         # Coordinate transform: world tile (wx, wy) -> 1/4-res lightmap pixel (lx, ly)
-        # Recall: screen_x = wx * ts - cam_x + viewport.centerx
-        #         lm_x     = (screen_x - viewport.left) / scale = (wx * ts - cam_x + vw * 0.5) / scale
         inv_scale = 1.0 / float(scale)
         half_vw = vw * 0.5
         half_vh = vh * 0.5 - dock_offset_px
@@ -985,7 +1234,7 @@ class DungeonLightingEngine:
             pygame.transform.smoothscale(poly_lm, blur_lm.get_size(), blur_lm)
             pygame.transform.smoothscale(blur_lm, (lw, lh), poly_lm)
 
-        # 4. Render smooth radial torchlight gradient + visible local lights into torch_lm
+        # 4. Unified lightmap pass: render hero torch + visible wall sconces + glowing landmarks via BLEND_RGBA_ADD
         torch_lm.fill((0, 0, 0))
 
         # Subtle organic flame center drift (~1.5px in world space -> silky live firelight feel!)
@@ -1006,7 +1255,21 @@ class DungeonLightingEngine:
             (hero_lm_x - torch_grad.get_width() // 2, hero_lm_y - torch_grad.get_height() // 2),
         )
 
-        # Add lit wall sconces / shrines / braziers into torch_lm (additive, then occluded by poly_lm!)
+        # Add viewport-culled south-facing wall sconces via BLEND_RGBA_ADD (clamped at 255, clipped above wall cap!)
+        if sconce_lights:
+            for scx, scy, srad, stin in sconce_lights:
+                slx = int(round((scx - viewport.left) * inv_scale))
+                sly = int(round((scy - viewport.top) * inv_scale))
+                sr_lm = max(8, int(round(srad * inv_scale)))
+                if -sr_lm <= slx <= lw + sr_lm and -sr_lm <= sly <= lh + sr_lm:
+                    sg = self._get_sconce_radial(sr_lm, stin)
+                    torch_lm.blit(
+                        sg,
+                        (slx - sg.get_width() // 2, sly - sg.get_height() // 2),
+                        special_flags=pygame.BLEND_RGBA_ADD,
+                    )
+
+        # Add lit shrines / forges / portals / Queen's braziers via BLEND_RGBA_ADD (occluded by poly_lm!)
         for slx, sly, srad, scol, _sa in local_lights:
             llx = int(round((slx - viewport.left) * inv_scale))
             lly = int(round((sly - viewport.top) * inv_scale))
@@ -1016,10 +1279,10 @@ class DungeonLightingEngine:
                 torch_lm.blit(
                     lg,
                     (llx - lg.get_width() // 2, lly - lg.get_height() // 2),
-                    special_flags=pygame.BLEND_RGB_ADD,
+                    special_flags=pygame.BLEND_RGBA_ADD,
                 )
 
-        # Mask active torch + local lights STRICTLY by soft visibility polygon (real wall occlusion!)
+        # Mask combined active light field (hero torch + wall sconces + shrines) STRICTLY by visibility polygon!
         torch_lm.blit(poly_lm, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
 
         # 5. Compose final 3-state lightmap:

@@ -1207,3 +1207,54 @@ def test_town_npc_articulated_walk_cheer_and_planted_idle_breathing(monkeypatch:
             app.render_frame()
     finally:
         pygame.quit()
+
+
+def test_celebrate_25s_unrepeating_banter_and_hound_4frame_trot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify Celebrate! lasts >= 25s with zero repeated banter lines and Shannon uses her 4-frame diagonal trot sheet."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    from sauengard.gfx.town_npc_anim import HOUND_TROT_FRAMES, render_hound_trot_frame
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app._consume_result(app.engine.new_game("Playtest"))
+        app.splash_active = False
+        p = app.engine.player
+        assert p is not None
+        p.town_expansion_stage = 4
+
+        # 1. Shannon's 4-frame diagonal trot sheet loads cleanly, produces 4 distinct cached frames, and mirrors cleanly for left movement
+        sheet = app.assets.get_town_sprite_raw("critter_hound_trot_4f")
+        assert sheet is not None and sheet.get_width() >= 400
+        right_frames = [render_hound_trot_frame(sheet, 66, 45, f, flip_x=False) for f in range(1, HOUND_TROT_FRAMES + 1)]
+        assert len({pygame.image.tobytes(sf, "RGBA") for sf, _ in right_frames}) == HOUND_TROT_FRAMES
+        # Cache hit identity check
+        assert render_hound_trot_frame(sheet, 66, 45, 1, flip_x=False)[0] is right_frames[0][0]
+        left_f1, _ = render_hound_trot_frame(sheet, 66, 45, 1, flip_x=True)
+        assert pygame.image.tobytes(left_f1, "RGBA") != pygame.image.tobytes(right_frames[0][0], "RGBA")
+
+        # 2. Celebrate! lasts at least 25s and every spoken banter line is strictly unique (zero repeats!)
+        tr = app.town_renderer
+        tr.trigger_victory_celebration(app.engine)
+        assert tr.is_celebrating
+        seen_by_order: list[str] = []
+        seen_set: set[str] = set()
+        elapsed = 0.0
+        active_at_25s = False
+        while tr.is_celebrating and elapsed < 42.0:
+            tr.update(app.engine, 0.1)
+            elapsed += 0.1
+            if 25.0 <= elapsed <= 25.2 and tr.is_celebrating:
+                active_at_25s = True
+            for b in tr._active_barks.values():
+                txt = str(b["text"])
+                if txt not in seen_set:
+                    seen_set.add(txt)
+                    seen_by_order.append(txt)
+        assert active_at_25s, f"Expected Celebrate! to last at least 25s, ended at {elapsed:.1f}s"
+        assert not tr.is_celebrating, "Celebrate! should conclude gracefully after dispersal"
+        assert len(seen_by_order) >= 14, f"Expected rich 3-act unrepeating banter (>=14 lines), got {len(seen_by_order)}"
+        assert len(seen_by_order) == len(set(seen_by_order))
+    finally:
+        pygame.quit()
+

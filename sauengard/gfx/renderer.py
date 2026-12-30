@@ -4097,8 +4097,9 @@ class DungeonRenderer:
         cached = self._entity_pop_cache.get(key)
         if cached is not None and cached[0] is tok:
             return cached[1]
-        if len(self._entity_pop_cache) > 256:
-            self._entity_pop_cache.clear()
+        if len(self._entity_pop_cache) >= 1024:
+            for old_k in list(self._entity_pop_cache.keys())[:256]:
+                self._entity_pop_cache.pop(old_k, None)
 
         w, h = tok.get_size()
         out = pygame.Surface((w + 4, h + 4), pygame.SRCALPHA)
@@ -4115,30 +4116,33 @@ class DungeonRenderer:
             sil_soft = mask.to_surface(setcolor=(4, 3, 8, max(12, ao_q // 2)), unsetcolor=(0, 0, 0, 0))
             out.blit(sil_soft, (2, 4))
 
-        # 2. Directional warm torchlight key-lift on opaque pixels (stronger on upper/mid body, grounded at boots)
+        # 2. C-speed directional warm torchlight key-lift (avoids slow Python PixelArray loop; 100% alpha-safe)
         lit = tok.copy()
         if lift > 1.005 and w > 0 and h > 0:
-            inv_h = 1.0 / max(1, h - 1)
-            extra = lift - 1.0
-            px_arr = pygame.PixelArray(lit)
-            for y in range(h):
-                # Upper body & face catch warm firelight most strongly; boots stay naturally grounded
-                yf = y * inv_h
-                top_weight = max(0.28, 1.0 - max(0.0, (yf - 0.15) * 0.85))
-                gr = 1.0 + extra * (1.14 * top_weight)
-                gg = 1.0 + extra * (1.02 * top_weight)
-                gb = 1.0 + extra * (0.82 * top_weight)
-                add_r = int(round(5.0 * top_weight * (extra / 0.14)))
-                add_g = int(round(2.5 * top_weight * (extra / 0.14)))
-                for x in range(w):
-                    r, g, b, a = lit.unmap_rgb(px_arr[x, y])
-                    if a < 20:
-                        continue
-                    nr = min(255, int(r * gr) + add_r)
-                    ng = min(255, int(g * gg) + add_g)
-                    nb = min(255, int(b * gb))
-                    px_arr[x, y] = (nr, ng, nb, a)
-            del px_arr
+            grad_cache = getattr(self, "_pop_grad_cache", None)
+            if grad_cache is None:
+                grad_cache = {}
+                self._pop_grad_cache = grad_cache
+            gkey = (w, h, lift_q)
+            grad = grad_cache.get(gkey)
+            if grad is None:
+                if len(grad_cache) >= 256:
+                    grad_cache.clear()
+                strip = pygame.Surface((1, h), pygame.SRCALPHA)
+                inv_h = 1.0 / max(1, h - 1)
+                extra = lift - 1.0
+                for y in range(h):
+                    yf = y * inv_h
+                    top_weight = max(0.28, 1.0 - max(0.0, (yf - 0.15) * 0.85))
+                    mr = min(255, int(round(255.0 * extra * 1.14 * top_weight)))
+                    mg = min(255, int(round(255.0 * extra * 1.02 * top_weight)))
+                    mb = min(255, int(round(255.0 * extra * 0.82 * top_weight)))
+                    strip.set_at((0, y), (mr, mg, mb, 255))
+                grad = pygame.transform.scale(strip, (w, h))
+                grad_cache[gkey] = grad
+            boost = tok.copy()
+            boost.blit(grad, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            lit.blit(boost, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
 
         out.blit(lit, (2, 2))
         self._entity_pop_cache[key] = (tok, out)

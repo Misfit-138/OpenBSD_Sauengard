@@ -27,6 +27,7 @@ import pygame
 TOWN_WALK_FRAMES: int = 8
 TOWN_CHEER_FRAMES: int = 6
 TOWN_IDLE_FRAMES: int = 6
+HOUND_TROT_FRAMES: int = 4
 
 # Padding added around raw source PNG during articulation so swinging boots/tools/skirts never clip
 _PAD_X: int = 16
@@ -132,7 +133,7 @@ _DEFAULT_SPEC: dict[str, Any] = {
 
 _CLEFT_X_CACHE: dict[tuple[int, int], int] = {}
 _FRAME_CACHE: dict[tuple[str, str, int, int, str, int, bool], tuple[pygame.Surface, int]] = {}
-_MAX_FRAME_CACHE: int = 1200
+_MAX_FRAME_CACHE: int = 2400
 
 
 def _find_leg_cleft_x(surf: pygame.Surface, y_start: int) -> int:
@@ -382,15 +383,11 @@ def _compose_cheer_frame(
     hip_ratio = float(spec.get("hip_ratio", 0.66))
 
     if mode == "quadruped":
-        # Shannon's playful celebratory paw-bounce & excited pitch!
-        hop = max(0.0, wave) ** 1.25
+        # Shannon's playful celebratory paw-bounce: keep torso horizontal & level (zero seesaw rocking!)
+        hop = max(0.0, wave) ** 1.35
         dip = max(0.0, -wave)
-        dy_body = int(round(-hop * cheer_lift + dip * 2.4))
-        tilt = (hop * cheer_tilt - dip * 2.0) * (-1.0 if cardinal_dir == "w" else 1.0)
-        rot = pygame.transform.rotozoom(raw, tilt, 1.0 + hop * 0.03)
-        rx = _PAD_X + (rw - rot.get_width()) // 2
-        ry = _PAD_TOP + (rh - rot.get_height()) // 2 + dy_body
-        out.blit(rot, (rx, ry))
+        dy_body = int(round(-hop * min(5.0, cheer_lift * 0.55) + dip * 1.4))
+        out.blit(raw, (_PAD_X, _PAD_TOP + dy_body))
         return out
 
     y_hip = int(round(rh * hip_ratio))
@@ -430,6 +427,42 @@ def _compose_cheer_frame(
         out.blit(rot_u, (rx, ry))
 
     return out
+
+
+def render_hound_trot_frame(
+    sheet: pygame.Surface,
+    max_w: int,
+    max_h: int,
+    frame_idx: int,
+    *,
+    flip_x: bool = False,
+) -> tuple[pygame.Surface, int]:
+    """Slice, scale, and cache one frame (1..4) from Shannon's 4-column horizontal diagonal trot sheet."""
+    mw, mh = max(1, int(max_w)), max(1, int(max_h))
+    f_idx = 1 + ((int(frame_idx) - 1) % HOUND_TROT_FRAMES) if frame_idx > 0 else 1
+    cache_key = ("critter_hound_trot_4f", "e", mw, mh, "walk", f_idx, bool(flip_x))
+    cached = _FRAME_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    if len(_FRAME_CACHE) >= _MAX_FRAME_CACHE:
+        for old_k in list(_FRAME_CACHE.keys())[: _MAX_FRAME_CACHE // 4]:
+            _FRAME_CACHE.pop(old_k, None)
+
+    sw, sh = sheet.get_size()
+    cell_w = max(1, sw // HOUND_TROT_FRAMES)
+    col = (f_idx - 1) % HOUND_TROT_FRAMES
+    cell = sheet.subsurface(pygame.Rect(col * cell_w, 0, cell_w, sh))
+    scale = min(mw / max(1, cell_w), mh / max(1, sh))
+    tw = max(1, int(round(cell_w * scale)))
+    th = max(1, int(round(sh * scale)))
+    fitted = pygame.transform.smoothscale(cell, (tw, th))
+    if flip_x:
+        fitted = pygame.transform.flip(fitted, True, False)
+    # 4px bottom margin in the 112px sheet cell sits flush on the cobbles
+    foot_pad_px = int(round(4.0 * scale))
+    res = (fitted, foot_pad_px)
+    _FRAME_CACHE[cache_key] = res
+    return res
 
 
 def render_town_npc_frame(

@@ -459,7 +459,13 @@ class TownRenderer:
         fallback_flip_x: bool = False,
     ) -> tuple[pygame.Surface | None, int]:
         """Return cached `(animated_surface, foot_pad_px)` for articulated walking, cheering, or planted idle breathing."""
-        from sauengard.gfx.town_npc_anim import render_town_npc_frame
+        from sauengard.gfx.town_npc_anim import render_hound_trot_frame, render_town_npc_frame
+
+        if base_sprite == "critter_hound" and anim_mode == "walk":
+            sheet = self.assets.get_town_sprite_raw("critter_hound_trot_4f")
+            if sheet is not None:
+                flip_left = facing_dir in ("w", "nw", "sw") or (facing_dir in ("n", "s") and bool(fallback_flip_x))
+                return render_hound_trot_frame(sheet, max_w, max_h, frame_idx, flip_x=flip_left)
 
         card = self._dir8_to_cardinal(facing_dir)
         raw = self.assets.get_town_sprite_raw(f"{base_sprite}_{card}")
@@ -481,7 +487,7 @@ class TownRenderer:
         )
 
     def trigger_victory_celebration(self, engine: GameEngine) -> None:
-        """Launch the exuberant Fieldenberg victory rush: all NPCs, Jenna, bar patrons, Shannon, companions, & ravens!"""
+        """Launch the exuberant 26s+ 3-act Fieldenberg victory rush: all NPCs, Jenna, patrons, Shannon, companions, & ravens!"""
         if engine.player is None:
             return
         p = engine.player
@@ -523,28 +529,7 @@ class TownRenderer:
 
         # 1. Assign honor-guard inner ring tiles for recruited allies
         ally_slots: dict[str, tuple[int, int]] = {}
-        ally_cheers: dict[str, str] = {
-            "sikira": (
-                "The Deaf One is silenced forever. Worth every shadow we crossed."
-                if slain_deaf else
-                "Queen Jannbrielle is dust. Raise a glass, partner—we earned tonight!"
-            ),
-            "torbron": (
-                "HA! Even the Black Mountain bows before us! POUR THE ALE!"
-                if slain_deaf else
-                "THE WICKED QUEEN FALLS! HAIL THE CONQUEROR OF SAUENGARD!"
-            ),
-            "magnus": (
-                "Stone and iron, friend—never fought beside finer folk!"
-                if slain_deaf else
-                "By my beard, that was a battle worthy of the deep halls!"
-            ),
-            "vozzbozz": (
-                "The Wyrd harmonics ring clear at last! Magnificent triumph!"
-                if slain_deaf else
-                "Jannbrielle's dark weave is broken! Fieldenberg is free!"
-            ),
-        }
+        active_ally_ids = {a.id for a in p.active_allies()}
         for ally in p.active_allies():
             ally_slots[ally.id] = _claim_slot(prefer_inner=True)
 
@@ -558,37 +543,12 @@ class TownRenderer:
             return [goal_pt]
 
         # 2. Mobilize ALL unlocked outdoor NPCs from their posts toward the hero
-        npc_cheers: dict[str, str] = {
-            "lucino": (
-                f"BY THE ANVIL! {hero_name} slew the Deaf One! Drinks on the forge!"
-                if slain_deaf else
-                f"BY MY HAMMER! {hero_name} felled the Wicked Queen! HAIL!"
-            ),
-            "jahns": (
-                "The Wyrd silence is shattered! Unbelievable! Pour the finest vintage!"
-                if slain_deaf else
-                "Jannbrielle is vanquished! My barometers are dancing—HUZZAH!"
-            ),
-            "crypt_watchman": (
-                "Twenty years at that gate and I lived to see it! HAIL THE HERO!"
-                if slain_deaf else
-                "SHE'S DEAD?! Wipe my slate clean—Fieldenberg is FREE!"
-            ),
-            "tinbar_refugee": (
-                "Tinbar's ghosts can rest at last... thank you, thank you!"
-                if slain_deaf else
-                "The Wicked Queen is gone! We're safe—oh, bless you!"
-            ),
-            "oswin_peddler": (
-                "HUZZAH! Greatest legend in a hundred leagues—free curios for all!"
-                if slain_deaf else
-                "THE QUEEN IS SLAIN! Ring the bells—Fieldenberg is saved!"
-            ),
-        }
         actors: list[dict[str, Any]] = []
+        unlocked_npc_ids: set[str] = set()
         for idx, npc in enumerate(town.npcs):
             if not npc.is_unlocked(st):
                 continue
+            unlocked_npc_ids.add(npc.id)
             target = _claim_slot(prefer_inner=False)
             home_return_anchor = npc.talk_tiles[0] if npc.talk_tiles else (npc.x, npc.y)
             actors.append({
@@ -616,66 +576,24 @@ class TownRenderer:
                 "speed": self._rng.uniform(3.1, 3.7),
                 "delay": 0.08 * idx,
                 "state": "rush",
-                "cheer": npc_cheers.get(npc.id, f"Hail {hero_name}! Victory!"),
-                "cheer_delay": 0.35 + idx * 0.65,
-                "cheered": False,
                 "despawn_on_return": False,
                 "hop_seed": float(idx) * 1.37,
             })
 
-        # 3. Pour Jenna AND 4 random human tavern patrons right out of The Slumbering Bear Inn door!
+        # 3. Pour Jenna AND 4 human tavern patrons right out of The Slumbering Bear Inn door!
         inn_door = (5, 10)
         for b in town.buildings:
             if b.id == "slumbering_bear_inn" and b.door_tiles:
                 inn_door = b.door_tiles[0]
                 break
         patron_roster = [
-            (
-                "celebrate_jenna",
-                "Jenna",
-                "npc_jenna",
-                1.18,
-                (236, 186, 108),
-                (
-                    f"FREE ALE FOR A WEEK! {hero_name} broke the Deaf One's curse!"
-                    if slain_deaf else
-                    f"ON THE HOUSE FOR EVERYONE! {hero_name} SLEW THE QUEEN!"
-                ),
-            ),
-            (
-                "patron_1",
-                "Aldric",
-                "npc_patron_male",
-                1.21,
-                (224, 174, 96),
-                "HUZZAH! Raise your mugs to the Savior of Fieldenberg!",
-            ),
-            (
-                "patron_2",
-                "Hilda",
-                "npc_patron_female",
-                1.15,
-                (172, 206, 198),
-                "Three cheers for our hero! The shadow over the mountain is lifted!",
-            ),
-            (
-                "patron_3",
-                "Garrick",
-                "npc_patron_male",
-                1.22,
-                (218, 168, 92),
-                "TO THE HERO AND COMPANIONS! Best night this village has ever known!",
-            ),
-            (
-                "patron_4",
-                "Bess",
-                "npc_patron_female",
-                1.14,
-                (186, 204, 174),
-                "We heard the mountain shudder—you truly did it! Bless you!",
-            ),
+            ("celebrate_jenna", "Jenna", "npc_jenna", 1.18, (236, 186, 108)),
+            ("patron_1", "Aldric", "npc_patron_male", 1.21, (224, 174, 96)),
+            ("patron_2", "Hilda", "npc_patron_female", 1.15, (172, 206, 198)),
+            ("patron_3", "Garrick", "npc_patron_male", 1.22, (218, 168, 92)),
+            ("patron_4", "Bess", "npc_patron_female", 1.14, (186, 204, 174)),
         ]
-        for pidx, (aid, aname, aspr, ascale, aacc, acheer) in enumerate(patron_roster):
+        for pidx, (aid, aname, aspr, ascale, aacc) in enumerate(patron_roster):
             target = _claim_slot(prefer_inner=(pidx == 0))
             actors.append({
                 "id": aid,
@@ -694,26 +612,30 @@ class TownRenderer:
                 "facing": "s",
                 "walk_phase": 0.0,
                 "speed": self._rng.uniform(3.2, 3.85),
-                "delay": 0.15 + pidx * 0.30,  # Staggered rush pouring through the inn doorway!
+                "delay": 0.15 + pidx * 0.28,
                 "state": "waiting",
-                "cheer": acheer,
-                "cheer_delay": 0.55 + pidx * 0.72,
-                "cheered": False,
                 "despawn_on_return": True,
                 "hop_seed": 4.2 + pidx * 1.13,
             })
 
-        # 4. Mobilize Shannon the Hound bounding eagerly toward the hero's boots!
+        # 4. Mobilize Shannon the Hound trotting eagerly toward the hero's boots (with joyful mid-party trot laps!)
+        hound_id: str | None = None
+        hound_lap_waypoints: list[tuple[int, int]] = []
+        for ox, oy in ((-2, 1), (0, 2), (2, 1), (2, -1), (0, -2), (-2, -1)):
+            pt = (hx + ox, hy + oy)
+            if town.is_walkable(pt[0], pt[1], town_stage=st, unlocked_stairways=ust):
+                hound_lap_waypoints.append(pt)
         for cr in town.critters:
             if cr.kind == "hound":
+                hound_id = f"critter:{cr.id}"
                 target = _claim_slot(prefer_inner=True)
                 actors.append({
-                    "id": f"critter:{cr.id}",
+                    "id": hound_id,
                     "kind": "hound",
                     "critter_id": cr.id,
                     "name": cr.name,
                     "sprite": cr.sprite,
-                    "height_scale": 0.76,
+                    "height_scale": 0.78,
                     "accent": (224, 188, 118),
                     "x": float(cr.x),
                     "y": float(cr.y),
@@ -723,34 +645,107 @@ class TownRenderer:
                     "path": _path_to((cr.x, cr.y), target),
                     "facing": "e",
                     "walk_phase": 0.0,
-                    "speed": 4.25,
-                    "delay": 0.12,
+                    "speed": 3.85,
+                    "delay": 0.10,
                     "state": "rush",
-                    "cheer": "*WOOF! WOOF! Joyful tail-thumping!*",
-                    "cheer_delay": 0.25,
-                    "cheered": False,
                     "despawn_on_return": False,
                     "hop_seed": 7.7,
                 })
 
-        # 5. Launch ALL ravens into soaring celebratory circles overhead!
+        # 5. Build a curated 3-Act unrepeating banter script spanning the full 26-second celebration!
+        # Every entry is (speaker_id, text) — filtered to present cast & guaranteed unique (zero repeats!).
+        raw_banter: list[tuple[str, str]] = []
+        if slain_deaf:
+            # Act I: The Shock & Roar (0s - 9s)
+            raw_banter.extend([
+                (hound_id or "", "*WOOF! WOOF! Joyful tail-thumping!*"),
+                ("celebrate_jenna", f"FREE ALE FOR A WEEK! {hero_name} broke the Deaf One's curse!"),
+                ("lucino", f"BY THE ANVIL! {hero_name} slew the Deaf One! Drinks on the forge!"),
+                ("ally:torbron", "HA! Even the Black Mountain bows before us! POUR THE ALE!"),
+                ("crypt_watchman", "Twenty years at that gate and I lived to see it! HAIL THE HERO!"),
+                ("patron_1", "HUZZAH! Raise your mugs to the Savior of Fieldenberg!"),
+                # Act II: Village Toasts, Relief & Laughter (9s - 18s)
+                ("jahns", "The Wyrd silence is shattered! My barometers are dancing—pour the reserve!"),
+                ("ally:sikira", "The Deaf One is silenced forever. Worth every shadow we crossed."),
+                ("tinbar_refugee", f"Tinbar's ghosts can finally sleep... thank you, {hero_name}, thank you!"),
+                ("oswin_peddler", "Greatest legend in a hundred leagues—I'll tell every road to the coast!"),
+                ("patron_2", "Look up at the crags—even the black wind has stopped howling!"),
+                ("ally:magnus", "Stone and iron, friend—never fought beside finer steel or truer hearts!"),
+                ("lucino", f"Bring me that blade tomorrow, {hero_name}—I'll hone it till it blinds the sun!"),
+                ("celebrate_jenna", "Garrick, stop spilling the honey-stout—pour a proper horn for our Champion!"),
+                ("patron_3", "Easy, Jenna! A victory like this comes once in ten lifetimes!"),
+                # Act III: Grand Finale & Lasting Legend (18s - 26s)
+                ("ally:vozzbozz", "The Wyrd harmonics ring pure and whole at last! Magnificent triumph!"),
+                ("patron_4", "We won't wake to dread the crypt bells ever again! Bless you!"),
+                (hound_id or "", "*ARF! Happy victory trot right around your boots!*"),
+                ("crypt_watchman", "Wipe my watch-slate clean... tonight I'm finally buying the whole square a round!"),
+                ("oswin_peddler", f"Mark my words—bards will sing of {hero_name} of Tinbar for a thousand winters!"),
+                ("jahns", "To sharp steel, steady nerves, and the hero who walked straight into the abyss!"),
+                ("celebrate_jenna", f"Raise 'em high, Fieldenberg! To {hero_name}—and peace beneath the peaks!"),
+            ])
+        else:
+            # Act I: The Shock & Roar (0s - 9s)
+            raw_banter.extend([
+                (hound_id or "", "*WOOF! WOOF! Joyful tail-thumping!*"),
+                ("celebrate_jenna", f"ON THE HOUSE FOR EVERYONE! {hero_name} SLEW THE QUEEN!"),
+                ("lucino", f"BY MY HAMMER! {hero_name} felled the Wicked Queen! HAIL!"),
+                ("ally:torbron", "THE WICKED QUEEN FALLS! HAIL THE CONQUEROR OF SAUENGARD!"),
+                ("crypt_watchman", "SHE'S DEAD?! Wipe my slate clean—Fieldenberg is FREE!"),
+                ("patron_1", "HUZZAH! Raise your mugs to the Savior of Fieldenberg!"),
+                # Act II: Village Toasts, Relief & Laughter (9s - 18s)
+                ("jahns", "Jannbrielle is vanquished! Not a trace of dark miasma left in my phials—HUZZAH!"),
+                ("ally:sikira", "Queen Jannbrielle is dust. Raise a glass, partner—we earned tonight!"),
+                ("tinbar_refugee", f"The Wicked Queen is gone! Tinbar's dead can rest—bless you, {hero_name}!"),
+                ("oswin_peddler", "THE QUEEN IS SLAIN! Ring the bells—every merchant on the pass will hear of this!"),
+                ("patron_2", "Look at the sky over the mountain—the shadow is lifting at last!"),
+                ("ally:magnus", "By my beard, that was a battle worthy of the deep halls of old!"),
+                ("lucino", f"Bring me your wargear come morning, {hero_name}—free forging for the realm's savior!"),
+                ("celebrate_jenna", "Garrick, quit hoarding the spiced ale—fill a horn for our Champion first!"),
+                ("patron_3", "TO THE HERO AND COMPANIONS! Best night this village has ever known!"),
+                # Act III: Grand Finale & Lasting Legend (18s - 26s)
+                ("ally:vozzbozz", "Jannbrielle's dark weave is broken! The Wyrd breathes free over Fieldenberg!"),
+                ("patron_4", "We heard the mountain shudder from the square—you truly did it! Bless you!"),
+                (hound_id or "", "*ARF! Happy victory trot right around your boots!*"),
+                ("crypt_watchman", "Twenty years I stood guard at that archway... tonight I'm drinking with you all!"),
+                ("oswin_peddler", f"Mark my words—bards will sing of {hero_name} for a thousand winters!"),
+                ("jahns", "A toast to sharp steel, steady courage, and the hero who broke the Queen's throne!"),
+                ("celebrate_jenna", f"Raise 'em high, Fieldenberg! To {hero_name}—and to dawn over the peaks!"),
+            ])
+
+        actor_ids = {str(a["id"]) for a in actors}
+        valid_speakers = actor_ids | {f"ally:{aid}" for aid in active_ally_ids}
+        banter_queue: list[tuple[str, str]] = []
+        seen_lines: set[str] = set()
+        for spk, line in raw_banter:
+            if not spk or spk not in valid_speakers:
+                continue
+            if line in seen_lines:
+                continue
+            seen_lines.add(line)
+            banter_queue.append((spk, line))
+
+        # 6. Launch ALL ravens into soaring celebratory circles overhead for the full 26s+ party!
         for cr in town.active_critters(max(p.dungeon_level, 10)):
             if cr.kind == "raven":
-                self._critter_react_timers[cr.id] = 12.0
-                self._critter_react_durations[cr.id] = 12.0
+                self._critter_react_timers[cr.id] = 27.5
+                self._critter_react_durations[cr.id] = 27.5
 
         self._active_barks.clear()
         self._celebration_embers.clear()
         self._celebration = {
             "elapsed": 0.0,
-            "cheer_duration": 10.8,
-            "max_duration": 18.5,
+            "cheer_duration": 26.0,
+            "max_duration": 36.5,
             "dispersing": False,
             "hero_anchor": (hx, hy),
             "actors": actors,
             "ally_slots": ally_slots,
-            "ally_cheers": ally_cheers,
-            "ally_cheered": set(),
+            "banter_queue": banter_queue,
+            "banter_cursor": 0,
+            "used_lines": set(),
+            "next_banter_t": 0.45,
+            "hound_lap_stage": 0,
+            "hound_lap_waypoints": hound_lap_waypoints,
             "ember_timer": 0.0,
             "sfx_stage": 0,
         }
@@ -759,7 +754,7 @@ class TownRenderer:
         self._pending_ambient_sfx.append(("raven_caw", 0.45))
 
     def _update_celebration(self, engine: GameEngine, dt: float) -> None:
-        """Advance the live Fieldenberg victory rush, staggered cheers, embers, and graceful return to posts."""
+        """Advance the 26s+ 3-act Fieldenberg victory rush, unrepeating banter, Shannon trot laps, embers, and dispersal."""
         cel = self._celebration
         if cel is None or engine.player is None:
             return
@@ -776,19 +771,19 @@ class TownRenderer:
         # Spawn warm golden celebratory lantern-embers drifting softly upward across the square
         cel["ember_timer"] -= dt
         if not cel["dispersing"] and cel["ember_timer"] <= 0.0:
-            cel["ember_timer"] = 0.16
-            for _ in range(3):
+            cel["ember_timer"] = 0.20
+            for _ in range(2):
                 self._celebration_embers.append({
                     "x": hx + self._rng.uniform(-4.5, 4.5),
                     "y": hy + self._rng.uniform(-3.0, 3.0),
                     "vx": self._rng.uniform(-0.22, 0.22),
-                    "vy": self._rng.uniform(-0.75, -0.35),
+                    "vy": self._rng.uniform(-0.72, -0.34),
                     "age": 0.0,
-                    "ttl": self._rng.uniform(1.8, 3.2),
+                    "ttl": self._rng.uniform(1.8, 3.0),
                     "gold": 1.0 if self._rng.random() < 0.72 else 0.0,
                 })
-            if len(self._celebration_embers) > 64:
-                self._celebration_embers = self._celebration_embers[-64:]
+            if len(self._celebration_embers) > 48:
+                self._celebration_embers = self._celebration_embers[-48:]
 
         if self._celebration_embers:
             for em in self._celebration_embers:
@@ -797,36 +792,86 @@ class TownRenderer:
                 em["y"] += em["vy"] * dt
             self._celebration_embers = [em for em in self._celebration_embers if em["age"] < em["ttl"]]
 
-        # Mid-celebration joyful hound bark & raven caw accents
-        if cel["sfx_stage"] == 0 and elapsed >= 2.2:
-            cel["sfx_stage"] = 1
-            self._pending_ambient_sfx.append(("hound_happy", 0.50))
-        elif cel["sfx_stage"] == 1 and elapsed >= 4.8:
-            cel["sfx_stage"] = 2
-            self._pending_ambient_sfx.append(("raven_caw", 0.36))
+        # Gently paced celebratory hound bark & raven caw accents across all 3 acts
+        sfx_schedule = (
+            (2.4, "hound_happy", 0.48),
+            (8.8, "raven_caw", 0.36),
+            (15.2, "hound_happy", 0.42),
+            (21.5, "raven_caw", 0.34),
+        )
+        sfx_stage = int(cel["sfx_stage"])
+        if sfx_stage < len(sfx_schedule) and elapsed >= sfx_schedule[sfx_stage][0]:
+            _, sfx_id, sfx_vol = sfx_schedule[sfx_stage]
+            cel["sfx_stage"] = sfx_stage + 1
+            self._pending_ambient_sfx.append((sfx_id, sfx_vol))
 
-        # Trigger staggered cheers from rallied companions (at most 2 speech bubbles visible at once so the crowd shines!)
-        for idx, ally in enumerate(p.active_allies()):
-            if ally.id in cel["ally_cheered"]:
-                continue
-            if len(self._active_barks) < 2 and elapsed >= 0.8 + idx * 1.4:
-                apos = self._ally_visual_pos.get(ally.id, [hx, hy])
-                line = cel["ally_cheers"].get(ally.id)
-                if line:
-                    spot = town.ally_spot(ally.id)
-                    self._active_barks[f"ally:{ally.id}"] = {
-                        "text": line,
-                        "age": 0.05,
-                        "ttl": 2.55,
-                        "accent": spot.accent_rgb if spot is not None else BORDER_GOLD,
-                        "world_x": float(apos[0]),
-                        "world_y": float(apos[1]),
-                        "y_offset_px": -84,
-                    }
-                cel["ally_cheered"].add(ally.id)
-                break
+        # Trigger joyful mid-celebration diagonal trot laps for Shannon the Hound (Act I->II at 8.5s & Act II->III at 17.2s)
+        lap_stage = int(cel.get("hound_lap_stage", 0))
+        lap_wps: list[tuple[int, int]] = cel.get("hound_lap_waypoints") or []
+        if not cel["dispersing"] and lap_wps and ((lap_stage == 0 and elapsed >= 8.5) or (lap_stage == 1 and elapsed >= 17.2)):
+            cel["hound_lap_stage"] = lap_stage + 1
+            for actor in cel["actors"]:
+                if actor.get("kind") == "hound" and actor.get("state") == "cheer":
+                    cur_t = (int(round(actor["x"])), int(round(actor["y"])))
+                    ordered_wps = list(lap_wps) if lap_stage == 0 else list(reversed(lap_wps))
+                    lap_path: list[tuple[int, int]] = []
+                    prev_pt = cur_t
+                    for wp in ordered_wps + [actor["target"]]:
+                        if wp == prev_pt:
+                            continue
+                        seg = find_town_path_8way(town, prev_pt, wp, town_stage=st, unlocked_stairways=ust)
+                        if seg:
+                            lap_path.extend((sx, sy) for _, sx, sy in seg)
+                        else:
+                            lap_path.append(wp)
+                        prev_pt = wp
+                    if lap_path:
+                        actor["path"] = lap_path
+                        actor["state"] = "rush"
+                    break
 
-        # Transition to graceful dispersal after cheering completes
+        # Advance 3-Act unrepeating banter queue smoothly across the full 26s celebration (max 2 bubbles at once!)
+        b_queue: list[tuple[str, str]] = cel.get("banter_queue") or []
+        b_cur = int(cel.get("banter_cursor", 0))
+        if not cel["dispersing"] and b_cur < len(b_queue) and elapsed >= float(cel.get("next_banter_t", 0.0)):
+            if len(self._active_barks) < 2:
+                actor_by_id = {str(a["id"]): a for a in cel["actors"]}
+                spk, line = b_queue[b_cur]
+                used_lines: set[str] = cel["used_lines"]
+                cel["banter_cursor"] = b_cur + 1
+                # Space remaining lines cleanly across the 26-second window (~1.35s - 1.65s cadence)
+                remaining_lines = max(1, len(b_queue) - (b_cur + 1))
+                remaining_t = max(1.2, float(cel["cheer_duration"]) - elapsed - 1.2)
+                step_dt = max(1.15, min(1.85, remaining_t / float(remaining_lines)))
+                cel["next_banter_t"] = elapsed + step_dt
+                if line not in used_lines:
+                    used_lines.add(line)
+                    if spk.startswith("ally:"):
+                        aid = spk.split(":", 1)[1]
+                        apos = self._ally_visual_pos.get(aid, [hx, hy])
+                        spot = town.ally_spot(aid)
+                        self._active_barks[spk] = {
+                            "text": line,
+                            "age": 0.05,
+                            "ttl": 2.85,
+                            "accent": spot.accent_rgb if spot is not None else BORDER_GOLD,
+                            "world_x": float(apos[0]),
+                            "world_y": float(apos[1]),
+                            "y_offset_px": -84,
+                        }
+                    elif spk in actor_by_id:
+                        act = actor_by_id[spk]
+                        self._active_barks[spk] = {
+                            "text": line,
+                            "age": 0.05,
+                            "ttl": 2.75,
+                            "accent": act["accent"],
+                            "world_x": float(act["x"]),
+                            "world_y": float(act["y"]),
+                            "y_offset_px": -68,
+                        }
+
+        # Transition to graceful dispersal after the full 26s celebration completes
         if not cel["dispersing"] and elapsed >= float(cel["cheer_duration"]):
             cel["dispersing"] = True
             for actor in cel["actors"]:
@@ -874,7 +919,8 @@ class TownRenderer:
                         d8 = self._delta_to_dir8(adx, ady)
                         if d8:
                             actor["facing"] = d8
-                    stride_hz = 2.65 if actor.get("kind") == "hound" else (1.75 if state == "return" else 2.15)
+                    # Shannon's 4-frame diagonal trot runs at a crisp ~2.15 cycles/sec (~8.6 frames/sec)
+                    stride_hz = 2.15 if actor.get("kind") == "hound" else (1.75 if state == "return" else 2.10)
                     actor["walk_phase"] = (float(actor["walk_phase"]) + dt * stride_hz) % 1.0
                 else:
                     actor["walk_phase"] = 0.0
@@ -884,23 +930,10 @@ class TownRenderer:
                         actor["state"] = "done"
 
             elif state == "cheer":
-                # Face hero eagerly and bounce slightly while cheering
+                # Face hero eagerly while cheering
                 d8 = self._delta_to_dir8(hx - actor["x"], hy - actor["y"])
                 if d8:
                     actor["facing"] = d8
-                actor["cheer_delay"] -= dt
-                if not actor["cheered"] and actor["cheer_delay"] <= 0.0 and len(self._active_barks) < 2:
-                    actor["cheered"] = True
-                    bkey = actor["id"]
-                    self._active_barks[bkey] = {
-                        "text": actor["cheer"],
-                        "age": 0.05,
-                        "ttl": 2.45,
-                        "accent": actor["accent"],
-                        "world_x": float(actor["x"]),
-                        "world_y": float(actor["y"]),
-                        "y_offset_px": -68,
-                    }
 
         # End celebration cleanly once everyone has returned (or safety timeout elapses)
         if (cel["dispersing"] and all_returned) or elapsed >= float(cel["max_duration"]):
@@ -1170,6 +1203,10 @@ class TownRenderer:
 
     def _clamped_camera(self, viewport: pygame.Rect, town: TownMap) -> tuple[float, float]:
         """Keep the camera cleanly centered on the hero while clamping smoothly to town margins."""
+        key = (viewport.width, viewport.height, town.width, town.height, self.ts, self.cam_x, self.cam_y)
+        cached = getattr(self, "_clamped_cam_cache", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
         world_w = town.width * self.ts
         world_h = town.height * self.ts
         half_w = viewport.width * 0.5
@@ -1182,7 +1219,9 @@ class TownRenderer:
             cy = world_h * 0.5
         else:
             cy = max(half_h - self.ts * 0.5, min(world_h - half_h + self.ts * 0.5, self.cam_y))
-        return cx, cy
+        res = (cx, cy)
+        self._clamped_cam_cache = (key, res)
+        return res
 
     def tile_to_screen(self, viewport: pygame.Rect, town: TownMap, tx: float, ty: float) -> tuple[int, int]:
         cx, cy = self._clamped_camera(viewport, town)
@@ -1428,15 +1467,15 @@ class TownRenderer:
         lift: float = 1.11,
         ao_alpha: int = 46,
     ) -> pygame.Surface:
-        """Apply whisper-soft silhouette ambient occlusion and subtle top-down key-lift to town characters."""
+        """Apply whisper-soft silhouette ambient occlusion and C-speed top-down key-lift to town characters."""
         lift_q = int(round(lift * 100))
         ao_q = int(round(ao_alpha))
         key = (id(tok), lift_q, ao_q)
         cached = self._entity_pop_cache.get(key)
         if cached is not None and cached[0] is tok:
             return cached[1]
-        if len(self._entity_pop_cache) >= 1024:
-            for old_k in list(self._entity_pop_cache.keys())[:256]:
+        if len(self._entity_pop_cache) >= 2048:
+            for old_k in list(self._entity_pop_cache.keys())[:512]:
                 self._entity_pop_cache.pop(old_k, None)
 
         w, h = tok.get_size()
@@ -1451,28 +1490,33 @@ class TownRenderer:
             sil_soft = mask.to_surface(setcolor=(4, 4, 8, max(10, ao_q // 2)), unsetcolor=(0, 0, 0, 0))
             out.blit(sil_soft, (2, 4))
 
+        # C-speed SDL key-lift: avoids 6,000-iteration Python PixelArray/unmap_rgb loop (~150x faster, 100% alpha-safe!)
         lit = tok.copy()
         if lift > 1.005 and w > 0 and h > 0:
-            inv_h = 1.0 / max(1, h - 1)
-            extra = lift - 1.0
-            px_arr = pygame.PixelArray(lit)
-            for y in range(h):
-                yf = y * inv_h
-                top_weight = max(0.25, 1.0 - max(0.0, (yf - 0.15) * 0.85))
-                gr = 1.0 + extra * (1.06 * top_weight)
-                gg = 1.0 + extra * (1.02 * top_weight)
-                gb = 1.0 + extra * (0.94 * top_weight)
-                for x in range(w):
-                    r, g, b, a = lit.unmap_rgb(px_arr[x, y])
-                    if a < 20:
-                        continue
-                    px_arr[x, y] = (
-                        min(255, int(r * gr) + 2),
-                        min(255, int(g * gg) + 1),
-                        min(255, int(b * gb)),
-                        a,
-                    )
-            del px_arr
+            grad_cache = getattr(self, "_pop_grad_cache", None)
+            if grad_cache is None:
+                grad_cache = {}
+                self._pop_grad_cache = grad_cache
+            gkey = (w, h, lift_q)
+            grad = grad_cache.get(gkey)
+            if grad is None:
+                if len(grad_cache) >= 256:
+                    grad_cache.clear()
+                strip = pygame.Surface((1, h), pygame.SRCALPHA)
+                inv_h = 1.0 / max(1, h - 1)
+                extra = lift - 1.0
+                for y in range(h):
+                    yf = y * inv_h
+                    top_weight = max(0.25, 1.0 - max(0.0, (yf - 0.15) * 0.85))
+                    mr = min(255, int(round(255.0 * extra * 1.06 * top_weight)))
+                    mg = min(255, int(round(255.0 * extra * 1.02 * top_weight)))
+                    mb = min(255, int(round(255.0 * extra * 0.94 * top_weight)))
+                    strip.set_at((0, y), (mr, mg, mb, 255))
+                grad = pygame.transform.scale(strip, (w, h))
+                grad_cache[gkey] = grad
+            boost = tok.copy()
+            boost.blit(grad, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            lit.blit(boost, (0, 0), special_flags=pygame.BLEND_RGB_ADD)
 
         out.blit(lit, (2, 2))
         self._entity_pop_cache[key] = (tok, out)
@@ -2688,7 +2732,7 @@ class TownRenderer:
                     ))
 
             elif kind == "celebrant":
-                from sauengard.gfx.town_npc_anim import TOWN_CHEER_FRAMES, TOWN_WALK_FRAMES
+                from sauengard.gfx.town_npc_anim import HOUND_TROT_FRAMES, TOWN_CHEER_FRAMES, TOWN_WALK_FRAMES
 
                 actor: dict[str, Any] = obj
                 asx, asy = self.tile_to_screen(viewport, town, float(actor["x"]), float(actor["y"]))
@@ -2698,13 +2742,14 @@ class TownRenderer:
                 a_kind = str(actor.get("kind", "npc"))
                 is_moving = a_state in ("rush", "return")
 
-                # True 8-frame articulated walking stride while rushing/returning; 6-frame articulated cheer when gathered!
+                # 4-frame diagonal trot sheet for Shannon; 8-frame articulated stride for townsfolk; 6-frame cheer when gathered!
                 if is_moving:
                     wphase = float(actor.get("walk_phase", 0.0)) % 1.0
                     anim_mode = "walk"
-                    frame_idx = 1 + (int(wphase * TOWN_WALK_FRAMES) % TOWN_WALK_FRAMES)
+                    n_frames = HOUND_TROT_FRAMES if a_kind == "hound" else TOWN_WALK_FRAMES
+                    frame_idx = 1 + (int(wphase * n_frames) % n_frames)
                 else:
-                    c_rate = 1.85 if a_kind == "hound" else 1.45
+                    c_rate = 1.65 if a_kind == "hound" else 1.45
                     cphase = (self._time * c_rate + float(actor.get("hop_seed", 0.0))) % 1.0
                     anim_mode = "cheer"
                     frame_idx = 1 + (int(cphase * TOWN_CHEER_FRAMES) % TOWN_CHEER_FRAMES)

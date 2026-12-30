@@ -1218,7 +1218,7 @@ class InventoryOverlay:
                         origin_satchel_idx=idx,
                         press_pos=pos,
                     )
-                    return (True, ["sfx:scroll_read"])
+                    return (True, ["sfx:weapon_swap"])
 
         return (self.panel_rect.collidepoint(pos), [])
 
@@ -1241,7 +1241,7 @@ class InventoryOverlay:
                 if ok:
                     self.held = None
                     self.set_status(msg, TEXT_GOLD, 2.2)
-                    return (True, ["sfx:scroll_read"])
+                    return (True, ["sfx:weapon_swap"])
                 self._restore_held_item(engine)
                 self.set_status(msg, BLOOD_BRIGHT)
                 return (True, [])
@@ -1313,7 +1313,7 @@ class InventoryOverlay:
                             target_tile=self.satchel_tile,
                         )
                         self.set_status(msg, TEXT_GOLD if ok else BLOOD_BRIGHT)
-                        return (True, ["sfx:scroll_read"] if ok else [])
+                        return (True, ["sfx:weapon_swap"] if ok else [])
                     if is_consumable_item(entry.item):
                         attr = BELT_ATTR_BY_ITEM_ID.get(entry.item.id) or BELT_ATTR_BY_ITEM_TYPE.get(entry.item.item_type)
                         if attr is not None:
@@ -1528,7 +1528,7 @@ class InventoryOverlay:
             if ok:
                 self.held = None
                 self.set_status(msg, TEXT_GOLD, 2.2)
-                return (True, ["sfx:scroll_read"])
+                return (True, ["sfx:weapon_swap"])
             self.set_status(msg, BLOOD_BRIGHT)
             return (True, [])
 

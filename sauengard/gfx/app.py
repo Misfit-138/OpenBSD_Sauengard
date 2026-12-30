@@ -1239,6 +1239,7 @@ class SauengardApp:
             if tile is not None and eng.floor_satchels_on_floor().get(tile):
                 if self.inventory_ui.mode != "satchel" or self.inventory_ui.satchel_tile != tile:
                     self.inventory_ui.open_mode("satchel", satchel_tile=tile, reason=reason)
+                    self.audio.play_sfx("weapon_swap")
                 return
             eng.pending_spoils_tray = None
 
@@ -2510,7 +2511,6 @@ class SauengardApp:
                     for lg in logs:
                         self.engine.log_history.append(lg)
                     self._sync_inventory_overlay()
-                    self.audio.play_sfx("scroll_read")
                     return
                 path = self.engine.compute_path_to(tile)
                 if path:
@@ -2909,7 +2909,6 @@ class SauengardApp:
                     for lg in logs:
                         self.engine.log_history.append(lg)
                     self._sync_inventory_overlay()
-                    self.audio.play_sfx("scroll_read")
                     return True
         return False
 

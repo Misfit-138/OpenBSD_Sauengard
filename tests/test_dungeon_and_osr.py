@@ -1178,3 +1178,45 @@ def test_level1_telengard_ironstone_brown_homage_exclusive_to_depth_1(monkeypatc
         assert abs(r2w - b2w) <= 6.0, f"Expected cool grey Depth 2-5 wall, got RGB=({r2w:.1f},{g2w:.1f},{b2w:.1f})"
     finally:
         pygame.quit()
+
+
+def test_exit_guardian_chest_drops_beside_stairs_never_covering_exit() -> None:
+    """Defeating the floor Exit Guardian must drop any spoils/hoard chest on an adjacent bare tile—never over the stairs."""
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=77))
+    engine.new_game("StairClear", world_seed=77, skip_intro=True)
+    engine.enter_dungeon()
+    engine.dismiss_cutscene()
+    assert engine.floor is not None and engine.player is not None
+    # Mark Level 1 Deaf One seen so exit prompts descent directly after clearing exit guardian
+    engine.player.discovered_interactives.append("deaf_one_1")
+
+    exit_pos = engine.floor.landmarks["exit"]
+    # Place hero on a walkable tile adjacent to exit stairs
+    adj_tile = None
+    for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        cand = (exit_pos[0] + dx, exit_pos[1] + dy)
+        if engine.floor.is_walkable(cand[0], cand[1]):
+            adj_tile = cand
+            break
+    assert adj_tile is not None
+    engine.player.x, engine.player.y = adj_tile
+
+    # Drop a spoils chest at the exit guardian's tile (exit_pos)
+    placed = engine._drop_hoard_chest(
+        engine.floor.floor_key,
+        exit_pos,
+        "Among the fallen foe's spoils you spot a battered treasure chest!",
+    )
+    assert placed != exit_pos, "Dropped chest must never cover the exit stairs tile!"
+    assert placed != adj_tile, "Dropped chest must not land directly under the hero's feet!"
+    assert engine.floor.is_walkable(placed[0], placed[1])
+    assert exit_pos not in engine.dropped_chests_on_floor()
+    assert placed in engine.dropped_chests_on_floor()
+
+    # Stepping directly onto the unsealed exit stairs opens descent on the very first step (no stepping away and back!)
+    engine.player.discovered_interactives.append(f"level {engine.floor.level} exit guardian")
+    res = engine.step_to_tile(exit_pos[0], exit_pos[1])
+    assert res.mode == GameMode.PROMPT and res.prompt is not None
+    assert res.prompt.kind == "exit_descend"
+

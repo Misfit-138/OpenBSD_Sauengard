@@ -436,8 +436,78 @@ class GameEngine:
             return None
         return next(reversed(chests))
 
+    _CHEST_AVOID_LANDMARKS: frozenset[str] = frozenset({
+        "exit",
+        "staircase",
+        "town_staircase",
+        "pit",
+        "pit_landing",
+        "elevator",
+        "teleporter",
+        "fountain",
+        "altar",
+        "runic_forge",
+        "wishing_well",
+        "scrying_obelisk",
+        "black_mirror",
+        "throne",
+        "treasure_chest",
+        "quantum_treasure_chest",
+        "quantum_cube",
+        "grey_misty_cube",
+        "iron_safe",
+    })
+
+    def _pick_chest_drop_tile(self, preferred: tuple[int, int]) -> tuple[int, int]:
+        """Choose a clean bare flagstone tile for a dropped chest so it never covers stairs or landmarks."""
+        floor = self.floor
+        if floor is None:
+            return preferred
+        avoid_pos = {pos for lk, pos in floor.landmarks.items() if lk in self._CHEST_AVOID_LANDMARKS}
+        if preferred not in avoid_pos:
+            return preferred
+
+        px, py = (self.player.x, self.player.y) if self.player is not None else (-999, -999)
+        guardians = set(floor.guardians.keys())
+        bx, by = preferred
+
+        # Tier 1: adjacent open tile beside the stairs/landmark (cardinal preferred, never on hero/wall/guardian/landmark)
+        tier1: list[tuple[int, int, tuple[int, int]]] = []
+        for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)):
+            nx, ny = bx + dx, by + dy
+            if not floor.is_walkable(nx, ny):
+                continue
+            if (nx, ny) == (px, py) or (nx, ny) in avoid_pos or (nx, ny) in guardians:
+                continue
+            is_diag = 1 if (dx != 0 and dy != 0) else 0
+            dist_p = abs(nx - px) + abs(ny - py)
+            tier1.append((is_diag, dist_p, (nx, ny)))
+        if tier1:
+            tier1.sort()
+            return tier1[0][2]
+
+        # Tier 2: dead-end 1-tile corridor fallback — check radius-2 walkable tiles near the stairs/hero
+        tier2: list[tuple[int, tuple[int, int]]] = []
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                if abs(dx) <= 1 and abs(dy) <= 1:
+                    continue
+                nx, ny = bx + dx, by + dy
+                if not floor.is_walkable(nx, ny):
+                    continue
+                if (nx, ny) == (px, py) or (nx, ny) in avoid_pos or (nx, ny) in guardians:
+                    continue
+                tier2.append((abs(nx - px) + abs(ny - py), (nx, ny)))
+        if tier2:
+            tier2.sort()
+            return tier2[0][1]
+
+        return preferred
+
     def _drop_hoard_chest(self, floor_key: str, tile: tuple[int, int], header_note: str) -> tuple[int, int]:
         """Leave a gleaming ironbound chest sitting on the dungeon floor until the hero walks onto or clicks it."""
+        if self.floor is not None and self.floor.floor_key == floor_key:
+            tile = self._pick_chest_drop_tile(tile)
         bucket = self._floor_dropped_chests.setdefault(floor_key, {})
         existing = bucket.get(tile)
         if existing is not None:
@@ -11350,12 +11420,13 @@ class GameEngine:
                 self._drop_hoard_chest(fk, slain_tile, hoard_msg)
                 dropped_chest_count += 1
 
+        chest_loc_phrase = "beside the unsealed stairs" if was_exit_guardian else "where the foe fell"
         if dropped_chest_count == 1:
             summary_lines.append("")
-            summary_lines.append("A shadowed ironbound chest glints on the flagstones where the foe fell.")
+            summary_lines.append(f"A shadowed ironbound chest glints on the flagstones {chest_loc_phrase}.")
         elif dropped_chest_count >= 2:
             summary_lines.append("")
-            summary_lines.append(f"{dropped_chest_count} shadowed ironbound chests glint on the flagstones where the foe fell.")
+            summary_lines.append(f"{dropped_chest_count} shadowed ironbound chests glint on the flagstones {chest_loc_phrase}.")
         if clue_events:
             summary_lines.append("")
             summary_lines.append(clue_events[0].text)

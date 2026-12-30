@@ -449,92 +449,119 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
 # Male Hero Explicit Grip-Pivot Rig, 5-Angle Foreshortening & Closed-Fist Layering
 # ---------------------------------------------------------------------------
 # Measured in native 128x128 weapon sprite coordinates (auto-scaled to 256x256 canvas).
-# Every unflipped weapon PNG has its shaft axis at ~140 deg CCW from +X (pointing up-left);
-# horizontally flipped (`flip_x=True`), the shaft points up-right at +40 deg CCW from +X.
-# Swords pivot at hilt center; axes, maces, morningstar, flails, and mauls pivot on the
-# lower-middle shaft so only a realistic short pommel/butt (4-7px) extends behind the fist.
+# Swords pivot at exact center of the wrapped leather hilt (pommel visibly extending below fist);
+# IronMace, Morningstar, BattleAxe, ShortAxe & Flails grip ~18-20% up from the butt end;
+# GreatAxe & War Mauls grip ~21-22% up from the butt end so they balance cleanly without poking behind the hip in Right (E).
 _MALE_V2_WEAPON_GRIPS: dict[str, tuple[float, float]] = {
-    "wpn_shortsword": (49.0, 70.0),
-    "wpn_broadsword": (49.0, 70.0),
-    "wpn_greatsword": (48.0, 69.0),
-    "wpn_elvish_sword": (48.5, 69.5),
-    "wpn_quantum_sword": (48.5, 69.5),
-    "wpn_wyrd_sword": (48.5, 69.5),
-    "wpn_short_axe": (47.0, 68.0),
-    "wpn_battle_axe": (47.0, 69.0),
-    "wpn_great_axe": (43.5, 67.5),
-    "wpn_elvish_axe": (43.5, 67.5),
-    "wpn_quantum_axe": (43.5, 67.5),
-    "wpn_iron_mace": (52.0, 72.0),
-    "wpn_morningstar": (52.5, 73.5),
-    "wpn_spiked_flail": (51.0, 73.5),
-    "wpn_elven_flail": (51.5, 75.0),
-    "wpn_quantum_flail": (51.5, 75.0),
-    "wpn_iron_war_maul": (55.0, 75.5),
-    "wpn_obsidian_maul": (55.0, 74.5),
+    "wpn_shortsword": (48.8, 69.8),
+    "wpn_broadsword": (48.8, 69.8),
+    "wpn_greatsword": (48.8, 69.8),
+    "wpn_elvish_sword": (48.8, 69.8),
+    "wpn_quantum_sword": (48.8, 69.8),
+    "wpn_wyrd_sword": (48.8, 69.8),
+    "wpn_short_axe": (46.0, 67.2),
+    "wpn_battle_axe": (45.2, 67.5),
+    "wpn_great_axe": (42.8, 66.8),
+    "wpn_elvish_axe": (42.8, 66.8),
+    "wpn_quantum_axe": (42.8, 66.8),
+    "wpn_iron_mace": (51.6, 71.7),
+    "wpn_morningstar": (50.5, 71.8),
+    "wpn_spiked_flail": (50.5, 72.5),
+    "wpn_elven_flail": (51.0, 74.0),
+    "wpn_quantum_flail": (51.0, 74.0),
+    "wpn_iron_war_maul": (56.6, 76.6),
+    "wpn_obsidian_maul": (56.6, 75.6),
 }
 
-# Exact Male Hero right-hand sockets (128px reference space), physically consistent 180-deg 3D
-# weapon progression (S -> SE -> E -> NE -> N), dual-axis foreshortening, and Z-order:
-#   - S  (0 deg):   Forward-downward carry at hip (~25 deg outward-down, sx=0.80, sy=0.86), bold closed fist
-#   - SE (45 deg):  Downward-right low-ready (-16 deg, sx=0.95, sy=0.98) in real clenched fist, clear of shields
-#   - E  (90 deg):  Full right profile (+20 deg East ready, sx=1.00, sy=1.00), near-side closed fist, clear of hip
-#   - NE (135 deg): Away-right into depth (~44 deg top-right, sx=0.72, sy=0.88), behind right arm/torso
-#   - N  (180 deg): Straight North into depth (~78 deg near-vertical, sx=0.56, sy=0.46 ~46% length!),
-#                   heavily foreshortened end-on/edge-on from behind, tucked alongside right arm/shoulder
+# Exact native shaft orientation (degrees CCW from +X in unflipped PNG) so local-space foreshortening
+# aligns EVERY weapon shaft dead-horizontal before shortening ONLY along its length axis.
+_MALE_V2_WEAPON_NATIVE_DEG: dict[str, float] = {
+    "wpn_shortsword": 143.0,
+    "wpn_broadsword": 143.0,
+    "wpn_greatsword": 143.0,
+    "wpn_elvish_sword": 143.0,
+    "wpn_quantum_sword": 143.0,
+    "wpn_wyrd_sword": 143.0,
+    "wpn_short_axe": 142.0,
+    "wpn_battle_axe": 142.0,
+    "wpn_great_axe": 140.0,
+    "wpn_elvish_axe": 140.0,
+    "wpn_quantum_axe": 140.0,
+    "wpn_iron_mace": 140.5,
+    "wpn_morningstar": 140.0,
+    "wpn_spiked_flail": 138.0,
+    "wpn_elven_flail": 138.0,
+    "wpn_quantum_flail": 138.0,
+    "wpn_iron_war_maul": 139.0,
+    "wpn_obsidian_maul": 139.0,
+}
+
+# Consistent UPWARD combat-ready 5-angle rig (Male Hero, 128px reference sockets):
+# Every yaw angle keeps the weapon tip/head ABOVE the hand (never pointing at the floor!) and
+# applies distortion-free LOCAL-SPACE foreshortening (`length_scale` along shaft, `width_scale` perpendicular):
+#   - S  (0 deg):   UP-AND-LEFT  at 140 deg (40 deg above -X, ~10:30 o'clock), len=0.88, wid=1.00, closed fist
+#   - SE (45 deg):  UP-AND-RIGHT at  29 deg (~2:00 o'clock), len=0.94, wid=1.00, IN FRONT of torso & shield, closed fist
+#   - E  (90 deg):  UP-AND-RIGHT at  20 deg (~2:15 o'clock), len=1.00, wid=1.00, near-side closed fist
+#   - NE (135 deg): UP-AND-RIGHT at  45 deg (~1:30 o'clock), len=0.84, wid=0.96, behind torso/right shoulder
+#   - N  (180 deg): STEEP UP-RIGHT at 68 deg (~12:30-12:45 o'clock), len=0.76, wid=0.92, behind right arm/torso/backpack
 _MALE_V2_WEAPON_RIG: dict[str, dict[str, object]] = {
     "s": {
         "hand": (43.5, 73.5),
         "flip_x": False,
-        "rot_deg": 98.0,
-        "foreshorten_x": 0.80,
-        "foreshorten_y": 0.86,
+        "target_angle_deg": 140.0,
+        "length_scale": 0.88,
+        "width_scale": 1.00,
         "depth_shade": 1.00,
         "behind": False,
+        "weapon_over_shield": True,
         "closed_fist": True,
-        "fist_angle_deg": -24.0,
+        "fist_angle_deg": 50.0,
     },
     "se": {
         "hand": (44.5, 69.0),
         "flip_x": True,
-        "rot_deg": -56.0,
-        "foreshorten_x": 0.95,
-        "foreshorten_y": 0.98,
+        "target_angle_deg": 29.0,
+        "length_scale": 0.94,
+        "width_scale": 1.00,
         "depth_shade": 1.00,
         "behind": False,
+        "weapon_over_shield": True,
         "closed_fist": True,
-        "fist_angle_deg": 16.0,
+        "fist_angle_deg": -61.0,
     },
     "e": {
-        "hand": (68.5, 75.8),
+        "hand": (68.5, 76.6),
         "flip_x": True,
-        "rot_deg": -20.0,
-        "foreshorten_x": 1.00,
-        "foreshorten_y": 1.00,
+        "target_angle_deg": 20.0,
+        "length_scale": 1.00,
+        "width_scale": 1.00,
         "depth_shade": 1.00,
         "behind": False,
+        "weapon_over_shield": True,
         "closed_fist": True,
-        "fist_angle_deg": -18.0,
+        "fist_angle_deg": -70.0,
     },
     "ne": {
         "hand": (79.5, 73.5),
         "flip_x": True,
-        "rot_deg": -2.0,
-        "foreshorten_x": 0.72,
-        "foreshorten_y": 0.88,
-        "depth_shade": 0.94,
+        "target_angle_deg": 45.0,
+        "length_scale": 0.84,
+        "width_scale": 0.96,
+        "depth_shade": 0.95,
         "behind": True,
+        "weapon_over_shield": False,
         "closed_fist": False,
         "fist_angle_deg": 0.0,
     },
     "n": {
-        "hand": (85.5, 73.0),
+        "hand": (84.0, 73.0),
         "flip_x": True,
-        "rot_deg": 40.0,
-        "foreshorten_x": 0.56,
-        "foreshorten_y": 0.46,
-        "depth_shade": 0.86,
+        "target_angle_deg": 68.0,
+        "length_scale": 0.76,
+        "width_scale": 0.92,
+        "depth_shade": 0.90,
         "behind": True,
+        "weapon_over_shield": False,
         "closed_fist": False,
         "fist_angle_deg": 0.0,
     },
@@ -554,6 +581,27 @@ _MALE_V2_FIST_PALETTES: dict[str, tuple[tuple[int, int, int], tuple[int, int, in
 _MALE_FIST_CACHE: dict[tuple[str, str, int], pygame.Surface] = {}
 
 
+def _rotate_surface_track_pivot(
+    surf: pygame.Surface,
+    angle_deg: float,
+    pivot: tuple[float, float],
+) -> tuple[pygame.Surface, tuple[float, float]]:
+    """Rotate `surf` by `angle_deg` CCW (Pygame convention) and return `(rotated_surf, (new_px, new_py))`."""
+    import math
+
+    if abs(angle_deg) <= 0.05:
+        return surf, pivot
+    sw, sh = surf.get_size()
+    vx = pivot[0] - sw * 0.5
+    vy = pivot[1] - sh * 0.5
+    rad = math.radians(-angle_deg)
+    rx = vx * math.cos(rad) - vy * math.sin(rad)
+    ry = vx * math.sin(rad) + vy * math.cos(rad)
+    rot = pygame.transform.rotozoom(surf, angle_deg, 1.0)
+    rw, rh = rot.get_size()
+    return rot, (rw * 0.5 + rx, rh * 0.5 + ry)
+
+
 def _transform_male_v2_weapon(
     w_surf: pygame.Surface,
     wpn_key: str,
@@ -565,28 +613,28 @@ def _transform_male_v2_weapon(
     hand_dest: tuple[float, float],
     extra_angle_deg: float = 0.0,
 ) -> tuple[pygame.Surface, tuple[int, int], tuple[float, float]]:
-    """Transform a Male Hero weapon strictly around its `(grip_x, grip_y)` pivot and lock it onto `hand_dest`.
+    """Transform a Male Hero weapon in LOCAL shaft space around `(grip_x, grip_y)` and lock it onto `hand_dest`.
 
-    Pipeline order:
+    Pipeline order (distortion-free — NEVER squashes weapon heads in screen-X!):
       1. Optional horizontal flip (`flip_x`)
-      2. Optional 2H scale (`1.06x` — bold 2H presence without clipping canvas edges)
-      3. Rotation by `pose_rot_deg + extra_angle_deg` around `(grip_x, grip_y)`
-      4. Dual-axis 3D perspective foreshortening (`foreshorten_x`, `foreshorten_y`) tracking exact transformed grip
-      5. Optional subtle depth darkening when receding away from camera (`Back-R NE`, `Back N`)
-      6. Integer translation so `(grip_x, grip_y)` lands on `hand_dest` to the exact pixel
+      2. Optional 2H scale (`1.06x`)
+      3. Rotate weapon shaft to local horizontal `+X` (`-shaft_deg`) so length = X and perpendicular head width = Y
+      4. Apply local foreshortening (`length_scale` along shaft X, `width_scale` along head Y)
+      5. Rotate directly to `target_angle_deg + extra_angle_deg` around the tracked `(grip_x, grip_y)`
+      6. Optional subtle depth darkening for rear angles (`NE`, `N`)
+      7. Translate so `(grip_x, grip_y)` lands on `hand_dest` to the exact pixel
 
     Returns `(transformed_surf, (pos_x, pos_y), (world_grip_x, world_grip_y))`.
     """
-    import math
-
     rig = _MALE_V2_WEAPON_RIG[base_dir]
     w_flip = bool(rig["flip_x"])
-    pose_rot = float(rig["rot_deg"])
-    foreshorten_x = float(rig["foreshorten_x"])
-    foreshorten_y = float(rig.get("foreshorten_y", 1.0))
+    target_deg = float(rig["target_angle_deg"])
+    len_scale = float(rig["length_scale"])
+    wid_scale = float(rig["width_scale"])
     depth_shade = float(rig.get("depth_shade", 1.0))
 
-    gx_128, gy_128 = _MALE_V2_WEAPON_GRIPS.get(wpn_key, (49.0, 70.0))
+    gx_128, gy_128 = _MALE_V2_WEAPON_GRIPS.get(wpn_key, (48.8, 69.8))
+    native_deg = _MALE_V2_WEAPON_NATIVE_DEG.get(wpn_key, 141.0)
     gx = gx_128 * sc
     gy = gy_128 * sc
     surf = w_surf
@@ -594,6 +642,9 @@ def _transform_male_v2_weapon(
     if w_flip:
         surf = pygame.transform.flip(surf, True, False)
         gx = float(surf.get_width()) - gx
+        shaft_deg = 180.0 - native_deg
+    else:
+        shaft_deg = native_deg
 
     if is_2h_wpn:
         ww, wh = surf.get_size()
@@ -604,26 +655,24 @@ def _transform_male_v2_weapon(
         gx *= nww / float(max(1, ww))
         gy *= nwh / float(max(1, wh))
 
-    total_angle = pose_rot + float(extra_angle_deg)
-    if abs(total_angle) > 0.2:
-        sw, sh = surf.get_size()
-        vx = gx - sw * 0.5
-        vy = gy - sh * 0.5
-        rad = math.radians(-total_angle)
-        rx = vx * math.cos(rad) - vy * math.sin(rad)
-        ry = vx * math.sin(rad) + vy * math.cos(rad)
-        surf = pygame.transform.rotozoom(surf, total_angle, 1.0)
+    # Apply local-space shaft-axis foreshortening BEFORE rotating to world angle so weapon heads stay solid & round!
+    if abs(len_scale - 1.0) > 0.004 or abs(wid_scale - 1.0) > 0.004:
+        # Step A: align shaft dead-horizontal along +X (tip at +X, head width along Y)
+        surf, (gx, gy) = _rotate_surface_track_pivot(surf, -shaft_deg, (gx, gy))
+        # Step B: shorten ONLY along shaft X (`len_scale`) while keeping perpendicular head width (`wid_scale`) intact
         rw, rh = surf.get_size()
-        gx = rw * 0.5 + rx
-        gy = rh * 0.5 + ry
-
-    if abs(foreshorten_x - 1.0) > 0.005 or abs(foreshorten_y - 1.0) > 0.005:
-        rw, rh = surf.get_size()
-        fw = max(4, int(round(rw * foreshorten_x)))
-        fh = max(4, int(round(rh * foreshorten_y)))
+        fw = max(4, int(round(rw * len_scale)))
+        fh = max(4, int(round(rh * wid_scale)))
         surf = pygame.transform.smoothscale(surf, (fw, fh))
         gx *= fw / float(max(1, rw))
         gy *= fh / float(max(1, rh))
+        # Step C: rotate directly from +X (0 deg) to desired world angle
+        final_rot = target_deg + float(extra_angle_deg)
+    else:
+        # Full 1.0x length/width (Right E): single clean rotation directly from shaft_deg -> target_deg
+        final_rot = (target_deg - shaft_deg) + float(extra_angle_deg)
+
+    surf, (gx, gy) = _rotate_surface_track_pivot(surf, final_rot, (gx, gy))
 
     if depth_shade < 0.995:
         sh_v = max(140, min(255, int(round(255.0 * depth_shade))))
@@ -654,29 +703,28 @@ def _get_male_closed_fist_overlay(
     rig = _MALE_V2_WEAPON_RIG[base_dir]
     fist_ang = float(rig["fist_angle_deg"])
 
-    # Draw crisp, unmistakably clenched fist geometry at canonical 256px scale (28x28 centered at (14, 14))
-    sz = 28
+    # Draw crisp clenched fist at canonical 256px scale (30x30 centered at (15, 15)) with horizontal finger ridges
+    # designed to wrap perpendicular to a vertical 90-deg shaft, then rotate by `target_angle_deg - 90`!
+    sz = 30
     raw = pygame.Surface((sz, sz), pygame.SRCALPHA)
-    cx, cy = 14, 14
+    cx, cy = 15, 15
 
-    # Bold clenched fist silhouette covering the weapon grip cleanly across Front (S), 3/4 Right (SE), & Right (E)
     if base_dir == "s":
-        fw, fh = 12, 12
+        fw, fh = 13, 14
     elif base_dir == "se":
-        fw, fh = 12, 12
-    else:
         fw, fh = 12, 13
+    else:
+        fw, fh = 13, 14
 
     x0 = cx - fw // 2
     y0 = cy - fh // 2
 
-    # 1. Outer grimdark silhouette border + shadowed underside
+    # 1. Outer grimdark silhouette border + shadowed base
     pygame.draw.rect(raw, (*outline, 255), pygame.Rect(x0 - 1, y0 - 1, fw + 2, fh + 2), border_radius=4)
     pygame.draw.rect(raw, (*dark, 255), pygame.Rect(x0, y0, fw, fh), border_radius=3)
-    # Main lit knuckle mass
     pygame.draw.rect(raw, (*mid, 255), pygame.Rect(x0, y0, fw - 1, fh - 1), border_radius=3)
 
-    # 2. Three distinct curled finger ridges separated by 1px dark creases wrapping tightly across the handle
+    # 2. Four/three distinct curled finger ridges separated by crisp dark creases wrapping tightly across the handle
     step_y = 4
     finger_ys = (y0 + 1, y0 + 1 + step_y, y0 + 1 + step_y * 2)
     for fi, fy in enumerate(finger_ys):
@@ -685,20 +733,18 @@ def _get_male_closed_fist_overlay(
         f_col = hi if (fi == 0 or (armored and fi == 1)) else mid
         ridge_h = 3
         pygame.draw.rect(raw, (*f_col, 255), pygame.Rect(x0 + 1, fy, max(2, fw - 3), min(ridge_h, y0 + fh - fy)), border_radius=1)
-        # Specular knuckle highlight across top-left of upper/middle knuckles
         if fi in (0, 1):
             glint = (
-                min(255, hi[0] + (28 if armored else 18)),
-                min(255, hi[1] + (28 if armored else 16)),
+                min(255, hi[0] + (28 if armored else 20)),
+                min(255, hi[1] + (28 if armored else 18)),
                 min(255, hi[2] + (30 if armored else 14)),
             )
             pygame.draw.line(raw, (*glint, 255), (x0 + 2, fy), (x0 + max(4, fw - 4), fy), 1)
-        # Crisp inter-finger crease below each curled finger
         crease_y = fy + ridge_h
         if crease_y < y0 + fh - 1:
             pygame.draw.line(raw, (*dark, 245), (x0 + 1, crease_y), (x0 + fw - 2, crease_y), 1)
 
-    # 3. Wrapped thumb cap locking firmly over the top-inner side of the curled fingers
+    # 3. Wrapped thumb cap locking firmly across the top-inner corner of the curled knuckles
     thumb_x = (x0 + fw - 5) if base_dir == "s" else (x0 + 1)
     thumb_rect = pygame.Rect(thumb_x, y0 - 1, 6, 5)
     pygame.draw.ellipse(raw, (*outline, 255), thumb_rect.inflate(2, 2))
@@ -1477,6 +1523,9 @@ def render_player_paperdoll(
             canvas.blit(c_front, (c_front_dx + torso_dx, c_front_dy + torso_dy))
 
         # 5. Foreground weapon & shield (+ 3-layer closed-fist grip overlay for Male S/SE/E!)
+        wpn_over_shd = bool(male_rig is not None and male_rig.get("weapon_over_shield"))
+        if s_surf is not None and not s_behind and wpn_over_shd:
+            canvas.blit(s_surf, s_pos)
         if w_surf is not None and not w_behind:
             canvas.blit(w_surf, w_pos)
             if male_rig is not None and male_hand_dest is not None:
@@ -1502,7 +1551,7 @@ def render_player_paperdoll(
                     pygame.draw.ellipse(mask, (255, 255, 255, 255), pygame.Rect(0, 0, pw, ph))
                     patch.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
                     canvas.blit(patch, (x0, y0))
-        if s_surf is not None and not s_behind:
+        if s_surf is not None and not s_behind and not wpn_over_shd:
             canvas.blit(s_surf, s_pos)
 
         # Subtle arcane casting glow halo around shoulders when channeling a Quantum Spell

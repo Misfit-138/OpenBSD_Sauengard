@@ -1228,13 +1228,14 @@ def test_doppelganger_taller_than_male_player(monkeypatch) -> None:
 
 
 def test_male_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monkeypatch) -> None:
-    """Male Hero locks every weapon's (grip_x, grip_y) onto (hand_x, hand_y), renders closed fists, and foreshortens E -> NE -> N."""
+    """Male Hero locks every weapon's (grip_x, grip_y) onto (hand_x, hand_y), uses upward 5-angle stance, local-space foreshortening, and closed fists."""
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     import pygame
     from pathlib import Path
     from sauengard.gfx.paperdoll import (
         _MALE_V2_WEAPON_GRIPS,
+        _MALE_V2_WEAPON_NATIVE_DEG,
         _MALE_V2_WEAPON_RIG,
         _load_layer,
         _transform_male_v2_weapon,
@@ -1246,12 +1247,13 @@ def test_male_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monkey
         pygame.display.set_mode((256, 256))
         root = Path(__file__).resolve().parents[1]
 
-        # 1. Every male_v2 weapon PNG has an explicit grip pivot & locks to <=0.5px of (hand_x, hand_y) across all 5 angles
+        # 1. Every male_v2 weapon PNG has an explicit grip pivot & native angle and locks to <=0.5px of (hand_x, hand_y) across all 5 angles
         wpn_files = sorted((root / "assets" / "sprites" / "hero" / "male_v2").glob("wpn_*.png"))
         assert len(wpn_files) == 18
         for wf_path in wpn_files:
             wkey = wf_path.stem
             assert wkey in _MALE_V2_WEAPON_GRIPS, f"Missing explicit grip pivot for {wkey}"
+            assert wkey in _MALE_V2_WEAPON_NATIVE_DEG, f"Missing native shaft angle for {wkey}"
             raw = _load_layer(root, "male_v2", wkey)
             assert raw is not None
             raw256 = pygame.transform.smoothscale(raw, (256, 256))
@@ -1264,14 +1266,31 @@ def test_male_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monkey
                 assert abs(world_grip[0] - hand_dest[0]) <= 0.51
                 assert abs(world_grip[1] - hand_dest[1]) <= 0.51
 
-        # 2. Strict progressive 3D yaw & depth foreshortening across Right (E) -> Back-R (NE) -> Back (N)
-        assert float(_MALE_V2_WEAPON_RIG["e"]["foreshorten_x"]) == 1.0
-        assert 0.70 <= float(_MALE_V2_WEAPON_RIG["ne"]["foreshorten_x"]) <= 0.80
-        assert 0.45 <= float(_MALE_V2_WEAPON_RIG["n"]["foreshorten_x"]) <= 0.60
-        assert 0.40 <= float(_MALE_V2_WEAPON_RIG["n"]["foreshorten_y"]) <= 0.52
-        assert float(_MALE_V2_WEAPON_RIG["e"]["rot_deg"]) < float(_MALE_V2_WEAPON_RIG["ne"]["rot_deg"]) < float(_MALE_V2_WEAPON_RIG["n"]["rot_deg"])
+        # 2. Consistent UPWARD ready stance across all 5 angles + distortion-free local-space foreshortening
+        for d in ("s", "se", "e", "ne", "n"):
+            ang = float(_MALE_V2_WEAPON_RIG[d]["target_angle_deg"])
+            assert 0.0 < ang < 180.0, f"{d} weapon must point UPWARD, got {ang}"
+        assert 135.0 <= float(_MALE_V2_WEAPON_RIG["s"]["target_angle_deg"]) <= 145.0
+        assert 25.0 <= float(_MALE_V2_WEAPON_RIG["se"]["target_angle_deg"]) <= 30.0
+        assert 18.0 <= float(_MALE_V2_WEAPON_RIG["e"]["target_angle_deg"]) <= 22.0
+        assert 42.0 <= float(_MALE_V2_WEAPON_RIG["ne"]["target_angle_deg"]) <= 48.0
+        assert 65.0 <= float(_MALE_V2_WEAPON_RIG["n"]["target_angle_deg"]) <= 72.0
+        assert (
+            float(_MALE_V2_WEAPON_RIG["e"]["target_angle_deg"])
+            < float(_MALE_V2_WEAPON_RIG["ne"]["target_angle_deg"])
+            < float(_MALE_V2_WEAPON_RIG["n"]["target_angle_deg"])
+        )
+
+        # Exact local-space (length_scale, width_scale) foreshortening (no screen-X pancake squashing)
+        assert (float(_MALE_V2_WEAPON_RIG["s"]["length_scale"]), float(_MALE_V2_WEAPON_RIG["s"]["width_scale"])) == (0.88, 1.00)
+        assert (float(_MALE_V2_WEAPON_RIG["se"]["length_scale"]), float(_MALE_V2_WEAPON_RIG["se"]["width_scale"])) == (0.94, 1.00)
+        assert (float(_MALE_V2_WEAPON_RIG["e"]["length_scale"]), float(_MALE_V2_WEAPON_RIG["e"]["width_scale"])) == (1.00, 1.00)
+        assert (float(_MALE_V2_WEAPON_RIG["ne"]["length_scale"]), float(_MALE_V2_WEAPON_RIG["ne"]["width_scale"])) == (0.84, 0.96)
+        assert (float(_MALE_V2_WEAPON_RIG["n"]["length_scale"]), float(_MALE_V2_WEAPON_RIG["n"]["width_scale"])) == (0.76, 0.92)
+
         assert _MALE_V2_WEAPON_RIG["s"]["closed_fist"] is True
         assert _MALE_V2_WEAPON_RIG["se"]["closed_fist"] is True
+        assert _MALE_V2_WEAPON_RIG["se"]["weapon_over_shield"] is True
         assert _MALE_V2_WEAPON_RIG["e"]["closed_fist"] is True
         assert _MALE_V2_WEAPON_RIG["ne"]["behind"] is True
         assert _MALE_V2_WEAPON_RIG["n"]["behind"] is True

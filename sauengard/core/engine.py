@@ -7483,9 +7483,9 @@ class GameEngine:
             )
         )
         if floor.level >= 3 and self.rng.chance(0.45):
-            enc_evs = self._start_encounter("regular", monster_id="Doppelganger", bonus_chest=True)
+            enc_evs = self._start_encounter("regular", monster_id="Doppelganger", bonus_chest=True, allow_stealth=False)
         else:
-            enc_evs = self._start_encounter("elite", bonus_chest=True)
+            enc_evs = self._start_encounter("elite", bonus_chest=True, allow_stealth=False)
         events.extend(enc_evs)
         return events
 
@@ -7596,7 +7596,7 @@ class GameEngine:
         if self.rng.chance(0.55):
             foe_id = "Wraith" if floor.level >= 8 else ("Specter" if floor.level >= 3 else "Shadow")
             lead = LogEvent("The Grey Misty Cube collapses inward with a freezing wail — a spectral horror emerges!", "warning")
-            return [lead] + self._start_encounter("regular", monster_id=foe_id, bonus_chest=True)
+            return [lead] + self._start_encounter("regular", monster_id=foe_id, bonus_chest=True, allow_stealth=False)
         save_ok = (self.rng.d20() + p.constitution_modifier) >= (11 + floor.level // 3)
         raw_dmg = self.rng.roll(max(1, floor.level // 2 + 1), 5) + 2
         dmg = max(1, raw_dmg // 2) if save_ok else raw_dmg
@@ -7735,7 +7735,7 @@ class GameEngine:
                     ambush_overflow.extend(ov)
                 if ambush_overflow:
                     evs.extend(self.drop_items_to_floor_satchel(ambush_overflow, open_tray=False))
-                evs.extend(self._start_encounter("regular"))
+                evs.extend(self._start_encounter("regular", allow_stealth=False))
                 return evs
 
             title = "Iron Safe Forced Open!" if forced else "Iron Safe Cracked!"
@@ -7801,7 +7801,7 @@ class GameEngine:
                 if ok:
                     return _resolve_safe_open(forced=True, roll_total=d20 + p.strength_modifier, dc=dc)
                 msg = f"The heavy bolts refuse to yield ({d20 + p.strength_modifier} vs DC {dc}), and the ringing clang draws danger from the dark!"
-                return [AudioEvent("sfx", "armor_metal", loop=False), LogEvent(msg, "warning")] + self._start_encounter("regular")
+                return [AudioEvent("sfx", "armor_metal", loop=False), LogEvent(msg, "warning")] + self._start_encounter("regular", allow_stealth=False)
 
             self._clear_prompt(GameMode.EXPLORING)
             return [LogEvent("You leave the heavy iron safe untouched.", "info")]
@@ -7913,7 +7913,7 @@ class GameEngine:
                 if roll <= 80:
                     foe_id = "Wraith" if lvl >= 8 else ("Ghoul" if lvl >= 2 else "Skeleton")
                     lead = LogEvent("Bony fingers snap shut around your wrist — the restless dead rises to guard its gear!", "warning")
-                    return [lead] + self._start_encounter("regular", monster_id=foe_id, bonus_chest=True)
+                    return [lead] + self._start_encounter("regular", monster_id=foe_id, bonus_chest=True, allow_stealth=False)
                 if roll <= 90:
                     gold = self.rng.randint(5, 16) * max(1, lvl)
                     p.gold += gold
@@ -8195,7 +8195,7 @@ class GameEngine:
                         evs_w2.extend(self.drop_items_to_floor_satchel(ov_w2, open_tray=True))
                     return evs_w2
                 lead = LogEvent(f"The well rejects your {sac.name} with a guttural roar — a guardian claws out from the dark!", "warning")
-                return [lead] + self._start_encounter("regular", bonus_chest=True)
+                return [lead] + self._start_encounter("regular", bonus_chest=True, allow_stealth=False)
 
             return [LogEvent("You step away from the well.", "info")]
 
@@ -8244,7 +8244,7 @@ class GameEngine:
                     return [AudioEvent("sfx", "cube_chime", loop=False), LogEvent(msg, "quantum")] + lvl_logs
                 if r <= 75:
                     lead = LogEvent("YOUR REFLECTION GRINS AND STEPS OUT OF THE OBSIDIAN GLASS!", "warning")
-                    evs = [lead] + self._start_encounter("regular", monster_id="Doppelganger", bonus_chest=True)
+                    evs = [lead] + self._start_encounter("regular", monster_id="Doppelganger", bonus_chest=True, allow_stealth=False)
                     # Pre-shift the spawned Doppelganger immediately into the hero's exact mirror image!
                     if self.active_monster is not None and self.active_monster.is_doppelganger:
                         self.active_monster.mimic_form = {"kind": "player", "id": "hero", "label": p.name}
@@ -8279,7 +8279,7 @@ class GameEngine:
                 self._queue_outcome_prompt("Hidden Stash Behind the Glass!", [msg], kind="outcome")
                 return [AudioEvent("sfx", "chest_trap", loop=False), AudioEvent("sfx", "gold_coins", loop=False), LogEvent(msg, "loot")]
             lead = LogEvent(f"The obsidian explodes (-{dmg} HP) and unleashes a bound Wraith from the shattered frame!", "warning")
-            return [AudioEvent("sfx", "chest_trap", loop=False), lead] + self._start_encounter("regular", monster_id="Wraith", bonus_chest=True)
+            return [AudioEvent("sfx", "chest_trap", loop=False), lead] + self._start_encounter("regular", monster_id="Wraith", bonus_chest=True, allow_stealth=False)
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
@@ -9534,6 +9534,7 @@ class GameEngine:
         camp_ambush: bool = False,
         caught_unawares: bool = False,
         ambush_watch_note: str = "",
+        roll_stealth: bool = False,
     ) -> None:
         """Show Option A's crimson Main-Screen Encounter Card before initiative rolls (or instant ambush strike)."""
         assert self.player is not None
@@ -9631,6 +9632,11 @@ class GameEngine:
 
         def _engage(_choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             self._clear_prompt(GameMode.COMBAT)
+            pre_events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+            eff_stealth_bonus = stealth_bonus
+            won_stealth = False
+            stealth_math = ""
+
             if camp_ambush:
                 player_first = False
                 if caught_unawares:
@@ -9645,14 +9651,42 @@ class GameEngine:
                     "danger",
                 )
             else:
-                player_first, init_log = roll_initiative(p, monster, self.rng, stealth_bonus=stealth_bonus)
+                if roll_stealth:
+                    depth_num = self.floor.level if self.floor is not None else p.dungeon_level
+                    depth_dc = max(0, int(depth_num)) // 3
+                    dc = 12 + max(0, monster.wisdom_modifier) + depth_dc
+                    raw_d20 = self.rng.d20()
+                    tot = raw_d20 + p.dexterity_modifier + p.stealth
+                    st_bit = f"{p.stealth:+d} Stealth" if p.stealth else ""
+                    stealth_math = f"(Stealth d20:{raw_d20}{p.dexterity_modifier:+d} DEX{st_bit} = {tot} vs DC {dc})"
+                    won_stealth = (raw_d20 == 20) or (raw_d20 != 1 and tot >= dc)
+                    if won_stealth:
+                        eff_stealth_bonus = 4
+                        p.opening_ambush_bonus = 2
+                    else:
+                        pre_events.append(
+                            LogEvent(
+                                f"{monster.cap_named_ref} catches your movement in the dark! {stealth_math}",
+                                "info",
+                            )
+                        )
+                player_first, init_log = roll_initiative(p, monster, self.rng, stealth_bonus=eff_stealth_bonus)
+
             if player_first:
-                # Player won initiative: show a symmetric emerald-green Continue card matching the monster's crimson card
+                # Player won initiative: show a symmetric emerald-green Continue card (with stealth prose if earned!)
                 self.last_combat_summary.clear()
+                if won_stealth:
+                    stealth_line = (
+                        f"You slip unseen through the gloom — +4 Initiative & +2 Opening Strike! {stealth_math}"
+                    )
+                    pre_events.append(LogEvent(stealth_line, "initiative"))
+                    beat_body = f"{stealth_line}\n\n{init_log.text}"
+                else:
+                    beat_body = init_log.text
                 p_init_prompt = PendingPrompt(
                     kind="combat_beat",
                     title="You Seize Initiative!",
-                    body=init_log.text,
+                    body=beat_body,
                     options=[PromptOption("enter", "Continue")],
                     allow_cancel=False,
                     context={"dock": "bottom", "initiative": True},
@@ -9663,10 +9697,20 @@ class GameEngine:
                     return []
 
                 self._set_prompt(p_init_prompt, _enter_player_turn, return_mode=GameMode.COMBAT)
-                return [init_log]
+                return pre_events + [init_log]
 
             # Monster won initiative: show a crimson Continue prompt first, then resolve & display its attack cleanly
             self.last_combat_summary.clear()
+            if won_stealth:
+                # Non-contradictory Option A prose: hero crept low & keeps +2 Opening Strike, yet foe still reacted faster
+                stealth_line = (
+                    f"You creep low through the gloom — +4 Initiative & +2 Opening Strike! {stealth_math} "
+                    f"Yet {monster.named_ref} reacts a split-second faster!"
+                )
+                pre_events.append(LogEvent(stealth_line, "combat"))
+                beat_body = f"{stealth_line}\n\n{init_log.text}"
+            else:
+                beat_body = init_log.text
             init_prompt = PendingPrompt(
                 kind="combat_beat",
                 title=(
@@ -9674,7 +9718,7 @@ class GameEngine:
                     if camp_ambush
                     else f"{monster.display_name} Seizes Initiative!"
                 ),
-                body=init_log.text,
+                body=beat_body,
                 options=[PromptOption("enter", "Continue")],
                 allow_cancel=False,
                 context={
@@ -9722,7 +9766,7 @@ class GameEngine:
                 return evs
 
             self._set_prompt(init_prompt, _resolve_monster_opening, return_mode=GameMode.COMBAT)
-            return [init_log]
+            return pre_events + [init_log]
 
         if camp_ambush:
             # Camp Diorama already revealed the ambusher — skip redundant intro card and fire the ambush beat immediately!
@@ -10133,6 +10177,7 @@ class GameEngine:
         camp_ambush: bool = False,
         caught_unawares: bool = False,
         ambush_watch_note: str = "",
+        allow_stealth: bool = True,
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Spawn an encounter monster (normal, boss, guardian, or unique bounty), run initiative, and enter combat."""
         assert self.player is not None
@@ -10317,47 +10362,27 @@ class GameEngine:
             return events
 
         # Standard hostile encounter (or instant campfire ambush strike!)
+        # Beat 1 (red ENCOUNTER card) stays clean; contested Stealth Ambush resolves on Beat 2 (Initiative card)
+        # and is disabled on provoked trap/well/mirror/safe summons (`allow_stealth=False`).
         p.opening_ambush_bonus = 0
-        opening_note = ""
-        if (
-            spawn_kind == "regular"
+        roll_stealth = (
+            allow_stealth
+            and spawn_kind == "regular"
             and not monster.is_boss
             and not monster.bounty_id
             and not camp_ambush
             and stealth_bonus == 0
-        ):
-            depth_num = self.floor.level if self.floor is not None else p.dungeon_level
-            depth_dc = max(0, int(depth_num)) // 3
-            dc = 12 + max(0, monster.wisdom_modifier) + depth_dc
-            raw_d20 = self.rng.d20()
-            tot = raw_d20 + p.dexterity_modifier + p.stealth
-            st_bit = f"{p.stealth:+d} Stealth" if p.stealth else ""
-            won_stealth = (raw_d20 == 20) or (raw_d20 != 1 and tot >= dc)
-            if won_stealth:
-                stealth_bonus = 4
-                p.opening_ambush_bonus = 2
-                opening_note = (
-                    f"You slip unseen through the gloom — +4 Initiative & +2 Opening Strike! "
-                    f"(Stealth d20:{raw_d20}{p.dexterity_modifier:+d} DEX{st_bit} = {tot} vs DC {dc})"
-                )
-                events.append(LogEvent(opening_note, "initiative"))
-            else:
-                events.append(
-                    LogEvent(
-                        f"{monster.named_ref.capitalize()} catches your movement in the dark! "
-                        f"(Stealth d20:{raw_d20}{p.dexterity_modifier:+d} DEX{st_bit} = {tot} vs DC {dc})",
-                        "info",
-                    )
-                )
+        )
 
         self._present_encounter_intro(
             monster,
             stealth_bonus=stealth_bonus,
-            opening_note=opening_note,
+            opening_note="",
             intro_text=intro_desc,
             camp_ambush=camp_ambush,
             caught_unawares=caught_unawares,
             ambush_watch_note=ambush_watch_note,
+            roll_stealth=roll_stealth,
         )
         return events
 

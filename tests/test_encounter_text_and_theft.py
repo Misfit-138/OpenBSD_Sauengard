@@ -183,3 +183,61 @@ def test_elven_cloak_wording_and_two_beat_non_obscuring_theft(tmp_path: Path) ->
         assert engine.current_prompt is None
     finally:
         pygame.quit()
+
+
+def test_stealth_ambush_option_a_two_beat_split_and_well_exclusion(tmp_path: Path) -> None:
+    """Option A: Stealth resolves on Beat 2 (after Continue), never crowds Beat 1, never contradicts Initiative, and skips provoked summons."""
+    data = load_game_data()
+    engine = GameEngine(data=data, rng=DiceRoller(seed=42), save_dir=tmp_path)
+    engine.new_game("Kael", world_seed=138, skip_intro=True)
+    if engine.mode == GameMode.CUTSCENE:
+        engine.dismiss_cutscene()
+    engine.town_action("e")
+    if engine.mode == GameMode.CUTSCENE:
+        engine.dismiss_cutscene()
+    assert engine.player is not None
+    engine.player.cloak = Item.from_catalog(data, "ElvenCloak")
+
+    # 1. Roaming encounter: Beat 1 (red ENCOUNTER card) stays clean (no stealth text/math!)
+    engine.rng = _ScriptedRoller([5, 5], seed=42)
+    engine._start_encounter("regular", monster_id="DarkElfUnderling")
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "encounter_intro"
+    assert "stealth" not in engine.current_prompt.body.lower()
+    assert "slip unseen" not in engine.current_prompt.body.lower()
+    assert engine.player.opening_ambush_bonus == 0
+
+    # Beat 2a: Stealth passes (d20=18) AND Hero wins Initiative (15 vs 4) -> Green card with "You slip unseen..."
+    engine.rng = _ScriptedRoller([18, 15, 4], seed=42)
+    engine.respond("enter")
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "combat_beat"
+    assert engine.current_prompt.context.get("initiative") is True
+    assert "you slip unseen through the gloom" in engine.current_prompt.body.lower()
+    assert "+4 ambush" in engine.current_prompt.body.lower()
+    assert engine.player.opening_ambush_bonus == 2
+
+    # 2. Stealth passes (d20=18) BUT Monster wins Initiative (2 vs 19) -> Crimson card with non-contradictory Option A prose
+    engine.rng = _ScriptedRoller([5, 5], seed=42)
+    engine._start_encounter("regular", monster_id="DarkElfUnderling")
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "encounter_intro"
+    assert "stealth" not in engine.current_prompt.body.lower()
+    engine.rng = _ScriptedRoller([18, 2, 19], seed=42)
+    engine.respond("enter")
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "combat_beat"
+    assert engine.current_prompt.context.get("danger") is True
+    assert "unseen" not in engine.current_prompt.body.lower()
+    assert "creep low through the gloom" in engine.current_prompt.body.lower()
+    assert "reacts a split-second faster" in engine.current_prompt.body.lower()
+    assert "((" not in engine.current_prompt.body and "))" not in engine.current_prompt.body
+    assert engine.player.opening_ambush_bonus == 2
+
+    # 3. Provoked / Cursed Well / trap summon (`allow_stealth=False`): NEVER rolls Stealth Ambush!
+    engine.rng = _ScriptedRoller([5, 5], seed=42)
+    engine._start_encounter("regular", monster_id="DarkElfUnderling", bonus_chest=True, allow_stealth=False)
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "encounter_intro"
+    engine.rng = _ScriptedRoller([20, 15, 4], seed=42)
+    engine.respond("enter")
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "combat_beat"
+    assert "stealth" not in engine.current_prompt.body.lower()
+    assert "+4 ambush" not in engine.current_prompt.body.lower()
+    assert engine.player.opening_ambush_bonus == 0
+

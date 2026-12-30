@@ -213,6 +213,7 @@ class DungeonRenderer:
         self._walk_phase: float = 0.0
         self._walk_grace: float = 0.0
         self.walk_cycles_per_sec: float = 1.65
+        self._locked_combat_tile: tuple[int, int] | None = None
 
         # Smooth sprite-only elastic wall-bump cushion (never jerks the camera!)
         self._bump_dx: float = 0.0
@@ -524,10 +525,16 @@ class DungeonRenderer:
             m_tile = engine.last_combat_tile
         return self._compute_ally_targets(engine, m_tile)
 
-    def snap_to_player(self, engine: GameEngine) -> None:
-        """Immediately snap visual position, companions, & camera to player (e.g., floor change/teleport)."""
+    def snap_to_player(
+        self,
+        engine: GameEngine,
+        *,
+        combat_tile: tuple[int, int] | None = None,
+    ) -> None:
+        """Immediately snap visual position, companions, & camera to player (e.g., floor change/teleport/climax)."""
         if engine.player is None:
             return
+        self._locked_combat_tile = combat_tile
         self.visual_x = float(engine.player.x)
         self.visual_y = float(engine.player.y)
         self._prev_player_x = engine.player.x
@@ -538,6 +545,10 @@ class DungeonRenderer:
         self._walk_grace = 0.0
         self._bump_timer = 0.0
         self.glide_speed: float = 3.6  # Constant-velocity tile glide (tiles/sec, zero ease-out lilt!)
+        if combat_tile is not None:
+            face_q = self._delta_to_dir8(combat_tile[0] - engine.player.x, combat_tile[1] - engine.player.y)
+            if face_q is not None:
+                self._set_facing(face_q)
         if engine.floor is not None:
             self._last_floor_key = engine.floor.floor_key
         self._seed_trail_behind_player(engine)
@@ -546,11 +557,14 @@ class DungeonRenderer:
         self._ally_facing_dir.clear()
         self._ally_walk_phase.clear()
         self._ally_walk_grace.clear()
-        targets = self._compute_ally_targets(engine, None)
+        targets = self._compute_ally_targets(engine, combat_tile)
         prev_pt = (float(engine.player.x), float(engine.player.y))
         for idx, (aid, (tx, ty)) in enumerate(targets.items()):
             self._ally_visual_pos[aid] = [float(tx), float(ty)]
-            d8 = self._float_delta_to_dir8(prev_pt[0] - tx, prev_pt[1] - ty) or self.facing_dir
+            if combat_tile is not None:
+                d8 = self._float_delta_to_dir8(combat_tile[0] - tx, combat_tile[1] - ty) or self.facing_dir
+            else:
+                d8 = self._float_delta_to_dir8(prev_pt[0] - tx, prev_pt[1] - ty) or self.facing_dir
             self._ally_facing_dir[aid] = d8
             self._ally_facing_left[aid] = d8 in ("w", "nw", "sw")
             self._ally_walk_phase[aid] = (idx * 0.23) % 1.0
@@ -628,7 +642,9 @@ class DungeonRenderer:
             self._ally_walk_grace.clear()
             return
         m_tile: tuple[int, int] | None = None
-        if engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
+        if self._locked_combat_tile is not None:
+            m_tile = self._locked_combat_tile
+        elif engine.mode in (GameMode.COMBAT, GameMode.PROMPT) and engine.active_monster is not None:
             m_tile = self._resolve_combat_monster_tile(engine)
         targets = self._compute_ally_targets(engine, m_tile)
         ally_speed = self.glide_speed * (1.55 if m_tile is not None else 1.12)
@@ -1767,13 +1783,14 @@ class DungeonRenderer:
                 spr_pop = self._enhance_entity_pop(spr, lift=1.14, ao_alpha=54)
                 surface.blit(spr_pop, (draw_x - 2, draw_y - 2))
                 if rally_glint_a > 12:
-                    gx_a = asx + ts // 2 + a_dx
-                    gy_a = draw_y + 6
-                    gs = pygame.Surface((24, 24), pygame.SRCALPHA)
-                    pygame.draw.circle(gs, (244, 208, 120, int(rally_glint_a * 0.35)), (12, 12), 9)
-                    pygame.draw.line(gs, (255, 238, 176, rally_glint_a), (7, 12), (17, 12), 1)
-                    pygame.draw.line(gs, (255, 238, 176, rally_glint_a), (12, 7), (12, 17), 1)
-                    surface.blit(gs, (gx_a - 12, gy_a - 12))
+                    # Subtle rising warm golden victory embers (no crosses over heads!)
+                    for ei in range(3):
+                        eu = (q_rally_age * 1.15 + ei * 0.33 + r_idx * 0.17) % 1.0
+                        ea = max(0, min(255, int(round(rally_glint_a * math.sin(eu * math.pi)))))
+                        if ea > 10:
+                            ex_m = asx + ts // 2 + a_dx + int(round(math.sin(eu * 5.0 + ei * 2.1) * 10.0))
+                            ey_m = draw_y + int(round(spr.get_height() * 0.45 - eu * 26.0))
+                            pygame.draw.circle(surface, (255, 224, 138), (ex_m, ey_m), 2 if ei == 0 else 1)
 
                 # When recovering (retreating=True), stay 100% SOLID/OPAQUE and show a compact single-tile badge
                 if ally.retreating:
@@ -1816,11 +1833,14 @@ class DungeonRenderer:
                 p_pop = self._enhance_entity_pop(p_tok, lift=1.15, ao_alpha=56)
                 surface.blit(p_pop, (p_draw_x - 2, p_draw_y - 2))
                 if hero_glint_a > 12:
-                    gh = pygame.Surface((28, 28), pygame.SRCALPHA)
-                    pygame.draw.circle(gh, (248, 214, 130, int(hero_glint_a * 0.35)), (14, 14), 10)
-                    pygame.draw.line(gh, (255, 242, 188, hero_glint_a), (8, 14), (20, 14), 1)
-                    pygame.draw.line(gh, (255, 242, 188, hero_glint_a), (14, 8), (14, 20), 1)
-                    surface.blit(gh, (psx + ts // 2 - 14, p_draw_y - 4))
+                    # Subtle rising Wyrd-gold victory embers around the hero's shoulders (zero crosses!)
+                    for ei in range(4):
+                        eu = (q_rally_age * 1.05 + ei * 0.25) % 1.0
+                        ea = max(0, min(255, int(round(hero_glint_a * math.sin(eu * math.pi)))))
+                        if ea > 10:
+                            ex_m = psx + ts // 2 + int(round(math.sin(eu * 4.8 + ei * 1.9) * 13.0))
+                            ey_m = p_draw_y + int(round(p_tok.get_height() * 0.42 - eu * 30.0))
+                            pygame.draw.circle(surface, (255, 232, 152), (ex_m, ey_m), 2 if ei < 2 else 1)
                 if hero_aura_fx is not None:
                     draw_hero_aura_fx(
                         surface,

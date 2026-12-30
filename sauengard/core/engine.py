@@ -11615,14 +11615,13 @@ class GameEngine:
             p.first_descent_done = True
             p.dungeon_level = 20
             fl = self._load_current_floor(update_fov=False)
-            sx, sy = fl.landmarks.get("staircase", (fl.width // 2, fl.height // 2))
-            # Step into the middle of the Long Hallway so all 4 companions stand behind the Hero with clear sightlines!
-            hx, hy = sx, sy
-            for step in range(1, 8):
-                if fl.is_walkable(sx + step, sy) and fl.is_walkable(sx + step + 1, sy):
-                    hx, hy = sx + step, sy
+            qx, qy = fl.landmarks.get("wicked_queen", (25, 8))
+            # Stage inside the grand Sovereign Throne Chamber right before her Bone-and-Iron Throne!
+            hx, hy = (qx - 1, qy) if fl.is_walkable(qx - 1, qy) else (qx, qy)
             p.x, p.y = hx, hy
-            # Ensure the full iconic party stands beside the Hero for the Act IV Victory Rally if none recruited yet
+            if "wicked_queen" not in p.discovered_interactives:
+                p.discovered_interactives.append("wicked_queen")
+            # Ensure the full iconic party stands beside the Hero in the Throne Chamber for the Act IV Victory Rally
             if not p.active_allies():
                 p.torbron_ally = p.magnus_ally = p.vozzbozz_ally = p.sikira_ally = True
                 for ally in p.allies.values():
@@ -11631,7 +11630,7 @@ class GameEngine:
                     ally.retreating = False
                     ally.hit_points = ally.maximum_hit_points
             self._update_fov()
-            q_tile = (p.x + 1, p.y) if fl.is_walkable(p.x + 1, p.y) else self._pick_combat_tile(None)
+            q_tile = (qx, qy) if fl.is_walkable(qx, qy) else self._pick_combat_tile(None)
             queen = spawn_monster_for_encounter(self.data, p, "queen", self.rng, monster_id="WickedQueenJannbrielle")
             queen.hit_points = 0
             self.pending_queen_demise = {

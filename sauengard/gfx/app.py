@@ -631,7 +631,8 @@ class SauengardApp:
             # Silence boss combat track immediately and fire Take 2 (4.90s Hollow Dread & Stone Collapse)!
             self.audio.stop_music()
             self.audio.play_sfx("queen_demise")
-            self.renderer.snap_to_player(self.engine)
+            q_tile_lock = tuple(qd["tile"]) if qd.get("tile") is not None else None
+            self.renderer.snap_to_player(self.engine, combat_tile=q_tile_lock)
 
         if getattr(self.engine, "pending_town_celebration", False):
             self.engine.pending_town_celebration = False
@@ -821,6 +822,7 @@ class SauengardApp:
         """Complete the 4-act Queen Demise floor climax and hand off seamlessly into end_game with final_victory.ogg."""
         qd = self._queen_demise_fx
         self._queen_demise_fx = None
+        self.renderer._locked_combat_tile = None
         if isinstance(qd, dict) and not qd.get("victory_music_started"):
             mus = qd.get("deferred_music") or AudioEvent("music", "final_victory", loop=True)
             self.audio.handle_event(mus)

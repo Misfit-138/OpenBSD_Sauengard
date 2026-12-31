@@ -7821,9 +7821,9 @@
           2500
         ]
       },
-      "weapon_bonus": 6,
-      "to_hit_bonus": 6,
-      "armor_class": 22,
+      "weapon_bonus": 14,
+      "to_hit_bonus": 9,
+      "armor_class": 23,
       "armor_name": "unnaturally hard, alabaster flesh",
       "strength": 30,
       "dexterity": 17,
@@ -7831,7 +7831,7 @@
       "intelligence": 20,
       "wisdom": 20,
       "charisma": 30,
-      "hit_points": 2450,
+      "hit_points": 3200,
       "can_paralyze": true,
       "paralyze_turns": 2,
       "can_poison": true,
@@ -7846,7 +7846,7 @@
       "resistances": [],
       "quantum_energy": true,
       "hit_dice": 10,
-      "number_of_hd": 7,
+      "number_of_hd": 9,
       "multi_attack": true,
       "lesser_multi_attack": false,
       "attacks": [

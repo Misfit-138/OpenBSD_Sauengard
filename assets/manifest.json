@@ -155,6 +155,7 @@
     "cutscene.stairs_ascend_level": "assets/cutscenes/stairs_ascend_level.png",
     "cutscene.stairs_ascend_town": "assets/cutscenes/stairs_ascend_town.png",
     "cutscene.elevator_ascend": "assets/cutscenes/elevator_ascend.png",
+    "cutscene.pit_rappel": "assets/cutscenes/pit_rappel.png",
     "cutscene.splash_bg": "assets/splash_bg.png"
   },
   "backdrops": {

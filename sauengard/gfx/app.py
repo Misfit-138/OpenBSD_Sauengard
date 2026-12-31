@@ -743,6 +743,23 @@ class SauengardApp:
                     self.path_queue.clear()
                 if (
                     ev.channel == "sfx"
+                    and ev.track_id == "pit_rappel"
+                    and self.engine.mode != GameMode.CUTSCENE
+                    and self.engine.floor is not None
+                ):
+                    dur = max(1.35, min(1.75, self.audio.sfx_duration("pit_rappel", default=1.50)))
+                    self._stairs_transition = {
+                        "age": 0.0,
+                        "duration": dur,
+                        "direction": "descend",
+                        "transition_kind": "pit_rappel",
+                        "depth": int(self.engine.floor.level),
+                        "floor_name": str(self.engine.floor.name or "The Putrid Pit"),
+                    }
+                    self._clear_held_movement()
+                    self.path_queue.clear()
+                if (
+                    ev.channel == "sfx"
                     and ev.track_id == "stairs_descend"
                     and self.engine.mode != GameMode.CUTSCENE
                 ):
@@ -2079,20 +2096,44 @@ class SauengardApp:
             "ascend_level": "cutscene.stairs_ascend_level",
             "descend": "cutscene.stairs_descend",
             "elevator_ascend": "cutscene.elevator_ascend",
+            "pit_rappel": "cutscene.pit_rappel",
         }
         art_key = art_map.get(t_kind, "cutscene.stairs_descend")
         is_elevator = (t_kind == "elevator_ascend")
+        is_rappel = (t_kind == "pit_rappel")
 
-        # Straight-ahead forward zoom (1.00 -> 1.16) with either crisp footstep bob or mechanical hoist ratchet shudder
-        zoom = (1.02 + 0.14 * (u ** 1.15)) if is_elevator else (1.00 + 0.16 * u)
-        base_w = max(64, int(round(viewport.width * 1.18)))
-        base_h = max(64, int(round(viewport.height * 1.18)))
+        # Straight-ahead forward zoom with motion synced to SFX (stairs footstep bob, winch ratchet, or fast-rope plunge + boot-thud jolt!)
+        if is_rappel:
+            # R7 exact audio sync: 0.00->0.76 (0.00-1.14s) continuous fast-rope plunge; 0.76 (1.14s) heavy boot thud impact; 0.80->1.00 settle reveal
+            slide_u = min(1.0, u / 0.76)
+            plunge = slide_u ** 1.32
+            zoom = 1.00 + 0.28 * plunge
+            base_zoom = 1.30
+        elif is_elevator:
+            zoom = 1.02 + 0.14 * (u ** 1.15)
+            base_zoom = 1.18
+        else:
+            zoom = 1.00 + 0.16 * u
+            base_zoom = 1.18
+        base_w = max(64, int(round(viewport.width * base_zoom)))
+        base_h = max(64, int(round(viewport.height * base_zoom)))
         art = self.assets.get_artwork(art_key, base_w, base_h)
         if art is not None:
             cur_w = max(viewport.width, int(round(viewport.width * zoom)))
             cur_h = max(viewport.height, int(round(viewport.height * zoom)))
             scaled = pygame.transform.smoothscale(art, (cur_w, cur_h))
-            if is_elevator:
+            if is_rappel:
+                # One continuous badass slide straight down the center rope -> heavy grounded landing impact at u=0.76 (1.14s)!
+                slide_u = min(1.0, u / 0.76)
+                plunge = slide_u * slide_u * (3.0 - 2.0 * slide_u)
+                thud_down = math.exp(-((u - 0.76) / 0.026) ** 2) * 12.0
+                thud_rebound = math.exp(-((u - 0.815) / 0.028) ** 2) * 3.0
+                jolt_y = int(round(-thud_down + thud_rebound))
+                jolt_x = int(round(math.sin(age * 62.0) * 1.4 * math.exp(-((u - 0.76) / 0.030) ** 2)))
+                pan_x = (viewport.width - cur_w) // 2 + jolt_x
+                # Start high near the torchlit shaft rim and plunge smoothly down toward the rubble pit floor!
+                pan_y = (viewport.height - cur_h) // 2 + int(round((0.36 - 0.82 * plunge) * 58.0)) + jolt_y
+            elif is_elevator:
                 # Mechanical iron-winch ascent: steady rise toward upper torchlit landing + rhythmic ratchet-pawl jolt + final landing thud!
                 hoist_ease = u * u * (3.0 - 2.0 * u)
                 ratchet_phase = (age / 0.185) % 1.0
@@ -2116,9 +2157,22 @@ class SauengardApp:
                 scaled.set_alpha(ov_alpha)
             ov.blit(scaled, (pan_x, pan_y))
 
-        # Flickering atmospheric lighting wash tailored to destination (surface daylight vs upper dungeon torches vs elevator hoist)
+        # Flickering atmospheric lighting wash tailored to destination (daylight, torches, elevator hoist, or deep pit gloom + landing dust)
         flicker = int(round((14.0 + 9.0 * math.sin(age * 17.0) + 5.0 * math.cos(age * 29.0)) * alpha_f))
-        if flicker > 0:
+        if is_rappel:
+            # Upper amber torch warmth fades as you plunge into cold shadowy pit depths, then a brief dust-kick mist on the 1.14s landing!
+            gloom_a = max(0, min(52, int(round((10.0 + 34.0 * min(1.0, u / 0.76)) * alpha_f))))
+            if gloom_a > 0:
+                gloom = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
+                gloom.fill((14, 18, 24, gloom_a))
+                ov.blit(gloom, (0, 0))
+            dust_pulse = math.exp(-((u - 0.78) / 0.055) ** 2) * alpha_f
+            dust_a = max(0, min(38, int(round(36.0 * dust_pulse))))
+            if dust_a > 2:
+                dust = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
+                dust.fill((118, 112, 104, dust_a))
+                ov.blit(dust, (0, 0))
+        elif flicker > 0:
             warm = pygame.Surface((viewport.width, viewport.height), pygame.SRCALPHA)
             if t_kind == "ascend_town":
                 wash_col = (212, 224, 234)
@@ -2146,7 +2200,9 @@ class SauengardApp:
         )
         depth_num = int(st.get("depth", 1))
         floor_name = str(st.get("floor_name", "The Depths"))
-        if is_elevator:
+        if is_rappel:
+            t_str = "RAPPELLING INTO THE PIT"
+        elif is_elevator:
             t_str = f"HOISTING TO DEPTH {depth_num}"
         elif is_ascend:
             t_str = "ASCENDING TO FIELDENBERG" if depth_num <= 0 else f"ASCENDING TO DEPTH {depth_num}"
@@ -2412,6 +2468,8 @@ class SauengardApp:
             u = float(st.get("age", 0.0)) / max(0.25, float(st.get("duration", 1.35)))
             self._stairs_transition = None
             self.audio.stop_sfx("stairs_descend")
+            self.audio.stop_sfx("elevator_hoist")
+            self.audio.stop_sfx("pit_rappel")
             if u < 0.78:
                 return
 
@@ -3085,6 +3143,8 @@ class SauengardApp:
             if action in (UIAction.CONFIRM, UIAction.BACK):
                 self._stairs_transition = None
                 self.audio.stop_sfx("stairs_descend")
+                self.audio.stop_sfx("elevator_hoist")
+                self.audio.stop_sfx("pit_rappel")
             return True
 
         if self._town_portal_fx is not None:
@@ -3415,6 +3475,8 @@ class SauengardApp:
             if ev.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_ESCAPE):
                 self._stairs_transition = None
                 self.audio.stop_sfx("stairs_descend")
+                self.audio.stop_sfx("elevator_hoist")
+                self.audio.stop_sfx("pit_rappel")
             return
 
         if self._town_portal_fx is not None:

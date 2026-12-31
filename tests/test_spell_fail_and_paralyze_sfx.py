@@ -383,4 +383,39 @@ def test_waves12_sfx_cultist_shriek_and_music_bus_m2_m3() -> None:
         assert p.read_bytes()[:4] == b"OggS"
 
 
+def test_pit_rappel_transition_synced_to_sfx_and_poe_artwork(monkeypatch) -> None:
+    """Rappelling into a Pit triggers the circular Poe pit descent transition synced to pit_rappel.ogg."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.gfx.app import SauengardApp
+
+    app = SauengardApp(width=1280, height=760, fullscreen=False)
+    try:
+        app.splash_active = False
+        app._consume_result(app.engine.new_game("RappelTest", world_seed=77, skip_intro=True))
+        assert app.engine.player is not None
+        app.engine.player.in_town = False
+        app.engine.mode = GameMode.EXPLORING
+
+        art = app.assets.get_artwork("cutscene.pit_rappel", 640, 360)
+        assert art is not None and art.get_width() > 300
+
+        res = app.engine._finish(app.engine._enter_pit_now(fell=False))
+        app._consume_result(res)
+        assert app._stairs_transition is not None
+        assert app._stairs_transition["transition_kind"] == "pit_rappel"
+        dur = float(app._stairs_transition["duration"])
+        assert 1.35 <= dur <= 1.75
+
+        for t in (0.20, 0.72, 1.14, 1.40):
+            app._stairs_transition["age"] = t
+            app.render_frame()
+
+        app.update(dur)
+        assert app._stairs_transition is None
+    finally:
+        pygame.quit()
+
+
 

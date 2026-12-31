@@ -135,6 +135,7 @@ class MerchantOverlay:
         self.pack_grid_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
         self.pack_cell_px: int = 36
         self.stash_grid_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
+        self.stash_sell_drop_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self.stash_cell_px: int = 24
         self.belt_slot_rects: dict[str, pygame.Rect] = {}
         self.tab_buttons: list[UIButton] = []
@@ -255,6 +256,7 @@ class MerchantOverlay:
         self.belt_slot_rects.clear()
         self.ware_slots.clear()
         self.stash_grid_rect = pygame.Rect(0, 0, 0, 0)
+        self.stash_sell_drop_rect = pygame.Rect(0, 0, 0, 0)
 
         # Top-right Leave button
         self.buttons.append(
@@ -436,13 +438,15 @@ class MerchantOverlay:
             self.wares_max_scroll_row = 0
             self.wares_scroll_row = 0
             stash_rows = max(8, p.stash_grid.rows)
-            hdr_band = 26
-            sc = max(18, min(32, (cr.width - 8) // 10, (shelf_h - hdr_band - 4) // stash_rows))
+            hdr_band = 24
+            sell_band = 30
+            sc = max(18, min(32, (cr.width - 8) // 10, (shelf_h - hdr_band - sell_band - 6) // stash_rows))
             self.stash_cell_px = sc
             sw, sh = sc * 10, sc * stash_rows
             sx = cr.x + max(4, (cr.width - sw) // 2)
-            sy = shelf_top + hdr_band + max(0, (shelf_h - hdr_band - 4 - sh) // 2)
+            sy = shelf_top + hdr_band + max(0, (shelf_h - hdr_band - sell_band - 6 - sh) // 2)
             self.stash_grid_rect = pygame.Rect(sx, sy, sw, sh)
+            self.stash_sell_drop_rect = pygame.Rect(sx, sy + sh + 6, sw, 26)
             tidy_w = 64
             self.buttons.append(
                 UIButton(
@@ -781,7 +785,11 @@ class MerchantOverlay:
             if cell is not None:
                 entry = p.stash_grid.item_at(cell[0], cell[1])
                 if entry is not None:
-                    return (entry.item, "stash", entry.item.sell_price, "R-Click: Withdraw to Pack  •  Drag: Pack / Wargear")
+                    if is_consumable_item(entry.item):
+                        sh_hint = "R-Click: Withdraw to Pack  •  Sell phials to Jahns"
+                    else:
+                        sh_hint = f"Shift-Click / Drop to Sell (+{entry.item.sell_price} GP)  •  R-Click: Withdraw"
+                    return (entry.item, "stash", entry.item.sell_price, sh_hint)
 
         # 1b. Hovering a merchant ware card
         for kind, _key, it, price, en, rect, meta in self.ware_slots:
@@ -808,11 +816,14 @@ class MerchantOverlay:
                 if entry is not None:
                     is_cons = is_consumable_item(entry.item)
                     if self.merchant == "blacksmith" and self.bs_tab == "IronStash":
-                        hint = "R-Click: Store in Iron Stash  •  Drag to Wargear: Equip"
+                        if not is_cons:
+                            hint = f"Shift-Click: Sell (+{entry.item.sell_price} GP)  •  R-Click: Store in Stash"
+                        else:
+                            hint = "R-Click: Store in Iron Stash  •  Sell phials to Jahns"
                     elif self.merchant == "blacksmith" and not is_cons:
-                        hint = f"R-Click / Drag left: Sell (+{entry.item.sell_price} GP)  •  Drag to Wargear: Equip"
+                        hint = f"Shift/R-Click / Drag left: Sell (+{entry.item.sell_price} GP)  •  Drag to Wargear: Equip"
                     elif self.merchant == "chemist" and is_cons:
-                        hint = f"R-Click or Drag left: Sell to Jahns (+{entry.item.sell_price} GP)"
+                        hint = f"Shift/R-Click / Drag left: Sell to Jahns (+{entry.item.sell_price} GP)"
                     else:
                         hint = "L-Drag: Move / Equip  •  R-Click: Equip"
                     return (entry.item, "pack", entry.item.sell_price, hint)
@@ -1167,9 +1178,13 @@ class MerchantOverlay:
                 if cell is not None:
                     entry = p.stash_grid.item_at(cell[0], cell[1])
                     if entry is not None:
-                        ok, msg = engine.inventory_transfer_entry("stash", entry)
-                        self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
-                        return (True, ["sfx:equip_gear"] if ok else [])
+                        ok, msg, evs = engine.merchant_sell_stash_entry(entry, merchant="lucino")
+                        self.quip = msg
+                        self.set_status(
+                            msg if not ok else f"Sold {entry.item.name} from Iron Stash (+{entry.item.sell_price} GP).",
+                            EMERALD_OK if ok else TEXT_GOLD,
+                        )
+                        return (True, self._emit_engine_events(engine, evs))
                 return (True, [])
             for kind, key, _it, price, _en, rect, _meta in self.ware_slots:
                 if rect.collidepoint(pos):
@@ -1183,10 +1198,6 @@ class MerchantOverlay:
                 if cell is not None:
                     entry = p.pack_grid.item_at(cell[0], cell[1])
                     if entry is not None:
-                        if self.merchant == "blacksmith" and self.bs_tab == "IronStash":
-                            ok, msg = engine.inventory_transfer_entry("pack", entry)
-                            self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
-                            return (True, ["sfx:equip_gear"] if ok else [])
                         if self.merchant == "blacksmith":
                             ok, msg, evs = engine.merchant_sell_pack_entry(entry, merchant="lucino")
                             self.quip = msg
@@ -1565,8 +1576,20 @@ class MerchantOverlay:
             self.set_status("Blocked — overlaps multiple items in Iron Stash.", BLOOD_BRIGHT)
             return (True, [])
 
-        # Case D: Dragging a hero Pack / Stash / Equipped item onto the Merchant's left wares counter -> SELL IT!
-        on_wares_counter = self.counter_rect.collidepoint(pos) and not (self.merchant == "blacksmith" and self.bs_tab == "IronStash")
+        # Case D: Dragging a hero Pack / Stash / Equipped item onto the Merchant's counter, portrait, or Iron Stash Sell Bar -> SELL IT!
+        on_stash_sell_target = (
+            self.merchant == "blacksmith"
+            and self.bs_tab == "IronStash"
+            and (
+                (self.stash_sell_drop_rect.width > 0 and self.stash_sell_drop_rect.collidepoint(pos))
+                or self.portrait_rect.collidepoint(pos)
+            )
+        )
+        on_wares_counter = (
+            (self.counter_rect.collidepoint(pos) and not (self.merchant == "blacksmith" and self.bs_tab == "IronStash"))
+            or on_stash_sell_target
+            or (self.merchant in ("blacksmith", "chemist") and self.portrait_rect.collidepoint(pos))
+        )
         if held.source in ("pack", "stash", "equip") and on_wares_counter:
             is_cons = is_consumable_item(held.item)
             if self.merchant == "blacksmith" and not is_cons:
@@ -2006,6 +2029,34 @@ class MerchantOverlay:
                 pygame.draw.rect(surface, hi_edge, hr, 2, border_radius=3)
 
         pygame.draw.rect(surface, QUANTUM_BRIGHT, gr.inflate(4, 4), 1, border_radius=4)
+
+        # Direct Drag-to-Sell counter strip right inside the Iron Stash tab (zero tab-switching needed!)
+        sr = self.stash_sell_drop_rect
+        if sr.width > 0 and sr.height > 0:
+            dragging_hero = self.held is not None and self.held.source in ("pack", "stash", "equip")
+            hov_sell = dragging_hero and sr.collidepoint(mouse_pos)
+            can_sell_held = dragging_hero and (not is_consumable_item(self.held.item))
+            if dragging_hero:
+                bg_col = (56, 44, 22) if (hov_sell and can_sell_held) else ((54, 20, 24) if (hov_sell and not can_sell_held) else (34, 28, 18))
+                edge_col = TEXT_GOLD if can_sell_held else BLOOD_BRIGHT
+                lbl_col = TEXT_GOLD if can_sell_held else BLOOD_BRIGHT
+                if can_sell_held:
+                    lbl_txt = f"DROP TO SELL {self.held.item.name} (+{self.held.item.sell_price} GP)"
+                    if self.fonts.micro.size(lbl_txt)[0] > sr.width - 12:
+                        lbl_txt = f"DROP TO SELL (+{self.held.item.sell_price} GP)"
+                else:
+                    lbl_txt = "Sell phials & scrolls to Jahns"
+            else:
+                bg_col = (22, 19, 25)
+                edge_col = BORDER_GOLD
+                lbl_col = TEXT_SOFT
+                lbl_txt = "Shift-Click or Drop Gear Here to Sell to Lucino"
+                if self.fonts.micro.size(lbl_txt)[0] > sr.width - 12:
+                    lbl_txt = "Shift-Click / Drop Here to Sell"
+            pygame.draw.rect(surface, bg_col, sr, border_radius=4)
+            pygame.draw.rect(surface, edge_col, sr, 2 if hov_sell else 1, border_radius=4)
+            ls = self.fonts.micro.render(lbl_txt, True, lbl_col)
+            surface.blit(ls, (sr.centerx - ls.get_width() // 2, sr.centery - ls.get_height() // 2))
 
     def _draw_wargear_strip(self, surface: pygame.Surface, engine: GameEngine, mouse_pos: tuple[int, int]) -> None:
         """Render the large FATE: The Traitor Soul Hero Paperdoll Chamber directly above the 10x4 Pack."""

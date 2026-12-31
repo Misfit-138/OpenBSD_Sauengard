@@ -312,4 +312,48 @@ def test_fate_paperdoll_shift_trade_and_poe_boon_sfx(monkeypatch: pytest.MonkeyP
     m_ui.handle_left_down(swap_btn.rect.center, eng)
     assert get_equipped_for_slot(p, "weapon").id == "IronMace" and p.swap_weapon is not None and p.swap_weapon.id == old_wpn
 
+    # 4. Selling directly from Lucino's Iron Stash tab (Shift+Click AND Drag onto Sell Drop Bar)
+    m_ui.bs_tab = "IronStash"
+    p.stash_grid.entries.clear()
+    st_axe = Item.from_catalog(eng.data, "ShortAxe")
+    st_swd = Item.from_catalog(eng.data, "ShortSword")
+    st_pot = Item.from_catalog(eng.data, "HealingPotion")
+    p.stash_grid.place_at(st_axe, 0, 0)
+    p.stash_grid.place_at(st_swd, 2, 0)
+    p.stash_grid.place_at(st_pot, 4, 0)
+    app.render_frame()
+    assert m_ui.stash_sell_drop_rect.width >= 150 and not m_ui.stash_sell_drop_rect.colliderect(m_ui.stash_grid_rect)
+
+    # Shift+Left-Click ShortAxe in Iron Stash -> instant direct sell to Lucino!
+    e_axe = next(e for e in p.stash_grid.entries if e.item.id == "ShortAxe")
+    gold_pre = p.gold
+    sx_a = m_ui.stash_grid_rect.x + e_axe.gx * m_ui.stash_cell_px + m_ui.stash_cell_px // 2
+    sy_a = m_ui.stash_grid_rect.y + e_axe.gy * m_ui.stash_cell_px + m_ui.stash_cell_px // 2
+    monkeypatch.setattr(pygame.key, "get_mods", lambda: pygame.KMOD_SHIFT)
+    handled, _ = m_ui.handle_left_down((sx_a, sy_a), eng)
+    assert handled and p.gold == gold_pre + st_axe.sell_price
+    assert all(e.item.id != "ShortAxe" for e in p.stash_grid.entries)
+
+    # Shift+Left-Click Potion in Iron Stash -> politely refused by Lucino, stays safely in Stash
+    e_pot = next(e for e in p.stash_grid.entries if e.item.id == "HealingPotion")
+    gold_pre_pot = p.gold
+    sx_p = m_ui.stash_grid_rect.x + e_pot.gx * m_ui.stash_cell_px + m_ui.stash_cell_px // 2
+    sy_p = m_ui.stash_grid_rect.y + e_pot.gy * m_ui.stash_cell_px + m_ui.stash_cell_px // 2
+    m_ui.handle_left_down((sx_p, sy_p), eng)
+    assert p.gold == gold_pre_pot and any(e.item.id == "HealingPotion" for e in p.stash_grid.entries)
+
+    # Drag ShortSword from Iron Stash onto the Sell Drop Bar -> instant sell!
+    monkeypatch.setattr(pygame.key, "get_mods", lambda: 0)
+    e_swd = next(e for e in p.stash_grid.entries if e.item.id == "ShortSword")
+    gold_pre_drag = p.gold
+    sx_s = m_ui.stash_grid_rect.x + e_swd.gx * m_ui.stash_cell_px + m_ui.stash_cell_px // 2
+    sy_s = m_ui.stash_grid_rect.y + e_swd.gy * m_ui.stash_cell_px + m_ui.stash_cell_px // 2
+    m_ui.handle_left_down((sx_s, sy_s), eng)
+    assert m_ui.held is not None and m_ui.held.source == "stash"
+    m_ui.handle_mouse_motion(m_ui.stash_sell_drop_rect.center)
+    m_ui.handle_left_up(m_ui.stash_sell_drop_rect.center, eng)
+    assert m_ui.held is None and p.gold == gold_pre_drag + st_swd.sell_price
+    assert all(e.item.id != "ShortSword" for e in p.stash_grid.entries)
+
+
 

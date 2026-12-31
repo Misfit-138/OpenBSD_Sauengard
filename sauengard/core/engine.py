@@ -956,6 +956,36 @@ class GameEngine:
             log = LogEvent(f"Sold {it.name} to Jahns for {it.sell_price} GP.", "loot")
         return (True, say, [AudioEvent("sfx", "gold_coins", loop=False), log])
 
+    def merchant_sell_stash_entry(
+        self,
+        entry: GridEntry,
+        *,
+        merchant: str = "lucino",
+    ) -> tuple[bool, str, list[LogEvent | AudioEvent]]:
+        """Sell a placed `10x8` Fieldenberg Iron Stash entry directly to Lucino (equipment) or Jahns (consumables)."""
+        if self.player is None:
+            return (False, "No active hero.", [])
+        p = self.player
+        if entry not in p.stash_grid.entries:
+            return (False, "Item is no longer in your Iron Stash.", [])
+        it = entry.item
+        is_cons = is_consumable_item(it)
+        if merchant == "lucino" and is_cons:
+            return (False, "I forge iron, friend—sell phials and scrolls to Jahns down the lane!", [])
+        if merchant == "jahns" and not is_cons:
+            return (False, "Keep the steel for Lucino's forge—I only reclaim alchemical phials and scrolls!", [])
+
+        p.stash_grid.remove_entry(entry)
+        sync_legacy_views(p)
+        p.gold += it.sell_price
+        if merchant == "lucino":
+            say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
+            log = LogEvent(f"Sold {it.name} from Iron Stash to Lucino for {it.sell_price} GP.", "loot")
+        else:
+            say = self._merchant_quip("jahns", "sell", "Always glad to reclaim a good corked phial!")
+            log = LogEvent(f"Sold {it.name} from Iron Stash to Jahns for {it.sell_price} GP.", "loot")
+        return (True, say, [AudioEvent("sfx", "gold_coins", loop=False), log])
+
     # Small-batch Fieldenberg merchant stock caps (restocks on a new in-game day or after >= 12 delve turns).
     # Prevents 30-potion / 15-scroll hoarding so Potions, Dungeon Camp, and Fieldenberg Town remain a real triad!
     MERCHANT_BATCH_CAPS: dict[str, int] = {

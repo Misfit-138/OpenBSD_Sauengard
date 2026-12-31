@@ -2230,7 +2230,7 @@ def apply_found_item_auto(
             return False, [LogEvent(f"Found {item.a_an} {label}!", "loot")]
         if overflow is not None:
             overflow.append(item)
-            return False, [LogEvent(f"Found {item.a_an} {label} — pack full, left in an abandoned satchel!", "warning")]
+            return False, [LogEvent(f"Found {item.a_an} {label} — pack full, dropped on the floor!", "warning")]
         return False, [LogEvent(f"Found {item.a_an} {label}, but your belt and pack are full!", "warning")]
 
     # Permanently fused Ring of Regeneration (capped +2..+5 HP/turn so passive regen cushions fights without obsoleting Camp or Potions)
@@ -2339,7 +2339,7 @@ def _stow_in_pack(
         return [LogEvent(f"{lead} — stowed in your pack.", "loot")]
     if overflow is not None:
         overflow.append(item)
-        return [LogEvent(f"{lead} — pack full, left in an abandoned satchel nearby!", "warning")]
+        return [LogEvent(f"{lead} — pack full, dropped on the floor nearby!", "warning")]
     return [LogEvent(f"{lead}, but your 10x4 pack has no room!", "warning")]
 
 
@@ -2373,7 +2373,7 @@ def equip_found_item(
             logs.append(LogEvent(f"Stowed your old {old_item.name} in your pack.", "info"))
         elif overflow is not None:
             overflow.append(old_item)
-            logs.append(LogEvent(f"Pack full — left your old {old_item.name} in an abandoned satchel nearby!", "warning"))
+            logs.append(LogEvent(f"Pack full — dropped your old {old_item.name} on the floor nearby!", "warning"))
         else:
             logs.append(LogEvent(f"Pack full — could not stow your old {old_item.name}.", "warning"))
     return logs

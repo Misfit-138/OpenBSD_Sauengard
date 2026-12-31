@@ -367,13 +367,8 @@ class InventoryOverlay:
                 accent=BORDER_GOLD,
             )
         )
-        in_dungeon = engine.player is not None and not engine.player.in_town and engine.floor is not None
-        if in_dungeon:
-            # Drop zone lets players drag unwanted dungeon loot straight to the floor Abandoned Satchel
-            self.drop_zone_rect = pygame.Rect(side_x, grid_y + 48, side_w, grid_h - 48)
-        else:
-            # In Fieldenberg, offer quick note / shortcut reminder instead of dropping on town cobblestones
-            self.drop_zone_rect = None
+        # Pure FATE/Diablo Option A: dragging outside the panel drops straight onto the dungeon floor (no satchel drop box)
+        self.drop_zone_rect = None
 
         # 2. Quick Belt strip (5 brass-buckled slots directly above the 10x4 Pack Grid)
         belt_h = 50
@@ -725,9 +720,9 @@ class InventoryOverlay:
                         hint = "L-Drag: Move / Equip  •  R-Click: Store in Iron Coffer"
                     elif self.mode == "satchel":
                         if is_consumable_item(entry.item):
-                            hint = "L-Click: Drop to Satchel  •  R-Click: Drink / Use"
+                            hint = "L-Click: Drop on Floor  •  R-Click: Drink / Use"
                         else:
-                            hint = "L-Click: Drop to Satchel  •  R-Click: Equip  •  Drag: Move"
+                            hint = "L-Click: Drop on Floor  •  R-Click: Equip  •  Drag: Move"
                     elif is_consumable_item(entry.item):
                         hint = "L-Click: Move  •  R-Click: Drink / Use"
                     else:
@@ -1231,12 +1226,12 @@ class InventoryOverlay:
                         if not self._active_satchel_items(engine):
                             if self.focus_zone == "satchel":
                                 self.focus_zone = "pack"
-                            self.set_status(f"{msg} Satchel is empty.", EMERALD_OK, 2.6)
+                            self.set_status(f"{msg} Floor pile cleared.", EMERALD_OK, 2.6)
                         else:
                             self.set_status(msg, EMERALD_OK, 2.2)
                         return (True, ["sfx:equip_gear"])
                     self.set_status(
-                        "Pack full — click any Pack item first to move it to Satchel!",
+                        "Pack full — drop a Pack item on the floor first!",
                         TEXT_GOLD,
                         3.6,
                     )
@@ -1287,14 +1282,14 @@ class InventoryOverlay:
                     if not self._active_satchel_items(engine):
                         if self.focus_zone == "satchel":
                             self.focus_zone = "pack"
-                        self.set_status(f"Moved {held.item.name} to Pack. Satchel is empty.", EMERALD_OK, 2.6)
+                        self.set_status(f"Picked up {held.item.name}. Floor pile cleared.", EMERALD_OK, 2.6)
                     else:
                         self.set_status(f"Moved {held.item.name} to Pack.", EMERALD_OK, 2.2)
                     return (True, ["sfx:equip_gear"])
                 gw, gh = item_grid_size(held.item)
                 self._restore_held_item(engine)
                 self.set_status(
-                    f"Pack full (needs {gw}x{gh}) — click any Pack item first to move it to Satchel!",
+                    f"Pack full (needs {gw}x{gh}) — drop a Pack item on the floor first!",
                     TEXT_GOLD,
                     3.6,
                 )
@@ -1382,12 +1377,12 @@ class InventoryOverlay:
                         if not self._active_satchel_items(engine):
                             if self.focus_zone == "satchel":
                                 self.focus_zone = "pack"
-                            self.set_status(f"{msg} Satchel is empty.", EMERALD_OK, 2.6)
+                            self.set_status(f"{msg} Floor pile cleared.", EMERALD_OK, 2.6)
                         else:
                             self.set_status(msg, EMERALD_OK, 2.2)
                         return (True, ["sfx:equip_gear"])
                     self.set_status(
-                        "Pack full — click any Pack item first to move it to Satchel!",
+                        "Pack full — drop a Pack item on the floor first!",
                         TEXT_GOLD,
                         3.6,
                     )
@@ -1446,7 +1441,7 @@ class InventoryOverlay:
                         if self.mode == "satchel" and not self._active_satchel_items(engine):
                             if self.focus_zone == "satchel":
                                 self.focus_zone = "pack"
-                            self.set_status(f"Placed {held.item.name} in pack. Satchel is empty.", EMERALD_OK, 2.4)
+                            self.set_status(f"Placed {held.item.name} in pack. Floor pile cleared.", EMERALD_OK, 2.4)
                         else:
                             self.set_status(f"Placed {held.item.name} in pack.", TEXT_SOFT, 1.8)
                     return (True, ["sfx:equip_gear"])
@@ -1543,7 +1538,7 @@ class InventoryOverlay:
                 if self.mode == "satchel" and not self._active_satchel_items(engine):
                     if self.focus_zone == "satchel":
                         self.focus_zone = "pack"
-                    self.set_status(f"Slipped {held.item.name} into Bandolier ({cur + 1}/{BELT_SLOT_CAP}). Satchel is empty.", EMERALD_OK)
+                    self.set_status(f"Slipped {held.item.name} into Bandolier ({cur + 1}/{BELT_SLOT_CAP}). Floor pile cleared.", EMERALD_OK)
                 else:
                     self.set_status(f"Slipped {held.item.name} into Bandolier ({cur + 1}/{BELT_SLOT_CAP}).", EMERALD_OK)
                 return (True, ["sfx:equip_gear"])
@@ -1643,12 +1638,12 @@ class InventoryOverlay:
                     self.focus_zone = "pack"
                 if taken > 0:
                     self.set_status(
-                        f"Collected {taken} item{'s' if taken != 1 else ''} — Satchel is empty.",
+                        f"Picked up {taken} item{'s' if taken != 1 else ''} — floor pile cleared.",
                         EMERALD_OK,
                         2.6,
                     )
                     return (True, ["sfx:equip_gear"])
-                self.set_status("Satchel is already empty.", TEXT_MUTED)
+                self.set_status("No items left on the floor.", TEXT_MUTED)
                 return (True, [])
             if taken > 0:
                 self.set_status(f"Collected {taken} item{'s' if taken != 1 else ''}; pack full for remaining spoils.", TEXT_GOLD)
@@ -1692,7 +1687,7 @@ class InventoryOverlay:
         titles = {
             "gear": "WARGEAR & PACK",
             "stash": "FIELDENBERG IRON COFFER",
-            "satchel": "ABANDONED SATCHEL",
+            "satchel": "FLOOR LOOT",
         }
         title_str = titles.get(self.mode or "gear", "PACK")
         stats_line = f"AC {p.armor_class}   •   Stealth {p.stealth}   •   Gold {p.gold:,} GP"
@@ -1749,11 +1744,11 @@ class InventoryOverlay:
             banner_r = pygame.Rect(pr.x + 18, pr.y + 50, pr.width - 36, 22)
             pygame.draw.rect(surface, (30, 24, 18), banner_r, border_radius=4)
             pygame.draw.rect(surface, (112, 88, 48), banner_r, 1, border_radius=4)
-            b_txt = "L-Click / Drag: Satchel <-> Pack <-> Wargear   •   R-Click Pack: Equip/Drink   •   R-Click Satchel: Take"
+            b_txt = "L-Click / Drag: Floor <-> Pack <-> Wargear   •   R-Click Pack: Equip/Drink   •   R-Click Floor: Take"
             if self.fonts.micro.size(b_txt)[0] > banner_r.width - 12:
-                b_txt = "Click/Drag: Satchel <-> Pack <-> Wargear • R-Click Pack: Equip • R-Click Satchel: Take"
+                b_txt = "Click/Drag: Floor <-> Pack <-> Wargear • R-Click Pack: Equip • R-Click Floor: Take"
             if self.fonts.micro.size(b_txt)[0] > banner_r.width - 12:
-                b_txt = "Click/Drag: Move • R-Click Pack: Equip • R-Click Satchel: Take"
+                b_txt = "Click/Drag: Move • R-Click Pack: Equip • R-Click Floor: Take"
             b_surf = self.fonts.micro.render(b_txt, True, (246, 218, 146))
             surface.blit(b_surf, (banner_r.centerx - b_surf.get_width() // 2, banner_r.centery - b_surf.get_height() // 2))
 
@@ -1768,7 +1763,7 @@ class InventoryOverlay:
                 eff_pos,
             )
             self._draw_quick_belt(surface, engine, eff_pos, compact=True)
-            self._draw_drop_zone(surface, eff_pos, label="Drop to Satchel")
+            self._draw_drop_zone(surface, eff_pos, label="Drop on Floor")
 
         # Action buttons (Close, Tidy Pack, Tidy Stash, Take All)
         for idx, btn in enumerate(self.buttons):
@@ -2292,7 +2287,7 @@ class InventoryOverlay:
 
             # In Satchel mode, hovering any Pack item shows an obvious "<- Satchel" click tag
             if hovered and self.mode == "satchel" and grid_rect == self.pack_grid_rect:
-                badge_txt = "<- Satchel" if ir.width >= 66 else "<-"
+                badge_txt = "<- Floor" if ir.width >= 66 else "<-"
                 bs = self.fonts.micro.render(badge_txt, True, (255, 234, 168))
                 br = pygame.Rect(
                     ir.centerx - (bs.get_width() + 8) // 2,
@@ -2353,7 +2348,7 @@ class InventoryOverlay:
                 surface.blit(sc, (r.centerx - 20, r.y + 14))
             t1 = self.fonts.small_bold.render(label, True, TEXT_GOLD if active else TEXT_MUTED)
             surface.blit(t1, (r.centerx - t1.get_width() // 2, r.y + 62))
-            t2 = self.fonts.micro.render("(Abandoned Satchel)", True, TEXT_MUTED)
+            t2 = self.fonts.micro.render("(Vanishes on quit)", True, TEXT_MUTED)
             surface.blit(t2, (r.centerx - t2.get_width() // 2, r.y + 84))
         else:
             t1 = self.fonts.small_bold.render(label, True, TEXT_GOLD if active else TEXT_MUTED)
@@ -2394,7 +2389,7 @@ class InventoryOverlay:
         surface.blit(sub, (tray_rect.x + 50, tray_rect.y + 27))
 
         if not items:
-            empty_s = self.fonts.small_bold.render("Satchel is empty.", True, TEXT_SOFT)
+            empty_s = self.fonts.small_bold.render("Nothing left on the floor.", True, TEXT_SOFT)
             surface.blit(empty_s, (tray_rect.centerx - empty_s.get_width() // 2, tray_rect.centery - 26))
             hint_lines = wrap_text(
                 "Click or drag Pack items here to drop, or press Esc / Close when done.",
@@ -2478,7 +2473,7 @@ class InventoryOverlay:
             ov = pygame.Surface((tray_rect.width - 4, tray_rect.height - 4), pygame.SRCALPHA)
             ov.fill((228, 178, 66, 42))
             surface.blit(ov, (tray_rect.x + 2, tray_rect.y + 2))
-            pill_txt = "DROP HERE -> SATCHEL"
+            pill_txt = "DROP HERE -> FLOOR"
             ps = self.fonts.small_bold.render(pill_txt, True, (255, 238, 180))
             pw = min(tray_rect.width - 20, ps.get_width() + 26)
             pr_pill = pygame.Rect(tray_rect.centerx - pw // 2, tray_rect.bottom - 92, pw, 34)
@@ -2647,12 +2642,12 @@ class InventoryOverlay:
     ) -> None:
         """Render an explicit, precise, succinct hover tooltip explaining how the Abandoned Satchel works."""
         lines: list[tuple[str, tuple[int, int, int], pygame.font.Font]] = [
-            ("Abandoned Satchel (Floor Drop)", TEXT_GOLD, self.fonts.body_bold),
-            ("A temporary leather satchel left on the dungeon floor at your feet.", TEXT_BONE, self.fonts.small),
-            ("• Drop gear: Drag any item from your 10×4 Pack onto this satchel.", TEXT_SOFT, self.fonts.micro),
-            ("• Overflow: Loot found while your Pack is full drops into a Satchel.", TEXT_SOFT, self.fonts.micro),
-            ("• Reclaim: Click the Satchel on this floor anytime (walking over it won't interrupt).", TEXT_SOFT, self.fonts.micro),
-            ("• Temporary: Vanishes if you quit — use Fieldenberg's Stash to keep gear.", (218, 138, 96), self.fonts.micro),
+            ("Dungeon Floor Drops (RAM-Only)", TEXT_GOLD, self.fonts.body_bold),
+            ("Items dropped directly onto the dungeon flagstones at your feet.", TEXT_BONE, self.fonts.small),
+            ("• Drop gear: Drag any item outside the Pack panel to drop it on the floor.", TEXT_SOFT, self.fonts.micro),
+            ("• Overflow: Loot found while your Pack is full drops straight onto the floor.", TEXT_SOFT, self.fonts.micro),
+            ("• Pick up: Click any floor item to collect it (walking over it won't interrupt).", TEXT_SOFT, self.fonts.micro),
+            ("• Temporary: Vanishes if you quit — use Fieldenberg's Iron Stash to keep gear.", (218, 138, 96), self.fonts.micro),
         ]
         sw, sh = surface.get_size()
         max_w = max(font.size(txt)[0] for txt, _, font in lines)

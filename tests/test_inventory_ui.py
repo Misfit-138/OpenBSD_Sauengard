@@ -139,7 +139,7 @@ def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() 
     assert p.potions_of_healing == 2
     assert pack_consumable_count(p, "potions_of_healing") == 0
 
-    # Pick up BroadSword and drop it onto the dungeon "Drop to Floor" zone -> creates Abandoned Satchel!
+    # Pick up BroadSword and drop it outside the Inventory panel -> drops straight onto the dungeon floor!
     app.render_frame()
     bs = next(e for e in p.pack_grid.entries if e.item.id == "BroadSword")
     bs_pos = (
@@ -148,8 +148,9 @@ def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() 
     )
     app._handle_left_click(bs_pos)
     assert inv.held is not None and inv.held.item.id == "BroadSword"
-    assert inv.drop_zone_rect is not None
-    app._handle_left_click(inv.drop_zone_rect.center)
+    assert inv.drop_zone_rect is None
+    outside_pt = (max(4, inv.panel_rect.left - 30), inv.panel_rect.centery)
+    app._handle_left_click(outside_pt)
     assert inv.held is None
     satchels = eng.floor_satchels_on_floor()
     assert len(satchels) == 1

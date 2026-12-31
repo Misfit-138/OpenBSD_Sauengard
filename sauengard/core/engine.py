@@ -871,7 +871,7 @@ class GameEngine:
             fkey = self.floor.floor_key
             bucket = self._floor_satchels.setdefault(fkey, {})
             bucket.setdefault(target_tile, []).append(item)
-            return (True, f"Moved {item.name} to Satchel.", [])
+            return (True, f"Dropped {item.name} onto the floor.", [])
         logs = self.drop_items_to_floor_satchel([item], open_tray=open_tray)
         return (True, f"Dropped {item.name} onto the dungeon floor.", logs)
 
@@ -882,14 +882,14 @@ class GameEngine:
         *,
         target_xy: tuple[int, int] | None = None,
     ) -> tuple[bool, str]:
-        """Move item `index` out of a floor Abandoned Satchel into the player's belt/pack."""
+        """Move item `index` from a dungeon floor drop pile into the player's belt/pack."""
         if self.player is None or self.floor is None:
             return (False, "No active floor.")
         p = self.player
         fkey = self.floor.floor_key
         satchel = self._floor_satchels.get(fkey, {}).get(tile)
         if not satchel or not (0 <= index < len(satchel)):
-            return (False, "That item is no longer in the satchel.")
+            return (False, "That item is no longer on the floor.")
         it = satchel[index]
         if target_xy is not None:
             if not p.pack_grid.can_place(it, target_xy[0], target_xy[1]):
@@ -6841,7 +6841,7 @@ class GameEngine:
                 equip_items.append(it)
                 summaries.append(it.summary())
             elif overflowed_this:
-                summaries.append(f"{it.summary()} — pack full (left in Abandoned Satchel)")
+                summaries.append(f"{it.summary()} — pack full (dropped on floor)")
             elif it.item_type in belt_labels:
                 summaries.append(belt_labels[it.item_type])
             elif it.item_type == "Rings of Regeneration":

@@ -8939,11 +8939,11 @@ class GameEngine:
                 title=f"Yawning Chasm — {acfg['name']}",
                 body=(
                     f"{acfg['rim_clue']}\n\n"
-                    "You catch your footing at the crumbling rim. Rappelling down means delving blind without "
+                    "You catch your footing at the crumbling rim. Sliding down the rope means delving blind without "
                     "your automap against deadlier foes — yet rich forgotten hoards and ancient curiosities lie below."
                 ),
                 options=[
-                    PromptOption("d", "Tie off your rope and rappel into the pit"),
+                    PromptOption("d", "Anchor your rope and slide into the pit"),
                     PromptOption("s", "Step back from the chasm"),
                 ],
                 allow_cancel=True,
@@ -9010,7 +9010,7 @@ class GameEngine:
             events.append(AudioEvent("sfx", "pit_rappel", loop=False))
             events.append(
                 LogEvent(
-                    f"You anchor your rope and rappel down into {pit_title}. Your map is useless here — "
+                    f"You anchor the hemp line and slide fast down into {pit_title}. Your map is useless here — "
                     "your knotted line hangs overhead for one desperate climb back up if you need to bail out.",
                     "lore",
                 )

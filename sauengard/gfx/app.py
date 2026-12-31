@@ -2201,7 +2201,7 @@ class SauengardApp:
         depth_num = int(st.get("depth", 1))
         floor_name = str(st.get("floor_name", "The Depths"))
         if is_rappel:
-            t_str = "RAPPELLING INTO THE PIT"
+            t_str = "SLIDING INTO THE PIT"
         elif is_elevator:
             t_str = f"HOISTING TO DEPTH {depth_num}"
         elif is_ascend:

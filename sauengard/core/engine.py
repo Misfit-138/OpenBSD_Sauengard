@@ -1174,7 +1174,7 @@ class GameEngine:
         biome_id, _ = self.data.biome_for_floor(fl.level, in_pit=fl.is_pit)
         gloom = 0.0
         if fl.is_pit or biome_id == "pit":
-            gloom = -0.85
+            gloom = -0.55
         elif biome_id in ("deep_realms", "granite_sanctums"):
             gloom = -0.45
         return round(max(2.15, min(6.25, base_sight + gloom)), 2)
@@ -1190,10 +1190,10 @@ class GameEngine:
         biome_id, _ = self.data.biome_for_floor(fl.level, in_pit=fl.is_pit)
         gloom = 0.0
         if fl.is_pit or biome_id == "pit":
-            gloom = -0.38
+            gloom = -0.18
         elif biome_id in ("deep_realms", "granite_sanctums"):
             gloom = -0.22
-        return round(max(1.65, min(3.20, base_torch + gloom)), 2)
+        return round(max(1.75, min(3.20, base_torch + gloom)), 2)
 
     def _update_fov(self) -> None:
         """Recompute shadowcast visibility (Wyrd-Sight threat fringe) and torchlit explored tiles."""
@@ -1205,7 +1205,7 @@ class GameEngine:
         torch_r = self.effective_torch_radius(floor)
         # Wyrd-Sight threat fringe reaches ~3.6+ tiles on dungeon floors (scaled by WIS/INT/Level/allies)
         # so distant monsters glint with fair warning in the pitch-black beyond the tight torch pool.
-        fov_radius = max(sight, torch_r + 1.15) if floor.is_pit else max(3.65, sight + 0.65)
+        fov_radius = max(sight + 0.30, torch_r + 1.35) if floor.is_pit else max(3.65, sight + 0.65)
         fov_radius = min(6.25, fov_radius)
         self.visible_tiles = compute_fov(floor, (p.x, p.y), fov_radius)
 

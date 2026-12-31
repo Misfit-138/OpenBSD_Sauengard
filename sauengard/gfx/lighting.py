@@ -1075,7 +1075,7 @@ class DungeonLightingEngine:
         if floor.is_pit:
             # Uncharted Pit: cull strictly to active torch bounding circle (+1.2 feather margin)
             fw, fh = int(floor.width), int(floor.height)
-            r_pad = torch_radius_tiles * 1.55 + 1.1
+            r_pad = torch_radius_tiles * 1.72 + 1.2
             r_sq = r_pad * r_pad
             tx0 = max(0, int(math.floor(ox - r_pad)))
             tx1 = min(fw - 1, int(math.ceil(ox + r_pad)))
@@ -1193,8 +1193,10 @@ class DungeonLightingEngine:
             + 0.013 * math.cos(time_sec * 11.7 + 0.8)
             + 0.007 * math.sin(time_sec * 17.3 + 2.1)
         )
-        # Active outer falloff radius (inverse-square tail reaches ~1.58x effective torch pool)
-        base_outer_tiles = max(2.2, torch_radius_tiles * 1.58)
+        # Active outer falloff radius (inverse-square tail reaches ~1.58x on normal floors,
+        # ~1.72x in uncharted Pits so lack of explored ambient fog feels tense without turning oppressive)
+        outer_mult = 1.72 if floor.is_pit else 1.58
+        base_outer_tiles = max(2.2, torch_radius_tiles * outer_mult)
         flickered_outer_tiles = base_outer_tiles * (1.0 + flicker_wave)
         # Visibility polygon extends to camera viewport edges so distant hallway sconces remain visible in LOS!
         vis_radius_tiles = self.viewport_visibility_radius(viewport, torch_radius_tiles)

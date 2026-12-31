@@ -374,14 +374,14 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
             "wpn": (-27, 0, True, False),
             "shd": (2, -1, False, False),
             "cloak_back": (0, 0, False),
-            "cloak_front": (0, 0, True),
+            "cloak_front": (0, 0, False),  # Pure subtractive removal: keep full billowing back cloak without front chest flaps
             "boots": (0, 0, True),
         },
         "s": {
             "wpn": (-4, 7, False, False),
             "shd": (-5, 23, False, False),
             "cloak_back": (0, 0, False),
-            "cloak_front": (3, 1, True),
+            "cloak_front": (3, 1, False),
             "boots": (0, 0, False),
         },
         "e": {
@@ -411,14 +411,14 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
             "wpn": (-23, 1, True, False),
             "shd": (-6, 7, False, True),
             "cloak_back": (0, 0, False),
-            "cloak_front": (0, 0, True),
+            "cloak_front": (0, 0, False),
             "boots": (0, 0, False),
         },
         "s": {
             "wpn": (4, 2, False, False),
             "shd": (-11, 7, False, False),
             "cloak_back": (0, 0, False),
-            "cloak_front": (1, 1, True),
+            "cloak_front": (1, 1, False),
             "boots": (0, 0, False),
         },
         "e": {
@@ -889,7 +889,9 @@ def _transform_female_weapon_crisp_pil(
     a_f = a_f.point(lambda v: 0 if v < 18 else (255 if v > 224 else min(255, int(round((v - 18) * (255.0 / 206.0))))))
     final_im = Image.merge("RGBA", (r_f, g_f, b_f, a_f))
 
-    surf = pygame.image.frombytes(final_im.tobytes(), (out_w, out_h), "RGBA").convert_alpha()
+    surf = pygame.image.frombytes(final_im.tobytes(), (out_w, out_h), "RGBA")
+    if pygame.display.get_surface() is not None:
+        surf = surf.convert_alpha()
     if depth_shade < 0.995:
         sh_v = max(140, min(255, int(round(255.0 * depth_shade))))
         surf = surf.copy()

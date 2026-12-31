@@ -199,7 +199,7 @@ def test_muted_flowing_elven_cloak_two_layer_assets_and_rendering() -> None:
         assert (avg_g - avg_r) < 18, f"Elven cloak too saturated/cartoonish (g-r={avg_g - avg_r:.1f})"
         assert avg_g >= avg_b, "Elven cloak should keep a subtle shadow-moss hue"
 
-        # Verify render_player_paperdoll visibly composites both back and front cloak layers
+        # Verify render_player_paperdoll visibly composites the flowing back cloak (front chest flaps disabled cleanly)
         s_plain = render_player_paperdoll({"build": build}, cloak_id="CanvasCloak", size=96, root=root)
         s_elven = render_player_paperdoll({"build": build}, cloak_id="ElvenCloak", size=96, root=root)
         diff_px = sum(
@@ -208,7 +208,16 @@ def test_muted_flowing_elven_cloak_two_layer_assets_and_rendering() -> None:
             for x in range(96)
             if s_plain.get_at((x, y)) != s_elven.get_at((x, y))
         )
-        assert diff_px > 900, f"Elven Cloak should visibly drape around {gender} (diff={diff_px}px)"
+        assert diff_px > 550, f"Elven Cloak should visibly drape behind {gender} in SE view (diff={diff_px}px)"
+        s_plain_n = render_player_paperdoll({"build": build}, cloak_id="CanvasCloak", size=96, direction="n", root=root)
+        s_elven_n = render_player_paperdoll({"build": build}, cloak_id="ElvenCloak", size=96, direction="n", root=root)
+        diff_px_n = sum(
+            1
+            for y in range(96)
+            for x in range(96)
+            if s_plain_n.get_at((x, y)) != s_elven_n.get_at((x, y))
+        )
+        assert diff_px_n > 1200, f"Elven Cloak should fully drape {gender} back in N view (diff={diff_px_n}px)"
 
 
 def test_diablo1_economy_pricing_gating_and_equipment_drop_rate() -> None:

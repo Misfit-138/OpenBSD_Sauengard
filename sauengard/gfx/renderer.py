@@ -1810,7 +1810,7 @@ class DungeonRenderer:
 
         for (sx_s, sy_s), sat_items in engine.floor_satchels_on_floor().items():
             if sat_items and (sx_s, sy_s) in (visible | explored) and (m_tile is None or (sx_s, sy_s) != m_tile):
-                draw_queue.append((float(sy_s), 11, ("abandoned_satchel", len(sat_items), sx_s, sy_s)))
+                draw_queue.append((float(sy_s), 11, ("abandoned_satchel", list(sat_items), sx_s, sy_s)))
 
         if anim_chest_tile is not None and chest_open_fx is not None:
             ax_c, ay_c = anim_chest_tile
@@ -2092,27 +2092,58 @@ class DungeonRenderer:
                         chest_spr.fill((255, 255, 255, int(round(255 * reveal))), special_flags=pygame.BLEND_RGBA_MULT)
                     surface.blit(chest_spr, (cx_t - 2, cy_t - 2))
             elif kind == "abandoned_satchel":
+                from sauengard.core.inventory import item_rarity_tier
+
+                items_here = obj if isinstance(obj, list) else []
+                top_it = items_here[-1] if items_here else None
+                tier = item_rarity_tier(top_it) if top_it is not None else "mundane"
+                halo_rgb = {
+                    "relic": (238, 194, 86),
+                    "quantum": (176, 118, 242),
+                    "magic": (112, 178, 244),
+                }.get(tier, (218, 176, 102))
                 cx_t, cy_t = self.tile_to_screen(viewport, ex, ey)
-                pulse = 0.70 + 0.30 * math.sin(self._time * 3.8 + ex * 1.7 + ey)
-                # Subtle warm brass-leather floor halo so the hero spots dropped spoils in torchlight
-                glow_s = ts + 12
+                pulse = 0.72 + 0.28 * math.sin(self._time * 3.8 + ex * 1.7 + ey)
+                glow_s = ts + 10
                 glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
                 gc = glow_s // 2
                 for ring_i in range(4, 0, -1):
                     rf = ring_i / 4.0
-                    a = int(round((11.0 * ((1.0 - rf) ** 1.4) + 3.0) * pulse))
+                    a = int(round((12.0 * ((1.0 - rf) ** 1.4) + 3.0) * pulse))
                     if a > 0:
-                        pygame.draw.circle(glow, (218, 172, 92, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
-                surface.blit(glow, (cx_t - 6, cy_t - 4))
-                sh_w = max(24, int(ts * 0.66))
-                sh_h = max(8, int(ts * 0.22))
-                sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=148)
-                surface.blit(sh, (cx_t + (ts - sh.get_width()) // 2, cy_t + ts - sh.get_height() - 3))
-                sat_spr = self.assets.get_prop("abandoned_satchel")
-                sat_sz = max(32, int(round(ts * 0.84)))
-                sat_draw = pygame.transform.smoothscale(sat_spr, (sat_sz, sat_sz))
-                sat_pop = self._enhance_entity_pop(sat_draw, lift=1.14, ao_alpha=50)
-                surface.blit(sat_pop, (cx_t + (ts - sat_sz) // 2 - 2, cy_t + ts - sat_sz - 6))
+                        pygame.draw.circle(glow, (*halo_rgb, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
+                surface.blit(glow, (cx_t - 5, cy_t - 3))
+                sh_w = max(22, int(ts * 0.62))
+                sh_h = max(7, int(ts * 0.20))
+                sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=142)
+                surface.blit(sh, (cx_t + (ts - sh.get_width()) // 2, cy_t + ts - sh.get_height() - 4))
+
+                drop_sz = max(28, int(round(ts * 0.76)))
+                if len(items_here) >= 2:
+                    sec_ic = self.assets.get_item_icon(items_here[-2], max(20, int(drop_sz * 0.80)), max(20, int(drop_sz * 0.80)))
+                    if sec_ic is not None:
+                        surface.blit(
+                            sec_ic,
+                            (cx_t + (ts - sec_ic.get_width()) // 2 - 6, cy_t + ts - sec_ic.get_height() - 8),
+                        )
+                top_ic = self.assets.get_item_icon(top_it, drop_sz, drop_sz) if top_it is not None else None
+                if top_ic is not None:
+                    ic_pop = self._enhance_entity_pop(top_ic, lift=1.12, ao_alpha=46)
+                    surface.blit(
+                        ic_pop,
+                        (cx_t + (ts - ic_pop.get_width()) // 2 + (3 if len(items_here) >= 2 else 0), cy_t + ts - ic_pop.get_height() - 6),
+                    )
+                else:
+                    sat_spr = self.assets.get_prop("abandoned_satchel")
+                    sat_draw = pygame.transform.smoothscale(sat_spr, (drop_sz, drop_sz))
+                    surface.blit(sat_draw, (cx_t + (ts - drop_sz) // 2, cy_t + ts - drop_sz - 6))
+                if len(items_here) >= 2:
+                    f_cnt = self._get_tiny_font()
+                    cnt_s = f_cnt.render(f"×{len(items_here)}", True, (248, 224, 148))
+                    br = pygame.Rect(cx_t + ts - cnt_s.get_width() - 8, cy_t + ts - cnt_s.get_height() - 6, cnt_s.get_width() + 6, cnt_s.get_height() + 2)
+                    pygame.draw.rect(surface, (16, 13, 20), br, border_radius=3)
+                    pygame.draw.rect(surface, halo_rgb, br, 1, border_radius=3)
+                    surface.blit(cnt_s, (br.x + 3, br.y + 1))
             elif kind == "opening_chest":
                 self._draw_opening_chest(surface, viewport, obj)
             elif kind == "dying_monster":
@@ -2273,7 +2304,7 @@ class DungeonRenderer:
         if engine.pursuer is not None:
             self._draw_pursuit_indicator(surface, viewport, engine, hud_top_y)
 
-        # 8b. Explicit hover tooltip when mousing over a dropped Abandoned Satchel on the dungeon floor
+        # 8b. FATE-style hover tooltip when mousing over dropped floor loot in the dungeon
         if engine.mode == GameMode.EXPLORING and hover_tile is not None:
             sat_map = engine.floor_satchels_on_floor()
             if hover_tile in sat_map and hover_tile in (visible | explored):
@@ -2282,7 +2313,7 @@ class DungeonRenderer:
                     surface,
                     viewport,
                     (sat_sx + ts // 2, sat_sy + ts // 2),
-                    len(sat_map[hover_tile]),
+                    sat_map[hover_tile],
                 )
 
         self.cam_x, self.cam_y = saved_cam_x, saved_cam_y
@@ -4863,23 +4894,52 @@ class DungeonRenderer:
         surface: pygame.Surface,
         viewport: pygame.Rect,
         mouse_pos: tuple[int, int],
-        item_count: int,
+        items_or_count: Any,
     ) -> None:
-        """Draw an explicit, precise, succinct hover tooltip for a dropped Abandoned Satchel on the dungeon floor."""
-        from sauengard.gfx.ui_theme import BORDER_GOLD, TEXT_BONE, TEXT_GOLD, TEXT_MUTED, TEXT_SOFT
+        """Draw a crisp FATE-style hover tooltip for items resting on the dungeon floor."""
+        from sauengard.core.inventory import item_rarity_tier
+        from sauengard.gfx.ui_theme import BORDER_GOLD, QUANTUM_BRIGHT, TEXT_BONE, TEXT_GOLD, TEXT_SOFT
 
+        rarity_cols = {
+            "mundane": (BORDER_GOLD, TEXT_BONE),
+            "magic": ((98, 166, 240), (144, 204, 255)),
+            "quantum": (QUANTUM_BRIGHT, (214, 174, 255)),
+            "relic": (TEXT_GOLD, (255, 224, 128)),
+        }
         f_title = self._get_font()
         f_body = self._get_tiny_font()
-        count_txt = f"{item_count} item{'s' if item_count != 1 else ''} inside"
-        rows: list[tuple[str, tuple[int, int, int], pygame.font.Font]] = [
-            (f"Abandoned Satchel  ({count_txt})", TEXT_GOLD, f_title),
-            ("Temporary floor drop holding overflow or discarded loot.", TEXT_BONE, f_body),
-            ("• Click this satchel (or press Space/Enter) to open and reclaim items.", TEXT_SOFT, f_body),
-            ("• Drag items out of your 10×4 Pack to drop them here.", TEXT_SOFT, f_body),
-            ("• Lost if you quit — stash keepers safely in Fieldenberg.", (216, 138, 96), f_body),
-        ]
+        items = items_or_count if isinstance(items_or_count, list) else []
+        if len(items) == 1:
+            it = items[0]
+            tier = item_rarity_tier(it)
+            edge_col, title_col = rarity_cols.get(tier, (BORDER_GOLD, TEXT_BONE))
+            rows: list[tuple[str, tuple[int, int, int], pygame.font.Font]] = [
+                (it.name, title_col, f_title),
+                (it.summary(), TEXT_BONE, f_body),
+                ("• Click to pick up straight into Pack.", TEXT_SOFT, f_body),
+                ("• RAM-only floor drop — vanishes if you quit.", (216, 138, 96), f_body),
+            ]
+        elif len(items) > 1:
+            edge_col = BORDER_GOLD
+            rows = [(f"Floor Loot  ({len(items)} items)", TEXT_GOLD, f_title)]
+            for it in reversed(items[-4:]):
+                _, tc = rarity_cols.get(item_rarity_tier(it), (BORDER_GOLD, TEXT_BONE))
+                rows.append((f"• {it.name}", tc, f_body))
+            if len(items) > 4:
+                rows.append((f"  …and {len(items) - 4} more", TEXT_SOFT, f_body))
+            rows.append(("• Click to pick up straight into Pack.", TEXT_SOFT, f_body))
+            rows.append(("• RAM-only floor drop — vanishes if you quit.", (216, 138, 96), f_body))
+        else:
+            edge_col = BORDER_GOLD
+            cnt = int(items_or_count) if isinstance(items_or_count, int) else 0
+            count_txt = f"{cnt} item{'s' if cnt != 1 else ''}"
+            rows = [
+                (f"Floor Loot  ({count_txt})", TEXT_GOLD, f_title),
+                ("• Click to pick up straight into Pack.", TEXT_SOFT, f_body),
+                ("• RAM-only floor drop — vanishes if you quit.", (216, 138, 96), f_body),
+            ]
         max_w = max(f.size(txt)[0] for txt, _, f in rows)
-        box_w = min(viewport.width - 24, max(230, max_w + 22))
+        box_w = min(viewport.width - 24, max(210, max_w + 22))
         box_h = 16 + sum(f.get_height() + 4 for _, _, f in rows)
         tx = mouse_pos[0] + 16
         ty = mouse_pos[1] - box_h - 10
@@ -4891,7 +4951,7 @@ class DungeonRenderer:
         bg = pygame.Surface(tr.size, pygame.SRCALPHA)
         bg.fill((12, 10, 16, 242))
         surface.blit(bg, tr.topleft)
-        pygame.draw.rect(surface, BORDER_GOLD, tr, 2, border_radius=5)
+        pygame.draw.rect(surface, edge_col, tr, 2, border_radius=5)
         cy = tr.y + 8
         for txt, col, f in rows:
             surface.blit(f.render(txt, True, col), (tr.x + 11, cy))

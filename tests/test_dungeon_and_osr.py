@@ -1134,20 +1134,30 @@ def test_two_band_claustrophobic_torch_and_satchel_tooltips(monkeypatch: pytest.
         app._sync_inventory_overlay()
         assert app.engine.pending_satchel_open is None and not app.inventory_ui.is_open
 
-        # Explicit left-click on the satchel DOES open the Satchel screen cleanly
+        # Explicit left-click on the floor drop picks it STRAIGHT UP into Pack (zero Satchel modal!)
         hsx, hsy = app.renderer.tile_to_screen(app.viewport, sat_pos[0], sat_pos[1])
         sat_click_pos = (hsx + app.renderer.ts // 2, hsy + app.renderer.ts // 2)
         pygame.mouse.set_pos(sat_click_pos)
         app.render_frame()
         app._handle_left_click(sat_click_pos)
-        assert app.inventory_ui.is_open and app.inventory_ui.mode == "satchel"
-        app.inventory_ui.close(app.engine)
+        assert not app.inventory_ui.is_open
+        assert app.engine.floor_satchels_on_floor() == {}
+        assert any(e.item.id == "IronMace" for e in p.pack_grid.entries)
 
+        # Dragging an item OUTSIDE the inventory panel in the dungeon drops it right onto the dungeon floor!
         app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_i, mod=0, unicode="i"))
         app.inventory_ui._compute_layout(app.viewport, app.engine)
-        assert app.inventory_ui.drop_zone_rect is not None
-        pygame.mouse.set_pos(app.inventory_ui.drop_zone_rect.center)
+        mace_entry = next(e for e in p.pack_grid.entries if e.item.id == "IronMace")
+        mx = app.inventory_ui.pack_grid_rect.x + mace_entry.gx * app.inventory_ui.pack_cell_px + app.inventory_ui.pack_cell_px // 2
+        my = app.inventory_ui.pack_grid_rect.y + mace_entry.gy * app.inventory_ui.pack_cell_px + app.inventory_ui.pack_cell_px // 2
+        app.inventory_ui.handle_left_down((mx, my), app.engine)
+        assert app.inventory_ui.held is not None and app.inventory_ui.held.item.id == "IronMace"
+        outside_pt = (max(4, app.inventory_ui.panel_rect.left - 30), app.inventory_ui.panel_rect.centery)
+        app.inventory_ui.handle_mouse_motion(outside_pt)
         app.render_frame()
+        app.inventory_ui.handle_left_up(outside_pt, app.engine)
+        assert app.inventory_ui.held is None
+        assert len(app.engine.floor_satchels_on_floor()) == 1
         app.inventory_ui.close(app.engine)
     finally:
         pygame.quit()

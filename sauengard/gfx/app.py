@@ -1258,10 +1258,12 @@ class SauengardApp:
                         and sat_tile in self.engine.floor_satchels_on_floor()
                         and max(abs(sat_tile[0] - p_arr.x), abs(sat_tile[1] - p_arr.y)) <= 1
                     ):
-                        logs = self.engine.open_floor_satchel(sat_tile)
-                        for lg in logs:
-                            self.engine.log_history.append(lg)
-                        self._sync_inventory_overlay()
+                        _picked, _rem, evs = self.engine.pickup_floor_drop(sat_tile)
+                        for ev_p in evs:
+                            if isinstance(ev_p, AudioEvent):
+                                self.audio.handle_event(ev_p)
+                            elif isinstance(ev_p, LogEvent):
+                                self.engine.log_history.append(ev_p)
                 elif leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
                     (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
 
@@ -2634,10 +2636,12 @@ class SauengardApp:
                 if is_satchel and max(abs(tile[0] - p_cur.x), abs(tile[1] - p_cur.y)) <= 1:
                     self._mouse_hold_active = False
                     self.path_queue.clear()
-                    logs = self.engine.open_floor_satchel(tile)
-                    for lg in logs:
-                        self.engine.log_history.append(lg)
-                    self._sync_inventory_overlay()
+                    _picked, _rem, evs = self.engine.pickup_floor_drop(tile)
+                    for ev_p in evs:
+                        if isinstance(ev_p, AudioEvent):
+                            self.audio.handle_event(ev_p)
+                        elif isinstance(ev_p, LogEvent):
+                            self.engine.log_history.append(ev_p)
                     return
                 path = self.engine.compute_path_to(tile)
                 if path:

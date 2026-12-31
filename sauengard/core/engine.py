@@ -642,13 +642,13 @@ class GameEngine:
         items: list[Item],
         *,
         preferred_xy: tuple[int, int] | None = None,
-        open_tray: bool = True,
+        open_tray: bool = False,
         reason: str = "",
     ) -> list[LogEvent]:
-        """Place unclaimed overflow or dropped items into a single Abandoned Satchel on the dungeon floor.
+        """Drop overflow or discarded items onto the dungeon floor (RAM-only — vanishes on quit/reload).
 
         In Fieldenberg (Town), overflow is routed safely to the Iron Coffer so nothing is ever lost.
-        In the dungeon, items stay in a floor-session Abandoned Satchel (RAM-only — lost if you quit).
+        In the dungeon, items rest directly on the floor tile for instant click-to-pickup without a modal popup.
         """
         if not items or self.player is None:
             return []
@@ -677,20 +677,76 @@ class GameEngine:
             self.pending_spoils_tray = {
                 "floor_key": fkey,
                 "tile": tile,
-                "reason": reason or "Your pack is full — click any item to move it between Pack and Satchel.",
+                "reason": reason or "Floor loot — click any item to move it into your Pack.",
             }
         names = ", ".join(it.name for it in items[:3])
         more = f" (+{len(items) - 3} more)" if len(items) > 3 else ""
         return [
             LogEvent(
-                f"Pack full — left {names}{more} in an Abandoned Satchel on the stone floor. "
-                "(Step onto or click it to reopen; satchels left in the dark vanish if you leave the game.)",
+                f"Dropped {names}{more} onto the dungeon floor. "
+                "(Click to pick up; floor drops vanish if you quit.)",
                 "warning",
             )
         ]
 
+    def pickup_floor_drop(self, tile: tuple[int, int]) -> tuple[int, int, list[LogEvent | AudioEvent]]:
+        """Direct FATE/Diablo-style pickup from a dungeon floor tile straight into Bandolier/Pack (no modal)."""
+        if self.player is None or self.floor is None:
+            return (0, 0, [])
+        p = self.player
+        fkey = self.floor.floor_key
+        items = self._floor_satchels.get(fkey, {}).get(tile)
+        if not items:
+            return (0, 0, [])
+
+        picked_names: list[str] = []
+        remaining: list[Item] = []
+        for it in items:
+            if is_consumable_item(it):
+                attr = BELT_ATTR_BY_ITEM_ID.get(it.id)
+                if attr and int(getattr(p, attr, 0)) < BELT_SLOT_CAP:
+                    setattr(p, attr, int(getattr(p, attr, 0)) + 1)
+                    picked_names.append(it.name)
+                    continue
+            if p.pack_grid.add_auto(it) is not None:
+                if is_consumable_item(it):
+                    backfill_belt_from_pack(p)
+                picked_names.append(it.name)
+            else:
+                remaining.append(it)
+
+        if remaining:
+            self._floor_satchels[fkey][tile] = remaining
+        else:
+            self._floor_satchels[fkey].pop(tile, None)
+            self.prune_empty_satchels()
+        sync_legacy_views(p)
+
+        events: list[LogEvent | AudioEvent] = []
+        if picked_names:
+            events.append(AudioEvent("sfx", "weapon_swap", loop=False))
+            summary = ", ".join(picked_names[:3])
+            more = f" (+{len(picked_names) - 3} more)" if len(picked_names) > 3 else ""
+            if remaining:
+                events.append(
+                    LogEvent(
+                        f"Picked up {summary}{more} ({len(remaining)} item{'s' if len(remaining) != 1 else ''} remain on floor — Pack full).",
+                        "warning",
+                    )
+                )
+            else:
+                events.append(LogEvent(f"Picked up {summary}{more} from the floor.", "loot"))
+        elif remaining:
+            events.append(
+                LogEvent(
+                    f"Pack full — cannot pick up {remaining[0].name} (drop or sell gear to free space).",
+                    "warning",
+                )
+            )
+        return (len(picked_names), len(remaining), events)
+
     def open_floor_satchel(self, tile: tuple[int, int]) -> list[LogEvent]:
-        """Signal the UI to open the side-by-side Spoils / Satchel tray for an Abandoned Satchel."""
+        """Signal the UI to open the side-by-side floor loot tray for a dungeon drop tile."""
         if self.floor is None:
             return []
         fkey = self.floor.floor_key
@@ -700,9 +756,9 @@ class GameEngine:
         self.pending_spoils_tray = {
             "floor_key": fkey,
             "tile": tile,
-            "reason": "Abandoned Satchel — click any item to move it between Pack and Satchel.",
+            "reason": "Floor Loot — click any item to move it into your Pack.",
         }
-        return [LogEvent(f"You unbuckle the Abandoned Satchel ({len(satchel)} item{'s' if len(satchel) != 1 else ''}).", "loot")]
+        return [LogEvent(f"You inspect the dropped loot ({len(satchel)} item{'s' if len(satchel) != 1 else ''}).", "loot")]
 
     def inventory_grid_place_or_swap(
         self,
@@ -817,7 +873,7 @@ class GameEngine:
             bucket.setdefault(target_tile, []).append(item)
             return (True, f"Moved {item.name} to Satchel.", [])
         logs = self.drop_items_to_floor_satchel([item], open_tray=open_tray)
-        return (True, f"Dropped {item.name} into the Abandoned Satchel.", logs)
+        return (True, f"Dropped {item.name} onto the dungeon floor.", logs)
 
     def inventory_take_from_satchel(
         self,
@@ -6814,7 +6870,7 @@ class GameEngine:
                 else:
                     summaries.append(f"{it.summary()} — stowed in pack")
         if overflow_items:
-            logs.extend(self.drop_items_to_floor_satchel(overflow_items, open_tray=True))
+            logs.extend(self.drop_items_to_floor_satchel(overflow_items, open_tray=False))
         return self._coalesce_loot_logs(logs), summaries, equip_items
 
     @staticmethod
@@ -7856,7 +7912,7 @@ class GameEngine:
                 )
             )
             if ov_cube:
-                events.extend(self.drop_items_to_floor_satchel(ov_cube, open_tray=True))
+                events.extend(self.drop_items_to_floor_satchel(ov_cube, open_tray=False))
             self._queue_outcome_prompt(
                 "Multicolored Cube — Prismatic Whisper",
                 [
@@ -8375,7 +8431,7 @@ class GameEngine:
                         LogEvent(msg, "loot"),
                     ]
                     if ov_fa:
-                        evs_fa.extend(self.drop_items_to_floor_satchel(ov_fa, open_tray=True))
+                        evs_fa.extend(self.drop_items_to_floor_satchel(ov_fa, open_tray=False))
                     return evs_fa
                 if roll <= 80:
                     foe_id = "Wraith" if lvl >= 8 else ("Ghoul" if lvl >= 2 else "Skeleton")
@@ -8620,7 +8676,7 @@ class GameEngine:
                         LogEvent(msg, "heal"),
                     ]
                     if ov_ww:
-                        evs_ww.extend(self.drop_items_to_floor_satchel(ov_ww, open_tray=True))
+                        evs_ww.extend(self.drop_items_to_floor_satchel(ov_ww, open_tray=False))
                     return evs_ww
                 if r <= 80:
                     msg = "The coins plink softly and sink out of sight. Nothing answers."
@@ -8663,7 +8719,7 @@ class GameEngine:
                         LogEvent(msg, "loot"),
                     ]
                     if ov_w2:
-                        evs_w2.extend(self.drop_items_to_floor_satchel(ov_w2, open_tray=True))
+                        evs_w2.extend(self.drop_items_to_floor_satchel(ov_w2, open_tray=False))
                     return evs_w2
                 lead = LogEvent(f"The well rejects your {sac.name} with a guttural roar — a guardian claws out from the dark!", "warning")
                 return [lead] + self._start_encounter("regular", bonus_chest=True, allow_stealth=False)
@@ -11659,7 +11715,7 @@ class GameEngine:
         still_upgrade, auto_logs = apply_found_item_auto(p, item, overflow=ov_recheck)
         if not still_upgrade:
             if ov_recheck:
-                auto_logs.extend(self.drop_items_to_floor_satchel(ov_recheck, open_tray=True))
+                auto_logs.extend(self.drop_items_to_floor_satchel(ov_recheck, open_tray=False))
             body_lines = [lg.text for lg in auto_logs] or [f"{item.summary()} stowed in your pack."]
             prompt = PendingPrompt(
                 kind="chest_outcome",
@@ -11699,7 +11755,7 @@ class GameEngine:
             ov_eq: list[Item] = []
             evs: list[LogEvent | AudioEvent] = list(equip_found_item(p, item, accept=accept, overflow=ov_eq))
             if ov_eq:
-                evs.extend(self.drop_items_to_floor_satchel(ov_eq, open_tray=True))
+                evs.extend(self.drop_items_to_floor_satchel(ov_eq, open_tray=False))
             if accept:
                 evs.insert(0, AudioEvent("sfx", "equip_gear", loop=False))
             return evs

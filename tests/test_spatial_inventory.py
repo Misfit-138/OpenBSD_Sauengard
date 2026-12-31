@@ -319,24 +319,21 @@ def test_option_2_lite_abandoned_satchel_avoidance_reopen_and_pruning() -> None:
     assert satchel_tile != stair_tile, "Abandoned Satchel must NEVER cover a staircase or landmark!"
     assert satchel_tile not in set(eng.floor.landmarks.values())
     assert len(satchel_items) == 2
-    assert eng.pending_spoils_tray is not None and eng.pending_spoils_tray["tile"] == satchel_tile
-    assert any("vanish if you leave the game" in lg.text for lg in logs)
+    # Option A (FATE ground drops): overflow drops silently onto dungeon floor (RAM-only, no forced modal!)
+    assert eng.pending_spoils_tray is None
+    assert any("vanish if you quit" in lg.text for lg in logs)
 
-    # Dismiss tray, step onto the satchel tile -> reopens cleanly!
-    eng.pending_spoils_tray = None
+    # Walking onto the floor drop MUST NOT force-open a modal screen
     p.x, p.y = satchel_tile
     ev_step, triggered = eng._handle_landmarks(eng.floor, satchel_tile[0], satchel_tile[1])
-    assert triggered is True
-    assert eng.pending_spoils_tray is not None and eng.pending_spoils_tray["tile"] == satchel_tile
-    assert any("Abandoned Satchel" in getattr(e, "text", "") for e in ev_step)
+    assert triggered is False and eng.pending_spoils_tray is None
 
-    # Make room in pack (remove a 2x3 FullPlate) and collect both items -> satchel vanishes automatically!
+    # Make room in pack (remove a 2x3 FullPlate) and pick up directly via FATE click pickup -> vanishes automatically!
     armor_entry = next(e for e in p.pack_grid.entries if e.item.id == "FullPlate")
     p.pack_grid.remove_entry(armor_entry)
     sync_legacy_views(p)
-    ok1, _ = eng.inventory_take_from_satchel(satchel_tile, 0)
-    ok2, _ = eng.inventory_take_from_satchel(satchel_tile, 0)
-    assert ok1 is True and ok2 is True
+    picked, rem, _evs = eng.pickup_floor_drop(satchel_tile)
+    assert picked == 2 and rem == 0
     assert eng.floor_satchels_on_floor() == {}
     assert eng.pending_spoils_tray is None
 

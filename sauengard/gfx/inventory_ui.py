@@ -1569,11 +1569,31 @@ class InventoryOverlay:
             self.set_status(msg, BLOOD_BRIGHT)
             return (True, [])
 
-        # Clicking outside panel while dragging restores safely instead of deleting!
+        # FATE / Diablo ground drop: releasing a held item OUTSIDE the inventory panel drops it onto
+        # the dungeon floor (dungeon-only, RAM-only — vanishes on quit). In Fieldenberg Town, safely snap back!
         if not self.panel_rect.collidepoint(pos):
+            in_dungeon = (
+                engine.player is not None
+                and not engine.player.in_town
+                and engine.floor is not None
+            )
+            if in_dungeon:
+                target_tile = self.satchel_tile if self.mode == "satchel" else None
+                ok, msg, _logs = engine.inventory_drop_item_to_floor(
+                    held.item,
+                    open_tray=False,
+                    target_tile=target_tile,
+                )
+                if ok:
+                    self.held = None
+                    self.set_status(msg, TEXT_GOLD, 2.2)
+                    return (True, ["sfx:weapon_swap"])
+                self._restore_held_item(engine)
+                self.set_status(msg, BLOOD_BRIGHT, 2.2)
+                return (True, [])
             self._restore_held_item(engine)
-            self.set_status("Returned item cleanly.", TEXT_MUTED, 1.8)
-            return (True, ["sfx:scroll_read"])
+            self.set_status("Ground drops are dungeon-only — use Iron Stash or sell in Fieldenberg.", TEXT_MUTED, 2.4)
+            return (True, ["sfx:equip_gear"])
 
         return (True, [])
 
@@ -1772,23 +1792,32 @@ class InventoryOverlay:
             msg_s = self.fonts.small_bold.render(st_txt, True, self.status_color)
             surface.blit(msg_s, (pr.x + 20, foot_y))
         else:
+            in_dungeon_now = bool(engine.player is not None and not engine.player.in_town and engine.floor is not None)
             default_hint = {
-                "gear": "Arrows/Tab + Enter (Move/Swap) • Space/R-Click (Equip/Drink) • [X]: Swap Weapon • Esc/I: Close",
+                "gear": (
+                    "Drag outside panel: Drop on Floor • R-Click: Equip/Drink • [X]: Swap Weapon • Esc/I: Close"
+                    if in_dungeon_now
+                    else "Arrows/Tab + Enter (Move/Swap) • Space/R-Click (Equip/Drink) • [X]: Swap Weapon • Esc/I: Close"
+                ),
                 "stash": "Drag: Coffer <-> Wargear <-> Pack • R-Click: Transfer / Unequip • [X]: Swap Weapon • Esc: Close",
-                "satchel": "Drag: Satchel <-> Wargear <-> Pack • R-Click Pack: Equip • [X]: Swap Weapon • Satchels vanish on quit",
+                "satchel": "Drag: Floor <-> Wargear <-> Pack • R-Click Pack: Equip • [X]: Swap Weapon • Floor drops vanish on quit",
             }.get(self.mode or "gear", "")
             if self.fonts.micro.size(default_hint)[0] > max_foot_w:
                 default_hint = {
-                    "gear": "Click/Drag: Move • R-Click: Equip/Drink • [X] Swap • Esc/I: Close",
+                    "gear": (
+                        "Drag outside: Drop on Floor • R-Click: Equip • [X] Swap • Esc/I: Close"
+                        if in_dungeon_now
+                        else "Click/Drag: Move • R-Click: Equip/Drink • [X] Swap • Esc/I: Close"
+                    ),
                     "stash": "Drag: Coffer/Wargear/Pack • R-Click: Transfer • [X] Swap • Esc: Close",
-                    "satchel": "Drag: Satchel/Wargear/Pack • R-Click Pack: Equip • [X] Swap • Lost on quit",
+                    "satchel": "Drag: Floor/Wargear/Pack • R-Click Pack: Equip • [X] Swap • Lost on quit",
                 }.get(self.mode or "gear", default_hint)
             hint_s = self.fonts.micro.render(default_hint, True, TEXT_MUTED)
             surface.blit(hint_s, (pr.x + 20, foot_y + 2))
 
         # Floating cursor-held item (follows either mouse or spatial keyboard/gamepad cursor!)
         if self.held is not None:
-            self._draw_held_cursor_item(surface, eff_pos)
+            self._draw_held_cursor_item(surface, eff_pos, engine=engine)
         else:
             # Rich Diablo hover tooltip (always clamped cleanly inside screen)
             h_item, h_src, h_hint = self._hovered_item_info(engine, eff_pos)
@@ -2457,7 +2486,13 @@ class InventoryOverlay:
             pygame.draw.rect(surface, TEXT_GOLD, pr_pill, 2, border_radius=5)
             surface.blit(ps, (pr_pill.centerx - ps.get_width() // 2, pr_pill.centery - ps.get_height() // 2))
 
-    def _draw_held_cursor_item(self, surface: pygame.Surface, mouse_pos: tuple[int, int]) -> None:
+    def _draw_held_cursor_item(
+        self,
+        surface: pygame.Surface,
+        mouse_pos: tuple[int, int],
+        *,
+        engine: GameEngine | None = None,
+    ) -> None:
         """Render the item currently floating under the player's cursor."""
         assert self.held is not None
         gw, gh = item_grid_size(self.held.item)
@@ -2465,14 +2500,31 @@ class InventoryOverlay:
         w, h = gw * cell, gh * cell
         icon = self.assets.get_item_icon(self.held.item, w - 4, h - 4)
         if icon is not None:
-            # Subtle soft drop-shadow behind floating cursor icon
             cx = mouse_pos[0] - icon.get_width() // 2
             cy = mouse_pos[1] - icon.get_height() // 2
             surface.blit(icon, (cx, cy))
+            bot_y = cy + icon.get_height()
         else:
             r = pygame.Rect(mouse_pos[0] - w // 2, mouse_pos[1] - h // 2, w, h)
             pygame.draw.rect(surface, (60, 50, 40), r, border_radius=4)
             pygame.draw.rect(surface, TEXT_GOLD, r, 2, border_radius=4)
+            bot_y = r.bottom
+
+        # Tactile FATE/Diablo cue when dragging an item outside the panel in the dungeon!
+        if (
+            engine is not None
+            and engine.player is not None
+            and not engine.player.in_town
+            and engine.floor is not None
+            and not self.panel_rect.collidepoint(mouse_pos)
+        ):
+            lbl = self.fonts.micro.render("Drop on Floor", True, TEXT_GOLD)
+            pr_d = pygame.Rect(mouse_pos[0] - lbl.get_width() // 2 - 7, bot_y + 4, lbl.get_width() + 14, lbl.get_height() + 6)
+            sw, sh = surface.get_size()
+            pr_d.clamp_ip(pygame.Rect(6, 6, sw - 12, sh - 12))
+            pygame.draw.rect(surface, (20, 16, 12), pr_d, border_radius=4)
+            pygame.draw.rect(surface, TEXT_GOLD, pr_d, 1, border_radius=4)
+            surface.blit(lbl, (pr_d.x + 7, pr_d.y + 3))
 
     def _draw_item_tooltip(
         self,

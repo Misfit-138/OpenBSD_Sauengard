@@ -1443,8 +1443,7 @@ def test_fullscreen_startup_splash_button_and_sell_entire_pack(monkeypatch: pyte
         app._consume_result(app.engine.open_blacksmith())
         app.render_frame()
         liq_btn = next(b for b in app.merchant_ui.buttons if b.action_id == "bs_liquidate")
-        assert "Sell Entire Pack" in liq_btn.label
-        assert "Scrap" not in liq_btn.label
+        assert liq_btn.label == "Sell Entire Pack"
     finally:
         pygame.quit()
 

@@ -383,27 +383,36 @@
       "subtitle": "Store or withdraw spare blades, armor, shields, boots, and cloaks",
       "sprite": "prop_stash_chest",
       "action": "stash",
-      "x": 5,
-      "y": 12,
+      "x": 26,
+      "y": 11,
       "w": 1,
       "h": 1,
       "door_tiles": [
         [
-          6,
+          26,
+          12
+        ],
+        [
+          25,
+          11
+        ],
+        [
+          27,
           12
         ]
       ],
       "exit_tile": [
-        6,
-        13
+        26,
+        12
       ],
       "accent_rgb": [
         196,
         168,
         116
       ],
-      "render_scale": 1.18,
-      "render_offset_y_px": 6,
+      "render_scale": 1.0,
+      "render_offset_x_px": 22,
+      "render_offset_y_px": -8,
       "enter_sfx": "chest_open"
     },
     {

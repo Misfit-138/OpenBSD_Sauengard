@@ -55,6 +55,7 @@ class TownBuilding:
     light_rgb: tuple[int, int, int] | None = None
     light_offset_tiles: tuple[float, float] = (0.5, 0.85)
     render_scale: float = 1.0
+    render_offset_x_px: int = 0
     render_offset_y_px: int = 0
     chimney_offset_tiles: tuple[float, float] | None = None
     enter_sfx: str = ""
@@ -148,6 +149,7 @@ class TownBuilding:
                 float(raw.get("light_offset_tiles", [0.5, 0.85])[1]),
             ),
             render_scale=float(raw.get("render_scale", 1.0)),
+            render_offset_x_px=int(raw.get("render_offset_x_px", 0)),
             render_offset_y_px=int(raw.get("render_offset_y_px", 0)),
             chimney_offset_tiles=(float(chim_raw[0]), float(chim_raw[1])) if chim_raw else None,
             enter_sfx=str(raw.get("enter_sfx", "")),

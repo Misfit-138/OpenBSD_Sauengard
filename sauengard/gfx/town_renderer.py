@@ -2622,7 +2622,8 @@ class TownRenderer:
         for b in town.buildings:
             if not b.is_unlocked(ust, town_stage=st):
                 continue
-            draw_queue.append((b.sort_y + 0.15, 5, "building", b))
+            b_sort = (b.sort_y + 0.16, 6) if b.id == "iron_stash" else (b.sort_y + 0.15, 5)
+            draw_queue.append((b_sort[0], b_sort[1], "building", b))
         for pr in town.props:
             if not pr.is_unlocked(st):
                 continue
@@ -2715,7 +2716,7 @@ class TownRenderer:
                 target_h = int(round((b.h + (1.45 if b.w >= 3 else 1.15)) * ts * b.render_scale))
                 spr = self.assets.get_town_sprite(b.active_sprite(st), target_w, target_h)
                 fx0, fy0 = self.tile_to_screen(viewport, town, b.x, b.y)
-                foot_cx = fx0 + (b.w * ts) // 2
+                foot_cx = fx0 + (b.w * ts) // 2 + b.render_offset_x_px
                 foot_bottom = fy0 + b.h * ts + b.render_offset_y_px
                 is_hov = (hover_kind == "building" and hover_obj is b)
 
@@ -4464,7 +4465,7 @@ class TownRenderer:
             "village_well": (-2, 13),
             "memorial_cairn": (2, 13),
             "tinbar_shrine": (4, -13),
-            "iron_stash": (4, 12),
+            "iron_stash": (-14, 11),
             "ancient_stairway_lvl1": (0, 14),
             "ancient_stairway_lvl2": (0, 14),
             "cemetery_obelisk": (0, 16),

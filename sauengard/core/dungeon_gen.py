@@ -96,6 +96,7 @@ class DungeonFloor:
     pit_in_main_grid: bool = False
     handcrafted: bool = False
     pit_archetype: str = ""
+    blocked_tiles: set[tuple[int, int]] = field(default_factory=set)
 
     @property
     def floor_key(self) -> str:
@@ -106,7 +107,7 @@ class DungeonFloor:
         return 0 <= x < self.width and 0 <= y < self.height
 
     def is_walkable(self, x: int, y: int) -> bool:
-        return self.in_bounds(x, y) and self.grid[y][x] != "*"
+        return self.in_bounds(x, y) and self.grid[y][x] != "*" and (x, y) not in self.blocked_tiles
 
     def landmark_at(self, x: int, y: int) -> list[str]:
         """Return all landmark names located at tile (x, y)."""
@@ -278,6 +279,7 @@ def _load_handcrafted_floor(
     """Load an exact handcrafted floor JSON (e.g., Level 1 Catacombs or Level 20 Long Hallway)."""
     grid = [list(row) for row in raw["grid"]]
     landmarks = {k: (int(v[0]), int(v[1])) for k, v in raw.get("landmarks", {}).items()}
+    blocked_tiles = {(int(pt[0]), int(pt[1])) for pt in raw.get("blocked_tiles", [])}
     floor = DungeonFloor(
         level=int(raw["level"]),
         biome_id=str(raw["biome"]),
@@ -291,6 +293,7 @@ def _load_handcrafted_floor(
         is_pit=False,
         pit_in_main_grid=bool(raw.get("pit_in_main_grid", False)),
         handcrafted=True,
+        blocked_tiles=blocked_tiles,
     )
 
     # Stock a handful of OSR guardian positions in open chambers on Level 1

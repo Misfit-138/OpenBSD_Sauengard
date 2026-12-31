@@ -1910,6 +1910,14 @@ def render_player_paperdoll(
                 torso_dy = _spx(-1)
                 wpn_angle = 12.0 * fwd
                 hit_tint = True
+            elif combat_pose == "victory_salute":
+                # Grounded martial salute: boots planted firmly on stone, weapon raised steadily skyward!
+                torso_dx = 0
+                torso_dy = _spx(-1)
+                wpn_angle = 48.0 * fwd
+                wpn_anim_dx = _spx(1 * fwd)
+                wpn_anim_dy = _spx(-14)
+                shd_anim_dy = _spx(-2)
 
         c_back: pygame.Surface | None = None
         if is_elven_cloak:

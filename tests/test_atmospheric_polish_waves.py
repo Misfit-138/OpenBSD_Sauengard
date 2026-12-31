@@ -487,4 +487,69 @@ def test_grandiose_boss_lairs_north_south_and_f9_warps(tmp_path: Path) -> None:
         pygame.quit()
 
 
+def test_queen_portrait_confrontation_grounded_victory_and_prop_collision(tmp_path: Path) -> None:
+    """Commit 2 regression guard:
+    - Queen Jannbrielle portrait loads cleanly via manifest
+    - queen_confrontation queues all 7 portrait-cycling beats & launches boss combat after final beat
+    - Grounded victory_salute (hero/allies) and victory_bow (Vozzbozz) render cleanly without hopping
+    - Boss lair blocked_tiles prevent walking into freestanding braziers/monoliths/pylons/throne while keeping all 5 hallway lanes open
+    """
+    engine, app = _make_app(tmp_path)
+    try:
+        assets = app.assets
+        qport = assets.get_artwork("portrait.queen_jannbrielle", 320, 420)
+        assert qport is not None and qport.get_width() >= 100 and qport.get_height() >= 120
+
+        assert engine.player is not None
+        engine.player.is_playtest = True
+
+        # 1. Verify zero-clipping blocked_tiles on Depths 20, 25, 26 & open 5-wide Long Hallway
+        app._consume_result(engine.playtest_action("warp_lair", "queen_hallway"))
+        fl20 = engine.floor
+        assert fl20 is not None and not fl20.is_walkable(9, 4) and not fl20.is_walkable(5, 7) and not fl20.is_walkable(13, 7)
+        for hx in range(7, 12):
+            for hy in range(13, 33):
+                assert fl20.is_walkable(hx, hy), f"Long Hallway lane {(hx, hy)} should be unobstructed"
+
+        app._consume_result(engine.playtest_action("warp_lair", "deaf_sanctum"))
+        assert engine.floor is not None and not engine.floor.is_walkable(4, 5) and not engine.floor.is_walkable(14, 10)
+        for hx in range(7, 12):
+            assert engine.floor.is_walkable(hx, 15)
+
+        app._consume_result(engine.playtest_action("warp_lair", "crimson_sanctum"))
+        assert engine.floor is not None and not engine.floor.is_walkable(4, 4) and not engine.floor.is_walkable(15, 7)
+
+        # 2. Verify multi-beat portrait confrontation cycles Queen/Vozzbozz/Si'Kira/Tor'Bron/Magnus portraits
+        app._consume_result(engine.playtest_action("warp_lair", "queen_hallway"))
+        engine._queue_cutscene("queen_confrontation", after=lambda: engine._start_encounter("queen"))
+        res = engine._finish([])
+        app._consume_result(res)
+        seen_portraits: list[str] = []
+        for _ in range(12):
+            if engine.current_cutscene is None:
+                break
+            seen_portraits.append(engine.current_cutscene.portrait)
+            app.render_frame()
+            app._consume_result(engine.dismiss_cutscene())
+        assert seen_portraits == [
+            "portrait.queen_jannbrielle",
+            "portrait.vozzbozz",
+            "portrait.sikira",
+            "portrait.torbron",
+            "portrait.magnus",
+            "portrait.queen_jannbrielle",
+            "portrait.vozzbozz",
+        ]
+        assert engine.active_monster is not None and engine.active_monster.boss_kind == "queen"
+
+        # 3. Verify grounded victory_salute & victory_bow poses render cleanly during Queen Demise Act IV
+        p_salute = assets.get_player_sprite(engine.player, direction="n", combat_pose="victory_salute")
+        assert p_salute.get_width() > 0 and p_salute.get_height() > 0
+        for aid, pose in (("torbron", "victory_salute"), ("magnus", "victory_salute"), ("sikira", "victory_salute"), ("vozzbozz", "victory_bow")):
+            aspr = assets.get_ally_sprite(aid, direction="n", combat_pose=pose)
+            assert aspr.get_width() > 0 and aspr.get_height() > 0
+    finally:
+        pygame.quit()
+
+
 

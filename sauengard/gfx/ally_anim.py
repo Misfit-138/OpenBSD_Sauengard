@@ -317,6 +317,33 @@ def _compose_combat_pose(
         out.blit(rot, (ox, oy))
         return out
 
+    if combat_pose == "victory_salute":
+        # Grounded martial salute: boots anchored flush on stone, upper torso & weapon raised proudly skyward!
+        y_hip = int(round(rh * 0.62))
+        lower = raw.subsurface(pygame.Rect(0, y_hip, rw, rh - y_hip))
+        upper = raw.subsurface(pygame.Rect(0, 0, rw, min(rh, y_hip + 8)))
+        out.blit(lower, (pad, pad + y_hip))
+        rot_u = pygame.transform.rotozoom(upper, 7.5, 1.03)
+        rx = pad + (rw - rot_u.get_width()) // 2 + 2
+        ry = pad + (min(rh, y_hip + 8) - rot_u.get_height()) // 2 - 5
+        out.blit(rot_u, (rx, ry))
+        return out
+
+    if combat_pose == "victory_bow":
+        # Solemn wizard pose (Vozzbozz): robe hem & boots planted, staff lowered, head & shoulders bowed in relief and sorrow.
+        y_hip = int(round(rh * 0.58))
+        lower = raw.subsurface(pygame.Rect(0, y_hip, rw, rh - y_hip))
+        upper = raw.subsurface(pygame.Rect(0, 0, rw, min(rh, y_hip + 10)))
+        upper_dim = _tint_rgb(upper, (226, 220, 232))
+        out.blit(_tint_rgb(lower, (232, 228, 236)), (pad, pad + y_hip))
+        bow_h = max(12, int(round(upper_dim.get_height() * 0.92)))
+        bowed = pygame.transform.smoothscale(upper_dim, (rw, bow_h))
+        rot_u = pygame.transform.rotozoom(bowed, -7.5, 1.0)
+        rx = pad + (rw - rot_u.get_width()) // 2 + 3
+        ry = pad + (min(rh, y_hip + 10) - rot_u.get_height()) // 2 + 7
+        out.blit(rot_u, (rx, ry))
+        return out
+
     # Fallback neutral pose
     out.blit(raw, (pad, pad))
     return out

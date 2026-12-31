@@ -84,9 +84,46 @@
     "queen_confrontation": {
       "title": "Queen Jannbrielle the Wicked",
       "text_file": "queen_confrontation.txt",
-      "portrait": "cutscene.queen_throne",
+      "portrait": "portrait.queen_jannbrielle",
       "music": "queen_confrontation",
-      "voice_id": "boss_queen_confrontation"
+      "voice_id": "boss_queen_confrontation",
+      "beats": [
+        {
+          "title": "Queen Jannbrielle the Wicked",
+          "portrait": "portrait.queen_jannbrielle",
+          "body": "Upon the high throne of obsidian and bleached human bone, Queen Jannbrielle smiles—flashing gleaming fangs behind pitch-black lips. Her milky-pale skin catches the amber glow of the braziers beneath a jagged crown of tiny skulls and cascading raven hair, her eyes deep as wet obsidian.\n\n\"So the wolves of the hills reach my dais at last—and dragging an old hound in purple rags behind them,\" she says, her voice cold as winter iron. \"Look up, greybeard. You never could bear to meet my eyes when the lamps burned low.\""
+        },
+        {
+          "title": "Vozzbozz the Grey",
+          "portrait": "portrait.vozzbozz",
+          "body": "Vozzbozz steps a half-pace forward, his gnarled staff lowered a fraction, voice quiet and level.\n\n\"The woman who sat beside me in the Tinbar twilight died a score of winters ago, Jann. Only the crown of bone remains.\"\n\nHe turns briefly to you and the company, his weathered face drawn. \"When first I found her, she lay at death's door. I mended her with forbidden Quantum craft—never foreseeing the endless hunger for youth and dominion it would wake within her.\""
+        },
+        {
+          "title": "Si'Kira, Child of the Waning Moon",
+          "portrait": "portrait.sikira",
+          "body": "Si'Kira's crimson eyes narrow, darting sharply between the wizard and the bone dais.\n\n\"'Jann'? ...Hold your blades a heartbeat. The old man knows the cadence of her name.\""
+        },
+        {
+          "title": "Tor'Bron of the Timberlands",
+          "portrait": "portrait.torbron",
+          "body": "Tor'Bron's greatsword dips an inch, his jaw slack beneath his braided beard.\n\n\"By the cold iron—Vozz? The Wicked Queen of Sauengard? All these weeks on the road, and not a whisper?\""
+        },
+        {
+          "title": "Magnus Ironbrow",
+          "portrait": "portrait.magnus",
+          "body": "Magnus lets out a grim, low rumble as he shifts his notched iron shield across his forearm.\n\n\"Two cups of Tinbar red at Jenna's hearth. Aye... the tallies square at last.\""
+        },
+        {
+          "title": "Queen Jannbrielle the Wicked",
+          "portrait": "portrait.queen_jannbrielle",
+          "body": "A faint, brittle fracture crosses Jannbrielle's pale composure before ice closes over it once more. Her clawed fingers tighten upon the skull-topped iron scepter.\n\n\"Spare me your sellswords' gawking, Vozz. Should I have accepted the grave after you gave me a taste of the sublime? You chose the dust of Fieldenberg; I chose a throne that does not rot.\n\nDraw your steel, little heroes—let us see which of us chose truer.\""
+        },
+        {
+          "title": "Vozzbozz the Grey",
+          "portrait": "portrait.vozzbozz",
+          "body": "\"I bear my share of the ash, Jannbrielle,\" Vozzbozz replies, steady and sorrowful. \"Yet every soul bound in torment across these halls—that charge is yours alone.\"\n\n\"For Anya! For my clan!\" roars Tor'Bron.\n\"For every fallen hall!\" grunts Magnus.\n\"For my slain kin!\" hisses Si'Kira.\n\"For Tinbar, and the Northern Kingdom!\" you cry aloud.\n\nVozzbozz raises his staff one last time, chin set hard. \"Forgive an old fool his silence, friends. Strike true—there is naught left to save upon that dais.\""
+        }
+      ]
     },
     "end_game": {
       "title": "Victory Over Sauengard",
@@ -231,6 +268,7 @@
       "Jenna shakes her head with a wry laugh. 'Drunk merc tried tossing three copper bits into one of those chained black wells below and came back up greener than Jahns's spilled potions. Never skimp on a wishing well.'",
       "Jenna shivers slightly as she wipes down the tap. 'Magnus says the deep Dwarf Tunnels hide old runic anvils that still glow—and tall obsidian mirrors that don't always reflect just your face. Stay sharp down there.'",
       "Jenna drops her voice to a hush over your tankard. 'Those yawning pits are rare, luckily enough—but if the floor gives way beneath you, the fall alone can break ribs. Still, the few madmen who crawled back out of a Sunken Ossuary or Collapsed Vault came up hauling real treasure.'",
+      "Jenna polishes a pewter tankard and lowers her voice toward the corner hearth. 'Odd soul, that old greybeard. Orders two cups of Tinbar red of a night and sets the second across the table. Never touches it. Just watches the candle burn down till the wax runs cold.'",
       "Jenna glances at the coil of hemp rope hanging by the hearth. 'Remember this if you ever rope down into a pit: a frayed line only holds for one climb back up. If it snaps halfway, you'll have to fight blind till you find the rusted iron cage hoist!'"
     ],
     "jenna_busy": [
@@ -242,30 +280,30 @@
     "torbron": [
       "Tor'Bron slams a heavy tankard onto the oak bar, his fiery eyes cutting through the tavern haze. 'Drink while you can, warrior. Down beneath that mountain, hesitation gets you butchered!'",
       "Tor'Bron's jaw tightens as he grips the scarred hilt at his belt. 'This is no quest for the weak. Sharpen your steel, focus your rage, and strike like a pit viper.'",
-      "Tor'Bron lets out a harsh, booming laugh over his ale. 'Half the cowards in this room whisper about ghosts in the dark. Give me cold iron and a clear swing—that solves most problems!'",
-      "Tor'Bron leans his hulking shoulders across the counter, lowering his voice to a grim growl. 'Everything my clan held dear was taken in blood. Keep your edge—our reckoning waits below.'"
+      "Tor'Bron lets out a booming laugh that rattles the pewter—yet his eyes stay fixed on the hearth fire, restless in the close room. 'Give me an open road, cold iron, and a clear swing. Quiet rooms are for the dead!'",
+      "Tor'Bron leans his hulking shoulders across the counter, lowering his voice to a grim growl. 'Anya and my whole northern clan were taken in blood. Keep your edge—our reckoning waits below.'"
     ],
     "magnus": [
       "Magnus lifts a heavy iron-banded mug of dark ale with a solemn nod. 'Aye, keep yer guard up down in those tunnels. My kin carved deep stone—and the dark beneath remembers every step.'",
-      "Magnus strokes his dark beard, eyes steady and sombre in the hearthlight. 'Good steel and a thick shield are worth more than a hundred boasts at the bar. Lucino knows his craft—use it.'",
-      "Magnus glances dryly toward Tor'Bron's end of the room before clinking his mug against yours. 'Don't mind the barbarian's bellowing. When the walls close in, ye'll want his great blade at yer side.'",
-      "Magnus speaks low over his stout, eyes sharp. 'Never corner yerself in a narrow shaft without checking yer back. What crawls out o' the Deep Realms gives no second chances.'"
+      "Magnus runs a calloused thumb along the fine tally-notches carved inside the rim of his iron shield—one for every fallen dwarven hall. 'Good steel and a thick shield outlast a hundred boasts at the bar.'",
+      "Magnus glances dryly toward Tor'Bron's end of the room before clinking his mug against yours. 'Don't mind the barbarian's bellowing. The noise keeps the ghosts out of his head—and when the walls close in, ye'll want his great blade at yer side.'",
+      "Magnus speaks low over his stout, eyes flicking briefly toward Vozzbozz's corner table. 'Never ask a greybeard how he knows the lock-wards of Sauengard so well. Folk do not learn the hinges of a fortress from the outside.'"
     ],
     "vozzbozz": [
       "Vozzbozz studies you with wide, unblinking brown eyes and a knowing half-smile as his raven Lazarus watches from the rafters. 'The Wyrdness hums beneath Fieldenberg. Learn to bend it—or be broken by it.'",
-      "Vozzbozz adjusts his deep purple robe and gold medallion, sipping his heavy ale slowly. 'Jahns prefers his Quantum energies neatly corked in glass. A quaint habit—though far too timid for what awaits below.'",
+      "Vozzbozz turns the worn bronze-and-onyx medallion at his throat between thumb and forefinger—cracked cleanly down its center—before tucking it back beneath his purple mantle. 'Twenty winters I have kept watch over Fieldenberg, friend. Some debts a man pays in years, and never wholly clears.'",
       "Vozzbozz taps the scarred oak with one slender finger. 'Should you cross paths with a gray-skinned figure wrapped in mist, weigh every word he utters. He has watched empires turn to dust.'",
-      "Vozzbozz's half-smile deepens as a faint coppery spark dances between his knuckles. 'Steel alone will carry you far, my friend—but Wisdom and Quantum mastery decide who walks back out of the Long Hallway.'"
+      "Vozzbozz's half-smile fades as he glances at the untouched cup of Tinbar red resting across his table. 'Steel alone will carry you far, my friend—but Wisdom and Quantum craft decide who walks back out of the Long Hallway.'"
     ],
     "sikira_early": [
       "From a shadowed corner booth beside the bar, a pale, crimson-eyed Shadow Elf studies you over a goblet of dark wine. 'You smell of surface rain and iron, mortal. Survive to the Deep Realms, and perhaps our blades will cross.'",
-      "The alluring, sharp-featured Elven warrior in the dim booth flashes the faintest hint of fangs as she raises her glass. 'Seek the crowned witch beneath the mountain? Many boast at this bar. Few live past the Dwarf Tunnels.'",
+      "The sharp-featured Elven exile checks the silver clasp of her mantle, the faintest glint of fangs behind her cool smirk. 'My kin fled the Black Mountain passes when the dark rose. I stayed. Many boast at this bar—few live past the Dwarf Tunnels.'",
       "Si'Kira swirls dark crimson wine in her glass, her gaze cool and amused. 'Drink your tavern ale while you can, surface-dweller. Beneath the black stone, only steel and Wyrdness matter.'"
     ],
     "sikira_ally": [
-      "Si'Kira leans gracefully against the oak bar beside you, crimson eyes gleaming in the candlelight. 'A brief truce with ale and firelight, {player_name}. When you are ready, my blade still thirsts for Jannbrielle's blood.'",
-      "Si'Kira smiles dangerously over her dark goblet. 'Let the others boast—when the Long Hallway opens, we finish what the Wicked Queen began.'",
-      "Si'Kira rests a gloved hand on the pommel of her blade. 'Rest well tonight, {player_name}. The Wicked Queen's guardians will not sleep.'"
+      "Si'Kira leans gracefully against the oak bar beside you, crimson eyes gleaming in the candlelight. 'A brief truce with ale and firelight, {player_name}. Check your boot-laces and cloak-clasp—when you are ready, my blade still answers for Jannbrielle's debt.'",
+      "Si'Kira smiles coolly over her dark goblet. 'Let the others boast—when the Long Hallway opens, we finish what the Wicked Queen began.'",
+      "Si'Kira rests a gloved hand on the pommel of her blade. 'Rest well tonight, {player_name}. The Wicked Queen's guardians do not sleep, and neither do old grudges.'"
     ]
   },
   "misty_shadow_sightings": [

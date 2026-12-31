@@ -2499,19 +2499,20 @@ class DungeonRenderer:
                     r_idx = ally_rally_order.get(ally.id, 0)
                     rt = q_rally_age - r_idx * 0.14
                     if rt > 0.0:
-                        # Subtle step inward toward the Hero + jubilant rally hop & weapon/staff raise!
-                        step_ease = min(1.0, rt / 0.45)
-                        dx_to_hero = float(p.x - ex)
-                        dy_to_hero = float(p.y - ey)
-                        dist_h = max(1.0, math.hypot(dx_to_hero, dy_to_hero))
-                        a_dx += int(round((dx_to_hero / dist_h) * 6.5 * step_ease))
-                        a_dy += int(round((dy_to_hero / dist_h) * 4.0 * step_ease))
-                        hop_decay = math.exp(-rt * 0.85)
-                        hop_y = -int(round(abs(math.sin(rt * 6.2)) * 8.0 * hop_decay))
-                        a_dy += hop_y
-                        if 0.08 <= rt <= 0.62:
-                            a_pose = "cast_channel" if ally.id == "vozzbozz" else "strike"
-                        rally_glint_a = int(round(220 * math.sin(min(1.0, rt / 1.55) * math.pi)))
+                        if ally.id == "vozzbozz":
+                            # Vozzbozz does not cheer or jump: he plants his boots, lowers his staff, and bows his head in half relief, half sorrow.
+                            a_pose = "victory_bow"
+                            rally_glint_a = 0
+                        else:
+                            # Grounded martial salute: boots planted firmly on stone, subtle half-step inward, weapon raised steadily skyward!
+                            step_ease = min(1.0, rt / 0.45)
+                            dx_to_hero = float(p.x - ex)
+                            dy_to_hero = float(p.y - ey)
+                            dist_h = max(1.0, math.hypot(dx_to_hero, dy_to_hero))
+                            a_dx += int(round((dx_to_hero / dist_h) * 4.5 * step_ease))
+                            a_dy += int(round((dy_to_hero / dist_h) * 3.0 * step_ease))
+                            a_pose = "victory_salute"
+                            rally_glint_a = int(round(170 * math.sin(min(1.0, rt / 1.65) * math.pi)))
                 a_walk_f = 0 if a_pose else self.current_ally_walk_frame(ally.id)
                 a_flip = self._ally_facing_left.get(ally.id, self.facing_left)
                 a_dir = self._ally_facing_dir.get(ally.id, self.facing_dir)
@@ -2525,7 +2526,7 @@ class DungeonRenderer:
                 # Feathered grounded contact shadow beneath companion (wider for Magnus/Tor'Bron)
                 sh_scale = 0.72 if ally.id in ("magnus", "torbron") else 0.62
                 sh = self._get_contact_shadow(int(ts * sh_scale), int(ts * 0.22), peak_alpha=154)
-                shadow_y = asy + ts - sh.get_height() - 2 + (0 if a_pose == "cast_channel" else (0 if q_rally_age > 0.0 else a_dy))
+                shadow_y = asy + ts - sh.get_height() - 2 + (0 if a_pose == "cast_channel" else a_dy)
                 surface.blit(sh, (asx + (ts - sh.get_width()) // 2 + a_dx, shadow_y))
 
                 # Anchor boots flush with floor contact shadow (compensates for 16/224 rotation padding)
@@ -2559,15 +2560,16 @@ class DungeonRenderer:
                     surface.blit(pill, (bx_pill, by_pill))
                     surface.blit(lbl, (bx_pill + 4, by_pill + 1))
             elif kind == "player":
-                hero_rally_dy = 0
                 hero_glint_a = 0
+                hero_pose = c_pose
                 if q_rally_age > 0.22:
                     hrt = q_rally_age - 0.22
-                    hero_rally_dy = -int(round(abs(math.sin(hrt * 5.2)) * 5.0 * math.exp(-hrt * 1.1)))
-                    hero_glint_a = int(round(210 * math.sin(min(1.0, hrt / 1.45) * math.pi)))
-                idle_f = (int(self._time * 2.1) % 6) + 1 if (walk_f == 0 and not c_pose) else 0
+                    if not hero_pose:
+                        hero_pose = "victory_salute"
+                    hero_glint_a = int(round(180 * math.sin(min(1.0, hrt / 1.55) * math.pi)))
+                idle_f = (int(self._time * 2.1) % 6) + 1 if (walk_f == 0 and not hero_pose) else 0
                 p_tok = self.assets.get_player_sprite(
-                    p, direction=self.facing_dir, walk_frame=walk_f, idle_frame=idle_f, combat_pose=c_pose
+                    p, direction=self.facing_dir, walk_frame=walk_f, idle_frame=idle_f, combat_pose=hero_pose
                 )
                 pshift_x = int(round(self._hero_prop_shift_px[0]))
                 pshift_y = int(round(self._hero_prop_shift_px[1]))
@@ -2581,11 +2583,11 @@ class DungeonRenderer:
                     ),
                 )
                 p_draw_x = psx + (ts - p_tok.get_width()) // 2 + bx + lunge_x + pshift_x
-                p_draw_y = psy + ts - p_tok.get_height() + by + lunge_y + pshift_y + hero_rally_dy
+                p_draw_y = psy + ts - p_tok.get_height() + by + lunge_y + pshift_y
                 p_pop = self._enhance_entity_pop(p_tok, lift=1.15, ao_alpha=56)
                 surface.blit(p_pop, (p_draw_x - 2, p_draw_y - 2))
                 if hero_glint_a > 12:
-                    # Subtle rising Wyrd-gold victory embers around the hero's shoulders (zero crosses!)
+                    # Subtle rising Wyrd-gold victory embers around the hero's raised steel (zero crosses!)
                     for ei in range(4):
                         eu = (q_rally_age * 1.05 + ei * 0.25) % 1.0
                         ea = max(0, min(255, int(round(hero_glint_a * math.sin(eu * math.pi)))))
@@ -4057,25 +4059,25 @@ class DungeonRenderer:
                 if sconce_lights is not None:
                     sconce_lights.append((tx_p, ty_p - ts // 2, ts * 4.6, (226, 94, 88)))
 
-            # Fluted Obsidian Colonnade Pillars (6 in cathedral + 6 lining the 5-wide Long Hallway flanks)
+            # Fluted Obsidian Colonnade Pillars recessed cleanly onto solid flanking walls (zero overlap with 5-wide abreast march!)
             pillar_coords = (
-                (3.45, 4.4), (15.55, 4.4),
-                (3.45, 7.6), (15.55, 7.6),
-                (3.45, 10.8), (15.55, 10.8),
-                (7.25, 16.0), (11.75, 16.0),
-                (7.25, 22.0), (11.75, 22.0),
-                (7.25, 28.0), (11.75, 28.0),
+                (2.62, 4.4), (16.38, 4.4),
+                (2.62, 7.6), (16.38, 7.6),
+                (2.62, 10.8), (16.38, 10.8),
+                (6.62, 16.0), (12.38, 16.0),
+                (6.62, 22.0), (12.38, 22.0),
+                (6.62, 28.0), (12.38, 28.0),
             )
             for px_w, py_w in pillar_coords:
                 _blit_prop("lair_obsidian_pillar", px_w, py_w, scale=0.96, sh_w=40, sh_h=14)
 
-            # 6 Cathedral Iron Fire Braziers + 2 Southern Archway Braziers (panoramic warm amber-blood illumination!)
+            # 6 Cathedral Iron Fire Braziers (on blocked_tiles) + 4 Wall-Edge Hallway/Archway Braziers!
             brazier_coords = (
-                (6.1, 4.9), (12.9, 4.9),
-                (6.1, 8.0), (12.9, 8.0),
-                (6.1, 11.1), (12.9, 11.1),
-                (7.45, 13.45), (11.55, 13.45),
-                (7.45, 25.0), (11.55, 25.0),
+                (5.5, 4.85), (13.5, 4.85),
+                (5.5, 7.85), (13.5, 7.85),
+                (5.5, 10.85), (13.5, 10.85),
+                (6.88, 13.55), (12.12, 13.55),
+                (6.88, 25.0), (12.12, 25.0),
             )
             for idx, (bx_w, by_w) in enumerate(brazier_coords):
                 bx, by, in_vb = _blit_prop("lair_fire_brazier", bx_w, by_w, scale=1.0, sh_w=34, sh_h=12)
@@ -4097,12 +4099,12 @@ class DungeonRenderer:
                 if sconce_lights is not None:
                     sconce_lights.append((plx, ply, ts * 4.8, (166, 132, 252)))
 
-            # 6 Towering Iron Tuning-Monoliths ringing the Circular Rotunda + 2 flanking the Southern Causeway!
+            # 6 Towering Iron Tuning-Monoliths (on blocked_tiles) + 2 Wall-Recessed Causeway Monoliths!
             mono_coords = (
-                (6.5, 3.35), (12.5, 3.35),
-                (4.35, 5.45), (14.65, 5.45),
-                (4.55, 10.1), (14.45, 10.1),
-                (7.25, 14.6), (11.75, 14.6),
+                (6.5, 3.85), (12.5, 3.85),
+                (4.5, 5.85), (14.5, 5.85),
+                (4.5, 10.85), (14.5, 10.85),
+                (6.82, 14.8), (12.18, 14.8),
             )
             for idx, (mx_w, my_w) in enumerate(mono_coords):
                 mx, my, in_vm = _blit_prop("lair_tuning_monolith", mx_w, my_w, scale=1.0, sh_w=48, sh_h=16)
@@ -4121,12 +4123,12 @@ class DungeonRenderer:
                 if sconce_lights is not None:
                     sconce_lights.append((ax, ay - 56, ts * 5.2, (232, 76, 134)))
 
-            # 6 Brass & Obsidian Wyrd-Arc Pylons ringing the Rift Cathedral + 2 flanking the Shattered Bridge!
+            # 6 Brass & Obsidian Wyrd-Arc Pylons (on blocked_tiles) + 2 Wall-Recessed Bridge Pylons!
             pylon_coords = (
-                (4.7, 5.0), (14.3, 5.0),
-                (4.1, 7.8), (14.9, 7.8),
-                (5.8, 10.8), (13.2, 10.8),
-                (7.25, 14.5), (11.75, 14.5),
+                (4.5, 4.85), (14.5, 4.85),
+                (3.5, 7.85), (15.5, 7.85),
+                (5.5, 10.85), (13.5, 10.85),
+                (6.82, 14.7), (12.18, 14.7),
             )
             for idx, (px_w, py_w) in enumerate(pylon_coords):
                 px, py, in_vp = _blit_prop("lair_wyrd_pylon", px_w, py_w, scale=1.0, sh_w=44, sh_h=16)
@@ -4151,14 +4153,15 @@ class DungeonRenderer:
         if lvl == 20:
             # 1. Flickering emissive flame tongues atop visible cathedral & hallway braziers
             brazier_coords = (
-                (6.1, 4.9), (12.9, 4.9),
-                (6.1, 8.0), (12.9, 8.0),
-                (6.1, 11.1), (12.9, 11.1),
-                (7.45, 13.45), (11.55, 13.45),
-                (7.45, 25.0), (11.55, 25.0),
+                (5.5, 4.85), (13.5, 4.85),
+                (5.5, 7.85), (13.5, 7.85),
+                (5.5, 10.85), (13.5, 10.85),
+                (6.88, 13.55), (12.12, 13.55),
+                (6.88, 25.0), (12.12, 25.0),
             )
             for idx, (bx_w, by_w) in enumerate(brazier_coords):
-                if (int(math.floor(bx_w)), int(math.floor(by_w))) not in visible:
+                btx, bty = int(math.floor(bx_w)), int(math.floor(by_w))
+                if not any((btx + dx, bty + dy) in visible for dx in (0, -1, 1) for dy in (0, -1, 1)):
                     continue
                 bx, by = self.tile_to_screen(viewport, bx_w, by_w)
                 if bx < viewport.left - ts or bx > viewport.right + ts or by < viewport.top - ts or by > viewport.bottom + ts:
@@ -4211,10 +4214,10 @@ class DungeonRenderer:
             arch_x, arch_y = self.tile_to_screen(viewport, 9.5, 4.75)
             arc_core = (arch_x, arch_y - int(round(68 * ts / 56.0)))
             orb_off = int(round(82 * ts / 56.0))
-            p_ul = self.tile_to_screen(viewport, 4.7, 5.0)
-            p_ur = self.tile_to_screen(viewport, 14.3, 5.0)
-            p_ml = self.tile_to_screen(viewport, 4.1, 7.8)
-            p_mr = self.tile_to_screen(viewport, 14.9, 7.8)
+            p_ul = self.tile_to_screen(viewport, 4.5, 4.85)
+            p_ur = self.tile_to_screen(viewport, 14.5, 4.85)
+            p_ml = self.tile_to_screen(viewport, 3.5, 7.85)
+            p_mr = self.tile_to_screen(viewport, 15.5, 7.85)
             o_ul = (p_ul[0], p_ul[1] - orb_off)
             o_ur = (p_ur[0], p_ur[1] - orb_off)
             o_ml = (p_ml[0], p_ml[1] - orb_off)

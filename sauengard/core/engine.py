@@ -271,7 +271,7 @@ class GameEngine:
             self.current_cutscene = cs
             self._cutscene_after = after_cb
             self.mode = GameMode.CUTSCENE
-            cs_meta = self.data.lore_data["cutscenes"].get(cs.cutscene_id, {})
+            cs_meta = self.data.lore_data["cutscenes"].get(cs.cutscene_id.split(":")[0], {})
             if cs_meta.get("music"):
                 events.append(AudioEvent("music", cs_meta["music"], loop=True))
             if cs.voice_id:
@@ -290,7 +290,7 @@ class GameEngine:
                 self.current_cutscene = cs
                 self._cutscene_after = after_cb
                 self.mode = GameMode.CUTSCENE
-                cs_meta = self.data.lore_data["cutscenes"].get(cs.cutscene_id, {})
+                cs_meta = self.data.lore_data["cutscenes"].get(cs.cutscene_id.split(":")[0], {})
                 if cs_meta.get("music"):
                     events.append(AudioEvent("music", cs_meta["music"], loop=True))
                 if cs.voice_id:
@@ -360,6 +360,31 @@ class GameEngine:
     ) -> list[AudioEvent]:
         """Build and activate a story cutscene payload (with optional continuation callback after dismissal)."""
         meta = self.data.lore_data["cutscenes"][cutscene_id]
+        music = meta.get("music")
+        audio_ev = [AudioEvent("music", music, loop=True)] if music else []
+
+        beats = meta.get("beats") if custom_body is None else None
+        if isinstance(beats, list) and beats:
+            pname = self.player.name if self.player else "Adventurer"
+            wname = self.player.wielded_weapon.name if self.player else "weapon"
+            total_b = len(beats)
+            for idx_b, beat in enumerate(beats):
+                raw_b = str(beat.get("body", ""))
+                body_b = (
+                    raw_b.replace("{player_name}", pname)
+                    .replace("{weapon_name}", wname)
+                    .replace("{orientation}", "shadows ahead")
+                )
+                payload = CutscenePayload(
+                    cutscene_id=f"{cutscene_id}:beat_{idx_b + 1}",
+                    title=str(beat.get("title") or meta["title"]),
+                    body=body_b,
+                    portrait=str(beat.get("portrait") or meta.get("portrait", "")),
+                    voice_id=str(beat.get("voice_id") or (meta.get("voice_id", "") if idx_b == 0 else "")),
+                )
+                self._cutscene_queue.append((payload, after if idx_b == total_b - 1 else None))
+            return audio_ev
+
         if custom_body is not None:
             body = custom_body
         elif meta.get("dialogue"):
@@ -384,8 +409,7 @@ class GameEngine:
             voice_id=meta.get("voice_id", ""),
         )
         self._cutscene_queue.append((payload, after))
-        music = meta.get("music")
-        return [AudioEvent("music", music, loop=True)] if music else []
+        return audio_ev
 
     def _load_current_floor(self, *, update_fov: bool = True) -> DungeonFloor:
         """Generate or retrieve the active dungeon/pit floor, restore cleared rooms, and place active bounties."""
@@ -9714,18 +9738,22 @@ class GameEngine:
         "sikira": (
             "\"Keep the flame low,\" Si'Kira whispers, peering past the archway. \"Light travels farther down wet stone than you think.\"",
             "\"You sleep. My eyes were bred for tunnels blacker than this,\" Si'Kira murmurs, Elven blade drawn at the dark mouth.",
+            "Si'Kira tightens her cloak-clasp and checks your boot-laces before taking the arch. \"My kin fled these black passes. I did not.\"",
         ),
         "magnus": (
             "\"Keep your hand near the hilt, lad. Stone echoes funny this deep,\" Magnus grunts, axe resting ready at the archway.",
-            "\"Dwarven masonry holds the chill, but these hearthstones'll keep the frost off our bones,\" Magnus rumbles.",
+            "By low firelight, Magnus scores another fine tally-notch along his inner shield-rim. \"One mark for every dwarven hall the dark took. Sleep easy.\"",
+            "\"Never ask a greybeard how he knows the lock-wards of Sauengard so well,\" Magnus mutters toward the dark. \"Folk do not learn a fortress's hinges from the outside.\"",
         ),
         "torbron": (
             "\"Let something step out of that dark,\" Tor'Bron growls, greatsword lifted at the archway threshold. \"I welcome the warmth.\"",
-            "\"Rest while the embers last. Nothing good walks these halls after midnight,\" Tor'Bron mutters.",
+            "\"Rest while the embers last. I hate quiet stone rooms—give me wind, pine smoke, and clear steel,\" Tor'Bron mutters, eyes never leaving the dark.",
+            "Tor'Bron tests his blade edge with a scarred thumb. \"Anya used to say I laughed loudest when the winter got worst. Sleep—I'll keep the dark back.\"",
         ),
         "vozzbozz": (
             "\"I have drawn a salt-and-ash sigil across the threshold,\" VozzBozz murmurs. \"If wyrd-things cross it, the sparks will hiss.\"",
             "\"Breathe slow by the hearth, friend—the Wyrdness mends fastest when iron is still,\" VozzBozz says softly.",
+            "By the dying coals, VozzBozz slowly turns the cracked bronze-and-onyx medallion at his throat, gazing north into the black tunnel without a word.",
         ),
         "solo": (
             "With no sentry at the archway, you curl beside the embers with steel at arm's reach, sleeping light against the dark.",

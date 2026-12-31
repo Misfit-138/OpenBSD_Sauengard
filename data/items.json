@@ -11,6 +11,7 @@
     "Shields": [
       "Buckler",
       "KiteShield",
+      "TowerShield",
       "QuantumTowerShield"
     ],
     "Boots": [
@@ -97,6 +98,7 @@
     "Shields": [
       "Buckler",
       "KiteShield",
+      "TowerShield",
       "QuantumTowerShield"
     ],
     "Boots": [
@@ -503,15 +505,26 @@
       "minimum_level": 6,
       "a_an": "a"
     },
+    "TowerShield": {
+      "id": "TowerShield",
+      "base": "Shield",
+      "name": "Tower Shield",
+      "item_type": "Shields",
+      "ac": 3,
+      "sell_price": 360,
+      "buy_price": 980,
+      "minimum_level": 9,
+      "a_an": "a"
+    },
     "QuantumTowerShield": {
       "id": "QuantumTowerShield",
       "base": "Shield",
       "name": "Quantum Tower Shield",
       "item_type": "Shields",
-      "ac": 3,
-      "sell_price": 550,
-      "buy_price": 1450,
-      "minimum_level": 11,
+      "ac": 4,
+      "sell_price": 780,
+      "buy_price": 2100,
+      "minimum_level": 12,
       "a_an": "a"
     },
     "LeatherBoots": {

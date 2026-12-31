@@ -11988,6 +11988,7 @@ class GameEngine:
             "HalfPlate",
             "Buckler",
             "KiteShield",
+            "TowerShield",
             "LeatherBoots",
             "ElvenBoots",
             "CanvasCloak",

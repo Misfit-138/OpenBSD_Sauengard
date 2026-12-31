@@ -197,12 +197,14 @@ def _resolve_weapon_layer(
 def _resolve_shield_layer(
     shield_id: str,
 ) -> tuple[str | None, tuple[int, int, int] | None, tuple[int, int, int] | None]:
-    """Map Sauengard's 4 shield tiers onto Flare 3D (layer, tint_rgb, arcane_glow_rgb)."""
+    """Map Sauengard's 5 shield tiers onto Flare 3D (layer, tint_rgb, arcane_glow_rgb)."""
     sl = (shield_id or "NoShield").lower()
     if sl in ("", "noshield", "none"):
         return (None, None, None)
-    if "quantum" in sl or "tower" in sl:
+    if "quantum" in sl:
         return ("shield", (196, 176, 255), (150, 96, 255))
+    if "tower" in sl:
+        return ("shield", (180, 184, 192), None)
     if "kite" in sl:
         return ("kite_shield", None, None)
     return ("buckler", None, None)
@@ -334,8 +336,10 @@ def _resolve_v2_shield(shield_id: str) -> str | None:
     sl = (shield_id or "NoShield").lower()
     if sl in ("", "noshield", "none"):
         return None
-    if "quantum" in sl or "tower" in sl:
+    if "quantum" in sl:
         return "shd_quantum_tower"
+    if "tower" in sl:
+        return "shd_tower"
     if "kite" in sl:
         return "shd_kite"
     return "shd_buckler"

@@ -130,9 +130,9 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
             assert len(armor_hashes) == 6, f"All 6 armor tiers must look visually distinct for {build}!"
             shield_hashes = {
                 pygame.image.tobytes(render_player_paperdoll({"build": build}, shield_id=sid, size=64), "RGBA")
-                for sid in ("NoShield", "Buckler", "KiteShield", "QuantumTowerShield")
+                for sid in ("NoShield", "Buckler", "KiteShield", "TowerShield", "QuantumTowerShield")
             }
-            assert len(shield_hashes) == 4, f"All 4 shield tiers must look visually distinct for {build}!"
+            assert len(shield_hashes) == 5, f"All 5 shield tiers must look visually distinct for {build}!"
             no_cloak = pygame.image.tobytes(render_player_paperdoll({"build": build}, cloak_id="CanvasCloak", size=64), "RGBA")
             elven_cloak = pygame.image.tobytes(render_player_paperdoll({"build": build}, cloak_id="ElvenCloak", size=64), "RGBA")
             assert no_cloak != elven_cloak, f"Elven Cloak must visibly appear on {build}!"

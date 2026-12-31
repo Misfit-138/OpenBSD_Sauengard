@@ -302,7 +302,7 @@ def check_pre_combat_reaction(
         eligible: list[str] = []
         if (player.armor.ac + player.armor.armor_bonus) < 18:
             eligible.append("armor")
-        if player.shield.ac < 3:
+        if player.shield.ac < 4:
             eligible.append("shield")
         if player.wielded_weapon.damage_bonus < 15:
             eligible.append("weapon_dmg")

@@ -8977,6 +8977,7 @@ class GameEngine:
             rap_tag = f"level {p.dungeon_level} pit rappelled"
             if rap_tag not in p.discovered_interactives:
                 p.discovered_interactives.append(rap_tag)
+            events.append(AudioEvent("sfx", "pit_rappel", loop=False))
             events.append(
                 LogEvent(
                     f"You anchor your rope and rappel down into {pit_title}. Your map is useless here — "

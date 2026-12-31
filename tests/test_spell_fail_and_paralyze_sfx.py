@@ -63,6 +63,7 @@ def test_paralyze_and_spell_fail_ogg_assets_registered_and_valid() -> None:
         "death_save_pass",
         "death_save_fail",
         "pit_fall",
+        "pit_rappel",
     )
     for key in expected:
         assert tracks.get(key) == f"assets/sfx/{key}.ogg"
@@ -234,7 +235,18 @@ def test_camp_death_saves_and_pit_fall_sfx_wiring() -> None:
     pit_evs = eng._enter_pit_now(fell=True)
     pit_sfx = [e.track_id for e in pit_evs if isinstance(e, AudioEvent) and e.channel == "sfx"]
     assert "pit_fall" in pit_sfx
+    assert "pit_rappel" not in pit_sfx
     assert "chest_trap" not in pit_sfx
+
+    # 1b. Rappelling into a pit emits pit_rappel (not pit_fall)
+    eng_rap = _make_caster_engine([10, 10])
+    assert eng_rap.player is not None
+    eng_rap.player.in_town = False
+    eng_rap.mode = GameMode.EXPLORING
+    rap_evs = eng_rap._enter_pit_now(fell=False)
+    rap_sfx = [e.track_id for e in rap_evs if isinstance(e, AudioEvent) and e.channel == "sfx"]
+    assert "pit_rappel" in rap_sfx
+    assert "pit_fall" not in rap_sfx
 
     # 2. Death saves emit death_save_enter, then death_save_pass on 15 and death_save_fail on 4
     eng_ds = _make_caster_engine([15, 4])

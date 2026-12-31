@@ -225,6 +225,7 @@
     "death_save_pass": "assets/sfx/death_save_pass.ogg",
     "death_save_fail": "assets/sfx/death_save_fail.ogg",
     "pit_fall": "assets/sfx/pit_fall.ogg",
+    "pit_rappel": "assets/sfx/pit_rappel.ogg",
     "enc_ghoul": "assets/sfx/enc_ghoul.ogg",
     "enc_skeleton": "assets/sfx/enc_skeleton.ogg",
     "enc_gnoll": "assets/sfx/enc_gnoll.ogg",

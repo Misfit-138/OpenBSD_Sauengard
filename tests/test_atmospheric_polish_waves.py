@@ -714,3 +714,102 @@ def test_failed_evade_telengard_rooted_combat_beat() -> None:
     assert res2.events
     assert eng.mode in (GameMode.COMBAT, GameMode.PROMPT)
 
+
+def test_e2e_audit_bugfixes_enchant_tier_mantle_camp_and_d20_allies(tmp_path) -> None:
+    """Verify all 4 production bugs caught in the deep Act 1-3 E2E audit remain permanently fixed."""
+    from sauengard.core.combat import apply_found_item_auto, spawn_monster_for_encounter
+    from sauengard.core.dice import DiceRoller
+    from sauengard.core.engine import GameEngine, GameMode, save_game
+    from sauengard.core.models import Item
+
+    # 1. Item.enchant_tier & duplicate-ID loot stowing never crashes on named/enchanted gear
+    eng = GameEngine()
+    eng.new_game("AuditHero", world_seed=55)
+    p = eng.player
+    assert p is not None
+    mantle = Item.from_catalog(eng.data, "ElvenCloak")
+    mantle.name = "Mantle of Silence +5"
+    mantle.stealth += 5
+    mantle.ac += 3
+    mantle.buy_price = 4500
+    mantle.sell_price = 2250
+    assert mantle.enchant_tier == 5
+    base_ac = p.armor_class
+    p.cloak = mantle
+    assert p.armor_class == base_ac + 3, "Cloak AC bonus must apply to PlayerState.armor_class"
+
+    # Looting another base ElvenCloak while wearing Mantle of Silence +5 used to crash on item.enchant_tier!
+    dup_cloak = Item.from_catalog(eng.data, "ElvenCloak")
+    assert dup_cloak.enchant_tier == 0
+    _prompted, logs = apply_found_item_auto(p, dup_cloak)
+    assert logs and any("another" in lg.text.lower() for lg in logs)
+
+    # 2. Act 2 Deaf One victory awards Mantle of Silence +5 with real AC + buy/sell prices surviving save/load
+    eng2 = GameEngine()
+    eng2.new_game("DeafSlayer", world_seed=77)
+    p2 = eng2.player
+    assert p2 is not None
+    p2.in_town = False
+    p2.dungeon_level = 25
+    eng2._load_current_floor(update_fov=False)
+    m_deaf = spawn_monster_for_encounter(eng2.data, p2, "deaf_one", DiceRoller(3))
+    eng2.active_monster = m_deaf
+    eng2.mode = GameMode.COMBAT
+    eng2._resolve_combat_victory(grant_loot=True)
+    assert p2.deaf_one_slain is True
+    awarded = next((e.item for e in p2.pack_grid.entries if "Mantle of Silence" in e.item.name), None)
+    assert awarded is not None
+    assert awarded.ac == 3 and awarded.buy_price == 4500 and awarded.sell_price == 2250
+    p2.cloak = awarded
+    sp = save_game(p2, save_dir=tmp_path)
+    eng_rt = GameEngine()
+    eng_rt.load_saved_game(sp)
+    assert eng_rt.player is not None
+    assert eng_rt.player.cloak.ac == 3 and eng_rt.player.cloak.buy_price == 4500
+
+    # 3. Campfire ambusher NEVER spawns WickedQueenJannbrielle, TheDeafOne, CrimsonGhost, or other story bosses
+    p.in_town = False
+    forbidden = {"WickedQueenJannbrielle", "QueenJannbrielle", "CrimsonGhost", "TheDeafOne", "SkeletonKing", "SpecterKing", "MorbidKing", "AshAutokrator"}
+    for lv in (18, 19, 20, 24, 25, 26):
+        p.dungeon_level = lv
+        for _ in range(30):
+            assert eng._pick_camp_ambusher_id() not in forbidden
+
+    # 4. Depth 20 queen_confrontation never lets unrecruited phantom allies speak
+    # (a) 0 allies -> falls back cleanly to single classic Queen confrontation plate
+    e_solo = GameEngine()
+    e_solo.new_game("SoloHero", world_seed=11)
+    assert e_solo.player is not None
+    e_solo.player.in_town = False
+    e_solo.player.dungeon_level = 20
+    e_solo.player.sikira_ally = e_solo.player.torbron_ally = e_solo.player.magnus_ally = e_solo.player.vozzbozz_ally = False
+    e_solo._load_current_floor(update_fov=False)
+    e_solo._queue_cutscene("queen_confrontation", after=lambda: e_solo._start_encounter("queen"))
+    e_solo._finish([])
+    solo_portraits = []
+    while e_solo.current_cutscene is not None:
+        solo_portraits.append(e_solo.current_cutscene.portrait)
+        e_solo.dismiss_cutscene()
+    assert solo_portraits == ["portrait.queen_jannbrielle"]
+
+    # (b) Only Vozzbozz -> 4 beats (Queen, Vozzbozz, Queen, Vozzbozz) with zero phantom Si'Kira/Tor'Bron/Magnus
+    e_duo = GameEngine()
+    e_duo.new_game("DuoHero", world_seed=11)
+    assert e_duo.player is not None
+    e_duo.player.in_town = False
+    e_duo.player.dungeon_level = 20
+    e_duo.player.sikira_ally = e_duo.player.torbron_ally = e_duo.player.magnus_ally = False
+    e_duo.player.vozzbozz_ally = True
+    e_duo._load_current_floor(update_fov=False)
+    e_duo._queue_cutscene("queen_confrontation", after=lambda: e_duo._start_encounter("queen"))
+    e_duo._finish([])
+    duo_portraits = []
+    duo_bodies = []
+    while e_duo.current_cutscene is not None:
+        duo_portraits.append(e_duo.current_cutscene.portrait)
+        duo_bodies.append(e_duo.current_cutscene.body)
+        e_duo.dismiss_cutscene()
+    assert duo_portraits == ["portrait.queen_jannbrielle", "portrait.vozzbozz", "portrait.queen_jannbrielle", "portrait.vozzbozz"]
+    assert "roars Tor'Bron" not in duo_bodies[-1] and "grunts Magnus" not in duo_bodies[-1] and "hisses Si'Kira" not in duo_bodies[-1]
+
+

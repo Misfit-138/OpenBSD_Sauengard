@@ -1108,7 +1108,8 @@ class GameHUD:
             highlight=(p.boots.ac > 0 or p.boots.stealth > 0),
             wear_penalty=p.boots.wear_penalty,
         )
-        _gear_slot(x + half_w + 6, y, w - half_w - 6, "CLK", p.cloak.name, f"+{p.cloak.stealth} Stl", highlight=(p.cloak.stealth > 0))
+        clk_badge = f"+{p.cloak.ac}AC +{p.cloak.stealth}Stl" if p.cloak.ac > 0 else f"+{p.cloak.stealth} Stl"
+        _gear_slot(x + half_w + 6, y, w - half_w - 6, "CLK", p.cloak.name, clk_badge, highlight=(p.cloak.stealth > 0 or p.cloak.ac > 0))
         y += gear_h + 7
 
         # Passive Buff, Pursuit, Forge Prep, Lockpick & Ring Pills

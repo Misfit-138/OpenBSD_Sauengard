@@ -365,11 +365,41 @@ class GameEngine:
 
         beats = meta.get("beats") if custom_body is None else None
         if isinstance(beats, list) and beats:
+            p = self.player
+            if cutscene_id == "queen_confrontation" and p is not None:
+                if not p.vozzbozz_ally:
+                    # Without Vozzbozz in the company, use Queen Jannbrielle's classic solo confrontation plate
+                    beats = None
+                else:
+                    ally_portrait_flags = {
+                        "portrait.sikira": bool(p.sikira_ally),
+                        "portrait.torbron": bool(p.torbron_ally),
+                        "portrait.magnus": bool(p.magnus_ally),
+                        "portrait.vozzbozz": bool(p.vozzbozz_ally),
+                    }
+                    beats = [
+                        b for b in beats
+                        if ally_portrait_flags.get(str(b.get("portrait") or ""), True)
+                    ]
+        if isinstance(beats, list) and beats:
             pname = self.player.name if self.player else "Adventurer"
             wname = self.player.wielded_weapon.name if self.player else "weapon"
             total_b = len(beats)
             for idx_b, beat in enumerate(beats):
                 raw_b = str(beat.get("body", ""))
+                if cutscene_id == "queen_confrontation" and self.player is not None and idx_b == total_b - 1:
+                    # Trim individual battle-cries of unrecruited allies from the final rallying beat
+                    lines_b = raw_b.splitlines()
+                    filtered_lines: list[str] = []
+                    for ln in lines_b:
+                        if "roars Tor'Bron" in ln and not self.player.torbron_ally:
+                            continue
+                        if "grunts Magnus" in ln and not self.player.magnus_ally:
+                            continue
+                        if "hisses Si'Kira" in ln and not self.player.sikira_ally:
+                            continue
+                        filtered_lines.append(ln)
+                    raw_b = "\n".join(filtered_lines)
                 body_b = (
                     raw_b.replace("{player_name}", pname)
                     .replace("{weapon_name}", wname)
@@ -9898,11 +9928,20 @@ class GameEngine:
         p = self.player
         d = max(1, int(p.dungeon_level))
         # Use standard roaming monster table for current depth (level-gated, never unique story bosses)
+        excluded_bosses = {
+            "WickedQueenJannbrielle",
+            "QueenJannbrielle",
+            "CrimsonGhost",
+            "TheDeafOne",
+            "SkeletonKing",
+            "SpecterKing",
+            "MorbidKing",
+            "ZombieProphet",
+            "AshAutokrator",
+        }
         candidates: list[str] = []
         for mid, raw in self.data.monsters.items():
-            if raw.get("is_boss") or raw.get("boss_kind"):
-                continue
-            if mid in {"QueenJannbrielle", "CrimsonGhost", "TheDeafOne", "SkeletonKing", "SpecterKing", "MorbidKing"}:
+            if raw.get("is_boss") or raw.get("boss_kind") or mid in excluded_bosses:
                 continue
             min_lv = int(raw.get("minimum_level", raw.get("level", 1)))
             max_lv = int(raw.get("maximum_level", min_lv + 4))
@@ -9913,7 +9952,7 @@ class GameEngine:
             pool = [
                 (abs(int(raw.get("level", 1)) - d), mid)
                 for mid, raw in self.data.monsters.items()
-                if not raw.get("is_boss") and not raw.get("boss_kind")
+                if not raw.get("is_boss") and not raw.get("boss_kind") and mid not in excluded_bosses
             ]
             pool.sort(key=lambda pair: pair[0])
             candidates = [mid for _dist, mid in pool[:6]] or ["Goblin"]
@@ -11627,8 +11666,8 @@ class GameEngine:
             mantle.name = "Mantle of Silence +5"
             mantle.stealth += 5
             mantle.ac += 3
-            mantle.cost = 4500
-            mantle.is_magical = True
+            mantle.buy_price = 4500
+            mantle.sell_price = 2250
             placed_m, _ov_m = add_item_to_player_pack_or_overflow(self.data, p, mantle)
             if not placed_m:
                 _stash_add_lossless(p.stash_grid, mantle)

@@ -79,6 +79,14 @@ class Item:
         return 0
 
     @property
+    def enchant_tier(self) -> int:
+        """Return trailing +N forge/heirloom enchantment tier parsed from item name (0 if unenchanted)."""
+        parts = (self.name or "").rsplit(" +", 1)
+        if len(parts) == 2 and parts[1].isdigit():
+            return int(parts[1])
+        return 0
+
+    @property
     def is_repairable(self) -> bool:
         """Return True if this item accumulates combat wear and can be mended at Lucino's forge."""
         return self.max_durability > 0
@@ -1122,6 +1130,7 @@ class PlayerState:
             + self.armor.armor_bonus
             + self.effective_shield_ac
             + self.boots.ac
+            + self.cloak.ac
             + self.dexterity_modifier
             + self.wielded_weapon.affix_ac_bonus
             + shrine_ac

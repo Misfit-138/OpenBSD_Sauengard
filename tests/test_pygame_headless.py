@@ -117,8 +117,9 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         assert pick_monster_sprite_key("HalfOgre", "Half-Ogre") == "half_ogre"
         for m_id in ("Kobold", "DarkElfUnderling", "Troglodyte", "Bugbear", "HalfOgre"):
             assert app.assets.get_monster_sprite(m_id) is not None
-        assert app.assets.get_monster_sprite("HalfOgre").get_height() > app.assets.get_monster_sprite("Bugbear").get_height()
-        assert app.assets.get_monster_sprite("Bugbear").get_height() > app.assets.get_monster_sprite("Kobold").get_height()
+        assert app.assets.get_monster_sprite("Ogre").get_bounding_rect(min_alpha=12).height > app.assets.get_monster_sprite("HalfOgre").get_bounding_rect(min_alpha=12).height
+        assert app.assets.get_monster_sprite("HalfOgre").get_bounding_rect(min_alpha=12).height > app.assets.get_monster_sprite("Kobold").get_bounding_rect(min_alpha=12).height
+        assert app.assets.get_monster_sprite("Bugbear").get_bounding_rect(min_alpha=12).height > app.assets.get_monster_sprite("Kobold").get_bounding_rect(min_alpha=12).height
         assert app.assets.get_monster_sprite("Minotaur").get_height() >= int(app.assets.tile_size * 1.2)
         # Verify v2 modular Male & Female hero tokens visibly track all 6 armor tiers, 4 shields, and Elven Cloak
         from sauengard.gfx.paperdoll import render_player_paperdoll

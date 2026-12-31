@@ -1267,6 +1267,83 @@ class AssetManager:
         self._surface_cache[cache_key] = surf
         return surf
 
+    def get_dungeon_rat_frames(
+        self,
+        direction: str,
+        *,
+        flip_x: bool = False,
+    ) -> list[pygame.Surface]:
+        """Return cached 2-frame stride surfaces for a harmless ambient dungeon rat.
+
+        Accepts either canonical 5-way keys ('s', 'se', 'e', 'ne', 'n') with optional `flip_x`,
+        or full 8-way compass keys ('sw', 'w', 'nw') which automatically mirror their eastern pair.
+        All scaled & flipped variants are cached in `_surface_cache` for zero per-frame transforms.
+        """
+        raw_dir = (direction or "e").strip().lower()
+        mirror_map = {"sw": ("se", True), "w": ("e", True), "nw": ("ne", True)}
+        if raw_dir in mirror_map:
+            base_dir, auto_flip = mirror_map[raw_dir]
+            eff_flip = bool(flip_x) ^ auto_flip
+        else:
+            base_dir = raw_dir if raw_dir in ("s", "se", "e", "ne", "n") else "e"
+            eff_flip = bool(flip_x)
+
+        critters_map = self.manifest.get("critters", {})
+        scale = float(self.tile_size) / 56.0
+        frames: list[pygame.Surface] = []
+        for idx in (0, 1):
+            cache_key = f"critter:rat:{base_dir}:{idx}:{int(eff_flip)}:{self.tile_size}"
+            cached = self._surface_cache.get(cache_key)
+            if cached is not None:
+                frames.append(cached)
+                continue
+
+            rel = critters_map.get(f"rat_{base_dir}_{idx}")
+            surf = self._try_load_png(rel) if rel else None
+            if surf is None:
+                # Minimal fallback silhouette if asset missing
+                surf = pygame.Surface((24, 12), pygame.SRCALPHA)
+                pygame.draw.ellipse(surf, (132, 118, 102, 235), (4, 2, 16, 8))
+            elif abs(scale - 1.0) > 0.02:
+                w = max(4, int(round(surf.get_width() * scale)))
+                h = max(4, int(round(surf.get_height() * scale)))
+                surf = pygame.transform.smoothscale(surf, (w, h))
+
+            if eff_flip:
+                surf = pygame.transform.flip(surf, True, False)
+            self._surface_cache[cache_key] = surf
+            frames.append(surf)
+        return frames
+
+    def get_dungeon_bat_frames(self, *, flip_x: bool = False) -> list[pygame.Surface]:
+        """Return cached 3-frame wing-flap surfaces (upstroke, mid-glide, downstroke) for Pit cave bats."""
+        eff_flip = bool(flip_x)
+        critters_map = self.manifest.get("critters", {})
+        scale = float(self.tile_size) / 56.0
+        frames: list[pygame.Surface] = []
+        for idx in (0, 1, 2):
+            cache_key = f"critter:bat:{idx}:{int(eff_flip)}:{self.tile_size}"
+            cached = self._surface_cache.get(cache_key)
+            if cached is not None:
+                frames.append(cached)
+                continue
+
+            rel = critters_map.get(f"bat_{idx}")
+            surf = self._try_load_png(rel) if rel else None
+            if surf is None:
+                surf = pygame.Surface((26, 20), pygame.SRCALPHA)
+                pygame.draw.polygon(surf, (46, 40, 56, 235), [(2, 10), (13, 6), (24, 10), (13, 14)])
+            elif abs(scale - 1.0) > 0.02:
+                w = max(6, int(round(surf.get_width() * scale)))
+                h = max(6, int(round(surf.get_height() * scale)))
+                surf = pygame.transform.smoothscale(surf, (w, h))
+
+            if eff_flip:
+                surf = pygame.transform.flip(surf, True, False)
+            self._surface_cache[cache_key] = surf
+            frames.append(surf)
+        return frames
+
 
 def pick_monster_sprite_key(
     monster_id: str,

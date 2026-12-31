@@ -273,6 +273,8 @@
     "crimson_dematerialize": "assets/sfx/crimson_dematerialize.ogg",
     "crimson_surge": "assets/sfx/crimson_surge.ogg",
     "victory_boss": "assets/sfx/victory_heroic.ogg",
-    "evade": "assets/sfx/sword_miss.ogg"
+    "evade": "assets/sfx/sword_miss.ogg",
+    "rat_scurry": "assets/sfx/rat_scurry.ogg",
+    "bat_flap": "assets/sfx/bat_flap.ogg"
   }
 }

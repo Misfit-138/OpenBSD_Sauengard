@@ -291,3 +291,141 @@ def test_town_continuous_weathered_ground_canvas(tmp_path: Path) -> None:
     finally:
         pygame.quit()
 
+
+def test_ambient_dungeon_rats_and_pit_bats_assets_and_biome_spawns(tmp_path: Path) -> None:
+    engine, app = _make_app(tmp_path)
+    try:
+        assets = app.assets
+        # Verify all 8-directional rat stride frames + cache identity
+        for d in ("s", "se", "e", "ne", "n", "sw", "w", "nw"):
+            f1 = assets.get_dungeon_rat_frames(d)
+            f2 = assets.get_dungeon_rat_frames(d)
+            assert len(f1) == 2
+            assert f1[0] is f2[0] and f1[1] is f2[1]
+            assert f1[0].get_width() >= 8 and f1[0].get_height() >= 8
+        # Western directions mirror their eastern pair cleanly
+        assert assets.get_dungeon_rat_frames("w")[0] is assets.get_dungeon_rat_frames("e", flip_x=True)[0]
+        assert assets.get_dungeon_rat_frames("sw")[0] is assets.get_dungeon_rat_frames("se", flip_x=True)[0]
+        assert assets.get_dungeon_rat_frames("nw")[0] is assets.get_dungeon_rat_frames("ne", flip_x=True)[0]
+
+        # Verify 3-frame Pit cave bat assets + cache identity
+        b_l = assets.get_dungeon_bat_frames(flip_x=False)
+        b_r = assets.get_dungeon_bat_frames(flip_x=True)
+        assert len(b_l) == 3 and len(b_r) == 3
+        assert b_l[0] is assets.get_dungeon_bat_frames(flip_x=False)[0]
+        assert b_l[0] is not b_r[0]
+
+        p = engine.player
+        assert p is not None
+        p.in_town = False
+        engine.mode = GameMode.EXPLORING
+        dr = app.renderer
+
+        # 1. Putrid Pit -> 3-4 sparse rats + Pit-only overhead bat on timer
+        p.dungeon_level = 3
+        p.in_a_pit = True
+        engine._load_current_floor(update_fov=True)
+        dr.snap_to_player(engine)
+        assert 3 <= len(dr._dungeon_rats) <= 4
+        assert dr._bat_spawn_timer > 0.0
+        for r in dr._dungeon_rats:
+            assert dr._rat_pos_walkable(engine.floor, r["x"], r["y"])
+        # Advance timer so 1 rare Pit bat swoops and queues whisper-quiet bat_flap
+        dr._bat_spawn_timer = 0.05
+        dr.update(engine, 0.10)
+        assert len(dr._dungeon_bats) == 1
+        cues = dr.pop_ambient_sfx()
+        bat_cues = [vol for tid, vol in cues if tid == "bat_flap"]
+        assert len(bat_cues) == 1 and 0.0 < bat_cues[0] <= 0.10
+
+        # 2. Upper Dungeons (Depths 1-10: Catacombs & Dwarven Tunnels) -> 2-3 sparse rats, ZERO bats
+        for lvl in (1, 7):
+            p.dungeon_level = lvl
+            p.in_a_pit = False
+            engine._load_current_floor(update_fov=True)
+            dr.snap_to_player(engine)
+            assert 2 <= len(dr._dungeon_rats) <= 3
+            assert dr._dungeon_bats == []
+            for _ in range(40):
+                dr.update(engine, 0.10)
+            assert dr._dungeon_bats == []
+            assert all(tid != "bat_flap" for tid, _ in dr.pop_ambient_sfx())
+
+        # 3. Deep Realms / Granite Sanctums (Depths 11+) -> ZERO rats, ZERO bats
+        for lvl in (12, 17):
+            p.dungeon_level = lvl
+            p.in_a_pit = False
+            engine._load_current_floor(update_fov=True)
+            dr.snap_to_player(engine)
+            assert dr._dungeon_rats == []
+            assert dr._dungeon_bats == []
+    finally:
+        pygame.quit()
+
+
+def test_ambient_rat_startle_flee_walkable_and_whisper_sfx(tmp_path: Path) -> None:
+    engine, app = _make_app(tmp_path)
+    try:
+        p = engine.player
+        assert p is not None
+        p.in_town = False
+        p.dungeon_level = 3
+        p.in_a_pit = True
+        engine.mode = GameMode.EXPLORING
+        engine._load_current_floor(update_fov=True)
+        dr = app.renderer
+        dr.snap_to_player(engine)
+        assert engine.floor is not None
+
+        # Place first rat on a visible walkable tile right near the hero (within 2.35 tiles)
+        near_tile = None
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                if dx == 0 and dy == 0:
+                    continue
+                if (dx * dx + dy * dy) > 4:
+                    continue
+                tx, ty = p.x + dx, p.y + dy
+                if (tx, ty) in engine.visible_tiles and dr._rat_pos_walkable(engine.floor, tx + 0.5, ty + 0.5):
+                    # Ensure at least one walkable escape step exists
+                    if any(
+                        dr._rat_pos_walkable(engine.floor, tx + 0.5 + ox * 0.55, ty + 0.5 + oy * 0.55)
+                        for ox, oy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                    ):
+                        near_tile = (tx, ty)
+                        break
+            if near_tile is not None:
+                break
+        assert near_tile is not None
+
+        rat = dr._dungeon_rats[0]
+        rat["x"] = near_tile[0] + 0.5
+        rat["y"] = near_tile[1] + 0.5
+        rat["state"] = "idle"
+        rat["timer"] = 5.0
+        dr._bat_spawn_timer = 0.05
+
+        # Tick 1: startled into brief alert twitch
+        dr.update(engine, 0.08)
+        assert rat["state"] == "alert"
+
+        # Advance past 0.32s alert window -> bolts away + queues whisper-quiet rat_scurry
+        cues: list[tuple[str, float]] = []
+        for _ in range(12):
+            dr.update(engine, 0.08)
+            cues.extend(dr.pop_ambient_sfx())
+            for r in dr._dungeon_rats:
+                assert dr._rat_pos_walkable(engine.floor, r["x"], r["y"])
+
+        rat_cues = [vol for tid, vol in cues if tid == "rat_scurry"]
+        assert len(rat_cues) == 1, f"Expected single cooldown-gated rat_scurry cue, got {cues}"
+        assert 0.0 < rat_cues[0] <= 0.12
+
+        # Render frame with live rats + Pit overhead bat
+        vp = pygame.Rect(0, 0, 640, 440)
+        surf = pygame.Surface(vp.size)
+        dr.draw(surf, vp, engine)
+    finally:
+        pygame.quit()
+
+

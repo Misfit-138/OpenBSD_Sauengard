@@ -291,5 +291,20 @@
   },
   "ui": {
     "cursor_skeleton_hand": "assets/ui/cursor_skeleton_hand.png"
+  },
+  "critters": {
+    "rat_s_0": "assets/sprites/critters/rat_s_0.png",
+    "rat_s_1": "assets/sprites/critters/rat_s_1.png",
+    "rat_se_0": "assets/sprites/critters/rat_se_0.png",
+    "rat_se_1": "assets/sprites/critters/rat_se_1.png",
+    "rat_e_0": "assets/sprites/critters/rat_e_0.png",
+    "rat_e_1": "assets/sprites/critters/rat_e_1.png",
+    "rat_ne_0": "assets/sprites/critters/rat_ne_0.png",
+    "rat_ne_1": "assets/sprites/critters/rat_ne_1.png",
+    "rat_n_0": "assets/sprites/critters/rat_n_0.png",
+    "rat_n_1": "assets/sprites/critters/rat_n_1.png",
+    "bat_0": "assets/sprites/critters/bat_0.png",
+    "bat_1": "assets/sprites/critters/bat_1.png",
+    "bat_2": "assets/sprites/critters/bat_2.png"
   }
 }

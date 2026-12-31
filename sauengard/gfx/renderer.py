@@ -17,6 +17,7 @@ from collections import deque
 import math
 import random
 from typing import Any
+import zlib
 
 import pygame
 
@@ -257,6 +258,14 @@ class DungeonRenderer:
         self._font_tiny: pygame.font.Font | None = None
         # Smooth 2D dynamic lighting, vertex-corner visibility polygon & persistent soft fog-of-war
         self.lighting = DungeonLightingEngine(self.ts)
+        # Harmless ambient dungeon fauna (8-dir sparse floor rats + Pit-only overhead bats; zero collision/HP)
+        self._critter_floor_key: str | None = None
+        self._dungeon_rats: list[dict[str, Any]] = []
+        self._dungeon_bats: list[dict[str, Any]] = []
+        self._bat_spawn_timer: float = 0.0
+        self._rat_sfx_cooldown: float = 0.0
+        self._pending_ambient_sfx: list[tuple[str, float]] = []
+        self._critter_rng: random.Random = random.Random(1842)
         # Legacy dim_overlay retained only for backward compatibility with external helpers; unused by draw()
         self._dim_overlay = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
         self._dim_overlay.fill((5, 4, 8, 224))
@@ -577,6 +586,7 @@ class DungeonRenderer:
             self._ally_walk_phase[aid] = (idx * 0.23) % 1.0
             self._ally_walk_grace[aid] = 0.0
             prev_pt = (float(tx), float(ty))
+        self._sync_dungeon_critters(engine)
 
     def is_gliding(self, engine: GameEngine) -> bool:
         """Return True while the hero sprite is actively gliding toward the current logical tile."""
@@ -807,11 +817,432 @@ class DungeonRenderer:
         # Classic Diablo locked camera: hero stays dead-center while dungeon glides smoothly underneath!
         self.cam_x = self.visual_x * self.ts + self.ts * 0.5
         self.cam_y = self.visual_y * self.ts + self.ts * 0.5
+
+        # Advance harmless ambient fauna (8-way floor rats & Pit-only overhead bats)
+        self._update_dungeon_critters(engine, dt)
         return leftover_dt
 
     def set_dock_offset(self, dock_h: int) -> None:
         """Set target upward camera lift (px) so Hero + Prop sit squarely centered above a bottom-docked drawer."""
         self._target_dock_offset_px = max(0.0, float(dock_h) * 0.46)
+
+    def pop_ambient_sfx(self) -> list[tuple[str, float]]:
+        """Drain queued whisper-quiet dungeon ambient SFX cues as `(track_id, volume_scale)` tuples."""
+        if not self._pending_ambient_sfx:
+            return []
+        cues = list(self._pending_ambient_sfx)
+        self._pending_ambient_sfx.clear()
+        return cues
+
+    @staticmethod
+    def _rat_pos_walkable(floor: Any, x: float, y: float) -> bool:
+        """Return True iff world-tile point `(x, y)` and its small wall-clearance halo are walkable stone."""
+        cx = int(math.floor(x))
+        cy = int(math.floor(y))
+        if not floor.is_walkable(cx, cy):
+            return False
+        if "pit" in floor.landmark_at(cx, cy):
+            return False
+        pad = 0.22
+        for ox, oy in ((-pad, -pad), (pad, -pad), (-pad, pad), (pad, pad)):
+            tx = int(math.floor(x + ox))
+            ty = int(math.floor(y + oy))
+            if not floor.is_walkable(tx, ty):
+                return False
+            if "pit" in floor.landmark_at(tx, ty):
+                return False
+        return True
+
+    def _sync_dungeon_critters(self, engine: GameEngine) -> None:
+        """Deterministically populate sparse ambient dungeon fauna when entering a floor.
+
+        Biome rules:
+        - Putrid Pits (`floor.is_pit`): 3–4 sparse 8-dir floor rats + rare overhead cave bats (1 every ~25–40s).
+        - Upper Dungeons (Depths 1–10: Catacombs & Dwarven Tunnels): 2–3 sparse 8-dir floor rats, 0 bats.
+        - Deep Realms / Granite Sanctums (Depths 11+): 0 rats, 0 bats (lifeless abyss).
+        """
+        floor = engine.floor
+        if floor is None:
+            self._critter_floor_key = None
+            self._dungeon_rats.clear()
+            self._dungeon_bats.clear()
+            self._bat_spawn_timer = 0.0
+            self._pending_ambient_sfx.clear()
+            return
+
+        if floor.floor_key == self._critter_floor_key:
+            return
+
+        self._critter_floor_key = floor.floor_key
+        self._dungeon_rats.clear()
+        self._dungeon_bats.clear()
+        self._pending_ambient_sfx.clear()
+        self._rat_sfx_cooldown = 0.0
+
+        seed = zlib.crc32(floor.floor_key.encode("utf-8")) ^ 0x52A7B47
+        rng = random.Random(seed)
+        self._critter_rng = random.Random(seed ^ 0x13579BDF)
+
+        if floor.is_pit:
+            target_rats = rng.randint(3, 4)
+            self._bat_spawn_timer = rng.uniform(16.0, 28.0)
+        elif 1 <= int(floor.level) <= 10:
+            target_rats = rng.randint(2, 3)
+            self._bat_spawn_timer = 0.0
+        else:
+            target_rats = 0
+            self._bat_spawn_timer = 0.0
+            return
+
+        excluded_landmarks = {
+            "pit",
+            "pit_landing",
+            "stairs_up",
+            "stairs_down",
+            "elevator",
+            "boss_throne",
+            "iron_grate",
+        }
+        candidates: list[tuple[int, int]] = []
+        for ty in range(1, max(1, floor.height - 1)):
+            for tx in range(1, max(1, floor.width - 1)):
+                if not floor.is_walkable(tx, ty):
+                    continue
+                lmarks = floor.landmark_at(tx, ty)
+                if any(lm in excluded_landmarks for lm in lmarks):
+                    continue
+                candidates.append((tx, ty))
+
+        rng.shuffle(candidates)
+        px = engine.player.x if engine.player is not None else -99
+        py = engine.player.y if engine.player is not None else -99
+        chosen: list[tuple[int, int]] = []
+
+        # Prefer well-spaced tiles (>= 5 tiles apart, >= 2 tiles from hero), relaxing if small floor
+        for min_sep, min_hero in ((5.0, 2.5), (2.5, 1.5), (0.0, 0.0)):
+            if len(chosen) >= target_rats:
+                break
+            for tx, ty in candidates:
+                if len(chosen) >= target_rats:
+                    break
+                if (tx, ty) in chosen:
+                    continue
+                if math.hypot(tx - px, ty - py) < min_hero:
+                    continue
+                if any(math.hypot(tx - cx, ty - cy) < min_sep for cx, cy in chosen):
+                    continue
+                chosen.append((tx, ty))
+
+        all_dirs = ("s", "se", "e", "sw", "w", "nw", "n", "ne")
+        for tx, ty in chosen:
+            self._dungeon_rats.append(
+                {
+                    "x": float(tx) + 0.5,
+                    "y": float(ty) + 0.5,
+                    "dir8": rng.choice(all_dirs),
+                    "state": "idle",
+                    "timer": rng.uniform(0.9, 3.2),
+                    "vx": 0.0,
+                    "vy": 0.0,
+                    "stride": rng.random() * 2.0,
+                }
+            )
+
+    def _update_dungeon_critters(self, engine: GameEngine, dt: float) -> None:
+        """Advance harmless ambient 8-dir floor rats and Pit-only overhead bats."""
+        floor = engine.floor
+        if floor is None or engine.player is None:
+            return
+        if floor.floor_key != self._critter_floor_key:
+            self._sync_dungeon_critters(engine)
+        if engine.mode != GameMode.EXPLORING:
+            return
+
+        dt_c = max(0.0, min(0.12, float(dt)))
+        if dt_c <= 0.0:
+            return
+
+        if self._rat_sfx_cooldown > 0.0:
+            self._rat_sfx_cooldown = max(0.0, self._rat_sfx_cooldown - dt_c)
+
+        hx = self.visual_x + 0.5
+        hy = self.visual_y + 0.5
+        visible = engine.visible_tiles
+        rng = self._critter_rng
+        diag = 0.70710678
+        dirs8 = (
+            ("e", 1.0, 0.0),
+            ("se", diag, diag),
+            ("s", 0.0, 1.0),
+            ("sw", -diag, diag),
+            ("w", -1.0, 0.0),
+            ("nw", -diag, -diag),
+            ("n", 0.0, -1.0),
+            ("ne", diag, -diag),
+        )
+
+        # 1. Update sparse 8-directional floor rats
+        for rat in self._dungeon_rats:
+            rx = float(rat["x"])
+            ry = float(rat["y"])
+            rtile = (int(math.floor(rx)), int(math.floor(ry)))
+            dist_h = math.hypot(rx - hx, ry - hy)
+
+            # Startle when hero steps near a visible rat -> brief 0.32s alert glance, then bolt away
+            if rtile in visible and dist_h < 2.35 and rat["state"] in ("idle", "wander"):
+                rat["state"] = "alert"
+                rat["timer"] = 0.32
+                rat["vx"] = 0.0
+                rat["vy"] = 0.0
+                glance = self._float_delta_to_dir8(hx - rx, hy - ry)
+                if glance is not None:
+                    rat["dir8"] = glance
+
+            rat["timer"] = float(rat["timer"]) - dt_c
+            state = str(rat["state"])
+
+            if state == "alert":
+                if rat["timer"] <= 0.0:
+                    # Pick best walkable heading away from hero's torchlight
+                    away_x = rx - hx
+                    away_y = ry - hy
+                    away_len = math.hypot(away_x, away_y)
+                    if away_len > 1e-4:
+                        away_x /= away_len
+                        away_y /= away_len
+                    else:
+                        away_x, away_y = 1.0, 0.0
+                    ranked = sorted(
+                        dirs8,
+                        key=lambda d: d[1] * away_x + d[2] * away_y,
+                        reverse=True,
+                    )
+                    chosen_dir = None
+                    for dkey, ux, uy in ranked:
+                        if self._rat_pos_walkable(floor, rx + ux * 0.55, ry + uy * 0.55):
+                            chosen_dir = (dkey, ux, uy)
+                            break
+                    if chosen_dir is not None:
+                        speed = rng.uniform(2.15, 2.55)
+                        rat["dir8"] = chosen_dir[0]
+                        rat["vx"] = chosen_dir[1] * speed
+                        rat["vy"] = chosen_dir[2] * speed
+                        rat["state"] = "flee"
+                        rat["timer"] = rng.uniform(1.15, 1.85)
+                        if self._rat_sfx_cooldown <= 0.0:
+                            self._pending_ambient_sfx.append(("rat_scurry", 0.09))
+                            self._rat_sfx_cooldown = 5.5
+                    else:
+                        rat["state"] = "idle"
+                        rat["timer"] = rng.uniform(1.2, 2.4)
+            elif state == "flee":
+                nx = rx + float(rat["vx"]) * dt_c
+                ny = ry + float(rat["vy"]) * dt_c
+                if self._rat_pos_walkable(floor, nx, ny):
+                    rat["x"] = nx
+                    rat["y"] = ny
+                    rat["stride"] = float(rat["stride"]) + dt_c * 11.5
+                else:
+                    # Deflect smoothly along an alternate walkable heading away from the hero
+                    away_x = rx - hx
+                    away_y = ry - hy
+                    ranked = sorted(
+                        dirs8,
+                        key=lambda d: d[1] * away_x + d[2] * away_y,
+                        reverse=True,
+                    )
+                    redirected = False
+                    for dkey, ux, uy in ranked:
+                        if dkey == rat["dir8"]:
+                            continue
+                        if self._rat_pos_walkable(floor, rx + ux * 0.45, ry + uy * 0.45):
+                            speed = rng.uniform(2.05, 2.45)
+                            rat["dir8"] = dkey
+                            rat["vx"] = ux * speed
+                            rat["vy"] = uy * speed
+                            redirected = True
+                            break
+                    if not redirected:
+                        rat["state"] = "idle"
+                        rat["vx"] = 0.0
+                        rat["vy"] = 0.0
+                        rat["timer"] = rng.uniform(1.0, 2.2)
+                if rat["timer"] <= 0.0 and rat["state"] == "flee":
+                    rat["state"] = "idle"
+                    rat["vx"] = 0.0
+                    rat["vy"] = 0.0
+                    rat["timer"] = rng.uniform(1.3, 2.8)
+            elif state == "wander":
+                nx = rx + float(rat["vx"]) * dt_c
+                ny = ry + float(rat["vy"]) * dt_c
+                if self._rat_pos_walkable(floor, nx, ny):
+                    rat["x"] = nx
+                    rat["y"] = ny
+                    rat["stride"] = float(rat["stride"]) + dt_c * 6.5
+                else:
+                    rat["state"] = "idle"
+                    rat["vx"] = 0.0
+                    rat["vy"] = 0.0
+                    rat["timer"] = rng.uniform(0.8, 1.9)
+                if rat["timer"] <= 0.0 and rat["state"] == "wander":
+                    rat["state"] = "idle"
+                    rat["vx"] = 0.0
+                    rat["vy"] = 0.0
+                    rat["timer"] = rng.uniform(1.4, 3.4)
+            else:
+                # Idle pause; occasionally begin a short gentle skitter on walkable stone
+                if rat["timer"] <= 0.0:
+                    if rng.random() < 0.65:
+                        shuffled = list(dirs8)
+                        rng.shuffle(shuffled)
+                        started = False
+                        for dkey, ux, uy in shuffled:
+                            if self._rat_pos_walkable(floor, rx + ux * 0.60, ry + uy * 0.60):
+                                speed = rng.uniform(0.72, 1.02)
+                                rat["dir8"] = dkey
+                                rat["vx"] = ux * speed
+                                rat["vy"] = uy * speed
+                                rat["state"] = "wander"
+                                rat["timer"] = rng.uniform(0.9, 2.1)
+                                started = True
+                                break
+                        if not started:
+                            rat["timer"] = rng.uniform(1.2, 2.5)
+                    else:
+                        # Quiet head turn while idling
+                        rat["dir8"] = rng.choice(dirs8)[0]
+                        rat["timer"] = rng.uniform(1.1, 2.6)
+
+        # 2. Update rare Putrid Pit overhead cave bats (strictly Pit-only!)
+        if floor.is_pit:
+            if not self._dungeon_bats:
+                self._bat_spawn_timer -= dt_c
+                if self._bat_spawn_timer <= 0.0:
+                    from_left = rng.random() < 0.5
+                    span_x = rng.uniform(2.8, 3.6)
+                    y_off = rng.uniform(-1.35, 1.05)
+                    dy = rng.uniform(-0.70, 0.70)
+                    arc = rng.uniform(0.32, 0.62)
+                    dur = rng.uniform(1.65, 2.05)
+                    sx = (hx - span_x) if from_left else (hx + span_x)
+                    ex = (hx + span_x) if from_left else (hx - span_x)
+                    sy = hy + y_off
+                    ey = sy + dy
+                    self._dungeon_bats.append(
+                        {
+                            "sx": sx,
+                            "sy": sy,
+                            "ex": ex,
+                            "ey": ey,
+                            "arc": arc,
+                            "age": 0.0,
+                            "dur": dur,
+                            "from_left": from_left,
+                        }
+                    )
+                    self._pending_ambient_sfx.append(("bat_flap", 0.07))
+                    self._bat_spawn_timer = rng.uniform(25.0, 40.0)
+            else:
+                kept: list[dict[str, Any]] = []
+                for bat in self._dungeon_bats:
+                    bat["age"] = float(bat["age"]) + dt_c
+                    if bat["age"] < float(bat["dur"]):
+                        kept.append(bat)
+                self._dungeon_bats = kept
+
+    def _draw_dungeon_rats(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        visible: set[tuple[int, int]],
+        in_los_fn: Any,
+    ) -> None:
+        """Render visible harmless 8-directional dungeon rats on walkable stone (zero per-frame allocations)."""
+        if not self._dungeon_rats:
+            return
+        for rat in self._dungeon_rats:
+            rx = float(rat["x"])
+            ry = float(rat["y"])
+            tx = int(math.floor(rx))
+            ty = int(math.floor(ry))
+            if (tx, ty) not in visible:
+                continue
+            dist_h = math.hypot(tx - self.visual_x, ty - self.visual_y)
+            if not (in_los_fn(tx, ty) or dist_h <= 1.45):
+                continue
+
+            cx, cy = self.tile_to_screen(viewport, rx, ry)
+            if (
+                cx < viewport.left - self.ts
+                or cx > viewport.right + self.ts
+                or cy < viewport.top - self.ts
+                or cy > viewport.bottom + self.ts
+            ):
+                continue
+
+            frames = self.assets.get_dungeon_rat_frames(str(rat["dir8"]))
+            frame_idx = int(float(rat["stride"])) % len(frames) if rat["state"] in ("wander", "flee") else 0
+            spr = frames[frame_idx]
+            twitch_x = int(round(math.sin(self._time * 42.0) * 1.0)) if rat["state"] == "alert" else 0
+
+            # Subtle grounded contact shadow beneath the rat
+            sw = max(10, int(round(spr.get_width() * 0.72)))
+            sh = max(5, int(round(spr.get_height() * 0.42)))
+            shadow = self._get_contact_shadow(sw, sh, peak_alpha=96)
+            surface.blit(shadow, (cx - shadow.get_width() // 2 + twitch_x, cy - shadow.get_height() // 2 + 2))
+            surface.blit(spr, (cx - spr.get_width() // 2 + twitch_x, cy - spr.get_height() // 2))
+
+    def _draw_dungeon_bats(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        engine: GameEngine,
+        torch_radius_tiles: float = 2.6,
+    ) -> None:
+        """Render rare overhead Putrid Pit cave bats swooping across the upper torchlight dome."""
+        if not self._dungeon_bats or engine.floor is None or not engine.floor.is_pit:
+            return
+        hx = self.visual_x + 0.5
+        hy = self.visual_y + 0.5
+        vis_rad = max(2.3, float(torch_radius_tiles) + 0.55)
+        flap_seq = (0, 1, 2, 1)
+        for bat in self._dungeon_bats:
+            dur = max(0.25, float(bat["dur"]))
+            age = max(0.0, float(bat["age"]))
+            u = min(1.0, age / dur)
+            bx = float(bat["sx"]) + (float(bat["ex"]) - float(bat["sx"])) * u
+            by = float(bat["sy"]) + (float(bat["ey"]) - float(bat["sy"])) * u - math.sin(u * math.pi) * float(bat["arc"])
+
+            cx, cy = self.tile_to_screen(viewport, bx, by)
+            if (
+                cx < viewport.left - self.ts
+                or cx > viewport.right + self.ts
+                or cy < viewport.top - self.ts
+                or cy > viewport.bottom + self.ts
+            ):
+                continue
+
+            # Combine smooth entry/exit fade with radial torchlight dome falloff
+            path_fade = min(1.0, min(u / 0.16, (1.0 - u) / 0.18))
+            dist_h = math.hypot(bx - hx, by - hy)
+            torch_fade = max(0.0, min(1.0, 1.0 - (dist_h / vis_rad) ** 2.2))
+            fade = path_fade * torch_fade
+            if fade <= 0.06:
+                continue
+
+            # Faint ground shadow drifting beneath the overhead bat
+            sh_alpha = int(round(68 * fade))
+            if sh_alpha > 4:
+                gsh = self._get_contact_shadow(18, 8, peak_alpha=sh_alpha)
+                surface.blit(gsh, (cx - gsh.get_width() // 2, cy + 20))
+
+            frames = self.assets.get_dungeon_bat_frames(flip_x=(not bool(bat["from_left"])))
+            flap_idx = flap_seq[int(age * 11.5) % len(flap_seq)]
+            spr = frames[flap_idx]
+            alpha_val = max(0, min(255, int(round(236 * fade))))
+            spr.set_alpha(alpha_val)
+            surface.blit(spr, (cx - spr.get_width() // 2, cy - spr.get_height() // 2))
+            spr.set_alpha(None)
 
     def _standing_on_visible_prop(self, engine: GameEngine) -> bool:
         """Return True if the hero stands on an unconsumed interactive prop whose artwork should stay clearly visible."""
@@ -1755,6 +2186,11 @@ class DungeonRenderer:
                 pygame.draw.line(surface, gold_bright, (cx_c, cy_c), (cx_c + dx_c, cy_c), 2)
                 pygame.draw.line(surface, gold_bright, (cx_c, cy_c), (cx_c, cy_c + dy_c), 2)
 
+        # 4d. Harmless Ambient 8-Directional Dungeon Rats (walkable stone only, strictly clipped to FOV)
+        if floor.floor_key != self._critter_floor_key:
+            self._sync_dungeon_critters(engine)
+        self._draw_dungeon_rats(surface, viewport, visible, _in_continuous_los)
+
         # 5. Draw Player & Active Allies & Single Active Combat Monster
         psx, psy = self.tile_to_screen(viewport, self.visual_x, self.visual_y)
         torch_col = tuple(pal["torch"])
@@ -2313,6 +2749,9 @@ class DungeonRenderer:
             local_lights=local_lights,
             sconce_lights=sconce_lights,
         )
+
+        # 5a-ii-a. Harmless Overhead Putrid Pit Cave Bats (gliding through upper torchlight dome)
+        self._draw_dungeon_bats(surface, viewport, engine, base_torch)
 
         # 5a-ii-b. Emissive flame tongues strictly for LOS-visible wall sconces (bright fire core above lightmap;
         #          sconces in explored memory stay dimmed by the lightmap, unexplored sconces remain hidden)

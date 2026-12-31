@@ -1032,6 +1032,20 @@ class SauengardApp:
                     self.audio.play_sfx(sfx_id, volume_scale=vol_scale)
         else:
             leftover_dt = self.renderer.update(self.engine, dt)
+            # Play whisper-quiet ambient dungeon fauna cues (rat scurry & Pit cave bat swoop) while exploring
+            dungeon_ambient = self.renderer.pop_ambient_sfx()
+            if (
+                dungeon_ambient
+                and self.engine.mode == GameMode.EXPLORING
+                and self._stairs_transition is None
+                and not self.modals.bestiary_open
+                and not self.modals.quest_log_open
+                and not self.modals.system_menu_open
+                and not self.modals.sandbox_open
+                and not self.modals.grimoire_open
+            ):
+                for sfx_id, vol_scale in dungeon_ambient:
+                    self.audio.play_sfx(sfx_id, volume_scale=vol_scale)
         camp_fire_on = (
             self.engine.mode == GameMode.PROMPT
             and self.engine.current_prompt is not None

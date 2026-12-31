@@ -2102,51 +2102,86 @@ class DungeonRenderer:
                         chest_spr.fill((255, 255, 255, int(round(255 * reveal))), special_flags=pygame.BLEND_RGBA_MULT)
                     surface.blit(chest_spr, (cx_t - 2, cy_t - 2))
             elif kind == "abandoned_satchel":
-                from sauengard.core.inventory import item_rarity_tier
+                from sauengard.core.inventory import item_grid_size, item_rarity_tier
+
+                def _floor_drop_dims(it_obj: Any) -> tuple[int, int, int, int]:
+                    if it_obj is None:
+                        return (
+                            max(20, int(round(ts * 0.46))),
+                            max(32, int(round(ts * 0.66))),
+                            max(16, int(round(ts * 0.40))),
+                            max(5, int(round(ts * 0.14))),
+                        )
+                    gw, gh = item_grid_size(it_obj)
+                    iid = str(getattr(it_obj, "id", ""))
+                    if gw * gh <= 1:
+                        # Small 1x1 items: potions, scrolls, rings (~21px on 56px tile)
+                        return (
+                            max(18, int(round(ts * 0.38))),
+                            max(28, int(round(ts * 0.62))),
+                            max(14, int(round(ts * 0.36))),
+                            max(5, int(round(ts * 0.13))),
+                        )
+                    if gh >= 3 or gw * gh >= 6 or iid in ("TowerShield", "QuantumTowerShield"):
+                        # Large gear: armor, tall/2H weapons, tower shields (~31px on 56px tile)
+                        return (
+                            max(24, int(round(ts * 0.56))),
+                            max(36, int(round(ts * 0.74))),
+                            max(20, int(round(ts * 0.48))),
+                            max(6, int(round(ts * 0.16))),
+                        )
+                    # Medium gear: 1H weapons, shields, boots, cloaks, camp kits (~26px on 56px tile)
+                    return (
+                        max(21, int(round(ts * 0.47))),
+                        max(32, int(round(ts * 0.68))),
+                        max(17, int(round(ts * 0.42))),
+                        max(5, int(round(ts * 0.14))),
+                    )
 
                 items_here = obj if isinstance(obj, list) else []
                 top_it = items_here[-1] if items_here else None
                 tier = item_rarity_tier(top_it) if top_it is not None else "mundane"
                 halo_rgb = {
+                    "mythic": (238, 194, 86),
                     "relic": (238, 194, 86),
                     "quantum": (176, 118, 242),
+                    "enhanced": (112, 178, 244),
                     "magic": (112, 178, 244),
                 }.get(tier, (218, 176, 102))
                 cx_t, cy_t = self.tile_to_screen(viewport, ex, ey)
+                drop_sz, glow_s, sh_w, sh_h = _floor_drop_dims(top_it)
                 pulse = 0.72 + 0.28 * math.sin(self._time * 3.8 + ex * 1.7 + ey)
-                glow_s = ts + 10
                 glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
                 gc = glow_s // 2
                 for ring_i in range(4, 0, -1):
                     rf = ring_i / 4.0
                     a = int(round((12.0 * ((1.0 - rf) ** 1.4) + 3.0) * pulse))
                     if a > 0:
-                        pygame.draw.circle(glow, (*halo_rgb, a), (gc, gc), max(4, int(round((gc - 2) * rf))))
-                surface.blit(glow, (cx_t - 5, cy_t - 3))
-                sh_w = max(22, int(ts * 0.62))
-                sh_h = max(7, int(ts * 0.20))
-                sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=142)
-                surface.blit(sh, (cx_t + (ts - sh.get_width()) // 2, cy_t + ts - sh.get_height() - 4))
+                        pygame.draw.circle(glow, (*halo_rgb, a), (gc, gc), max(3, int(round((gc - 2) * rf))))
+                base_y = cy_t + ts - 7
+                surface.blit(glow, (cx_t + (ts - glow_s) // 2, base_y - drop_sz // 2 - glow_s // 2 + 2))
+                sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=136)
+                surface.blit(sh, (cx_t + (ts - sh.get_width()) // 2, base_y - sh.get_height() // 2 + 1))
 
-                drop_sz = max(28, int(round(ts * 0.76)))
                 if len(items_here) >= 2:
-                    sec_ic = self.assets.get_item_icon(items_here[-2], max(20, int(drop_sz * 0.80)), max(20, int(drop_sz * 0.80)))
+                    sec_sz = max(16, int(round(_floor_drop_dims(items_here[-2])[0] * 0.86)))
+                    sec_ic = self.assets.get_item_icon(items_here[-2], sec_sz, sec_sz)
                     if sec_ic is not None:
                         surface.blit(
                             sec_ic,
-                            (cx_t + (ts - sec_ic.get_width()) // 2 - 6, cy_t + ts - sec_ic.get_height() - 8),
+                            (cx_t + (ts - sec_ic.get_width()) // 2 - 5, base_y - sec_ic.get_height() - 2),
                         )
                 top_ic = self.assets.get_item_icon(top_it, drop_sz, drop_sz) if top_it is not None else None
                 if top_ic is not None:
                     ic_pop = self._enhance_entity_pop(top_ic, lift=1.12, ao_alpha=46)
                     surface.blit(
                         ic_pop,
-                        (cx_t + (ts - ic_pop.get_width()) // 2 + (3 if len(items_here) >= 2 else 0), cy_t + ts - ic_pop.get_height() - 6),
+                        (cx_t + (ts - ic_pop.get_width()) // 2 + (3 if len(items_here) >= 2 else 0), base_y - ic_pop.get_height()),
                     )
                 else:
                     sat_spr = self.assets.get_prop("abandoned_satchel")
                     sat_draw = pygame.transform.smoothscale(sat_spr, (drop_sz, drop_sz))
-                    surface.blit(sat_draw, (cx_t + (ts - drop_sz) // 2, cy_t + ts - drop_sz - 6))
+                    surface.blit(sat_draw, (cx_t + (ts - drop_sz) // 2, base_y - drop_sz))
                 if len(items_here) >= 2:
                     f_cnt = self._get_tiny_font()
                     cnt_s = f_cnt.render(f"×{len(items_here)}", True, (248, 224, 148))

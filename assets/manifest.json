@@ -130,7 +130,8 @@
     "wyrd_colossus": "assets/sprites/monsters/wyrd_colossus.png",
     "bone_behemoth": "assets/sprites/monsters/bone_behemoth.png",
     "deep_wyrm": "assets/sprites/monsters/deep_wyrm.png",
-    "the_deaf_one": "assets/sprites/monsters/the_deaf_one.png"
+    "the_deaf_one": "assets/sprites/monsters/the_deaf_one.png",
+    "machine_gunn": "assets/sprites/monsters/machine_gunn.png"
   },
   "portraits": {
     "portrait.sikira": "assets/portraits/sikira.png",
@@ -196,7 +197,8 @@
     "crimson_ghost.windup": "assets/sprites/monsters/crimson_ghost_atk_windup.png",
     "crimson_ghost.strike": "assets/sprites/monsters/crimson_ghost_atk_strike.png",
     "queen_jannbrielle.windup": "assets/sprites/monsters/queen_jannbrielle_atk_windup.png",
-    "queen_jannbrielle.strike": "assets/sprites/monsters/queen_jannbrielle_atk_strike.png"
+    "queen_jannbrielle.strike": "assets/sprites/monsters/queen_jannbrielle_atk_strike.png",
+    "machine_gunn.tail_spin": "assets/sprites/monsters/machine_gunn_tailspin.png"
   },
   "town": {
     "bldg_tavern": "assets/town/bldg_tavern.png",

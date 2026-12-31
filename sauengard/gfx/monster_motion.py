@@ -242,6 +242,14 @@ def apply_monster_combat_pose(
         rot = pygame.transform.rotozoom(surf, 12.5 * sign, 1.03)
         return rot, int(round(3.0 * sign)), 0
 
+    if pose == "tail_spin":
+        # Dedicated roaring rear-turn tail-sweep frame: full 100% solid width (zero cardboard squash)
+        return surf, 0, 0
+
+    if pose == "mg_burst":
+        # Braced hip-fire stance: keep M60 locked squarely on the +17.7° bore axis while combat_anim applies axial recoil
+        return surf, 0, 0
+
     if pose == "slam_up":
         # Heavy menacing rear-up / jump lift before slamming down
         tall_h = max(8, int(round(h * 1.06)))

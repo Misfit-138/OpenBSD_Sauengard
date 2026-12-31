@@ -1,0 +1,8 @@
+Sauengard Audio Attribution Notes
+=================================
+
+- assets/sfx/enc_machine_gunn.ogg:
+  Incorporates "AR-15 - bolt rack in a large room" by oneshotofficial
+  (https://freesound.org/people/oneshotofficial/sounds/651786/),
+  licensed under Creative Commons Attribution 4.0 (CC BY 4.0),
+  trimmed and mixed with synthesized reptilian hiss.

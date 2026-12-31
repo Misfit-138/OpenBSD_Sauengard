@@ -73,7 +73,8 @@
       "MorbidBehemoth",
       "ChaosMonster",
       "Leviathan",
-      "Gojira"
+      "Gojira",
+      "MachineGunn"
     ],
     "11": [
       "CorpseGrinder",
@@ -5531,6 +5532,84 @@
       "poison_phrase": "It strikes with venomous tentacles!!",
       "necrotic_phrase": "",
       "id": "Gojira"
+    },
+    "MachineGunn": {
+      "name": "Machine Gunn",
+      "proper_name": "None",
+      "he_she_it": "he",
+      "his_her_its": "his",
+      "him_her_it": "him",
+      "a_an": "a",
+      "level": 10,
+      "experience_award": 2750,
+      "gold": {
+        "randint": [
+          26,
+          44
+        ]
+      },
+      "weapon_bonus": 0,
+      "to_hit_bonus": 0,
+      "armor_class": 18,
+      "armor_name": "glossy black-snake scales",
+      "strength": 19,
+      "dexterity": 16,
+      "constitution": 17,
+      "intelligence": 14,
+      "wisdom": 14,
+      "charisma": 13,
+      "hit_points": 135,
+      "can_paralyze": false,
+      "paralyze_turns": 1,
+      "can_poison": false,
+      "necrotic": false,
+      "dot_multiplier": 1,
+      "dot_turns": 1,
+      "undead": false,
+      "immunities": [],
+      "vulnerabilities": [],
+      "resistances": [
+        "Sleep",
+        "Charm"
+      ],
+      "quantum_energy": false,
+      "hit_dice": 10,
+      "number_of_hd": 4,
+      "multi_attack": true,
+      "lesser_multi_attack": false,
+      "attacks": [
+        {
+          "bonus": 5,
+          "phrase": "He braces his belt-fed machine gun at the hip and rips a chattering burst of lead toward you!"
+        },
+        {
+          "bonus": 6,
+          "phrase": "He spins around in a ferocious blur, snarling as his spiked tail sweeps across your legs!"
+        },
+        {
+          "bonus": 7,
+          "phrase": "His blackened machine gun barks in a rattling belt-fed burst, showering hot brass across the flagstones!"
+        },
+        {
+          "bonus": 7,
+          "phrase": "He whirls around with a feral roar, lashing out with a brutal spinning tail strike!"
+        },
+        {
+          "bonus": 8,
+          "phrase": "He sweeps the dark corridor with a sustained belt-fed hail of lead and blinding muzzle flash!"
+        },
+        {
+          "bonus": 10,
+          "phrase": "Brass links clatter furiously as he unleashes a point-blank machine-gun burst straight down the hall!!"
+        }
+      ],
+      "quantum_attacks": [],
+      "introduction": "Through a tear of Quantum improbability steps a Machine Gunn — a towering, four-horned reptilian warrior clad in glistening, oil-slick black-snake scales. Cradled across his hip rests an impossible, blackened-steel belt-fed machine gun draped with gleaming brass cartridges. Cold amber eyes lock onto yours as he lets out a venomous hiss and racks the heavy steel bolt with a resounding clack echoing off the dungeon stone..",
+      "paralyze_phrase": "",
+      "paralyze_free_attack_phrase": "",
+      "poison_phrase": "",
+      "necrotic_phrase": "",
+      "id": "MachineGunn"
     },
     "CorpseGrinder": {
       "name": "Corpsegrinder",

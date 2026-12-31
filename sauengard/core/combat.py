@@ -1215,6 +1215,8 @@ def pick_monster_attack_sfx(
     p = (phrase or "").lower()
     who = f"{monster_id} {monster_name}".lower()
     is_cultist = ("cult" in who) or ("fanatic" in who)
+    if any(k in p for k in ("machine gun", "machine-gun", "belt-fed", "muzzle flash", "hail of lead", "hot brass")):
+        return "monster_machine_gun"
     if any(k in p for k in ("lightning", "shock", "thunder", "bolt", "electric")):
         return "monster_lightning"
     if any(k in p for k in ("ice", "cold", "frost", "freez")):
@@ -1243,6 +1245,8 @@ def pick_monster_attack_sfx(
 def pick_monster_encounter_sfx(monster: MonsterInstance) -> str:
     """Choose a unique, thematic grimdark encounter SFX for any monster type."""
     key = f"{monster.id} {monster.display_name}".lower()
+    if "machinegunn" in key or "machine gunn" in key:
+        return "enc_machine_gunn"
     if "jannbrielle" in key or monster.boss_kind == "queen":
         return "enc_queen"
     if any(k in key for k in ("bolt", "chaos")):
@@ -1428,6 +1432,12 @@ def classify_monster_attack_anim(phrase: str, *, is_quantum: bool = False) -> st
     import re
 
     p = (phrase or "").lower()
+
+    # 0. Bespoke anachronistic ballistic bursts & spinning tail sweeps (checked before elemental keywords)
+    if any(k in p for k in ("machine gun", "machine-gun", "belt-fed", "muzzle flash", "hail of lead", "hot brass")):
+        return "mon_machine_gun"
+    if "tail" in p and any(k in p for k in ("spins around", "whirls around", "spinning tail")):
+        return "mon_tail_spin"
 
     # 1. Elemental breath, lightning & arcane/spectral assaults (can appear in both `quantum_attacks` and dragon/boss `attacks`)
     if re.search(r"\b(?:cone of fire|column of hot flames|flames?|fire|scorch\w*|smoulder\w*|inferno)\b", p):

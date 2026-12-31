@@ -3002,7 +3002,12 @@ class DungeonRenderer:
 
         # 5b. Active Player Weapon Slash Arcs, Shield Block Sparks, and All 29 Quantum Spell VFX
         if combat_anim is not None:
-            combat_anim.draw_world_vfx(surface, lambda tx, ty: self.tile_to_screen(viewport, tx, ty), ts)
+            combat_anim.draw_world_vfx(
+                surface,
+                lambda tx, ty: self.tile_to_screen(viewport, tx, ty),
+                ts,
+                monster_sprite_box=getattr(self, "_last_combat_monster_box", None),
+            )
 
         # 6. Floating Combat VFX (anchored to each event's snapshotted world tile — works even on killing blows!)
         if floating_fx:
@@ -3694,9 +3699,13 @@ class DungeonRenderer:
         pose_dx = pose_dy = 0
         if combat_pose:
             atk_phase = (
-                "windup"
-                if combat_pose in ("windup", "slam_up", "breath_rear", "cast_windup")
-                else ("strike" if combat_pose in ("lunge", "bite", "tail_whip", "slam_down", "breath_blast", "cast_arcane") else "")
+                "tail_spin"
+                if combat_pose == "tail_spin"
+                else (
+                    "windup"
+                    if combat_pose in ("windup", "slam_up", "breath_rear", "cast_windup")
+                    else ("strike" if combat_pose in ("lunge", "bite", "tail_whip", "slam_down", "breath_blast", "cast_arcane") else "")
+                )
             )
             atk_tok = (
                 self.assets.get_monster_attack_sprite(monster_or_key, atk_phase, flip_x=flip_x)
@@ -3718,13 +3727,11 @@ class DungeonRenderer:
         if alpha < 255:
             tok_pop = tok_pop.copy()
             tok_pop.fill((255, 255, 255, max(0, min(255, alpha))), special_flags=pygame.BLEND_RGBA_MULT)
-        surface.blit(
-            tok_pop,
-            (
-                sx + (ts - tok.get_width()) // 2 + anim_dx + pose_dx - 2,
-                sy + ts - tok.get_height() + pose.offset_y + anim_dy + pose_dy - 2,
-            ),
-        )
+        draw_x = sx + (ts - tok.get_width()) // 2 + anim_dx + pose_dx - 2
+        draw_y = sy + ts - tok.get_height() + pose.offset_y + anim_dy + pose_dy - 2
+        if in_combat:
+            self._last_combat_monster_box = (draw_x, draw_y, tok.get_width(), tok.get_height(), bool(flip_x))
+        surface.blit(tok_pop, (draw_x, draw_y))
 
     def _resolve_combat_monster_tile(self, engine: GameEngine) -> tuple[int, int]:
         """Return the single map tile where the active combat monster stands."""

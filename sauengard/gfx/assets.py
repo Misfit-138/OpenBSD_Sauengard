@@ -1101,6 +1101,7 @@ class AssetManager:
         "she_stalker": 1.24,
         "widow": 1.24,
         "reptoranicus": 1.37,
+        "machine_gunn": 1.45,
         "mentor": 1.18,
         "necrophagist": 1.37,
         "apocryphage": 1.26,
@@ -1229,7 +1230,7 @@ class AssetManager:
         the body never shrinks when a sword, greatsword, or staff is raised high overhead.
         """
         ph_tag = (phase or "").strip().lower()
-        if ph_tag not in ("windup", "strike"):
+        if ph_tag not in ("windup", "strike", "tail_spin"):
             return None
 
         target = int(size or self.tile_size)
@@ -1437,6 +1438,8 @@ def pick_monster_sprite_key(
         return "deep_wyrm"
 
     # Bespoke Abyssal & Quantum Titans (distinct from winged dragons/wyverns!)
+    if "machinegunn" in s or "machine gunn" in s:
+        return "machine_gunn"
     if "reptoranicus" in s:
         return "reptoranicus"
     if "gojira" in s:

@@ -694,7 +694,7 @@ def test_wave1_monster_combat_animations_and_all_physical_families() -> None:
         assert p_wind in ("windup", "slam_up")
         anim.update(0.16)
         p_strike, mdx, _ = anim.monster_pose_and_offset()
-        assert p_strike in ("lunge", "bite", "tail_whip", "slam_down")
+        assert p_strike in ("lunge", "bite", "tail_whip", "tail_spin", "slam_down")
         assert mdx < 0  # Lunging left from tile (2,1) toward player at (1,1)
         anim.draw_world_vfx(surf, lambda tx, ty: (int(tx * 56), int(ty * 56)), 56)
 
@@ -784,6 +784,8 @@ def test_wave2_monster_ranged_breath_quantum_and_status_animations() -> None:
             assert p_early == "breath_rear"
         elif eff == "mon_ranged":
             assert p_early == "windup"
+        elif eff == "mon_machine_gun":
+            assert p_early == "mg_burst"
         else:
             assert p_early == "cast_windup"
 
@@ -793,6 +795,8 @@ def test_wave2_monster_ranged_breath_quantum_and_status_animations() -> None:
             assert p_peak == "breath_blast"
         elif eff == "mon_ranged":
             assert p_peak == "lunge"
+        elif eff == "mon_machine_gun":
+            assert p_peak == "mg_burst"
         else:
             assert p_peak == "cast_arcane"
         anim.draw_world_vfx(surf, lambda tx, ty: (int(tx * 56), int(ty * 56)), 56)

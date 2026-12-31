@@ -146,12 +146,13 @@ class CombatAnimBeat:
 
 
 _MONSTER_PHYSICAL_FAMILIES: frozenset[str] = frozenset(
-    {"mon_slash", "mon_chop", "mon_thrust", "mon_claw", "mon_bite", "mon_tail", "mon_slam"}
+    {"mon_slash", "mon_chop", "mon_thrust", "mon_claw", "mon_bite", "mon_tail", "mon_tail_spin", "mon_slam"}
 )
 
 _MONSTER_WAVE2_FAMILIES: frozenset[str] = frozenset(
     {
         "mon_ranged",
+        "mon_machine_gun",
         "mon_breath_fire",
         "mon_breath_frost",
         "mon_breath_acid",
@@ -379,7 +380,11 @@ class CombatAnimManager:
                     if (saw_player_action or ally_delay > 0.0 or morph_extra_delay > 0.0)
                     else 0.0
                 )
-                if mon_anim in ("mon_breath_fire", "mon_breath_frost", "mon_breath_acid", "mon_quantum", "mon_spectral", "mon_poison", "mon_necrotic"):
+                if mon_anim == "mon_machine_gun":
+                    mon_dur = 0.64
+                elif mon_anim == "mon_tail_spin":
+                    mon_dur = 0.50
+                elif mon_anim in ("mon_breath_fire", "mon_breath_frost", "mon_breath_acid", "mon_quantum", "mon_spectral", "mon_poison", "mon_necrotic"):
                     mon_dur = 0.52
                 elif mon_anim in ("mon_lightning", "mon_ranged", "mon_slam", "mon_tail", "mon_chop"):
                     mon_dur = 0.46
@@ -695,6 +700,36 @@ class CombatAnimManager:
                     return ("cast_arcane", 0, lift)
                 return ("", 0, 0)
 
+            if eff == "mon_machine_gun":
+                # 5-round synchronized MG1 burst: sharp backward kick along the +17.71° barrel bore axis
+                shot_ts = (0.04, 0.21, 0.38, 0.55, 0.72)
+                recoil = 0.0
+                for st in shot_ts:
+                    dt_s = p - st
+                    if 0.0 <= dt_s < 0.14:
+                        recoil = max(recoil, (1.0 - dt_s / 0.14) * 3.6)
+                bore_rad = math.radians(17.71)
+                dir_x = -1.0 if (b.dst_tile[0] < b.src_tile[0]) else 1.0
+                rec_dx = int(round(-dir_x * math.cos(bore_rad) * recoil))
+                rec_dy = int(round(-math.sin(bore_rad) * recoil))
+                return ("mg_burst" if p < 0.88 else "", rec_dx, rec_dy)
+
+            if eff == "mon_tail_spin":
+                # Classic Diablo hard snap-cut (zero 2D cardboard scaleX squash!):
+                # 0.00-0.13 brief forward coil -> 0.13-0.72 instant snap to roaring rear-turn tail-sweep -> 0.72-1.00 snap back
+                if p < 0.13:
+                    u = p / 0.13
+                    k = -u * 4.0
+                    return ("windup", int(round(ux * k)), int(round(uy * k)))
+                if p < 0.72:
+                    u = (p - 0.13) / 0.59
+                    whip_curve = (u / 0.24) if u < 0.24 else (1.0 - 0.35 * ((u - 0.24) / 0.76))
+                    k = whip_curve * 10.0
+                    return ("tail_spin", int(round(ux * k)), int(round(uy * k)))
+                u = (p - 0.72) / 0.28
+                k = (1.0 - u) * 2.5
+                return ("", int(round(ux * k)), int(round(uy * k)))
+
             if eff == "mon_ranged":
                 if p < 0.28:
                     k = -(p / 0.28) * 5.0
@@ -768,8 +803,11 @@ class CombatAnimManager:
         surface: pygame.Surface,
         tile_to_screen: Callable[[float, float], tuple[int, int]],
         ts: int,
+        *,
+        monster_sprite_box: tuple[int, int, int, int, bool] | None = None,
     ) -> None:
         """Render active weapon slash arcs, monster physical/arcane/breath attacks, shield sparks, & Quantum Spells."""
+        self._active_monster_sprite_box = monster_sprite_box
         for b in self.beats:
             if not b.active:
                 continue
@@ -1118,6 +1156,117 @@ class CombatAnimManager:
             surface.blit(ov, (p1[0] - cx, p1[1] - cy))
             return
 
+        if eff == "mon_tail_spin":
+            # Machine Gunn's unique clockwise/counter-clockwise roaring tail-sweep:
+            # Crisp rotational motion lines around his spin axis; crimson blood splatter on HIT, motion lines ONLY on MISS!
+            box = getattr(self, "_active_monster_sprite_box", None)
+            if box is not None:
+                bx0, by0, bw, bh, is_flipped = box
+                spine_x = bx0 + bw * 0.5
+                floor_y = by0 + bh
+                gunn_h = float(bh)
+                dir_s = -1.0 if is_flipped else 1.0
+            else:
+                spine_x = float(p0[0])
+                floor_y = float(p0[1] + ts // 2)
+                gunn_h = float(max(64, int(round(ts * 1.45))))
+                dir_s = -1.0 if (p1[0] < p0[0]) else 1.0
+
+            min_x = int(min(spine_x, p1[0]) - gunn_h)
+            min_y = int(min(floor_y - gunn_h, p1[1]) - 48)
+            max_x = int(max(spine_x, p1[0]) + gunn_h)
+            max_y = int(max(floor_y, p1[1]) + 32)
+            spin_ov = pygame.Surface((max(16, max_x - min_x), max(16, max_y - min_y)), pygame.SRCALPHA)
+
+            # 1. Curved rotational motion lines bridging the hard snap-cut (0.13..0.88)
+            if 0.12 <= u <= 0.90:
+                if u < 0.72:
+                    mu = (u - 0.12) / 0.60
+                    m_alpha = math.sin(min(1.0, mu / 0.82) * math.pi) if mu < 0.82 else 0.0
+                else:
+                    mu = 0.85 + ((u - 0.72) / 0.18) * 0.15
+                    m_alpha = (1.0 - (u - 0.72) / 0.18) * 0.34
+                if m_alpha > 0.02:
+                    cy_arc = floor_y - gunn_h * 0.34 - min_y
+                    cx_arc = spine_x - min_x
+                    sweep_shift = (mu - 0.5) * 0.35
+                    arc_specs = (
+                        (-gunn_h * 0.25, gunn_h * 0.42, gunn_h * 0.09, -2.35, 0.45, 2, 0.48),
+                        (gunn_h * 0.02, gunn_h * 0.86, gunn_h * 0.19, -1.62, 0.58, 3, 0.78),
+                        (gunn_h * 0.10, gunn_h * 0.70, gunn_h * 0.14, -1.18, 0.72, 2, 0.54),
+                    )
+                    for y_off, rx, ry, a0, a1, lw, op in arc_specs:
+                        pts = []
+                        steps = 14
+                        for i in range(steps + 1):
+                            t = i / steps
+                            a = (a0 + sweep_shift) + ((a1 - a0) * t)
+                            lx = rx * 0.10 + math.cos(a) * rx
+                            ly = y_off + math.sin(a) * ry
+                            pts.append((cx_arc + dir_s * lx, cy_arc + ly))
+                        # Taper brightness along sweep direction
+                        for i in range(len(pts) - 1):
+                            t = (i + 1) / len(pts)
+                            al = max(0, min(255, int(round(240 * op * m_alpha * (0.20 + 0.80 * t)))))
+                            col = (232, 240, 250, al) if t > 0.65 else (196, 210, 226, al)
+                            pygame.draw.line(spin_ov, col, pts[i], pts[i + 1], lw)
+
+            # 2. On HIT only: crisp directional crimson blood splatter right at tail-impact height!
+            if (not is_miss) and 0.20 <= u <= 0.96:
+                bu = (u - 0.20) / 0.76
+                hit_x = float(p1[0]) - dir_s * 4.0 - min_x
+                # Anchor impact right at waist/thigh height where the sweeping spiked tail connects!
+                hit_y = (floor_y - gunn_h * 0.32) - min_y
+                fl_local = floor_y - min_y
+                # Sharp arterial spray streaks + 22 varied crimson droplets arcing outward & down to flagstones
+                seed_base = int(b.src_tile[0] * 31 + b.dst_tile[1] * 17)
+                t_sec = bu * 0.42
+                if bu < 0.42:
+                    sa = max(0, min(255, int(round(220 * (1.0 - bu / 0.42)))))
+                    for ray_a, ray_len, col_r in (
+                        (-0.42, 14.0, (198, 20, 26)),
+                        (-0.14, 18.0, (152, 12, 18)),
+                        (0.18, 15.0, (214, 28, 32)),
+                        (0.46, 11.0, (134, 10, 14)),
+                    ):
+                        r_now = 4.0 + bu * ray_len * 2.1
+                        ex_r = hit_x + dir_s * math.cos(ray_a) * r_now
+                        ey_r = hit_y + math.sin(ray_a) * r_now
+                        pygame.draw.line(
+                            spin_ov,
+                            (*col_r, sa),
+                            (int(round(hit_x)), int(round(hit_y))),
+                            (int(round(ex_r)), int(round(ey_r))),
+                            2,
+                        )
+                for k in range(22):
+                    h1 = math.sin((k + 1) * 12.9898 + seed_base * 0.7) * 43758.5453
+                    f1 = h1 - math.floor(h1)
+                    h2 = math.sin((k + 1) * 78.233 + seed_base * 1.3) * 24634.6345
+                    f2 = h2 - math.floor(h2)
+                    spread = (f1 - 0.45) * 1.25
+                    spd = 46.0 + f2 * 96.0
+                    vx = dir_s * math.cos(spread) * spd
+                    vy = (math.sin(spread) - 0.34) * spd
+                    px_d = hit_x + vx * t_sec
+                    py_d = hit_y + vy * t_sec + 175.0 * (t_sec * t_sec)
+                    if py_d > fl_local:
+                        py_d = fl_local
+                    al = max(0, min(255, int(round(240 * (1.0 - max(0.0, (bu - 0.50) / 0.50))))))
+                    if al <= 4:
+                        continue
+                    col = (122, 10, 14, al) if (k % 3 == 0) else ((208, 22, 28, al) if (k % 3 == 1) else (168, 14, 18, al))
+                    rad = 1 if (k % 3 == 0) else 2
+                    if py_d < fl_local - 1.0:
+                        tail_x = px_d - vx * 0.028
+                        tail_y = py_d - (vy + 350.0 * t_sec) * 0.028
+                        pygame.draw.line(spin_ov, col, (int(round(tail_x)), int(round(tail_y))), (int(round(px_d)), int(round(py_d))), rad)
+                    else:
+                        pygame.draw.ellipse(spin_ov, col, (int(round(px_d - rad)), int(round(py_d - 1)), rad * 2 + 1, 2))
+
+            surface.blit(spin_ov, (min_x, min_y))
+            return
+
         if eff == "mon_tail":
             # Wide sweeping sinuous tail/whip lash with bright kinetic crack at the tip!
             alpha = int(round((125 if is_miss else (248 if is_crit else 220)) * fade))
@@ -1323,6 +1472,151 @@ class CombatAnimManager:
         ov = pygame.Surface((max(16, max_x - min_x), max(16, max_y - min_y)), pygame.SRCALPHA)
         s0 = (p0[0] - min_x, p0[1] - min_y)
         s1 = (p1[0] - min_x, p1[1] - min_y)
+
+        if eff == "mon_machine_gun":
+            # Machine Gunn 5-round belt-fed M60 burst:
+            # Exact pixel-locked flash-hider tip (0.9493, 0.6052) @ +17.71° bore angle + receiver brass ejection (0.5856, 0.5065)
+            box = getattr(self, "_active_monster_sprite_box", None)
+            if box is not None:
+                bx0, by0, bw, bh, is_flipped = box
+            else:
+                bh = max(64, int(round(ts * 1.45)))
+                bw = bh
+                is_flipped = bool(p1[0] < p0[0])
+                bx0 = int(round(p0[0] - bw * 0.5))
+                by0 = int(round(p0[1] + ts * 0.5 - bh))
+
+            dir_x = -1.0 if is_flipped else 1.0
+            bore_rad = math.radians(17.71)
+            ux_b = dir_x * math.cos(bore_rad)
+            uy_b = math.sin(bore_rad)  # barrel always pitches slightly downward along bore axis
+            px_b = -uy_b
+            py_b = ux_b
+
+            muzzle_nx = (1.0 - 0.9493) if is_flipped else 0.9493
+            eject_nx = (1.0 - 0.5856) if is_flipped else 0.5856
+            mx = bx0 + muzzle_nx * bw
+            my = by0 + 0.6052 * bh
+            ex = bx0 + eject_nx * bw
+            ey = by0 + 0.5065 * bh
+            floor_y = by0 + bh
+
+            mg_min_x = int(min(mx, ex, p1[0]) - 72)
+            mg_min_y = int(min(my, ey, p1[1]) - 64)
+            mg_max_x = int(max(mx, ex, p1[0]) + 72)
+            mg_max_y = int(max(floor_y, p1[1]) + 48)
+            mg_ov = pygame.Surface((max(16, mg_max_x - mg_min_x), max(16, mg_max_y - mg_min_y)), pygame.SRCALPHA)
+            lmx, lmy = mx - mg_min_x, my - mg_min_y
+            lex, ley = ex - mg_min_x, ey - mg_min_y
+            lfl = floor_y - mg_min_y
+
+            shot_ts = (0.04, 0.21, 0.38, 0.55, 0.72)
+            for s_idx, st in enumerate(shot_ts):
+                dt_s = u - st
+                if dt_s < 0.0:
+                    continue
+
+                # 1. Subtle muzzle gunsmoke puff drifting forward & upward
+                if dt_s < 0.34:
+                    su = dt_s / 0.34
+                    sa = max(0, min(255, int(round(68 * (1.0 - su)))))
+                    sr = max(2, int(round(3.5 + su * 8.0)))
+                    sx_p = lmx + ux_b * (6.0 + su * 20.0)
+                    sy_p = lmy + uy_b * (6.0 + su * 20.0) - su * 10.0
+                    pygame.draw.circle(mg_ov, (186, 190, 200, sa), (int(round(sx_p)), int(round(sy_p))), sr)
+
+                # 2. Hot golden tracer streak flying straight down the +17.71° bore axis
+                if dt_s < 0.17:
+                    tu = dt_s / 0.17
+                    ta = max(0, min(255, int(round(235 * (1.0 - tu * 0.65)))))
+                    head_d = 10.0 + tu * max(36.0, dist * 0.95)
+                    tail_d = max(0.0, head_d - 22.0)
+                    p_head = (int(round(lmx + ux_b * head_d)), int(round(lmy + uy_b * head_d)))
+                    p_tail = (int(round(lmx + ux_b * tail_d)), int(round(lmy + uy_b * tail_d)))
+                    pygame.draw.line(mg_ov, (255, 232, 134, ta), p_tail, p_head, 2)
+
+                # 3. Birdcage M60 muzzle flash locked strictly onto flash-hider tip & bore axis!
+                if dt_s < 0.105:
+                    fi = 1.0 - (dt_s / 0.105)
+                    jitter = 0.92 + ((s_idx * 37) % 13) * 0.015
+                    sc = max(14.0, bh * 0.27) * fi * jitter
+
+                    # Warm radial muzzle glow
+                    for gr, ga, gc in (
+                        (sc * 1.15, int(92 * fi), (255, 118, 22)),
+                        (sc * 0.65, int(155 * fi), (255, 206, 92)),
+                    ):
+                        pygame.draw.circle(
+                            mg_ov,
+                            (*gc, max(0, min(255, ga))),
+                            (int(round(lmx + ux_b * sc * 0.32)), int(round(lmy + uy_b * sc * 0.32))),
+                            max(2, int(round(gr))),
+                        )
+
+                    # Main supersonic flame spear along +17.71° bore axis
+                    spear_outer = [
+                        (lmx, lmy),
+                        (lmx + ux_b * sc * 0.45 + px_b * sc * 0.24, lmy + uy_b * sc * 0.45 + py_b * sc * 0.24),
+                        (lmx + ux_b * sc * 1.72, lmy + uy_b * sc * 1.72),
+                        (lmx + ux_b * sc * 0.45 - px_b * sc * 0.24, lmy + uy_b * sc * 0.45 - py_b * sc * 0.24),
+                    ]
+                    pygame.draw.polygon(mg_ov, (255, 148, 36, max(0, min(255, int(215 * fi)))), spear_outer)
+
+                    spear_inner = [
+                        (lmx, lmy),
+                        (lmx + ux_b * sc * 0.38 + px_b * sc * 0.13, lmy + uy_b * sc * 0.38 + py_b * sc * 0.13),
+                        (lmx + ux_b * sc * 1.18, lmy + uy_b * sc * 1.18),
+                        (lmx + ux_b * sc * 0.38 - px_b * sc * 0.13, lmy + uy_b * sc * 0.38 - py_b * sc * 0.13),
+                    ]
+                    pygame.draw.polygon(mg_ov, (255, 244, 178, max(0, min(255, int(245 * fi)))), spear_inner)
+
+                    # Birdcage side-port flame vents (±50° off bore axis)
+                    for side in (-1.0, 1.0):
+                        sa_rad = math.atan2(uy_b, ux_b) + side * 0.88
+                        sux, suy = math.cos(sa_rad), math.sin(sa_rad)
+                        spx, spy = -suy, sux
+                        vent_poly = [
+                            (lmx, lmy),
+                            (lmx + sux * sc * 0.28 + spx * sc * 0.12, lmy + suy * sc * 0.28 + spy * sc * 0.12),
+                            (lmx + sux * sc * 0.78, lmy + suy * sc * 0.78),
+                            (lmx + sux * sc * 0.28 - spx * sc * 0.12, lmy + suy * sc * 0.28 - spy * sc * 0.12),
+                        ]
+                        pygame.draw.polygon(mg_ov, (255, 192, 74, max(0, min(255, int(210 * fi)))), vent_poly)
+
+                    # White-hot bore core right at flash hider
+                    pygame.draw.circle(
+                        mg_ov,
+                        (255, 255, 242, max(0, min(255, int(250 * fi)))),
+                        (int(round(lmx + ux_b * sc * 0.14)), int(round(lmy + uy_b * sc * 0.14))),
+                        max(2, int(round(sc * 0.18))),
+                    )
+
+                # 4. Spent brass 7.62mm casing arcing out of M60 receiver ejection port & bouncing on stone floor!
+                if dt_s < 0.65:
+                    t_c = dt_s * 0.64
+                    vx_c = -dir_x * (18.0 + (s_idx % 3) * 7.0)
+                    vy_c = -(56.0 + (s_idx % 2) * 14.0)
+                    cx_c = lex + vx_c * t_c
+                    cy_c = ley + vy_c * t_c + 195.0 * (t_c * t_c)
+                    if cy_c > lfl:
+                        # Single crisp floor bounce
+                        over = cy_c - lfl
+                        cy_c = max(lfl - 8.0, lfl - over * 0.35)
+                    ca = max(0, min(255, int(round(240 * (1.0 - max(0.0, (dt_s - 0.38) / 0.27))))))
+                    if ca > 8:
+                        rot_c = dt_s * 24.0 + s_idx * 1.1
+                        dx_c = math.cos(rot_c) * 2.4
+                        dy_c = math.sin(rot_c) * 2.4
+                        pygame.draw.line(
+                            mg_ov,
+                            (242, 204, 104, ca),
+                            (int(round(cx_c - dx_c)), int(round(cy_c - dy_c))),
+                            (int(round(cx_c + dx_c)), int(round(cy_c + dy_c))),
+                            2,
+                        )
+
+            surface.blit(mg_ov, (mg_min_x, mg_min_y))
+            return
 
         if eff == "mon_ranged":
             # Spinning hurled rock/iron projectile flying along a slight arc + impact burst!

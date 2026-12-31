@@ -753,6 +753,17 @@
         "A titanic Gojira shakes the dungeon floor, heavy tail sweeping across the stone."
       ]
     },
+    "MachineGunn": {
+      "tags": [
+        "draconic",
+        "quantum"
+      ],
+      "intros": [
+        "Another Machine Gunn stalks from the dark, hissing coldly as he racks a heavy steel bolt.",
+        "Once more, brass links glisten over oil-slick black scales as a Machine Gunn levels his iron weapon.",
+        "A four-horned Machine Gunn steps from a Quantum rift, tail coiling low and belt-fed barrel raised."
+      ]
+    },
     "Leviathan": {
       "tags": [
         "draconic",

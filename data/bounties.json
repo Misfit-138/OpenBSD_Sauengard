@@ -212,7 +212,7 @@
     "beast": {
       "monster_ids": [
         "Gargoyle", "Doppelganger", "BerserkDoppelganger", "Harpy",
-        "Widow", "ChaosMonster", "Leviathan", "Gojira",
+        "Widow", "ChaosMonster", "Leviathan", "Gojira", "MachineGunn",
         "Apocryphage", "QueenWasp", "SheStalker"
       ],
       "names": [

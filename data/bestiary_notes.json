@@ -318,6 +318,11 @@
       "ecology": "A looming, eight-eyed amphibious abomination crawled from some sunken primordial trench through Quantum improbability. Cold black eyes stare unblinking as its horned bulk shakes the floor.",
       "tactics": "Dense natural armor and devastating heavy impacts. Watch its ferocious combos and keep your HP high."
     },
+    "MachineGunn": {
+      "habitat": "Quantum Rifts & Deep Catacomb Galleries",
+      "ecology": "An impossible anachronism torn loose by Quantum improbability from some iron century yet unborn — a four-horned reptilian predator sheathed in glossy, oil-slick black-snake scales, cradling a blackened-steel belt-fed machine gun draped in brass links.",
+      "tactics": "Scaled hide (weak to Cleaving weapons, +20%) paired with rapid belt-fed bursts and sudden spinning tail sweeps. Keep Protection raised and cleave through his scales before his multi-attacks shred your guard."
+    },
     "CorpseGrinder": {
       "habitat": "Slaughter Halls of the Deep Realms",
       "ecology": "Barbaric, other-dimensional giants related to the Bolt Throwers, though trading discipline for sheer meat-cleaving savagery. Blood-crusted aprons and jagged iron plates mark their brutal calling.",

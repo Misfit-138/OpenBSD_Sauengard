@@ -592,11 +592,14 @@ def classify_monster_body(monster_id: str, name: str, armor_name: str, undead: b
     # 3. Bone & Stone (skeletons, bone behemoths, stone gargoyles, basalt colossi, obsidian liches)
     if any(k in nl or k in al for k in ("skeleton", "skeletal", "bone", "gargoyle", "colossus", "basalt", "obsidian lich", "stone")):
         return "bone"
-    # 4. Scaled & Dragonhide (dragons, wyverns, wyrms, leviathans, kobolds, reptoranicus, gojira)
+    # 4. Scaled & Dragonhide (dragons, wyverns, wyrms, leviathans, kobolds, reptoranicus, gojira, machine gunn)
     if (
         "troll" not in nl
         and "scale mail" not in al
-        and any(k in nl or k in al for k in ("dragon", "wyvern", "wyrm", "scale", "scaly", "leviathan", "reptoranicus", "gojira"))
+        and any(
+            k in nl or k in al
+            for k in ("dragon", "wyvern", "wyrm", "scale", "scaly", "leviathan", "reptoranicus", "gojira", "machine gunn", "machinegunn")
+        )
     ):
         return "scaled"
     # 5. Flesh & Soft Undead (goblins, orcs, ogres, zombies, ghouls, mummies, trolls, cultists, bosses)

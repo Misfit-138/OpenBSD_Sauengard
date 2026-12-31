@@ -152,13 +152,13 @@ def test_bestiary_catalog_ordering_notes_and_filters() -> None:
     data = load_game_data(force_reload=True)
     entries = build_bestiary(data)
 
-    assert len(entries) == len(data.monsters) == 94
+    assert len(entries) == len(data.monsters) == 95
     assert entries[0].id == "Gnoll"
     assert entries[0].rank == 1
     assert any(e.id == "CrimsonGhost" for e in entries)
     assert any(e.id == "WickedQueenJannbrielle" for e in entries)
     assert entries[-1].id == "TheDeafOne"
-    assert entries[-1].rank == 94
+    assert entries[-1].rank == 95
 
     # Monotonic non-decreasing Challenge Level across entire catalog
     levels = [e.level for e in entries]

@@ -269,6 +269,10 @@
     "forge_repair": "assets/sfx/forge_repair.ogg",
     "forge_hone": "assets/sfx/forge_hone.ogg",
     "bell_toll": "assets/sfx/bell_toll.ogg",
-    "powder_blast": "assets/sfx/powder_blast.ogg"
+    "powder_blast": "assets/sfx/powder_blast.ogg",
+    "crimson_dematerialize": "assets/sfx/crimson_dematerialize.ogg",
+    "crimson_surge": "assets/sfx/crimson_surge.ogg",
+    "victory_boss": "assets/sfx/victory_heroic.ogg",
+    "evade": "assets/sfx/sword_miss.ogg"
   }
 }

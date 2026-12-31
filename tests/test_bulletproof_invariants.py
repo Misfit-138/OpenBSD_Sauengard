@@ -247,3 +247,35 @@ def test_economy_and_spell_first_principles_invariants() -> None:
     assert len(data.spells_by_id) == 29
     for sid, sp in data.spells_by_id.items():
         assert int(sp.get("qe_cost", 0)) == int(sp.get("tier", 0)), f"Spell {sid} cost must match its tier"
+
+
+def test_all_audio_events_and_sfx_files_mapped_and_valid() -> None:
+    """Every emitted AudioEvent/play_sfx/play_music track_id resolves in data/rules.json to a real non-empty audio file, and no assets/sfx/*.ogg is orphaned."""
+    import re
+
+    data = load_game_data()
+    tracks: dict[str, str] = data.rules["audio_tracks"]
+    for tid, rel in tracks.items():
+        p = data.root / rel
+        assert p.is_file() and p.stat().st_size > 500, f"Invalid audio track '{tid}': {rel}"
+
+    mapped_paths = set(tracks.values())
+    sfx_dir = data.root / "assets" / "sfx"
+    for ogg in sorted(sfx_dir.glob("*.ogg")):
+        rel = ogg.relative_to(data.root).as_posix()
+        assert rel in mapped_paths, f"Orphaned SFX file not registered in data/rules.json: {rel}"
+
+    patterns = [
+        re.compile(r'AudioEvent\(\s*["\'](?:sfx|music)["\']\s*,\s*["\']([^"\']+)["\']'),
+        re.compile(r'play_(?:sfx|music)\(\s*["\']([^"\']+)["\']'),
+    ]
+    unmapped: list[str] = []
+    for pyf in (data.root / "sauengard").rglob("*.py"):
+        txt = pyf.read_text(encoding="utf-8", errors="ignore")
+        for pat in patterns:
+            for m in pat.finditer(txt):
+                tid = m.group(1)
+                if tid not in tracks and tid not in ("none", "stop", ""):
+                    unmapped.append(f"{pyf.relative_to(data.root)}:{tid}")
+    assert not unmapped, f"Unmapped audio track IDs found (would play silently!): {sorted(set(unmapped))}"
+

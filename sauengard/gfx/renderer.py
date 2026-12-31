@@ -2151,15 +2151,26 @@ class DungeonRenderer:
                 cx_t, cy_t = self.tile_to_screen(viewport, ex, ey)
                 drop_sz, glow_s, sh_w, sh_h = _floor_drop_dims(top_it)
                 pulse = 0.72 + 0.28 * math.sin(self._time * 3.8 + ex * 1.7 + ey)
-                glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
-                gc = glow_s // 2
-                for ring_i in range(4, 0, -1):
-                    rf = ring_i / 4.0
-                    a = int(round((12.0 * ((1.0 - rf) ** 1.4) + 3.0) * pulse))
-                    if a > 0:
-                        pygame.draw.circle(glow, (*halo_rgb, a), (gc, gc), max(3, int(round((gc - 2) * rf))))
+                glow_cache: dict[tuple[int, tuple[int, int, int]], pygame.Surface] = getattr(self, "_floor_drop_glow_cache", None)  # type: ignore[assignment]
+                if glow_cache is None:
+                    glow_cache = {}
+                    self._floor_drop_glow_cache = glow_cache  # type: ignore[attr-defined]
+                gkey = (glow_s, halo_rgb)
+                base_glow = glow_cache.get(gkey)
+                if base_glow is None:
+                    if len(glow_cache) > 64:
+                        glow_cache.clear()
+                    base_glow = pygame.Surface((glow_s, glow_s), pygame.SRCALPHA)
+                    gc = glow_s // 2
+                    for ring_i in range(4, 0, -1):
+                        rf = ring_i / 4.0
+                        a = int(round(12.0 * ((1.0 - rf) ** 1.4) + 3.0))
+                        if a > 0:
+                            pygame.draw.circle(base_glow, (*halo_rgb, a), (gc, gc), max(3, int(round((gc - 2) * rf))))
+                    glow_cache[gkey] = base_glow
                 base_y = cy_t + ts - 7
-                surface.blit(glow, (cx_t + (ts - glow_s) // 2, base_y - drop_sz // 2 - glow_s // 2 + 2))
+                base_glow.set_alpha(max(24, min(255, int(round(255.0 * pulse)))))
+                surface.blit(base_glow, (cx_t + (ts - glow_s) // 2, base_y - drop_sz // 2 - glow_s // 2 + 2))
                 sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=136)
                 surface.blit(sh, (cx_t + (ts - sh.get_width()) // 2, base_y - sh.get_height() // 2 + 1))
 
@@ -2177,23 +2188,41 @@ class DungeonRenderer:
                         base_deg = -10.0
                     return -base_deg * 0.85 if is_secondary else base_deg
 
+                drop_cache: dict[tuple[str, int, int, bool], pygame.Surface] = getattr(self, "_floor_drop_sprite_cache", None)  # type: ignore[assignment]
+                if drop_cache is None:
+                    drop_cache = {}
+                    self._floor_drop_sprite_cache = drop_cache  # type: ignore[attr-defined]
+
+                def _get_tilted_drop_sprite(it_obj: Any, sz: int, ang: float, enhance: bool) -> pygame.Surface | None:
+                    if it_obj is None:
+                        return None
+                    ckey = (str(getattr(it_obj, "id", "")) + "|" + str(getattr(it_obj, "name", "")), sz, int(round(ang * 10)), enhance)
+                    cached = drop_cache.get(ckey)
+                    if cached is not None:
+                        return cached
+                    raw_ic = self.assets.get_item_icon(it_obj, sz, sz)
+                    if raw_ic is None:
+                        return None
+                    spr_out = self._enhance_entity_pop(raw_ic, lift=1.12, ao_alpha=46) if enhance else raw_ic
+                    if abs(ang) > 0.5:
+                        spr_out = pygame.transform.rotozoom(spr_out, ang, 1.0)
+                    if len(drop_cache) > 256:
+                        drop_cache.clear()
+                    drop_cache[ckey] = spr_out
+                    return spr_out
+
                 if len(items_here) >= 2:
                     sec_sz = max(16, int(round(_floor_drop_dims(items_here[-2])[0] * 0.86)))
-                    sec_ic = self.assets.get_item_icon(items_here[-2], sec_sz, sec_sz)
+                    sec_ang = _floor_drop_angle(items_here[-2], is_secondary=True)
+                    sec_ic = _get_tilted_drop_sprite(items_here[-2], sec_sz, sec_ang, enhance=False)
                     if sec_ic is not None:
-                        sec_ang = _floor_drop_angle(items_here[-2], is_secondary=True)
-                        if abs(sec_ang) > 0.5:
-                            sec_ic = pygame.transform.rotozoom(sec_ic, sec_ang, 1.0)
                         surface.blit(
                             sec_ic,
                             (cx_t + (ts - sec_ic.get_width()) // 2 - 6, base_y - sec_ic.get_height() - 1),
                         )
-                top_ic = self.assets.get_item_icon(top_it, drop_sz, drop_sz) if top_it is not None else None
-                if top_ic is not None:
-                    ic_pop = self._enhance_entity_pop(top_ic, lift=1.12, ao_alpha=46)
-                    top_ang = _floor_drop_angle(top_it, is_secondary=False)
-                    if abs(top_ang) > 0.5:
-                        ic_pop = pygame.transform.rotozoom(ic_pop, top_ang, 1.0)
+                top_ang = _floor_drop_angle(top_it, is_secondary=False)
+                ic_pop = _get_tilted_drop_sprite(top_it, drop_sz, top_ang, enhance=True)
+                if ic_pop is not None:
                     surface.blit(
                         ic_pop,
                         (cx_t + (ts - ic_pop.get_width()) // 2 + (3 if len(items_here) >= 2 else 0), base_y - ic_pop.get_height() + 1),

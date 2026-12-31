@@ -523,4 +523,84 @@ def test_lucino_forge_compact_wargear_buy_and_equip_iron_stash_tab_and_sell() ->
     assert p.cloak.id != "ElvenCloak"
 
 
+def test_shift_left_click_dungeon_drop_and_iron_stash_transfer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Shift+Left-Click drops Pack items straight to dungeon floor (never in Town), and quick-transfers in Iron Stash."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1280, height=760, fullscreen=False)
+    try:
+        app.splash_active = False
+        app._consume_result(app.engine.new_game("ShiftHero", world_seed=55, skip_intro=True))
+        eng = app.engine
+        p = eng.player
+        assert p is not None
+        inv = app.inventory_ui
+
+        # Put a BroadSword in Pack
+        bs_item = Item.from_catalog(eng.data, "BroadSword")
+        assert p.pack_grid.add_auto(bs_item) is not None
+
+        # 1. In Fieldenberg Town Gear mode: Shift+Left-Click does NOT drop item (town-safe!)
+        monkeypatch.setattr(pygame.key, "get_mods", lambda: pygame.KMOD_LSHIFT)
+        app._consume_result(eng.open_equipment_manager())
+        app.render_frame()
+        assert inv.is_open and inv.mode == "gear"
+        bs_e = next(e for e in p.pack_grid.entries if e.item.id == "BroadSword")
+        pt = (
+            inv.pack_grid_rect.x + bs_e.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+            inv.pack_grid_rect.y + bs_e.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+        )
+        handled, acts = inv.handle_left_down(pt, eng)
+        assert handled and acts == []
+        assert inv.held is None
+        assert any(e.item.id == "BroadSword" for e in p.pack_grid.entries)
+
+        # 2. In Iron Stash mode: Shift+Left-Click quick-transfers Pack -> Stash and Stash -> Pack!
+        inv.close(eng)
+        eng._prompt_town_stash()
+        app.render_frame()
+        assert inv.is_open and inv.mode == "stash"
+        bs_e = next(e for e in p.pack_grid.entries if e.item.id == "BroadSword")
+        pk_pt = (
+            inv.pack_grid_rect.x + bs_e.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+            inv.pack_grid_rect.y + bs_e.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+        )
+        handled, acts = inv.handle_left_down(pk_pt, eng)
+        assert handled and "sfx:equip_gear" in acts and inv.held is None
+        assert any(e.item.id == "BroadSword" for e in p.stash_grid.entries)
+        assert not any(e.item.id == "BroadSword" for e in p.pack_grid.entries)
+
+        app.render_frame()
+        st_e = next(e for e in p.stash_grid.entries if e.item.id == "BroadSword")
+        st_pt = (
+            inv.stash_grid_rect.x + st_e.gx * inv.stash_cell_px + inv.stash_cell_px // 2,
+            inv.stash_grid_rect.y + st_e.gy * inv.stash_cell_px + inv.stash_cell_px // 2,
+        )
+        handled, acts = inv.handle_left_down(st_pt, eng)
+        assert handled and "sfx:equip_gear" in acts and inv.held is None
+        assert any(e.item.id == "BroadSword" for e in p.pack_grid.entries)
+        assert not any(e.item.id == "BroadSword" for e in p.stash_grid.entries)
+
+        # 3. In Dungeon Gear mode: Shift+Left-Click drops Pack item straight onto dungeon floor (weapon_swap SFX)
+        inv.close(eng)
+        eng.enter_dungeon()
+        eng.dismiss_cutscene()
+        assert not p.in_town and eng.floor is not None
+        app._consume_result(eng.open_equipment_manager())
+        app.render_frame()
+        assert inv.is_open and inv.mode == "gear"
+        bs_e = next(e for e in p.pack_grid.entries if e.item.id == "BroadSword")
+        dg_pt = (
+            inv.pack_grid_rect.x + bs_e.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+            inv.pack_grid_rect.y + bs_e.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+        )
+        handled, acts = inv.handle_left_down(dg_pt, eng)
+        assert handled and "sfx:weapon_swap" in acts and inv.held is None
+        assert not any(e.item.id == "BroadSword" for e in p.pack_grid.entries)
+        drops = eng.floor_satchels_on_floor()
+        assert len(drops) == 1 and any(it.id == "BroadSword" for items in drops.values() for it in items)
+    finally:
+        pygame.quit()
+
+
 

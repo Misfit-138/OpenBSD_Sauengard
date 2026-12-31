@@ -716,17 +716,26 @@ class InventoryOverlay:
             if cell is not None:
                 entry = p.pack_grid.item_at(cell[0], cell[1])
                 if entry is not None:
+                    in_dungeon_now = (not p.in_town) and (engine.floor is not None)
                     if self.mode == "stash":
-                        hint = "L-Drag: Move / Equip  •  R-Click: Store in Iron Coffer"
+                        hint = "L-Drag: Move / Equip  •  Shift/R-Click: Store in Iron Coffer"
                     elif self.mode == "satchel":
                         if is_consumable_item(entry.item):
-                            hint = "L-Click: Drop on Floor  •  R-Click: Drink / Use"
+                            hint = "L-Click / Shift+Click: Drop on Floor  •  R-Click: Drink / Use"
                         else:
-                            hint = "L-Click: Drop on Floor  •  R-Click: Equip  •  Drag: Move"
+                            hint = "L-Click / Shift+Click: Drop on Floor  •  R-Click: Equip"
                     elif is_consumable_item(entry.item):
-                        hint = "L-Click: Move  •  R-Click: Drink / Use"
+                        hint = (
+                            "L-Drag: Move  •  Shift+Click: Drop on Floor  •  R-Click: Drink / Use"
+                            if in_dungeon_now
+                            else "L-Click: Move  •  R-Click: Drink / Use"
+                        )
                     else:
-                        hint = "L-Click: Move  •  R-Click: Quick-Equip"
+                        hint = (
+                            "L-Drag: Move  •  Shift+Click: Drop on Floor  •  R-Click: Quick-Equip"
+                            if in_dungeon_now
+                            else "L-Click: Move  •  R-Click: Quick-Equip"
+                        )
                     return (entry.item, "pack", hint)
 
         # 4. 10x8 Fieldenberg Iron Stash Grid
@@ -741,7 +750,7 @@ class InventoryOverlay:
             if cell is not None:
                 entry = p.stash_grid.item_at(cell[0], cell[1])
                 if entry is not None:
-                    return (entry.item, "stash", "L-Drag: Move / Equip  •  R-Click: Withdraw to Pack")
+                    return (entry.item, "stash", "L-Drag: Move / Equip  •  Shift/R-Click: Withdraw to Pack")
 
         # 5. Abandoned Satchel Tray
         if self.mode == "satchel":
@@ -1143,7 +1152,9 @@ class InventoryOverlay:
         if self.held is not None:
             return self._attempt_drop_held(pos, engine)
 
-        # 3. Otherwise, attempt to pick up an item under `pos`!
+        # 3. Otherwise, attempt to pick up (or Shift+Click quick-move/drop) an item under `pos`!
+        shift_held = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+
         # 3a. From 10x4 Pack Grid
         if self.pack_grid_rect.collidepoint(pos):
             cell = self._grid_cell_for_pos(
@@ -1152,6 +1163,36 @@ class InventoryOverlay:
             if cell is not None:
                 entry = p.pack_grid.item_at(cell[0], cell[1])
                 if entry is not None:
+                    if shift_held:
+                        if self.mode == "stash":
+                            ok, msg = engine.inventory_transfer_entry("pack", entry)
+                            self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
+                            return (True, ["sfx:equip_gear"] if ok else [])
+                        in_dungeon = (not p.in_town) and (engine.floor is not None)
+                        if in_dungeon:
+                            item_to_drop = entry.item
+                            engine.inventory_remove_entry("pack", entry)
+                            target_tile = self.satchel_tile if self.mode == "satchel" else None
+                            ok, msg, _logs = engine.inventory_drop_item_to_floor(
+                                item_to_drop,
+                                open_tray=False,
+                                target_tile=target_tile,
+                            )
+                            if ok:
+                                self.set_status(msg, TEXT_GOLD, 2.2)
+                                return (True, ["sfx:weapon_swap"])
+                            # Restore if drop somehow failed
+                            p.pack_grid.place_at(item_to_drop, entry.gx, entry.gy)
+                            from sauengard.core.inventory import sync_legacy_views
+                            sync_legacy_views(p)
+                            self.set_status(msg, BLOOD_BRIGHT, 2.2)
+                            return (True, [])
+                        self.set_status(
+                            "Ground drops are dungeon-only — use Iron Stash or sell in Fieldenberg.",
+                            TEXT_MUTED,
+                            2.4,
+                        )
+                        return (True, [])
                     engine.inventory_remove_entry("pack", entry)
                     self.held = HeldItem(
                         item=entry.item,
@@ -1171,6 +1212,10 @@ class InventoryOverlay:
             if cell is not None:
                 entry = p.stash_grid.item_at(cell[0], cell[1])
                 if entry is not None:
+                    if shift_held:
+                        ok, msg = engine.inventory_transfer_entry("stash", entry)
+                        self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
+                        return (True, ["sfx:equip_gear"] if ok else [])
                     engine.inventory_remove_entry("stash", entry)
                     self.held = HeldItem(
                         item=entry.item,
@@ -1790,22 +1835,22 @@ class InventoryOverlay:
             in_dungeon_now = bool(engine.player is not None and not engine.player.in_town and engine.floor is not None)
             default_hint = {
                 "gear": (
-                    "Drag outside panel: Drop on Floor • R-Click: Equip/Drink • [X]: Swap Weapon • Esc/I: Close"
+                    "Drag outside / Shift+Click: Drop on Floor • R-Click: Equip/Drink • [X]: Swap • Esc/I: Close"
                     if in_dungeon_now
                     else "Arrows/Tab + Enter (Move/Swap) • Space/R-Click (Equip/Drink) • [X]: Swap Weapon • Esc/I: Close"
                 ),
-                "stash": "Drag: Coffer <-> Wargear <-> Pack • R-Click: Transfer / Unequip • [X]: Swap Weapon • Esc: Close",
-                "satchel": "Drag: Floor <-> Wargear <-> Pack • R-Click Pack: Equip • [X]: Swap Weapon • Floor drops vanish on quit",
+                "stash": "Drag: Coffer <-> Wargear <-> Pack • Shift/R-Click: Quick Transfer • [X]: Swap • Esc: Close",
+                "satchel": "Drag: Floor <-> Wargear <-> Pack • Shift+Click Pack: Drop • [X]: Swap • Floor drops vanish on quit",
             }.get(self.mode or "gear", "")
             if self.fonts.micro.size(default_hint)[0] > max_foot_w:
                 default_hint = {
                     "gear": (
-                        "Drag outside: Drop on Floor • R-Click: Equip • [X] Swap • Esc/I: Close"
+                        "Drag outside / Shift+Click: Drop • R-Click: Equip • [X] Swap • Esc/I: Close"
                         if in_dungeon_now
                         else "Click/Drag: Move • R-Click: Equip/Drink • [X] Swap • Esc/I: Close"
                     ),
-                    "stash": "Drag: Coffer/Wargear/Pack • R-Click: Transfer • [X] Swap • Esc: Close",
-                    "satchel": "Drag: Floor/Wargear/Pack • R-Click Pack: Equip • [X] Swap • Lost on quit",
+                    "stash": "Drag: Coffer/Wargear/Pack • Shift/R-Click: Transfer • [X] Swap • Esc: Close",
+                    "satchel": "Drag: Floor/Wargear/Pack • Shift+Click: Drop • [X] Swap • Lost on quit",
                 }.get(self.mode or "gear", default_hint)
             hint_s = self.fonts.micro.render(default_hint, True, TEXT_MUTED)
             surface.blit(hint_s, (pr.x + 20, foot_y + 2))

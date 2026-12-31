@@ -1,0 +1,50 @@
+{
+  "level": 26,
+  "biome": "shattered_depths",
+  "name": "The Cyclotrode Rift Sanctum",
+  "casual_name": "the crimson sanctum",
+  "intro": "A fractured obsidian bridge spans a roaring abyss washed in crimson and electric violet.\nNorthward rises an octagonal iron-and-basalt sanctum ringed by crackling brass Wyrd-Arc pylons.\nBefore a swirling crimson conduit arch, a hooded silhouette hovers motionless amidst the static.\n",
+  "handcrafted": true,
+  "width": 19,
+  "height": 23,
+  "grid": [
+    "*******************",
+    "*******************",
+    "*****.........*****",
+    "****...........****",
+    "***......E......***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "****...........****",
+    "*****.........*****",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCSCC*******",
+    "*******************",
+    "*******************",
+    "*******************"
+  ],
+  "landmarks": {
+    "staircase": [
+      9,
+      19
+    ],
+    "crimson_ghost_focal": [
+      9,
+      6
+    ],
+    "exit": [
+      9,
+      4
+    ]
+  },
+  "pit_in_main_grid": false
+}

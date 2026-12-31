@@ -1,0 +1,47 @@
+{
+  "level": 25,
+  "biome": "deaf_one_sanctum",
+  "name": "The Causeway & Rotunda of Silence",
+  "casual_name": "the silent rotunda",
+  "intro": "Every sound dies the moment your boots touch the black-mirror obsidian causeway.\nAhead to the north, the bridge widens into a vast circular rotunda ringed by towering iron tuning-monoliths.\nNo echo answers your stride — only cold violet stillness, and a solitary figure waiting upon the northern plinth.\n",
+  "handcrafted": true,
+  "width": 19,
+  "height": 24,
+  "grid": [
+    "*******************",
+    "*******************",
+    "******.......******",
+    "****...........****",
+    "***.............***",
+    "***.............***",
+    "***......E......***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "****...........****",
+    "******.......******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCSCC*******",
+    "*******************",
+    "*******************",
+    "*******************"
+  ],
+  "landmarks": {
+    "staircase": [
+      9,
+      20
+    ],
+    "exit": [
+      9,
+      6
+    ]
+  },
+  "pit_in_main_grid": false
+}

@@ -1344,6 +1344,56 @@ class AssetManager:
             frames.append(surf)
         return frames
 
+    def get_lair_prop(self, prop_key: str, *, scale_mult: float = 1.0) -> pygame.Surface:
+        """Return a cached 2.5D grandiose boss-lair architectural prop surface (`lair_bone_throne`, etc.)."""
+        key = (prop_key or "").strip()
+        s_tag = int(round(max(0.25, float(scale_mult)) * 100))
+        cache_key = f"lair_prop:{key}:s{s_tag}:{self.tile_size}"
+        cached = self._surface_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        rel = self.manifest.get("props", {}).get(key)
+        surf = self._try_load_png(rel) if rel else None
+        if surf is None:
+            surf = pygame.Surface((48, 84), pygame.SRCALPHA)
+            pygame.draw.rect(surf, (62, 52, 68, 220), (8, 8, 32, 68), border_radius=4)
+        else:
+            scale = (float(self.tile_size) / 56.0) * max(0.25, float(scale_mult))
+            if abs(scale - 1.0) > 0.02:
+                w = max(8, int(round(surf.get_width() * scale)))
+                h = max(8, int(round(surf.get_height() * scale)))
+                surf = pygame.transform.smoothscale(surf, (w, h))
+
+        self._surface_cache[cache_key] = surf
+        return surf
+
+    def get_crawling_skeleton_frames(self) -> list[pygame.Surface]:
+        """Return cached 3-frame south-crawling broken-backed fallen-adventurer skeleton frames."""
+        critters_map = self.manifest.get("critters", {})
+        scale = float(self.tile_size) / 56.0
+        frames: list[pygame.Surface] = []
+        for idx in (0, 1, 2):
+            cache_key = f"critter:crawling_skeleton:{idx}:{self.tile_size}"
+            cached = self._surface_cache.get(cache_key)
+            if cached is not None:
+                frames.append(cached)
+                continue
+
+            rel = critters_map.get(f"crawling_skeleton_{idx}")
+            surf = self._try_load_png(rel) if rel else None
+            if surf is None:
+                surf = pygame.Surface((28, 44), pygame.SRCALPHA)
+                pygame.draw.ellipse(surf, (218, 208, 186, 235), (8, 24, 12, 14))
+            elif abs(scale - 1.0) > 0.02:
+                w = max(6, int(round(surf.get_width() * scale)))
+                h = max(8, int(round(surf.get_height() * scale)))
+                surf = pygame.transform.smoothscale(surf, (w, h))
+
+            self._surface_cache[cache_key] = surf
+            frames.append(surf)
+        return frames
+
 
 def pick_monster_sprite_key(
     monster_id: str,

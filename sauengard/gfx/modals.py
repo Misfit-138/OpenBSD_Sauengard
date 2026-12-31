@@ -2924,7 +2924,7 @@ class ModalRenderer:
         for idx, (aid, lbl) in enumerate(warps):
             r, c = divmod(idx, cols)
             btn = UIButton(
-                pygame.Rect(pad_x + c * (cell_w + gap), y + r * 34, cell_w, 28),
+                pygame.Rect(pad_x + c * (cell_w + gap), y + r * 32, cell_w, 26),
                 aid,
                 lbl,
                 accent=BLOOD_BRIGHT if lbl in ("Queen Fall", "Poe Toaster") else (BORDER_GOLD if lbl in ("Town", "D20", "D25", "Celebrate!") else BORDER_IRON),
@@ -2932,12 +2932,33 @@ class ModalRenderer:
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))
         rows_used = (len(warps) + cols - 1) // cols
-        y += rows_used * 34 + 8
+        y += rows_used * 32 + 6
+
+        # Row 2b: Dedicated 2.5D Boss Lair Showcases (South -> North approach!)
+        lbl_l = self.fonts.small.render("VISIT 2.5D BOSS LAIRS (SOUTH → NORTH):", True, TEXT_GOLD)
+        surface.blit(lbl_l, (pad_x, y))
+        y += 20
+        lair_specs = [
+            ("playtest:warp_lair:queen_hallway", "Queen's Hallway (D20)", BLOOD_BRIGHT),
+            ("playtest:warp_lair:deaf_sanctum", "Deaf One's Rotunda (D25)", QUANTUM_BRIGHT),
+            ("playtest:warp_lair:crimson_sanctum", "Crimson Sanctum (D26)", BLOOD_BRIGHT),
+        ]
+        lw = (inner_w - 12) // 3
+        for idx, (aid, lbl, acc) in enumerate(lair_specs):
+            btn = UIButton(
+                pygame.Rect(pad_x + idx * (lw + 6), y, lw, 28),
+                aid,
+                lbl,
+                accent=acc,
+            )
+            self.buttons.append(btn)
+            draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))
+        y += 34
 
         # Row 3: Quick-Spawn Showcase Foes (Test Weapons, Spells, Floating/Hovering/Grounded Foes & Bosses!)
         lbl_m = self.fonts.small.render("SPAWN FOE FOR COMBAT & SPELL TESTING:", True, TEXT_GOLD)
         surface.blit(lbl_m, (pad_x, y))
-        y += 22
+        y += 20
         spawns = [
             ("Gnoll", "Gnoll"),
             ("Wraith", "Wraith (Float)"),
@@ -2954,7 +2975,7 @@ class ModalRenderer:
         for idx, (mid, lbl) in enumerate(spawns):
             r, c = divmod(idx, scols)
             btn = UIButton(
-                pygame.Rect(pad_x + c * (sw + 6), y + r * 34, sw, 28),
+                pygame.Rect(pad_x + c * (sw + 6), y + r * 31, sw, 26),
                 f"playtest:spawn_monster:{mid}",
                 lbl,
                 accent=BLOOD_BRIGHT if mid in ("AshAutokrator", "CrimsonGhost", "WickedQueenJannbrielle", "TheDeafOne") else BORDER_IRON,
@@ -2964,7 +2985,7 @@ class ModalRenderer:
 
         # Close footer button
         close_btn = UIButton(
-            pygame.Rect(box.centerx - 110, box.bottom - 44, 220, 32),
+            pygame.Rect(box.centerx - 110, box.bottom - 42, 220, 30),
             "close_sandbox",
             "Close Sandbox",
             hotkey="F9",

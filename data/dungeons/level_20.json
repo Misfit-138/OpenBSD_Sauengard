@@ -1,63 +1,81 @@
 {
   "level": 20,
   "biome": "long_hallway",
-  "name": "The Long Hallway & Obsidian Throne",
+  "name": "The Long Hallway & Throne of Bone",
   "casual_name": "the long hallway",
-  "intro": "You enter a torchlit, long hallway of solid granite which stretches far into the distance.\nThe stone walls and echoes create strange acoustic effects from even the most innocuous sounds- footsteps, the clank of armor,\neven your breathing. At the extreme end of the tunnel, to the east, you see a dimly glowing circle, which appears\nto be an entrance to a chamber or room of some sort.\n",
+  "intro": "You step into a wide, torchlit nave of solid granite stretching far to the north.\nThe vaulted walls twist even the softest sound — footsteps, the clink of mail, your own breathing — into hollow echoes.\nAt the extreme northern end of the hall, a blood-warm glow spills through a towering archway into a vast throne chamber.\n",
   "handcrafted": true,
-  "width": 30,
-  "height": 17,
+  "width": 19,
+  "height": 35,
   "grid": [
-    "******************************",
-    "******************************",
-    "******************************",
-    "******************************",
-    "*********************.....****",
-    "********************.......***",
-    "*******************.........**",
-    "*******************.........**",
-    "*SCCCCCCCCCCCCCCCCC.........**",
-    "*******************.........**",
-    "*******************.........**",
-    "********************.......***",
-    "*********************.....****",
-    "******************************",
-    "******************************",
-    "******************************",
-    "******************************"
+    "*******************",
+    "*******************",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "***.............***",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCSCC*******",
+    "*******************",
+    "*******************"
   ],
   "landmarks": {
     "staircase": [
-      1,
-      8
+      9,
+      32
     ],
     "deaf_one_portal_gate": [
-      2,
-      8
+      9,
+      31
     ],
     "treasure_chest": [
-      4,
-      8
+      7,
+      28
     ],
     "quantum_treasure_chest": [
-      9,
-      8
+      11,
+      24
     ],
     "elite_monster": [
-      11,
-      8
+      9,
+      21
     ],
     "legendary_monster": [
-      14,
-      8
+      9,
+      17
     ],
     "encounter_deaf_one_2": [
-      16,
-      8
+      9,
+      14
     ],
     "wicked_queen": [
-      25,
-      8
+      9,
+      5
     ]
   },
   "pit_in_main_grid": false

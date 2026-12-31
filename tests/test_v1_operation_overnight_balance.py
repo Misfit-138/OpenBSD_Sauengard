@@ -387,15 +387,15 @@ def test_three_act_fellowship_sanctum_sizes_and_reunion_floor(game_data: GameDat
     assert "encounter_the_party" in fl17.landmarks
 
     lvl20 = json.loads((REPO_ROOT / "data" / "dungeons" / "level_20.json").read_text(encoding="utf-8"))
-    assert (lvl20["width"], lvl20["height"]) == (30, 17)
-    assert lvl20["landmarks"]["wicked_queen"] == [25, 8]
-    # Verify Long Hallway ('C') opens through threshold (18, 8) into Octagonal Obsidian Throne Chamber ('.')
-    assert lvl20["grid"][8][18] == "C"  # Glowing circular threshold
-    assert lvl20["grid"][8][19] == "."  # Throne Chamber entrance
-    assert lvl20["grid"][8][25] == "."  # Queen Jannbrielle tile
-    assert lvl20["grid"][8][26] == "."  # Bone-and-Iron Throne tile
+    assert (lvl20["width"], lvl20["height"]) == (19, 35)
+    assert lvl20["landmarks"]["wicked_queen"] == [9, 5]
+    # Verify 5-wide South->North Long Hallway ('C') opens through threshold (9, 13) into 13x11 Throne of Bone ('.')
+    assert lvl20["grid"][13][9] == "C"  # Glowing northern hallway threshold
+    assert lvl20["grid"][12][9] == "."  # Throne Cathedral south entrance
+    assert lvl20["grid"][5][9] == "."   # Queen Jannbrielle dais tile
+    assert lvl20["grid"][4][9] == "."   # Bone & Obsidian Throne backdrop tile
     fl20 = build_floor(game_data, 20, 1020)
-    assert fl20.is_walkable(18, 8) and fl20.is_walkable(25, 8) and fl20.is_walkable(26, 8)
+    assert fl20.is_walkable(9, 13) and fl20.is_walkable(9, 5) and fl20.is_walkable(9, 32)
 
 
 def test_protection_from_evil_grants_ac_ward(game_data: GameData) -> None:

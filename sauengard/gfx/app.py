@@ -2928,10 +2928,15 @@ class SauengardApp:
             p_arg = parts[2] if len(parts) > 2 else ""
             res = self.engine.playtest_action(p_act, p_arg)
             self._consume_result(res)
-            if p_act in ("warp_depth", "warp_town", "spawn_monster", "trigger_celebration", "trigger_queen_demise", "trigger_poe_toaster"):
+            if p_act in ("warp_depth", "warp_lair", "warp_town", "spawn_monster", "trigger_celebration", "trigger_queen_demise", "trigger_poe_toaster"):
                 self.modals.sandbox_open = False
                 if p_act not in ("trigger_queen_demise", "trigger_celebration", "trigger_poe_toaster"):
                     self.renderer.snap_to_player(self.engine)
+                    if p_act == "warp_lair":
+                        self.renderer._set_facing("n")
+                        for aid in list(self.renderer._ally_facing_dir.keys()):
+                            self.renderer._ally_facing_dir[aid] = "n"
+                            self.renderer._ally_facing_left[aid] = False
         elif action_id == "open_grimoire":
             if self.modals.grimoire_open:
                 self.modals.grimoire_open = False

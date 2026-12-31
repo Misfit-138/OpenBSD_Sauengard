@@ -266,6 +266,11 @@ class DungeonRenderer:
         self._rat_sfx_cooldown: float = 0.0
         self._pending_ambient_sfx: list[tuple[str, float]] = []
         self._critter_rng: random.Random = random.Random(1842)
+        # Level 20 Long Hallway fleeing triad (crawling broken-backed skeletons, panicked rats, pale soul-wisps)
+        self._hallway_refugees: list[dict[str, Any]] = []
+        self._refugee_timers: dict[str, float] = {"skeleton": 6.0, "rat": 4.0, "wisp": 7.0}
+        # Pre-baked architectural floor canvases for handcrafted boss lairs (zero per-frame allocations)
+        self._lair_floor_cache: dict[tuple[str, int], pygame.Surface] = {}
         # Legacy dim_overlay retained only for backward compatibility with external helpers; unused by draw()
         self._dim_overlay = pygame.Surface((self.ts, self.ts), pygame.SRCALPHA)
         self._dim_overlay.fill((5, 4, 8, 224))
@@ -416,7 +421,10 @@ class DungeonRenderer:
         if m_tile is not None:
             used.add(m_tile)
         if floor.level == 20 and floor.handcrafted:
-            used.add((26, 8))  # Keep Queen Jannbrielle's Bone-and-Iron Throne clear for crisp semicircle formation
+            used.add((9, 3))
+            used.add((9, 4))  # Keep Queen Jannbrielle's Bone & Obsidian High Throne clear!
+        elif floor.level == 26 and floor.handcrafted:
+            used.add((9, 3))  # Keep Northern Cyclotrode Rift Arch clear!
 
         # Ensure we always have enough distinct walkable trail slots behind the hero
         clean_trail = [t for t in self._hero_trail if t not in used and floor.is_walkable(t[0], t[1])]
@@ -425,6 +433,33 @@ class DungeonRenderer:
             clean_trail.extend(extra)
 
         if m_tile is None:
+            # Handcrafted 5-wide Boss Hallways / Sanctums (Depths 20, 25, 26):
+            # Fan the Fellowship out ABREAST alongside the hero (Magnus/Tor'Bron left, Si'Kira/Vozzbozz right)!
+            if floor.handcrafted and floor.level in (20, 25, 26):
+                abreast_order = {"torbron": (-1, 0), "sikira": (1, 0), "magnus": (-2, 1), "vozzbozz": (2, 1)}
+                fallback_offsets = [(-1, 0), (1, 0), (-2, 1), (2, 1), (-1, 1), (1, 1), (0, 1)]
+                for idx, ally in enumerate(allies):
+                    pref = abreast_order.get(ally.id)
+                    cands = ([pref] if pref is not None else []) + fallback_offsets
+                    placed = False
+                    for ox, oy in cands:
+                        cand = (p.x + ox, p.y + oy)
+                        if cand not in used and floor.is_walkable(cand[0], cand[1]):
+                            targets[ally.id] = cand
+                            used.add(cand)
+                            placed = True
+                            break
+                    if not placed:
+                        for t_tile in clean_trail:
+                            if t_tile not in used:
+                                targets[ally.id] = t_tile
+                                used.add(t_tile)
+                                placed = True
+                                break
+                    if not placed:
+                        targets[ally.id] = p_tile
+                return targets
+
             # Exploration: crisp single-file march behind the hero!
             for idx, ally in enumerate(allies):
                 if idx < len(clean_trail):
@@ -866,6 +901,7 @@ class DungeonRenderer:
             self._critter_floor_key = None
             self._dungeon_rats.clear()
             self._dungeon_bats.clear()
+            self._hallway_refugees.clear()
             self._bat_spawn_timer = 0.0
             self._pending_ambient_sfx.clear()
             return
@@ -876,12 +912,42 @@ class DungeonRenderer:
         self._critter_floor_key = floor.floor_key
         self._dungeon_rats.clear()
         self._dungeon_bats.clear()
+        self._hallway_refugees.clear()
         self._pending_ambient_sfx.clear()
         self._rat_sfx_cooldown = 0.0
 
         seed = zlib.crc32(floor.floor_key.encode("utf-8")) ^ 0x52A7B47
         rng = random.Random(seed)
         self._critter_rng = random.Random(seed ^ 0x13579BDF)
+
+        # Level 20 Handcrafted Long Hallway: seed restrained south-fleeing triad (zero waterfall!)
+        if not floor.is_pit and floor.handcrafted and int(floor.level) == 20:
+            self._refugee_timers = {
+                "skeleton": rng.uniform(13.0, 19.0),
+                "rat": rng.uniform(8.0, 13.0),
+                "wisp": rng.uniform(11.0, 17.0),
+            }
+            # Place one initial crawling broken-backed skeleton & one panicked rat staggered north ahead of stairs
+            self._hallway_refugees.append(
+                {
+                    "kind": "skeleton",
+                    "x": 8.15,
+                    "y": 27.6,
+                    "vx": 0.0,
+                    "vy": 0.42,
+                    "phase": 0.0,
+                }
+            )
+            self._hallway_refugees.append(
+                {
+                    "kind": "wisp",
+                    "x": 10.3,
+                    "y": 19.2,
+                    "vx": 0.0,
+                    "vy": 1.05,
+                    "phase": rng.random() * 6.0,
+                }
+            )
 
         if floor.is_pit:
             target_rats = rng.randint(3, 4)
@@ -1150,6 +1216,78 @@ class DungeonRenderer:
                         kept.append(bat)
                 self._dungeon_bats = kept
 
+        # 3. Update Level 20 Long Hallway restrained fleeing triad (crawling skeletons, panicked rats, pale wisps)
+        if not floor.is_pit and floor.handcrafted and int(floor.level) == 20:
+            # Only spawn ahead of the player while still approaching through the Long Hallway (y >= 14)
+            active_skels = sum(1 for r in self._hallway_refugees if r["kind"] == "skeleton")
+            active_rats = sum(1 for r in self._hallway_refugees if r["kind"] == "rat")
+            active_wisps = sum(1 for r in self._hallway_refugees if r["kind"] == "wisp")
+
+            for k in ("skeleton", "rat", "wisp"):
+                self._refugee_timers[k] = float(self._refugee_timers.get(k, 10.0)) - dt_c
+
+            spawn_y_base = max(13.3, min(28.5, hy - rng.uniform(4.2, 6.2)))
+            if hy >= 14.2:
+                if self._refugee_timers["skeleton"] <= 0.0 and active_skels < 1:
+                    self._hallway_refugees.append(
+                        {
+                            "kind": "skeleton",
+                            "x": rng.uniform(7.7, 11.3),
+                            "y": spawn_y_base,
+                            "vx": 0.0,
+                            "vy": rng.uniform(0.38, 0.46),
+                            "phase": 0.0,
+                        }
+                    )
+                    self._refugee_timers["skeleton"] = rng.uniform(15.0, 23.0)
+                if self._refugee_timers["rat"] <= 0.0 and active_rats < 2:
+                    vx_r = rng.uniform(-0.45, 0.45)
+                    self._hallway_refugees.append(
+                        {
+                            "kind": "rat",
+                            "x": rng.uniform(7.6, 11.4),
+                            "y": spawn_y_base,
+                            "vx": vx_r,
+                            "vy": rng.uniform(2.1, 2.6),
+                            "phase": rng.random() * 2.0,
+                            "dir8": "se" if vx_r > 0.18 else ("sw" if vx_r < -0.18 else "s"),
+                        }
+                    )
+                    self._refugee_timers["rat"] = rng.uniform(10.0, 16.0)
+                if self._refugee_timers["wisp"] <= 0.0 and active_wisps < 1:
+                    self._hallway_refugees.append(
+                        {
+                            "kind": "wisp",
+                            "x": rng.uniform(8.2, 10.8),
+                            "y": max(13.2, spawn_y_base - 0.6),
+                            "vx": 0.0,
+                            "vy": rng.uniform(0.95, 1.25),
+                            "phase": rng.random() * 6.0,
+                        }
+                    )
+                    self._refugee_timers["wisp"] = rng.uniform(13.0, 20.0)
+
+            kept_ref: list[dict[str, Any]] = []
+            for ref in self._hallway_refugees:
+                rk = str(ref["kind"])
+                nx = float(ref["x"]) + float(ref["vx"]) * dt_c
+                ny = float(ref["y"]) + float(ref["vy"]) * dt_c
+                # Clamp neatly inside the 5-tile-wide Long Hallway [7.45 .. 11.55]
+                if nx < 7.45 or nx > 11.55:
+                    ref["vx"] = -float(ref["vx"])
+                    nx = max(7.45, min(11.55, nx))
+                ref["x"] = nx
+                ref["y"] = ny
+                if rk == "skeleton":
+                    ref["phase"] = float(ref["phase"]) + dt_c * 3.1
+                elif rk == "rat":
+                    ref["phase"] = float(ref["phase"]) + dt_c * 11.0
+                else:
+                    ref["phase"] = float(ref["phase"]) + dt_c * 3.4
+                if 12.8 <= ny <= 32.8:
+                    kept_ref.append(ref)
+            self._hallway_refugees = kept_ref
+
     def _draw_dungeon_rats(
         self,
         surface: pygame.Surface,
@@ -1157,9 +1295,7 @@ class DungeonRenderer:
         visible: set[tuple[int, int]],
         in_los_fn: Any,
     ) -> None:
-        """Render visible harmless 8-directional dungeon rats on walkable stone (zero per-frame allocations)."""
-        if not self._dungeon_rats:
-            return
+        """Render visible harmless 8-directional dungeon rats and Level 20 crawling skeletons/rats on stone."""
         for rat in self._dungeon_rats:
             rx = float(rat["x"])
             ry = float(rat["y"])
@@ -1191,6 +1327,44 @@ class DungeonRenderer:
             shadow = self._get_contact_shadow(sw, sh, peak_alpha=96)
             surface.blit(shadow, (cx - shadow.get_width() // 2 + twitch_x, cy - shadow.get_height() // 2 + 2))
             surface.blit(spr, (cx - spr.get_width() // 2 + twitch_x, cy - spr.get_height() // 2))
+
+        # Level 20 Long Hallway ground refugees (broken-backed crawling skeletons + panicked south-bolting rats)
+        if not self._hallway_refugees:
+            return
+        skel_cycle = (0, 1, 2, 1)
+        for ref in self._hallway_refugees:
+            rk = str(ref["kind"])
+            if rk == "wisp":
+                continue  # Glowing translucent soul-wisps render in post-lightmap pass
+            rx = float(ref["x"])
+            ry = float(ref["y"])
+            tx = int(math.floor(rx))
+            ty = int(math.floor(ry))
+            if (tx, ty) not in visible:
+                continue
+            cx, cy = self.tile_to_screen(viewport, rx, ry)
+            if (
+                cx < viewport.left - self.ts
+                or cx > viewport.right + self.ts
+                or cy < viewport.top - self.ts
+                or cy > viewport.bottom + self.ts
+            ):
+                continue
+
+            if rk == "skeleton":
+                frames = self.assets.get_crawling_skeleton_frames()
+                fidx = skel_cycle[int(float(ref["phase"])) % 4]
+                spr = frames[fidx]
+                drag_bob = int(round(math.sin(float(ref["phase"]) * math.pi) * 1.4))
+                shadow = self._get_contact_shadow(max(22, int(spr.get_width() * 0.95)), 12, peak_alpha=115)
+                surface.blit(shadow, (cx - shadow.get_width() // 2, cy - shadow.get_height() // 2 + 3))
+                surface.blit(spr, (cx - spr.get_width() // 2, cy - spr.get_height() // 2 + drag_bob))
+            elif rk == "rat":
+                frames = self.assets.get_dungeon_rat_frames(str(ref.get("dir8", "s")))
+                spr = frames[int(float(ref["phase"])) % len(frames)]
+                shadow = self._get_contact_shadow(max(10, int(spr.get_width() * 0.72)), 6, peak_alpha=96)
+                surface.blit(shadow, (cx - shadow.get_width() // 2, cy - shadow.get_height() // 2 + 2))
+                surface.blit(spr, (cx - spr.get_width() // 2, cy - spr.get_height() // 2))
 
     def _draw_dungeon_bats(
         self,
@@ -1616,9 +1790,9 @@ class DungeonRenderer:
                         in_vis,
                     )
 
-        # 1b. Handcrafted Depth 20 Climax: Queen Jannbrielle's Octagonal Obsidian Throne Chamber set dressing
-        if floor.level == 20 and floor.handcrafted and not floor.is_pit:
-            self._draw_queen_throne_chamber_decor(surface, viewport, floor, visible, explored, local_lights)
+        # 1b. Handcrafted Climax Boss Lairs (Depth 20 Queen Bone Throne, Depth 25 Deaf One Rotunda, Depth 26 Crimson Sanctum)
+        if floor.handcrafted and not floor.is_pit and floor.level in (20, 25, 26):
+            self._draw_boss_lair_decor(surface, viewport, floor, visible, explored, local_lights, sconce_lights)
 
         # 2. Track every visible interactive/occupant tile so mouse hover only shows a gold selection square
         #    when something besides bare dungeon floor (monster, fountain, chest, stairs, satchel, shadow) sits beneath it!
@@ -1636,7 +1810,7 @@ class DungeonRenderer:
         discovered = set(p.discovered_interactives)
         pit_pfx = "pit " if floor.is_pit else ""
         for lkey, (lx, ly) in floor.landmarks.items():
-            if lkey in ("teleporter_landing", "deaf_one_portal_gate"):
+            if lkey in ("teleporter_landing", "deaf_one_portal_gate", "crimson_ghost_focal"):
                 continue
             if lkey == "elevator_landing":
                 grate_tag = f"level {floor.level} elevator grate revealed"
@@ -1845,13 +2019,27 @@ class DungeonRenderer:
                 dying_m = dying_monster.get("monster") if isinstance(dying_monster, dict) else None
                 dying_pos = dying_monster.get("tile") if isinstance(dying_monster, dict) else None
                 if (
-                    (lkey == "exit" and active_m is not None and active_m.boss_kind == "exit")
-                    or (lkey == "exit" and dying_m is not None and getattr(dying_m, "boss_kind", "") == "exit")
+                    (lkey == "exit" and active_m is not None and active_m.boss_kind in ("exit", "deaf_one"))
+                    or (lkey == "exit" and dying_m is not None and getattr(dying_m, "boss_kind", "") in ("exit", "deaf_one"))
                     or (m_pos_now == (lx, ly))
                     or (dying_pos == (lx, ly))
                 ):
                     continue
             selectable_tiles.add((lx, ly))
+            if lkey == "exit" and floor.handcrafted and floor.level == 25 and not p.deaf_one_slain:
+                if (lx, ly) in visible or (lx, ly) in sconce_cull_tiles:
+                    self._draw_monster_token(
+                        surface,
+                        sx,
+                        sy,
+                        "TheDeafOne",
+                        flip_x=(p.x < lx),
+                        phase_seed=(lx * 1.1 + ly * 0.9),
+                        in_combat=False,
+                    )
+                continue
+            if lkey == "exit" and floor.handcrafted and floor.level == 26:
+                continue
             is_open_exit = (lkey == "exit" and engine.is_exit_cleared(floor.level))
             is_town_stairs = (lkey == "town_staircase")
             is_barred_stairs = (lkey == "staircase" and not floor.is_pit and (floor.level == 1 or floor.level >= 20))
@@ -2757,6 +2945,10 @@ class DungeonRenderer:
         #          sconces in explored memory stay dimmed by the lightmap, unexplored sconces remain hidden)
         if emissive_flames:
             self._draw_emissive_sconce_flames(surface, emissive_flames)
+
+        # 5a-ii-c. Post-lightmap Boss Lair atmospheric VFX (brazier flames, fleeing wisps, silence ripples, Crimson arcs)
+        if floor.handcrafted and not floor.is_pit and floor.level in (20, 25, 26):
+            self._draw_boss_lair_post_fx(surface, viewport, floor, visible)
 
         # 5a-iii. 2A Wyrd-Sight Fringe (Curios, Story NPCs, Monsters & Bosses peering from the pitch-black outer rim)
         for fsx, fsy, flkey, fident, fseed in fringe_curios:
@@ -3679,6 +3871,379 @@ class DungeonRenderer:
         self._automap_folio_cache[key] = folio
         return folio
 
+    def _get_lair_floor_overlay(self, kind: str, floor: DungeonFloor) -> pygame.Surface:
+        """Pre-bake and cache the continuous architectural floor canvas for a handcrafted boss lair (zero per-frame alloc)."""
+        ts = self.assets.tile_size
+        key = (f"{kind}:{floor.width}x{floor.height}", ts)
+        cached = self._lair_floor_cache.get(key)
+        if cached is not None:
+            return cached
+
+        w_px = floor.width * ts
+        h_px = floor.height * ts
+        ov = pygame.Surface((w_px, h_px), pygame.SRCALPHA)
+        cx = int(round(9.5 * ts))
+
+        if kind == "queen":
+            # 1. Blood-marble inlaid cathedral perimeter border (x=3..15, y=2..12)
+            x0, y0 = 3 * ts + 8, 2 * ts + 8
+            cw, ch = 13 * ts - 16, 11 * ts - 16
+            pygame.draw.rect(ov, (118, 42, 54, 155), (x0, y0, cw, ch), 2)
+            pygame.draw.rect(ov, (158, 116, 56, 78), (x0 + 6, y0 + 6, cw - 12, ch - 12), 1)
+
+            # 2. 3-Tier Elevated Obsidian Dais at the northern focal end (behind & beneath Queen Jannbrielle at [9, 5])
+            dais_tiers = (
+                (cx - int(ts * 3.1), int(ts * 2.15), int(ts * 6.2), int(ts * 3.65), (26, 20, 28, 205), (96, 68, 78, 215)),
+                (cx - int(ts * 2.55), int(ts * 2.35), int(ts * 5.1), int(ts * 3.10), (34, 26, 36, 218), (118, 82, 92, 225)),
+                (cx - int(ts * 2.00), int(ts * 2.55), int(ts * 4.0), int(ts * 2.55), (44, 32, 42, 228), (146, 102, 108, 235)),
+            )
+            for rx, ry, rw, rh, fill_c, edge_c in dais_tiers:
+                pygame.draw.rect(ov, (6, 4, 8, 145), (rx - 4, ry + 5, rw + 8, rh + 6), border_radius=4)
+                pygame.draw.rect(ov, fill_c, (rx, ry, rw, rh), border_radius=3)
+                pygame.draw.rect(ov, edge_c, (rx, ry, rw, rh), 2, border_radius=3)
+
+            # 3. Royal Crimson & Tarnished Gold Ceremonial Runner Carpet running South -> North
+            #    from the southern staircase (y=32) straight up the 5-wide Long Hallway onto the Dais (y=4.8)!
+            rw_out = int(ts * 1.95)
+            rw_in = int(ts * 1.46)
+            ry_top = int(ts * 4.65)
+            ry_bot = int(ts * 32.85)
+            rh = ry_bot - ry_top
+            pygame.draw.rect(ov, (84, 18, 26, 212), (cx - rw_out // 2, ry_top, rw_out, rh))
+            pygame.draw.rect(ov, (172, 128, 54, 224), (cx - rw_out // 2 + 4, ry_top, 3, rh))
+            pygame.draw.rect(ov, (172, 128, 54, 224), (cx + rw_out // 2 - 7, ry_top, 3, rh))
+            pygame.draw.rect(ov, (60, 12, 20, 218), (cx - rw_in // 2, ry_top, rw_in, rh))
+            # Subtle woven gold-crimson gothic diamonds spaced evenly up the runner
+            for dy in range(ry_top + ts // 2, ry_bot - ts // 2, ts):
+                pts = [(cx, dy - 10), (cx + 12, dy), (cx, dy + 10), (cx - 12, dy)]
+                pygame.draw.polygon(ov, (112, 28, 36, 155), pts)
+                pygame.draw.polygon(ov, (168, 124, 58, 130), pts, 1)
+
+        elif kind == "deaf_one":
+            # 1. Solemn silver-violet bordered 5-wide Obsidian Causeway (x=7..11, y=13..20)
+            cx0, cx1 = 7 * ts + 3, 12 * ts - 3
+            cy0, cy1 = int(ts * 12.2), int(ts * 20.9)
+            pygame.draw.line(ov, (116, 94, 174, 190), (cx0, cy0), (cx0, cy1), 3)
+            pygame.draw.line(ov, (116, 94, 174, 190), (cx1, cy0), (cx1, cy1), 3)
+            pygame.draw.line(ov, (164, 138, 226, 95), (cx0 + 8, cy0), (cx0 + 8, cy1), 1)
+            pygame.draw.line(ov, (164, 138, 226, 95), (cx1 - 8, cy0), (cx1 - 8, cy1), 1)
+
+            # 2. Concentric Black-Mirror Silver Acoustic Dampening Rings + 8 Radial Violet Wyrd Fissures
+            rcx = int(round(9.5 * ts))
+            rcy = int(round(7.5 * ts))
+            rx_max = int(ts * 6.05)
+            ry_max = int(ts * 4.95)
+            for frac, col, lw in (
+                (0.95, (112, 92, 166, 185), 2),
+                (0.76, (86, 72, 132, 168), 2),
+                (0.56, (118, 96, 182, 175), 2),
+                (0.36, (148, 122, 218, 185), 2),
+                (0.18, (186, 158, 248, 165), 1),
+            ):
+                rrx, rry = int(rx_max * frac), int(ry_max * frac)
+                pygame.draw.ellipse(ov, col, (rcx - rrx, rcy - rry, rrx * 2, rry * 2), lw)
+            for k in range(8):
+                ang = k * (math.tau / 8.0) + math.pi / 8.0
+                p1 = (rcx + int(math.cos(ang) * rx_max * 0.18), rcy + int(math.sin(ang) * ry_max * 0.18))
+                p2 = (rcx + int(math.cos(ang) * rx_max * 0.94), rcy + int(math.sin(ang) * ry_max * 0.94))
+                pygame.draw.line(ov, (104, 76, 178, 145), p1, p2, 3)
+                pygame.draw.line(ov, (186, 156, 255, 175), p1, p2, 1)
+
+            # 3. Elevated Elliptical Northern Obsidian Resonance Plinth under The Deaf One at [9, 6]
+            py = int(round(6.25 * ts))
+            prx, pry = int(ts * 1.85), int(ts * 0.82)
+            pygame.draw.ellipse(ov, (8, 6, 16, 165), (rcx - prx - 6, py - pry + 4, (prx + 6) * 2, (pry + 4) * 2))
+            pygame.draw.ellipse(ov, (42, 34, 66, 215), (rcx - prx, py - pry, prx * 2, pry * 2))
+            pygame.draw.ellipse(ov, (158, 130, 232, 225), (rcx - prx, py - pry, prx * 2, pry * 2), 2)
+
+        elif kind == "crimson":
+            # 1. Crimson-edged Shattered Obsidian Bridge (x=7..11, y=13..19)
+            bx0, bx1 = 7 * ts + 3, 12 * ts - 3
+            by0, by1 = int(ts * 12.2), int(ts * 19.9)
+            pygame.draw.line(ov, (192, 54, 88, 205), (bx0, by0), (bx0, by1), 3)
+            pygame.draw.line(ov, (192, 54, 88, 205), (bx1, by0), (bx1, by1), 3)
+            pygame.draw.line(ov, (148, 86, 62, 140), (bx0 + 7, by0), (bx0 + 7, by1), 1)
+            pygame.draw.line(ov, (148, 86, 62, 140), (bx1 - 7, by0), (bx1 - 7, by1), 1)
+
+            # 2. Riveted Iron & Glowing Crimson-Rose Containment Rings centered at (9.5, 7.5)
+            rcx = int(round(9.5 * ts))
+            rcy = int(round(7.6 * ts))
+            rx_max = int(ts * 6.0)
+            ry_max = int(ts * 4.9)
+            oct_pts = [
+                (rcx + int(math.cos(k * math.tau / 8.0 + math.pi / 8.0) * rx_max),
+                 rcy + int(math.sin(k * math.tau / 8.0 + math.pi / 8.0) * ry_max))
+                for k in range(8)
+            ]
+            pygame.draw.polygon(ov, (194, 56, 90, 210), oct_pts, 3)
+            for frac, col, lw in (
+                (0.78, (118, 72, 58, 190), 3),
+                (0.56, (192, 46, 84, 195), 2),
+                (0.34, (238, 78, 118, 215), 2),
+            ):
+                rrx, rry = int(rx_max * frac), int(ry_max * frac)
+                pygame.draw.ellipse(ov, col, (rcx - rrx, rcy - rry, rrx * 2, rry * 2), lw)
+
+            # 3. Glowing Floor Conduit Channels linking all 6 Wyrd-Arc Pylons straight into the Rift Core!
+            focal_pt = (rcx, int(round(6.1 * ts)))
+            for tx_p, ty_p in ((4.7, 5.0), (14.3, 5.0), (4.1, 7.8), (14.9, 7.8), (5.8, 10.8), (13.2, 10.8)):
+                p_pt = (int(round(tx_p * ts)), int(round(ty_p * ts)))
+                pygame.draw.line(ov, (124, 24, 54, 185), p_pt, focal_pt, 5)
+                pygame.draw.line(ov, (242, 72, 118, 215), p_pt, focal_pt, 2)
+
+        self._lair_floor_cache[key] = ov
+        return ov
+
+    def _draw_boss_lair_decor(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        floor: DungeonFloor,
+        visible: set[tuple[int, int]],
+        explored: set[tuple[int, int]],
+        local_lights: list[tuple[int, int, float, tuple[int, int, int], int]],
+        sconce_lights: list[tuple[int, int, float, tuple[int, int, int]]] | None = None,
+    ) -> None:
+        """Render pre-baked 2.5D architecture, bespoke props, & panoramic lighting for Depths 20, 25, and 26."""
+        ts = self.assets.tile_size
+        seen = visible | explored
+        t = self._time
+        kind = "queen" if floor.level == 20 else ("deaf_one" if floor.level == 25 else "crimson")
+
+        # 1. Blit pre-baked architectural floor canvas cleanly aligned to world tile (0, 0)
+        ov = self._get_lair_floor_overlay(kind, floor)
+        ox, oy = self.tile_to_screen(viewport, 0.0, 0.0)
+        surface.blit(ov, (ox, oy))
+
+        def _is_seen(wx: float, wy: float) -> tuple[bool, bool]:
+            ix, iy = int(math.floor(wx)), int(math.floor(wy))
+            for dx in (0, -1, 1):
+                for dy in (0, -1, 1):
+                    if (ix + dx, iy + dy) in visible:
+                        return True, True
+            for dx in (0, -1, 1):
+                for dy in (0, -1, 1):
+                    if (ix + dx, iy + dy) in seen:
+                        return True, False
+            return False, False
+
+        def _blit_prop(prop_key: str, wx: float, wy: float, *, scale: float = 1.0, sh_w: int = 40, sh_h: int = 14) -> tuple[int, int, bool]:
+            ok, in_v = _is_seen(wx, wy)
+            if not ok:
+                return 0, 0, False
+            px, py = self.tile_to_screen(viewport, wx, wy)
+            if px < viewport.left - ts * 3 or px > viewport.right + ts * 3 or py < viewport.top - ts * 3 or py > viewport.bottom + ts * 3:
+                return px, py, False
+            spr = self.assets.get_lair_prop(prop_key, scale_mult=scale)
+            sh = self._get_contact_shadow(max(14, int(sh_w * ts / 56.0)), max(6, int(sh_h * ts / 56.0)), peak_alpha=145)
+            surface.blit(sh, (px - sh.get_width() // 2, py - sh.get_height() // 2 + 2))
+            surface.blit(spr, (px - spr.get_width() // 2, py - spr.get_height() + 8))
+            return px, py, in_v
+
+        if kind == "queen":
+            # Glowing circular threshold archway at (9.5, 13.0) where Long Hallway opens into the Throne Cathedral
+            ok_t, in_vt = _is_seen(9.5, 13.0)
+            if ok_t:
+                ax, ay = self.tile_to_screen(viewport, 9.5, 13.0)
+                if in_vt:
+                    pulse = 0.78 + 0.22 * math.sin(t * 2.4)
+                    local_lights.append((ax, ay, ts * 2.6, (214, 72, 78), int(48 * pulse)))
+
+            # Towering Obsidian, Human Bone & Skull High Throne directly behind Queen Jannbrielle!
+            tx_p, ty_p, in_v = _blit_prop("lair_bone_throne", 9.5, 4.45, scale=1.02, sh_w=108, sh_h=28)
+            if in_v:
+                pulse = 0.80 + 0.20 * math.sin(t * 2.1)
+                local_lights.append((tx_p, ty_p - ts, ts * 3.8, (218, 62, 76), int(64 * pulse)))
+                if sconce_lights is not None:
+                    sconce_lights.append((tx_p, ty_p - ts // 2, ts * 4.6, (226, 94, 88)))
+
+            # Fluted Obsidian Colonnade Pillars (6 in cathedral + 6 lining the 5-wide Long Hallway flanks)
+            pillar_coords = (
+                (3.45, 4.4), (15.55, 4.4),
+                (3.45, 7.6), (15.55, 7.6),
+                (3.45, 10.8), (15.55, 10.8),
+                (7.25, 16.0), (11.75, 16.0),
+                (7.25, 22.0), (11.75, 22.0),
+                (7.25, 28.0), (11.75, 28.0),
+            )
+            for px_w, py_w in pillar_coords:
+                _blit_prop("lair_obsidian_pillar", px_w, py_w, scale=0.96, sh_w=40, sh_h=14)
+
+            # 6 Cathedral Iron Fire Braziers + 2 Southern Archway Braziers (panoramic warm amber-blood illumination!)
+            brazier_coords = (
+                (6.1, 4.9), (12.9, 4.9),
+                (6.1, 8.0), (12.9, 8.0),
+                (6.1, 11.1), (12.9, 11.1),
+                (7.45, 13.45), (11.55, 13.45),
+                (7.45, 25.0), (11.55, 25.0),
+            )
+            for idx, (bx_w, by_w) in enumerate(brazier_coords):
+                bx, by, in_vb = _blit_prop("lair_fire_brazier", bx_w, by_w, scale=1.0, sh_w=34, sh_h=12)
+                if in_vb:
+                    flick = 0.84 + 0.16 * math.sin(t * 7.2 + idx * 1.9) + 0.06 * math.cos(t * 13.5 + idx)
+                    rad_local = ts * (4.2 if idx < 6 else 3.6)
+                    rad_sconce = ts * (5.8 if idx < 6 else 4.5)
+                    local_lights.append((bx, by - 18, rad_local, (255, 134, 52), int(68 * flick)))
+                    if sconce_lights is not None:
+                        sconce_lights.append((bx, by - 18, rad_sconce, (255, 148, 72)))
+
+        elif kind == "deaf_one":
+            # Soft cold indigo resonance pool over The Deaf One's elevated northern plinth
+            ok_pl, in_vpl = _is_seen(9.5, 6.2)
+            if ok_pl and in_vpl:
+                plx, ply = self.tile_to_screen(viewport, 9.5, 6.2)
+                pulse = 0.82 + 0.18 * math.sin(t * 1.6)
+                local_lights.append((plx, ply, ts * 3.8, (148, 106, 246), int(58 * pulse)))
+                if sconce_lights is not None:
+                    sconce_lights.append((plx, ply, ts * 4.8, (166, 132, 252)))
+
+            # 6 Towering Iron Tuning-Monoliths ringing the Circular Rotunda + 2 flanking the Southern Causeway!
+            mono_coords = (
+                (6.5, 3.35), (12.5, 3.35),
+                (4.35, 5.45), (14.65, 5.45),
+                (4.55, 10.1), (14.45, 10.1),
+                (7.25, 14.6), (11.75, 14.6),
+            )
+            for idx, (mx_w, my_w) in enumerate(mono_coords):
+                mx, my, in_vm = _blit_prop("lair_tuning_monolith", mx_w, my_w, scale=1.0, sh_w=48, sh_h=16)
+                if in_vm:
+                    pulse = 0.84 + 0.16 * math.sin(t * 1.8 + idx * 0.9)
+                    local_lights.append((mx, my - 42, ts * 3.5, (152, 112, 248), int(62 * pulse)))
+                    if sconce_lights is not None:
+                        sconce_lights.append((mx, my - 42, ts * 4.6, (168, 136, 255)))
+
+        elif kind == "crimson":
+            # Monumental Northern Cyclotrode Rift Conduit Arch behind The Crimson Ghost!
+            ax, ay, in_va = _blit_prop("lair_cyclotrode_arch", 9.5, 4.75, scale=1.04, sh_w=156, sh_h=34)
+            if in_va:
+                pulse = 0.82 + 0.18 * math.sin(t * 3.4)
+                local_lights.append((ax, ay - 56, ts * 4.4, (238, 42, 92), int(82 * pulse)))
+                if sconce_lights is not None:
+                    sconce_lights.append((ax, ay - 56, ts * 5.2, (232, 76, 134)))
+
+            # 6 Brass & Obsidian Wyrd-Arc Pylons ringing the Rift Cathedral + 2 flanking the Shattered Bridge!
+            pylon_coords = (
+                (4.7, 5.0), (14.3, 5.0),
+                (4.1, 7.8), (14.9, 7.8),
+                (5.8, 10.8), (13.2, 10.8),
+                (7.25, 14.5), (11.75, 14.5),
+            )
+            for idx, (px_w, py_w) in enumerate(pylon_coords):
+                px, py, in_vp = _blit_prop("lair_wyrd_pylon", px_w, py_w, scale=1.0, sh_w=44, sh_h=16)
+                if in_vp:
+                    pulse = 0.80 + 0.20 * math.sin(t * 5.4 + idx * 1.15)
+                    local_lights.append((px, py - 74, ts * 3.8, (242, 52, 104), int(72 * pulse)))
+                    if sconce_lights is not None:
+                        sconce_lights.append((px, py - 74, ts * 4.8, (238, 84, 142)))
+
+    def _draw_boss_lair_post_fx(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        floor: DungeonFloor,
+        visible: set[tuple[int, int]],
+    ) -> None:
+        """Render post-lightmap atmospheric boss-lair VFX (brazier flames, fleeing wisps, silence ripples, lightning arcs)."""
+        ts = self.assets.tile_size
+        t = self._time
+        lvl = int(floor.level)
+
+        if lvl == 20:
+            # 1. Flickering emissive flame tongues atop visible cathedral & hallway braziers
+            brazier_coords = (
+                (6.1, 4.9), (12.9, 4.9),
+                (6.1, 8.0), (12.9, 8.0),
+                (6.1, 11.1), (12.9, 11.1),
+                (7.45, 13.45), (11.55, 13.45),
+                (7.45, 25.0), (11.55, 25.0),
+            )
+            for idx, (bx_w, by_w) in enumerate(brazier_coords):
+                if (int(math.floor(bx_w)), int(math.floor(by_w))) not in visible:
+                    continue
+                bx, by = self.tile_to_screen(viewport, bx_w, by_w)
+                if bx < viewport.left - ts or bx > viewport.right + ts or by < viewport.top - ts or by > viewport.bottom + ts:
+                    continue
+                flick = 0.80 + 0.20 * math.sin(t * 9.5 + idx * 2.1)
+                fh = max(6, int(round(13 * flick)))
+                sway = int(round(math.sin(t * 11.0 + idx * 1.7) * 2.5))
+                fy = by - int(round(31 * ts / 56.0))
+                pygame.draw.polygon(surface, (244, 108, 36), [(bx - 7, fy), (bx + sway, fy - fh), (bx + 7, fy)])
+                pygame.draw.polygon(surface, (255, 214, 96), [(bx - 3, fy), (bx + sway // 2, fy - int(fh * 0.7)), (bx + 3, fy)])
+
+            # 2. Translucent pale fleeing soul-wisps drifting south out of the Throne Archway
+            for ref in self._hallway_refugees:
+                if ref.get("kind") != "wisp":
+                    continue
+                rx = float(ref["x"]) + math.sin(float(ref["phase"])) * 0.28
+                ry = float(ref["y"])
+                if (int(math.floor(rx)), int(math.floor(ry))) not in visible:
+                    continue
+                wx, wy = self.tile_to_screen(viewport, rx, ry)
+                if wx < viewport.left - ts or wx > viewport.right + ts or wy < viewport.top - ts or wy > viewport.bottom + ts:
+                    continue
+                fade = max(0.0, min(1.0, min((ry - 12.8) / 2.2, (32.8 - ry) / 2.8)))
+                if fade <= 0.05:
+                    continue
+                w_surf = pygame.Surface((40, 56), pygame.SRCALPHA)
+                pygame.draw.ellipse(w_surf, (172, 208, 238, int(52 * fade)), (4, 6, 32, 44))
+                pygame.draw.ellipse(w_surf, (216, 236, 255, int(115 * fade)), (11, 14, 18, 28))
+                pygame.draw.circle(w_surf, (246, 252, 255, int(190 * fade)), (20, 26), 4)
+                surface.blit(w_surf, (wx - 20, wy - 28))
+
+        elif lvl == 25:
+            # Slow expanding silent concentric acoustic ripple around The Deaf One's northern plinth
+            if (9, 6) in visible:
+                px, py = self.tile_to_screen(viewport, 9.5, 6.25)
+                for ring_i in range(2):
+                    u = (t * 0.26 + ring_i * 0.5) % 1.0
+                    a = int(round(92 * math.sin(u * math.pi) * (1.0 - u * 0.4)))
+                    if a > 6:
+                        rrx = max(12, int(round(ts * (1.2 + u * 3.8))))
+                        rry = max(8, int(round(rrx * 0.54)))
+                        r_surf = pygame.Surface((rrx * 2 + 4, rry * 2 + 4), pygame.SRCALPHA)
+                        pygame.draw.ellipse(r_surf, (176, 144, 248, a), (2, 2, rrx * 2, rry * 2), 2)
+                        surface.blit(r_surf, (px - rrx - 2, py - rry - 2))
+
+        elif lvl == 26:
+            # Live crackling crimson-violet lightning arcs jumping between Wyrd-Arc Pylons and the Cyclotrode Rift Arch!
+            if (9, 6) not in visible and (9, 5) not in visible:
+                return
+            arch_x, arch_y = self.tile_to_screen(viewport, 9.5, 4.75)
+            arc_core = (arch_x, arch_y - int(round(68 * ts / 56.0)))
+            orb_off = int(round(82 * ts / 56.0))
+            p_ul = self.tile_to_screen(viewport, 4.7, 5.0)
+            p_ur = self.tile_to_screen(viewport, 14.3, 5.0)
+            p_ml = self.tile_to_screen(viewport, 4.1, 7.8)
+            p_mr = self.tile_to_screen(viewport, 14.9, 7.8)
+            o_ul = (p_ul[0], p_ul[1] - orb_off)
+            o_ur = (p_ur[0], p_ur[1] - orb_off)
+            o_ml = (p_ml[0], p_ml[1] - orb_off)
+            o_mr = (p_mr[0], p_mr[1] - orb_off)
+
+            tick = int(t * 14.0)
+
+            def _bolt(a_pt: tuple[int, int], b_pt: tuple[int, int], rgb: tuple[int, int, int], seed: int, thick: int) -> None:
+                brng = random.Random(seed)
+                pts = [a_pt]
+                for si in range(1, 8):
+                    frac = si / 8.0
+                    pts.append((
+                        int(round(a_pt[0] + (b_pt[0] - a_pt[0]) * frac + brng.uniform(-9.0, 9.0))),
+                        int(round(a_pt[1] + (b_pt[1] - a_pt[1]) * frac + brng.uniform(-9.0, 9.0))),
+                    ))
+                pts.append(b_pt)
+                pygame.draw.lines(surface, rgb, False, pts, thick + 1)
+                pygame.draw.lines(surface, (255, 224, 242), False, pts, 1)
+
+            if (tick % 7) < 5:
+                _bolt(o_ul, arc_core, (242, 58, 122), tick * 31 + 1, 2)
+            if ((tick + 3) % 8) < 5:
+                _bolt(o_ur, arc_core, (186, 78, 255), tick * 37 + 7, 2)
+            if (tick % 11) < 4:
+                _bolt(o_ml, o_ul, (240, 52, 108), tick * 19 + 3, 1)
+            if ((tick + 5) % 11) < 4:
+                _bolt(o_mr, o_ur, (240, 52, 108), tick * 23 + 9, 1)
+
     def _draw_queen_throne_chamber_decor(
         self,
         surface: pygame.Surface,
@@ -3688,146 +4253,8 @@ class DungeonRenderer:
         explored: set[tuple[int, int]],
         local_lights: list[tuple[int, int, float, tuple[int, int, int], int]],
     ) -> None:
-        """Render architectural set dressing for Queen Jannbrielle's Octagonal Obsidian Throne Chamber (Depth 20)."""
-        ts = self.assets.tile_size
-        seen = visible | explored
-        t = self._time
-
-        # 1. Dimly glowing circular threshold at (18, 8) where The Long Hallway opens into the Throne Chamber
-        if (18, 8) in seen:
-            sx, sy = self.tile_to_screen(viewport, 18, 8)
-            cx, cy = sx + ts // 2, sy + ts // 2
-            in_v = (18, 8) in visible
-            pulse = 0.72 + 0.28 * math.sin(t * 2.4)
-            ov = pygame.Surface((ts + 16, ts + 16), pygame.SRCALPHA)
-            ocx, ocy = (ts + 16) // 2, (ts + 16) // 2
-            a_outer = int((68 if in_v else 26) * pulse)
-            a_ring = int((165 if in_v else 65) * pulse)
-            pygame.draw.circle(ov, (148, 88, 188, a_outer), (ocx, ocy), ts // 2 + 2)
-            pygame.draw.circle(ov, (206, 148, 236, a_ring), (ocx, ocy), ts // 2 - 4, 2)
-            pygame.draw.circle(ov, (186, 62, 82, int(a_ring * 0.65)), (ocx, ocy), ts // 2 - 11, 1)
-            surface.blit(ov, (cx - ocx, cy - ocy))
-            if in_v:
-                local_lights.append((cx, cy, ts * 2.0, (162, 108, 206), int(38 * pulse)))
-
-        # 2. Raised obsidian stone dais spanning (24..26, 6..10) beneath Queen Jannbrielle & her Throne
-        dais_seen = any((dx, dy) in seen for dx in range(24, 27) for dy in range(6, 11))
-        if dais_seen:
-            dsx, dsy = self.tile_to_screen(viewport, 24, 6)
-            dw, dh = ts * 3, ts * 5
-            dais_ov = pygame.Surface((dw + 12, dh + 12), pygame.SRCALPHA)
-            # Soft cast drop-shadow on the western lip so the dais visibly rises above the chamber floor
-            pygame.draw.rect(dais_ov, (6, 4, 9, 138), (0, 6, dw + 6, dh + 4), border_radius=5)
-            # Dark hammered-obsidian step face with subtle bevel highlight
-            pygame.draw.rect(dais_ov, (34, 30, 38, 152), (6, 2, dw, dh), border_radius=4)
-            pygame.draw.rect(dais_ov, (84, 72, 92, 165), (6, 2, dw, dh), 2, border_radius=4)
-            pygame.draw.rect(dais_ov, (132, 98, 62, 128), (11, 7, dw - 10, dh - 10), 1, border_radius=3)
-            # Clip cleanly to explored/visible area by drawing over viewport
-            surface.blit(dais_ov, (dsx - 6, dsy - 2))
-
-        # 3. Weathered crimson ceremonial runner leading straight from the threshold (19, 8) to the Throne (25, 8)
-        for rx in range(19, 26):
-            if (rx, 8) not in seen:
-                continue
-            sx, sy = self.tile_to_screen(viewport, rx, 8)
-            in_v = (rx, 8) in visible
-            band_h = int(ts * 0.56)
-            by = sy + (ts - band_h) // 2
-            ov = pygame.Surface((ts, band_h), pygame.SRCALPHA)
-            a_base = 178 if in_v else 82
-            a_trim = 185 if in_v else 74
-            ov.fill((86, 20, 26, a_base))
-            # Tarnished antique-gold brocade rails along top & bottom edges
-            pygame.draw.line(ov, (164, 132, 72, a_trim), (0, 3), (ts, 3), 2)
-            pygame.draw.line(ov, (164, 132, 72, a_trim), (0, band_h - 4), (ts, band_h - 4), 2)
-            # Subtle central dark-velvet diamond motif
-            mid_y = band_h // 2
-            pygame.draw.polygon(
-                ov,
-                (118, 32, 38, int(a_base * 0.72)),
-                [(ts // 2, mid_y - 7), (ts // 2 + 9, mid_y), (ts // 2, mid_y + 7), (ts // 2 - 9, mid_y)],
-            )
-            if rx == 19:
-                # Weathered fringe on the western hem
-                for fy in range(4, band_h - 4, 4):
-                    pygame.draw.line(ov, (164, 132, 72, a_trim), (0, fy), (4, fy), 1)
-            surface.blit(ov, (sx, by))
-
-        # 4. Etched obsidian Wyrdness sigil circle at the central clash point (22, 8)
-        if (22, 8) in seen:
-            sx, sy = self.tile_to_screen(viewport, 22, 8)
-            cx, cy = sx + ts // 2, sy + ts // 2
-            in_v = (22, 8) in visible
-            pulse = 0.75 + 0.25 * math.sin(t * 1.9 + 0.7)
-            rad = int(ts * 1.28)
-            ov = pygame.Surface((rad * 2 + 8, rad * 2 + 8), pygame.SRCALPHA)
-            oc = rad + 4
-            c_ring = (176, 86, 118, int((92 if in_v else 34) * pulse))
-            c_inner = (138, 102, 188, int((76 if in_v else 28) * pulse))
-            pygame.draw.circle(ov, c_ring, (oc, oc), rad, 2)
-            pygame.draw.circle(ov, c_inner, (oc, oc), int(rad * 0.74), 1)
-            for k in range(8):
-                ang = k * (math.pi / 4.0)
-                x1 = oc + int(round(math.cos(ang) * rad * 0.74))
-                y1 = oc + int(round(math.sin(ang) * rad * 0.74))
-                x2 = oc + int(round(math.cos(ang) * rad))
-                y2 = oc + int(round(math.sin(ang) * rad))
-                pygame.draw.line(ov, c_ring, (x1, y1), (x2, y2), 1)
-            surface.blit(ov, (cx - oc, cy - oc))
-
-        # 5. Grimdark Bone-and-Iron Throne prop behind Queen Jannbrielle at (26, 8)
-        if (26, 8) in seen:
-            sx, sy = self.tile_to_screen(viewport, 26, 8)
-            in_v = (26, 8) in visible
-            throne_spr = self.assets.get_prop("throne")
-            if throne_spr is not None:
-                # Subtle crimson regal halo behind the obsidian throne
-                if in_v:
-                    pulse = 0.78 + 0.22 * math.sin(t * 2.1)
-                    local_lights.append((sx + ts // 2, sy + ts // 2, ts * 2.4, (192, 68, 86), int(46 * pulse)))
-                surface.blit(throne_spr, (sx, sy - 4))
-                if not in_v:
-                    dim = pygame.Surface((ts, ts), pygame.SRCALPHA)
-                    dim.fill((8, 7, 13, 155))
-                    surface.blit(dim, (sx, sy))
-
-        # 6. Four flickering wrought-iron flame braziers at the octagonal inner alcoves
-        for idx, (bx, by) in enumerate(((20, 5), (20, 11), (26, 5), (26, 11))):
-            if (bx, by) not in seen:
-                continue
-            sx, sy = self.tile_to_screen(viewport, bx, by)
-            cx, cy = sx + ts // 2, sy + ts // 2
-            in_v = (bx, by) in visible
-            flick = 0.80 + 0.20 * math.sin(t * 7.2 + idx * 1.9) + 0.08 * math.cos(t * 13.5 + idx)
-            # Ground shadow + hammered-iron tripod bowl
-            b_ov = pygame.Surface((ts, ts), pygame.SRCALPHA)
-            bc = ts // 2
-            pygame.draw.ellipse(b_ov, (6, 4, 8, 125), (bc - 15, bc + 5, 30, 12))
-            pygame.draw.line(b_ov, (38, 36, 42, 235), (bc - 9, bc + 9), (bc - 5, bc - 1), 3)
-            pygame.draw.line(b_ov, (38, 36, 42, 235), (bc + 9, bc + 9), (bc + 5, bc - 1), 3)
-            pygame.draw.line(b_ov, (28, 26, 32, 235), (bc, bc + 11), (bc, bc), 3)
-            pygame.draw.ellipse(b_ov, (52, 46, 54, 248), (bc - 13, bc - 8, 26, 12))
-            pygame.draw.ellipse(b_ov, (112, 96, 82, 225), (bc - 13, bc - 8, 26, 12), 1)
-            # Glowing ember bed & layered leaping flame tongues
-            if in_v:
-                fh = int(round(15 * flick))
-                sway = int(round(math.sin(t * 9.0 + idx * 2.3) * 2.2))
-                pygame.draw.ellipse(b_ov, (218, 72, 34, 235), (bc - 9, bc - 6, 18, 7))
-                pygame.draw.polygon(
-                    b_ov,
-                    (238, 96, 36, 225),
-                    [(bc - 8, bc - 4), (bc + sway, bc - 6 - fh), (bc + 8, bc - 4)],
-                )
-                pygame.draw.polygon(
-                    b_ov,
-                    (255, 194, 78, 238),
-                    [(bc - 4, bc - 4), (bc + sway // 2, bc - 5 - int(fh * 0.72)), (bc + 4, bc - 4)],
-                )
-                pygame.draw.circle(b_ov, (255, 244, 196, 220), (bc, bc - 6), 3)
-                local_lights.append((cx, cy - 4, ts * 2.85, (242, 132, 54), int(64 * flick)))
-            else:
-                pygame.draw.ellipse(b_ov, (112, 42, 24, 120), (bc - 8, bc - 5, 16, 6))
-            surface.blit(b_ov, (sx, sy))
+        """Backward-compatible wrapper forwarding to unified `_draw_boss_lair_decor`."""
+        self._draw_boss_lair_decor(surface, viewport, floor, visible, explored, local_lights, None)
 
     def _draw_automap(self, surface: pygame.Surface, viewport: pygame.Rect, engine: GameEngine) -> int:
         """Render the Tab-toggled smoked-vellum Delver's Survey dungeon automap (disabled in uncharted Pits)."""

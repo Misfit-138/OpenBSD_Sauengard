@@ -37,7 +37,13 @@
     "wishing_well": "assets/props/wishing_well.png",
     "black_mirror": "assets/props/black_mirror.png",
     "runic_forge": "assets/props/runic_forge.png",
-    "abandoned_satchel": "assets/props/abandoned_satchel.png"
+    "abandoned_satchel": "assets/props/abandoned_satchel.png",
+    "lair_bone_throne": "assets/sprites/props/lair_bone_throne.png",
+    "lair_obsidian_pillar": "assets/sprites/props/lair_obsidian_pillar.png",
+    "lair_fire_brazier": "assets/sprites/props/lair_fire_brazier.png",
+    "lair_tuning_monolith": "assets/sprites/props/lair_tuning_monolith.png",
+    "lair_wyrd_pylon": "assets/sprites/props/lair_wyrd_pylon.png",
+    "lair_cyclotrode_arch": "assets/sprites/props/lair_cyclotrode_arch.png"
   },
   "entities": {
     "player": "assets/sprites/hero/male_v2/armor_padded.png",
@@ -305,6 +311,9 @@
     "rat_n_1": "assets/sprites/critters/rat_n_1.png",
     "bat_0": "assets/sprites/critters/bat_0.png",
     "bat_1": "assets/sprites/critters/bat_1.png",
-    "bat_2": "assets/sprites/critters/bat_2.png"
+    "bat_2": "assets/sprites/critters/bat_2.png",
+    "crawling_skeleton_0": "assets/sprites/critters/crawling_skeleton_0.png",
+    "crawling_skeleton_1": "assets/sprites/critters/crawling_skeleton_1.png",
+    "crawling_skeleton_2": "assets/sprites/critters/crawling_skeleton_2.png"
   }
 }

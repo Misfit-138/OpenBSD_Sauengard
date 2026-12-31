@@ -2907,45 +2907,46 @@ def render_queen_demise_sequence(
     base_sh_ry = max(5, int(round(ts * 0.095)))
     base_sh_y = anchor_bot - 5
 
-    # 1. Pre-compute Queen's falling scepter trajectory (starts right at her painted scepter hand!)
-    # When flip_x=True her scepter is on viewer-right (+12px); when flip_x=False it is on viewer-left (-12px).
+    # 1. Pre-compute Queen's falling scepter trajectory (viewed from the SOUTH looking NORTH up onto her Dais!)
+    # Her blackened-iron scepter slips forward from her grip and clatters DOWN/SOUTH onto the front dais step toward the viewer.
     s_side = 1.0 if flip_x else -1.0
-    hand_x = float(anchor_cx) + s_side * 12.0
-    hand_y = float(anchor_bot) - vis_h * 0.62
-    rest_x = float(anchor_cx) + s_side * 25.0
-    rest_y = ground_y - 2.0
+    hand_x = float(anchor_cx) + s_side * 11.0
+    hand_y = float(anchor_bot) - vis_h * 0.60
+    rest_x = float(anchor_cx) + s_side * 9.0
+    rest_y = ground_y + 11.0  # Lands forward/south on the lower obsidian dais step facing the party!
     scep_ember = max(0.0, 1.0 - t / 3.2)
 
     if t < 0.06:
         scep_x, scep_y = hand_x, hand_y
-        scep_ang = -s_side * 22.0
+        scep_ang = -s_side * 18.0
     elif t < 0.42:
-        # Gravity drop straight onto the stone flagstones coinciding with Take 2's opening metallic clatter!
+        # Gravity drop forward-south onto the lower dais step, coinciding with Take 2's 0.42s metallic clatter!
         ft = (t - 0.06) / 0.36
-        scep_x = hand_x + s_side * (9.5 * ft)
-        scep_y = hand_y + (rest_y - hand_y) * (ft ** 2.15)
-        scep_ang = -s_side * (22.0 + 66.0 * (ft ** 1.35))
+        scep_x = hand_x + (rest_x - hand_x) * ft - s_side * 2.5 * math.sin(ft * math.pi)
+        scep_y = hand_y + (rest_y - hand_y) * (ft ** 2.05)
+        scep_ang = -s_side * (18.0 + 56.0 * (ft ** 1.30))
     elif t < 0.64:
-        # Crisp single metallic clatter-hop & slight rock on the stone floor
+        # Crisp metallic clatter-hop rolling a couple pixels further south across the obsidian step
         bt = (t - 0.42) / 0.22
-        scep_x = hand_x + s_side * (9.5 + 3.5 * bt)
-        scep_y = rest_y - math.sin(bt * math.pi) * 5.0
-        scep_ang = -s_side * (88.0 + math.sin(bt * math.pi) * 9.0)
+        scep_x = rest_x - s_side * (1.8 * bt)
+        scep_y = rest_y + 2.5 * bt - math.sin(bt * math.pi) * 5.5
+        scep_ang = -s_side * (74.0 + math.sin(bt * math.pi) * 8.0)
     else:
-        # Rests flat and motionless beside her on the flagstones
-        scep_x, scep_y = rest_x, rest_y
-        scep_ang = -s_side * 88.0
+        # Rests diagonally across the front obsidian step between the fallen Queen and the watching Fellowship
+        scep_x = rest_x - s_side * 1.8
+        scep_y = rest_y + 2.5
+        scep_ang = -s_side * 74.0
 
-    # Ground shadow beneath the fallen scepter once it leaves her hand
+    # Ground shadow beneath the fallen scepter on the front dais step once it leaves her hand
     if t >= 0.16:
         sh_t = min(1.0, (t - 0.16) / 0.35)
         _draw_dynamic_ground_shadow(
             surface,
             int(round(scep_x)),
-            int(round(ground_y)),
-            int(round(6 + 10 * sh_t)),
-            3,
-            int(round(125 * sh_t)),
+            int(round(scep_y + 3.0)),
+            int(round(7 + 11 * sh_t)),
+            4,
+            int(round(132 * sh_t)),
         )
 
     # 2. Act IV Underneath Glow: Dim, pulsing otherworldly Wyrd Sword glow emerging BENEATH her fallen remains!
@@ -2954,8 +2955,8 @@ def render_queen_demise_sequence(
         # Slow, solemn breathing pulse matching "a dim, pulsing glow beneath the remains of the fallen queen"
         pulse = 0.74 + 0.26 * math.sin((t - 3.65) * 3.1)
         ga = glow_in * pulse
-        glow_cx = int(round(anchor_cx + fall_dir * 16.0))
-        glow_cy = int(round(ground_y - 4.0))
+        glow_cx = int(round(anchor_cx + fall_dir * 14.0))
+        glow_cy = int(round(ground_y - 3.0))
         ov_g = pygame.Surface((180, 140), pygame.SRCALPHA)
         gcx, gcy = 90, 88
         # Outer arcane violet-gold halo softly washing over the flagstones beneath her cloak
@@ -2971,22 +2972,22 @@ def render_queen_demise_sequence(
             )
         surface.blit(ov_g, (glow_cx - gcx, glow_cy - gcy))
 
-    # 3. Queen Body Rendering across Acts I -> IV
+    # 3. Queen Body Rendering across Acts I -> IV (South-to-North dais perspective: staggers slightly northward toward Throne!)
     if t < 2.65:
-        # Acts I & II: Standing -> impact recoil -> hollow dread buckle & ash-desaturation before final slam!
-        recoil = 0.0
+        # Acts I & II: Standing -> slight northward impact recoil -> hollow dread buckle & ash-desaturation!
+        recoil_y = 0.0
         if t < 0.32:
-            recoil = fall_dir * math.sin((t / 0.32) * math.pi) * 5.5
+            recoil_y = -math.sin((t / 0.32) * math.pi) * 4.5
         tremor = 0.0
         if 0.65 <= t < 2.65:
             trem_amp = 1.6 * ((t - 0.65) / 2.0)
             tremor = math.sin(t * 48.0) * trem_amp
 
         dread_t = _smoothstep(0.75, 2.65, t)
-        # Knees gradually sag downward (14% vertical crouch) & lean subtly away as her strength drains
-        sy = 1.0 - 0.14 * dread_t
+        # Knees gradually sag downward (15% vertical crouch) & tilt subtly as her strength drains
+        sy = 1.0 - 0.15 * dread_t
         sx = 1.0 + 0.05 * dread_t
-        lean_deg = -fall_dir * (9.5 * dread_t)
+        lean_deg = -fall_dir * (8.0 * dread_t)
 
         # Gently tint toward charred ashen pallor as her dark vitality drains
         tok = clean_tok.copy()
@@ -3003,14 +3004,14 @@ def render_queen_demise_sequence(
         scaled = pygame.transform.smoothscale(tok, (nw, nh))
         rot = pygame.transform.rotozoom(scaled, lean_deg, 1.0)
         rbb = rot.get_bounding_rect(min_alpha=24)
-        body_x = int(round(anchor_cx - rot.get_width() * 0.5 + recoil + tremor + fall_dir * 3.0 * dread_t))
-        foot_y = float(anchor_bot - bottom_pad) * (1.0 - dread_t) + ground_y * dread_t
+        body_x = int(round(anchor_cx - rot.get_width() * 0.5 + tremor + fall_dir * 2.5 * dread_t))
+        foot_y = float(anchor_bot - bottom_pad) * (1.0 - dread_t) + ground_y * dread_t + recoil_y
         body_y = int(round(foot_y - (rbb.bottom if rbb.height > 0 else rot.get_height())))
 
         _draw_dynamic_ground_shadow(
             surface,
-            int(round(anchor_cx + recoil + fall_dir * 3.0 * dread_t)),
-            base_sh_y,
+            int(round(anchor_cx + fall_dir * 2.5 * dread_t)),
+            int(round(base_sh_y + recoil_y)),
             int(round(base_sh_rx * (1.0 + 0.10 * dread_t))),
             base_sh_ry,
             158,
@@ -3109,7 +3110,7 @@ def render_queen_demise_sequence(
                 sy_p = scy + int(round(math.sin(ang) * dist * 0.7 + 12.0 * su * su))
                 col = (232, 196, 128) if k % 2 == 0 else (174, 162, 146)
                 pygame.draw.circle(sp, (*col, sa), (sx_p, sy_p), 2 if k % 2 == 0 else 1)
-            surface.blit(sp, (int(round(scep_x)) - scx, int(round(ground_y)) - scy))
+            surface.blit(sp, (int(round(scep_x)) - scx, int(round(scep_y + 2.0)) - scy))
 
     # 5. Act III Rolling Dark-Ash Shockwave & Settling Stone Dust (2.65..4.25s, synced to boom + gravel whisper!)
     if 2.65 <= t <= 4.30:

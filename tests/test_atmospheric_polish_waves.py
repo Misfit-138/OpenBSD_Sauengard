@@ -429,3 +429,62 @@ def test_ambient_rat_startle_flee_walkable_and_whisper_sfx(tmp_path: Path) -> No
         pygame.quit()
 
 
+def test_grandiose_boss_lairs_north_south_and_f9_warps(tmp_path: Path) -> None:
+    engine, app = _make_app(tmp_path)
+    try:
+        assets = app.assets
+        for pkey in (
+            "lair_bone_throne",
+            "lair_obsidian_pillar",
+            "lair_fire_brazier",
+            "lair_tuning_monolith",
+            "lair_wyrd_pylon",
+            "lair_cyclotrode_arch",
+        ):
+            s = assets.get_lair_prop(pkey)
+            assert s is assets.get_lair_prop(pkey)
+            assert s.get_width() >= 24 and s.get_height() >= 32
+        skels = assets.get_crawling_skeleton_frames()
+        assert len(skels) == 3 and skels[0] is assets.get_crawling_skeleton_frames()[0]
+
+        vp = pygame.Rect(0, 0, 860, 650)
+        surf = pygame.Surface(vp.size)
+        dr = app.renderer
+        assert engine.player is not None
+        engine.player.is_playtest = True
+
+        # 1. F9 Queen's Hallway -> South staircase of 5-wide Long Hallway, abreast allies, fleeing triad
+        app._consume_result(engine.playtest_action("warp_lair", "queen_hallway"))
+        dr.snap_to_player(engine)
+        assert engine.floor is not None and engine.floor.level == 20 and engine.floor.handcrafted
+        assert (engine.player.x, engine.player.y) == (9, 32)
+        assert len(dr._hallway_refugees) >= 1
+        # Verify 5-wide abreast formation puts allies to left & right of hero
+        ally_targets = dr._compute_ally_targets(engine, None)
+        xs = {pos[0] for pos in ally_targets.values()}
+        assert any(x < engine.player.x for x in xs) and any(x > engine.player.x for x in xs)
+        for _ in range(10):
+            dr.update(engine, 0.10)
+        dr.draw(surf, vp, engine)
+
+        # 2. F9 Deaf One's Rotunda (Depth 25 Handcrafted Option 1B) -> panoramic rotunda + TheDeafOne exit_guardian
+        app._consume_result(engine.playtest_action("warp_lair", "deaf_sanctum"))
+        dr.snap_to_player(engine)
+        assert engine.floor is not None and engine.floor.level == 25 and engine.floor.handcrafted
+        assert engine.floor.landmark_monsters.get("exit_guardian") == "TheDeafOne"
+        assert (9, 6) in engine.visible_tiles
+        dr.draw(surf, vp, engine)
+
+        # 3. F9 Crimson Sanctum (Depth 26 Dedicated Sanctum) -> CrimsonGhost anchored on focal tile before Rift Arch
+        app._consume_result(engine.playtest_action("warp_lair", "crimson_sanctum"))
+        dr.snap_to_player(engine)
+        assert engine.floor is not None and engine.floor.level == 26 and engine.floor.handcrafted
+        assert (9, 6) in engine.floor.guardians
+        assert engine.floor.guardians[(9, 6)]["monster_id"] == "CrimsonGhost"
+        assert (9, 6) in engine.visible_tiles
+        dr.draw(surf, vp, engine)
+    finally:
+        pygame.quit()
+
+
+

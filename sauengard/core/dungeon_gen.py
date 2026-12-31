@@ -333,6 +333,8 @@ def _load_handcrafted_floor(
     for bkey in ("elite_monster", "legendary_monster"):
         if bkey in landmarks:
             floor.landmark_monsters[bkey] = _pick_boss_landmark_monster_id(data, floor.level, boss_rng)
+    if floor.level == 25 and "TheDeafOne" in data.monsters:
+        floor.landmark_monsters["exit_guardian"] = "TheDeafOne"
     return floor
 
 

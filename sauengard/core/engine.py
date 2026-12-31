@@ -1263,13 +1263,21 @@ class GameEngine:
         # so distant monsters glint with fair warning in the pitch-black beyond the tight torch pool.
         fov_radius = max(sight + 0.30, torch_r + 1.35) if floor.is_pit else max(3.65, sight + 0.65)
         fov_radius = min(6.25, fov_radius)
+        in_boss_lair_chamber = (
+            not floor.is_pit
+            and floor.handcrafted
+            and floor.level in (20, 25, 26)
+            and p.y <= 14
+        )
+        if in_boss_lair_chamber:
+            fov_radius = 13.5
         self.visible_tiles = compute_fov(floor, (p.x, p.y), fov_radius)
 
         # Persist explored tiles (remembered fog-of-war) strictly within what the hero's torch actually
-        # illuminated (+0.95 rim) so dark rooms stay genuinely claustrophobic until walked through!
+        # illuminated (+0.95 rim) — or the full illuminated boss lair chamber when crossing its threshold!
         fkey = floor.floor_key
         if not floor.is_pit:
-            map_r_sq = (torch_r + 0.95) ** 2
+            map_r_sq = (14.0 ** 2) if in_boss_lair_chamber else ((torch_r + 0.95) ** 2)
             existing = {tuple(pt) for pt in p.explored_tiles.get(fkey, [])}
             for tx, ty in self.visible_tiles:
                 if (tx - p.x) ** 2 + (ty - p.y) ** 2 <= map_r_sq:
@@ -1291,7 +1299,7 @@ class GameEngine:
 
         poi_tiles: set[tuple[int, int]] = set(floor.guardians.keys())
         for name, pos in floor.landmarks.items():
-            if name not in ("staircase", "pit_landing", "elevator_landing", "teleporter_landing", "teleporter"):
+            if name not in ("staircase", "pit_landing", "elevator_landing", "teleporter_landing", "teleporter", "crimson_ghost_focal"):
                 poi_tiles.add(pos)
 
         for tx, ty in poi_tiles:
@@ -1299,7 +1307,7 @@ class GameEngine:
                 continue
             dist = abs(tx - p.x) + abs(ty - p.y)
             key = (fkey, tx, ty)
-            if dist < dim_dist:
+            if in_boss_lair_chamber or dist < dim_dist:
                 self._perception_rolls[key] = True
             elif key not in self._perception_rolls:
                 roll = self.rng.d20()
@@ -1309,6 +1317,14 @@ class GameEngine:
     def is_tile_identified(self, tx: int, ty: int) -> bool:
         """Return True if an object at (tx, ty) is clearly identified vs an ambiguous distant shadow."""
         if self.player is None or self.floor is None:
+            return True
+        if (
+            not self.floor.is_pit
+            and self.floor.handcrafted
+            and self.floor.level in (20, 25, 26)
+            and self.player.y <= 14
+            and ty <= 13
+        ):
             return True
         pcfg = self.data.rules.get("osr_perception", {})
         dim_dist = int(pcfg.get("dim_distance", 3))
@@ -3016,6 +3032,23 @@ class GameEngine:
             cg_kind = "crimson_ghost_duel2"
         elif stage >= 3 and lvl >= 32 and det_rng.chance(0.35):
             cg_kind = "crimson_ghost_salute"
+
+        # Dedicated handcrafted Crimson Sanctum (Depth 26): always anchor The Crimson Ghost before the Rift Arch!
+        focal_pos = floor.landmarks.get("crimson_ghost_focal")
+        if focal_pos is not None:
+            if stage <= 1:
+                sanctum_kind = "crimson_ghost_duel1"
+            elif stage == 2:
+                sanctum_kind = "crimson_ghost_duel2"
+            else:
+                sanctum_kind = "crimson_ghost_salute"
+            floor.guardians[focal_pos] = {
+                "monster_id": "CrimsonGhost",
+                "room_id": -1,
+                "kind": sanctum_kind,
+                "bonus_chest": False,
+            }
+            return
 
         if cg_kind is None:
             return
@@ -6496,6 +6529,13 @@ class GameEngine:
                             )
                         )
                         events.extend(self._start_encounter("deaf_one", monster_id="TheDeafOne"))
+                        triggered = True
+                    elif "crimson_ghost_focal" in floor.landmarks:
+                        if self._post_prompt_queue or self.current_prompt is not None:
+                            lvl_now = floor.level
+                            self._post_prompt_queue.append(lambda l=lvl_now: self._prompt_descend_exit(l))
+                        else:
+                            self._prompt_descend_exit(floor.level)
                         triggered = True
                     elif not self.is_exit_cleared(floor.level):
                         events.append(LogEvent("A dreadful guardian bars the descending passage!", "warning"))
@@ -12172,6 +12212,66 @@ class GameEngine:
             events.append(LogEvent(f"Playtest Warp: Arrived at Dungeon Depth {target_lvl}.", "system"))
             return self._finish(events)
 
+        if action == "warp_lair":
+            lair_id = (arg or "").strip().lower()
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.pursuer = None
+            self.current_prompt = None
+            self._prompt_handler = None
+            p.in_town = False
+            p.in_a_pit = False
+            p.first_descent_done = True
+            # Ensure full Fellowship is present so 5-wide abreast march shines right away!
+            if not p.active_allies():
+                p.torbron_ally = p.magnus_ally = p.vozzbozz_ally = p.sikira_ally = True
+                for ally in p.allies.values():
+                    ally.recruited = True
+                    ally.alive = True
+                    ally.retreating = False
+                    ally.hit_points = ally.maximum_hit_points
+            if lair_id == "deaf_sanctum":
+                p.queen_slain = True
+                p.deaf_one_slain = False
+                p.dungeon_level = 25
+                fl = self._load_current_floor(update_fov=False)
+                # Place at southern Causeway threshold looking straight North into the Rotunda of Silence!
+                p.x, p.y = (9, 13) if fl.is_walkable(9, 13) else fl.landmarks.get("staircase", (9, 20))
+                self._update_fov()
+                self.mode = GameMode.EXPLORING
+                events.append(AudioEvent("sfx", "stairs_descend", loop=False))
+                events.append(AudioEvent("music", self._current_ambient_music_track(), loop=True))
+                events.append(LogEvent("Playtest Lair: Arrived at the threshold of The Deaf One's Rotunda of Silence (Depth 25).", "quantum"))
+                return self._finish(events)
+            if lair_id == "crimson_sanctum":
+                p.queen_slain = True
+                p.deaf_one_slain = True
+                if int(p.crimson_ghost_stage) >= 3:
+                    p.crimson_ghost_stage = 1
+                p.dungeon_level = 26
+                fl = self._load_current_floor(update_fov=False)
+                # Place at northern end of Shattered Bridge looking straight North across the Cyclotrode Rift Sanctum!
+                p.x, p.y = (9, 13) if fl.is_walkable(9, 13) else fl.landmarks.get("staircase", (9, 19))
+                self._update_fov()
+                self.mode = GameMode.EXPLORING
+                events.append(AudioEvent("sfx", "crimson_surge", loop=False))
+                events.append(AudioEvent("music", self._current_ambient_music_track(), loop=True))
+                events.append(LogEvent("Playtest Lair: Arrived at The Crimson Ghost's Cyclotrode Rift Sanctum (Depth 26).", "quantum"))
+                return self._finish(events)
+            # Default: Queen's Hallway (Depth 20) — start right at the Southern staircase so you can walk the 5-wide approach!
+            p.queen_slain = False
+            p.dungeon_level = 20
+            fl = self._load_current_floor(update_fov=False)
+            sx, sy = fl.landmarks.get("staircase", (9, 32))
+            p.x, p.y = sx, sy
+            self._update_fov()
+            self.mode = GameMode.EXPLORING
+            events.append(AudioEvent("sfx", "stairs_descend", loop=False))
+            events.append(AudioEvent("music", self._current_ambient_music_track(), loop=True))
+            events.append(LogEvent("Playtest Lair: Arrived at the southern entrance of the 5-wide Long Hallway (Depth 20). March north toward the Throne of Bone!", "quantum"))
+            return self._finish(events)
+
         if action == "spawn_monster":
             mid = arg.strip()
             if mid not in self.data.monsters:
@@ -12310,9 +12410,9 @@ class GameEngine:
             p.first_descent_done = True
             p.dungeon_level = 20
             fl = self._load_current_floor(update_fov=False)
-            qx, qy = fl.landmarks.get("wicked_queen", (25, 8))
-            # Stage inside the grand Sovereign Throne Chamber right before her Bone-and-Iron Throne!
-            hx, hy = (qx - 1, qy) if fl.is_walkable(qx - 1, qy) else (qx, qy)
+            qx, qy = fl.landmarks.get("wicked_queen", (9, 5))
+            # Stage South of Queen Jannbrielle looking North up onto her Bone & Obsidian Throne Dais!
+            hx, hy = (qx, qy + 1) if fl.is_walkable(qx, qy + 1) else (qx, qy)
             p.x, p.y = hx, hy
             if "wicked_queen" not in p.discovered_interactives:
                 p.discovered_interactives.append("wicked_queen")

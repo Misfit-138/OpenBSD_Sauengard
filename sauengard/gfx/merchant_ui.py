@@ -553,7 +553,7 @@ class MerchantOverlay:
             )
         )
         wide_w = cr.width - bw - 6
-        liq_lbl = f"Sell All Scrap (+{liq_val:,} GP)" if pack_eq_items else "Sell All Scrap (Empty)"
+        liq_lbl = f"Sell Entire Pack (+{liq_val:,} GP)" if pack_eq_items else "Sell Entire Pack (Empty)"
         self.buttons.append(
             UIButton(
                 pygame.Rect(cr.x + bw + 6, srv_y + bh + 6, wide_w, bh),

@@ -14,7 +14,9 @@ Wiring highlights:
 from __future__ import annotations
 
 import math
+import os
 from pathlib import Path
+import sys
 from typing import Any
 
 import pygame
@@ -57,10 +59,28 @@ class SauengardApp:
         width: int = 1280,
         height: int = 760,
         engine: GameEngine | None = None,
+        fullscreen: bool | None = None,
     ) -> None:
         pygame.init()
         pygame.display.set_caption("SAUENGARD — Depths of Quantum Wyrdness")
-        self.screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+        if fullscreen is None:
+            is_dummy = os.environ.get("SDL_VIDEODRIVER", "").lower() == "dummy"
+            cli_windowed = any(arg in ("--windowed", "-w") for arg in sys.argv[1:])
+            start_fullscreen = (not is_dummy) and (not cli_windowed)
+        else:
+            start_fullscreen = bool(fullscreen)
+
+        if start_fullscreen:
+            try:
+                surf = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                if surf.get_width() < 640 or surf.get_height() < 480:
+                    surf = pygame.display.set_mode((width, height), pygame.FULLSCREEN)
+                self.screen = surf
+            except pygame.error:
+                self.screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+                start_fullscreen = False
+        else:
+            self.screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
         self.clock = pygame.time.Clock()
 
         self.data = load_game_data()
@@ -89,8 +109,10 @@ class SauengardApp:
 
         # Navigation, window, & animation state
         self.running: bool = True
-        self.fullscreen: bool = False
+        self.fullscreen: bool = bool(start_fullscreen)
         self.windowed_size: tuple[int, int] = (width, height)
+        self._fullscreen_notice_timer: float = 5.5 if self.fullscreen else 0.0
+        self._splash_fs_btn_rect: pygame.Rect | None = None
         self.show_automap: bool = True
         self.path_queue: list[tuple[int, int]] = []
         self._pending_town_action: str | None = None
@@ -341,9 +363,11 @@ class SauengardApp:
             except pygame.error:
                 self.screen = pygame.display.set_mode(self.windowed_size, pygame.FULLSCREEN)
             self.fullscreen = True
+            self._fullscreen_notice_timer = 3.5
         else:
             self.screen = pygame.display.set_mode(self.windowed_size, pygame.RESIZABLE)
             self.fullscreen = False
+            self._fullscreen_notice_timer = 0.0
         self._apply_custom_cursor()
 
     def _can_save_now(self) -> bool:
@@ -864,6 +888,8 @@ class SauengardApp:
 
     def update(self, dt: float) -> None:
         """Advance constant-velocity glide, combat animations, Chronicle scroll, held/mouse/gamepad/A* movement, and VFX."""
+        if self._fullscreen_notice_timer > 0.0:
+            self._fullscreen_notice_timer = max(0.0, self._fullscreen_notice_timer - dt)
         if self.splash_active and self.engine.mode == GameMode.TITLE:
             self.splash.update(dt)
             return
@@ -1350,6 +1376,52 @@ class SauengardApp:
                         self._consume_result(self.engine.respond("leave"))
                 self.engine.pending_spoils_tray = None
 
+    def _draw_fullscreen_banner(self, mouse_pos: tuple[int, int], *, on_splash: bool = False) -> None:
+        """Render the immediate top-right [F11] Windowed button on Splash and brief fading F11 hint toast."""
+        from sauengard.gfx.ui_theme import BORDER_GOLD, TEXT_BONE, TEXT_GOLD, TEXT_SOFT
+
+        assert self.fonts is not None
+        w, _h = self.screen.get_size()
+        self._splash_fs_btn_rect = None
+
+        if on_splash:
+            lbl = "[F11] Windowed" if self.fullscreen else "[F11] Fullscreen"
+            ts = self.fonts.small_bold.render(lbl, True, TEXT_GOLD)
+            bw = ts.get_width() + 22
+            bh = 28
+            banner_r = getattr(self.splash, "_banner_rect", None)
+            by = (banner_r.centery - bh // 2) if (banner_r is not None and banner_r.height >= bh + 8) else 14
+            br = pygame.Rect(w - bw - 22, by, bw, bh)
+            self._splash_fs_btn_rect = br
+            hov = br.collidepoint(mouse_pos)
+            pill = pygame.Surface(br.size, pygame.SRCALPHA)
+            pill.fill((34, 28, 38, 228) if hov else (16, 14, 20, 210))
+            self.screen.blit(pill, br.topleft)
+            pygame.draw.rect(self.screen, TEXT_GOLD if hov else BORDER_GOLD, br, 2 if hov else 1, border_radius=5)
+            self.screen.blit(ts, (br.centerx - ts.get_width() // 2, br.centery - ts.get_height() // 2))
+
+        if self.fullscreen and self._fullscreen_notice_timer > 0.0:
+            fade = min(1.0, self._fullscreen_notice_timer / 1.2)
+            alpha = max(0, min(255, int(round(230 * fade))))
+            if alpha > 4:
+                msg = "Fullscreen — Press F11 or Alt+Enter for Windowed"
+                ms = self.fonts.small.render(msg, True, TEXT_BONE if on_splash else TEXT_SOFT).convert_alpha()
+                nw = ms.get_width() + 24
+                nh = 26
+                if on_splash:
+                    art_r = getattr(self.splash, "_art_rect", None)
+                    nx = w - nw - 18
+                    ny = (art_r.top + 10) if (art_r is not None and art_r.height > 100) else 64
+                else:
+                    nx = w - nw - 14
+                    ny = 46
+                toast = pygame.Surface((nw, nh), pygame.SRCALPHA)
+                toast.fill((14, 12, 18, int(round(212 * fade))))
+                pygame.draw.rect(toast, (*BORDER_GOLD, alpha), toast.get_rect(), 1, border_radius=5)
+                ms.set_alpha(alpha)
+                toast.blit(ms, (12, (nh - ms.get_height()) // 2))
+                self.screen.blit(toast, (nx, ny))
+
     def render_frame(self) -> None:
         """Render one complete frame for the current engine mode."""
         self._sync_inventory_overlay()
@@ -1360,6 +1432,7 @@ class SauengardApp:
             if self.splash_active:
                 self.modals.buttons.clear()
                 self.splash.draw(self.screen)
+                self._draw_fullscreen_banner(mouse_pos, on_splash=True)
                 pygame.display.flip()
                 return
             self.modals.draw_title_screen(
@@ -1383,16 +1456,19 @@ class SauengardApp:
                     muted=self.audio.muted,
                     title_mode=True,
                 )
+            self._draw_fullscreen_banner(mouse_pos, on_splash=False)
             pygame.display.flip()
             return
 
         if self.engine.mode == GameMode.CUTSCENE and self.engine.current_cutscene is not None and self._queen_demise_fx is None:
             self.modals.draw_cutscene(self.screen, self.engine.current_cutscene, mouse_pos)
+            self._draw_fullscreen_banner(mouse_pos, on_splash=False)
             pygame.display.flip()
             return
 
         if self.engine.mode in (GameMode.GAME_OVER, GameMode.VICTORY):
             self._draw_end_screen(mouse_pos)
+            self._draw_fullscreen_banner(mouse_pos, on_splash=False)
             pygame.display.flip()
             return
 
@@ -1573,6 +1649,7 @@ class SauengardApp:
         ):
             dock_h_for_cam = 0
         self.renderer.set_dock_offset(dock_h_for_cam)
+        self._draw_fullscreen_banner(mouse_pos, on_splash=False)
         pygame.display.flip()
 
     def _draw_teleporter_fx(self, viewport: pygame.Rect) -> None:
@@ -2319,6 +2396,9 @@ class SauengardApp:
     def _handle_left_click(self, pos: tuple[int, int]) -> None:
         """Dispatch left-clicks across HUD buttons, modal drawers, town targets, and 8-way dungeon A* pathing."""
         if self.splash_active and self.engine.mode == GameMode.TITLE:
+            if self._splash_fs_btn_rect is not None and self._splash_fs_btn_rect.collidepoint(pos):
+                self.toggle_fullscreen()
+                return
             self._dismiss_splash()
             return
 

@@ -1418,3 +1418,35 @@ def test_female_hero_explicit_grip_pivot_closed_fist_and_5angle_progression(monk
         pygame.quit()
 
 
+def test_fullscreen_startup_splash_button_and_sell_entire_pack(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify fullscreen startup, immediate clickable Splash [F11] Windowed button, and Sell Entire Pack label."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    app = SauengardApp(width=1280, height=760, fullscreen=True)
+    try:
+        assert app.fullscreen is True
+        assert app.splash_active is True
+        assert app._fullscreen_notice_timer > 0.0
+
+        app.update(0.5)
+        app.render_frame()
+        assert app._splash_fs_btn_rect is not None
+
+        # Clicking the top-right [F11] Windowed button on Splash toggles windowed WITHOUT dismissing Splash!
+        app._handle_left_click(app._splash_fs_btn_rect.center)
+        assert app.fullscreen is False
+        assert app.splash_active is True
+
+        # Verify Lucino's bulk-sell button reads "Sell Entire Pack" (never "Sell All Scrap")
+        app.splash_active = False
+        app._consume_result(app.engine.new_game("Test", world_seed=77, skip_intro=True))
+        app._consume_result(app.engine.open_blacksmith())
+        app.render_frame()
+        liq_btn = next(b for b in app.merchant_ui.buttons if b.action_id == "bs_liquidate")
+        assert "Sell Entire Pack" in liq_btn.label
+        assert "Scrap" not in liq_btn.label
+    finally:
+        pygame.quit()
+
+
+

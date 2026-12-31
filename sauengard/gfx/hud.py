@@ -1520,32 +1520,102 @@ class GameHUD:
             surface.blit(hint, (x, rect.y + 23))
             return
 
+        def _measure_button_bounds(lbl: str, hk: str, pref_w: int) -> tuple[int, int]:
+            """Return (min_non_trunc_w, ideal_single_line_w) matching ui_theme.draw_button geometry."""
+            hk_text_w = self.fonts.micro.size(hk)[0] if hk else 0
+            compact_cap_w = max(20, hk_text_w + 8) if hk else 0
+            compact_oh = (5 + compact_cap_w + 4 + 4) if hk else 24
+            wide_cap_w = max(24, hk_text_w + 12) if hk else 0
+            wide_oh = (9 + wide_cap_w + 8 + 10) if hk else 24
+
+            micro_full = self.fonts.micro.size(lbl)[0]
+            bold_full = self.fonts.small_bold.size(lbl)[0]
+            # Multi-word labels (e.g. "Heal (3)", "Reprieve (2)") can cleanly wrap onto 2 lines at h>=34
+            words = lbl.split(" ")
+            if len(words) >= 2:
+                # Best 2-line split width in micro font
+                best_2line = micro_full
+                for split_i in range(1, len(words)):
+                    ln1 = " ".join(words[:split_i])
+                    ln2 = " ".join(words[split_i:])
+                    best_2line = min(best_2line, max(self.fonts.micro.size(ln1)[0], self.fonts.micro.size(ln2)[0]))
+                min_lbl_w = best_2line
+            else:
+                min_lbl_w = micro_full
+
+            min_w = max(48, compact_oh + min_lbl_w + 4)
+            # If ideal crosses the 120px compact->wide threshold in draw_button, account for wide padding
+            ideal_c = max(pref_w, compact_oh + bold_full + 8)
+            ideal_w = max(ideal_c, wide_oh + bold_full + 8) if ideal_c > 120 else ideal_c
+            return min_w, max(min_w, ideal_w)
+
+        def _layout_row(row_specs: list[tuple], row_y: int, row_h: int, row_gap: int, row_pad_l: int, row_pad_r: int) -> None:
+            row_avail = max(160, rect.width - row_pad_l - row_pad_r - row_gap * max(0, len(row_specs) - 1))
+            bounds = [_measure_button_bounds(s[1], s[2], s[5]) for s in row_specs]
+            # For compact 2-row buttons (row_h < 34), draw_button cannot 2-line wrap, so require full single-line micro
+            if row_h < 34:
+                mins = []
+                for (aid, lbl, hk, en, acc, pref_w), (mw, iw) in zip(row_specs, bounds):
+                    hk_tw = self.fonts.micro.size(hk)[0] if hk else 0
+                    oh = (5 + max(20, hk_tw + 8) + 8) if hk else 24
+                    mins.append(max(mw, oh + self.fonts.micro.size(lbl)[0] + 4))
+            else:
+                mins = [b[0] for b in bounds]
+            ideals = [max(m, b[1]) for m, b in zip(mins, bounds)]
+
+            sum_min = sum(mins)
+            sum_ideal = sum(ideals)
+            if sum_ideal <= row_avail:
+                widths = list(ideals)
+            elif sum_min <= row_avail:
+                extra = row_avail - sum_min
+                deficits = [max(0, iw - mw) for mw, iw in zip(mins, ideals)]
+                tot_def = sum(deficits)
+                widths = list(mins)
+                if tot_def > 0 and extra > 0:
+                    for i, d in enumerate(deficits):
+                        widths[i] += int(extra * d / tot_def)
+                    rem = row_avail - sum(widths)
+                    for i in sorted(range(len(widths)), key=lambda idx: deficits[idx], reverse=True):
+                        if rem <= 0:
+                            break
+                        if widths[i] < ideals[i]:
+                            widths[i] += 1
+                            rem -= 1
+            else:
+                scale = row_avail / max(1, sum_min)
+                widths = [max(44, int(round(mw * scale))) for mw in mins]
+                overflow = sum(widths) - row_avail
+                while overflow > 0:
+                    shrunk = False
+                    for idx in sorted(range(len(widths)), key=lambda i: widths[i], reverse=True):
+                        if overflow <= 0:
+                            break
+                        if widths[idx] > 42:
+                            widths[idx] -= 1
+                            overflow -= 1
+                            shrunk = True
+                    if not shrunk:
+                        break
+
+            bx = rect.x + row_pad_l
+            for (aid, lbl, hk, en, acc, _raw_bw), bw in zip(row_specs, widths):
+                btn = UIButton(pygame.Rect(bx, row_y, bw, row_h), aid, lbl, enabled=en, hotkey=hk, accent=acc)
+                self.buttons.append(btn)
+                is_foc = (engine.mode == GameMode.COMBAT and combat_focus_action == aid and en)
+                draw_button(surface, btn, self.fonts, mouse_pos, focused=is_foc)
+                bx += bw + row_gap
+
         gap = 6 if rect.width >= 760 else 4
         pad_l = 10 if rect.width >= 760 else 6
         pad_r = 8 if rect.width >= 760 else 6
-        avail_w = max(200, rect.width - pad_l - pad_r - gap * max(0, len(specs) - 1))
-        total_w = sum(s[5] for s in specs)
-        scale = min(1.0, avail_w / max(1, total_w))
+        single_avail = max(200, rect.width - pad_l - pad_r - gap * max(0, len(specs) - 1))
+        single_min_total = sum(_measure_button_bounds(s[1], s[2], s[5])[0] for s in specs)
 
-        # Compute widths strictly fitting within avail_w so no button ever clips past rect.right
-        widths = [max(44, int(round(s[5] * scale))) for s in specs]
-        overflow = sum(widths) - avail_w
-        while overflow > 0:
-            shrunk = False
-            for idx in sorted(range(len(widths)), key=lambda i: widths[i], reverse=True):
-                if overflow <= 0:
-                    break
-                if widths[idx] > 42:
-                    widths[idx] -= 1
-                    overflow -= 1
-                    shrunk = True
-            if not shrunk:
-                break
-
-        x = rect.x + pad_l
-        for (aid, lbl, hk, en, acc, _raw_bw), bw in zip(specs, widths):
-            btn = UIButton(pygame.Rect(x, y, bw, 38), aid, lbl, enabled=en, hotkey=hk, accent=acc)
-            self.buttons.append(btn)
-            is_foc = (engine.mode == GameMode.COMBAT and combat_focus_action == aid and en)
-            draw_button(surface, btn, self.fonts, mouse_pos, focused=is_foc)
-            x += bw + gap
+        if single_min_total > single_avail and len(specs) >= 6:
+            # Narrow viewport (e.g. 1024x700 exploration bar): split into 2 crisp rows so zero labels truncate
+            mid = (len(specs) + 1) // 2
+            _layout_row(specs[:mid], rect.y + 5, 26, 4, 6, 6)
+            _layout_row(specs[mid:], rect.y + 35, 26, 4, 6, 6)
+        else:
+            _layout_row(specs, y, 38, gap, pad_l, pad_r)

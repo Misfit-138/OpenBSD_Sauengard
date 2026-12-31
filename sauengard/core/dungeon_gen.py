@@ -223,7 +223,7 @@ def procedural_grid_size(level: int, *, in_pit: bool = False) -> tuple[int, int]
     if raw_lvl >= 21:
         if in_pit:
             return (46, 46)
-        side = 64 if raw_lvl <= 25 else 68
+        side = 80 if raw_lvl <= 25 else 84
         return (side, side)
     lvl = max(1, min(19, raw_lvl))
     if in_pit:
@@ -412,35 +412,50 @@ def _pick_pit_monster_id(
     return str(rng.choice(candidates))
 
 
+def _graduated_architecture_for_depth(level: int) -> tuple[int, tuple[int, int], tuple[int, int], int, int]:
+    """Return `(corridor_width, rw_range, rh_range, room_pad, area_per_room)` scaling with dungeon depth.
+
+    - Depths 1-5  (Catacombs):         1-tile tight claustrophobic corridors, 3x3..6x6 rooms
+    - Depths 6-11 (Dwarf Tunnels):     2-tile carved dwarven haul-ways, 5x4..8x7 halls
+    - Depths 12-16 (Deep Realms):      3-tile wide cavern passages, 6x5..10x8 caverns
+    - Depths 17+  (Granite / Abyssal): 5-tile monumental dragon avenues, 7x6..12x10 vaults
+    """
+    lvl = max(1, int(level))
+    if lvl <= 5:
+        return (1, (3, 6), (3, 6), 1, 95)
+    if lvl <= 11:
+        return (2, (5, 8), (4, 7), 2, 155)
+    if lvl <= 16:
+        return (3, (6, 10), (5, 8), 2, 225)
+    return (5, (7, 12), (6, 10), 3, 350)
+
+
 def _generate_procedural_floor(
     data: GameData,
     level: int,
     rng: DiceRoller,
     cleared: set[int],
 ) -> DungeonFloor:
-    """Generate a claustrophobic, connected floor growing larger with each depth (32x32 -> 68x68)."""
+    """Generate a connected floor whose architecture scales from 1-tile catacombs to 5-tile dragon vaults."""
     biome_id, biome_cfg = data.biome_for_floor(level, in_pit=False)
     width, height = procedural_grid_size(level, in_pit=False)
     grid = [["*" for _ in range(width)] for _ in range(height)]
+    corr_w, rw_rng, rh_rng, room_pad, area_div = _graduated_architecture_for_depth(level)
 
-    # 1. Carve non-overlapping chambers sized to keep corridors claustrophobic across progressively larger maps
-    target_rooms = min(96, max(16, (width * height) // 95))
+    # 1. Carve non-overlapping chambers scaled to the current architectural tier
+    target_rooms = min(96, max(12, (width * height) // area_div))
     rooms: list[Room] = []
-    attempts = target_rooms * 18
+    attempts = target_rooms * 22
     for _ in range(attempts):
         if len(rooms) >= target_rooms:
             break
-        if biome_cfg["generator"] == "dwarven_halls":
-            rw, rh = rng.randint(4, 7), rng.randint(3, 6)
-        elif biome_cfg["generator"] == "limestone_caverns":
-            rw, rh = rng.randint(3, 6), rng.randint(3, 6)
-        else:
-            rw, rh = rng.randint(3, 6), rng.randint(3, 6)
+        rw = rng.randint(rw_rng[0], rw_rng[1])
+        rh = rng.randint(rh_rng[0], rh_rng[1])
 
-        rx = rng.randint(2, width - rw - 3)
-        ry = rng.randint(2, height - rh - 3)
+        rx = rng.randint(2, max(2, width - rw - 3))
+        ry = rng.randint(2, max(2, height - rh - 3))
         cand = Room(len(rooms) + 1, rx, ry, rw, rh)
-        if any(cand.intersects(existing, pad=1) for existing in rooms):
+        if any(cand.intersects(existing, pad=room_pad) for existing in rooms):
             continue
 
         # Carve chamber floor
@@ -460,15 +475,19 @@ def _generate_procedural_floor(
 
     # Guarantee at least 4 rooms even on an unlucky roll
     if len(rooms) < 4:
-        for idx, (rx, ry) in enumerate([(3, 3), (width - 8, 3), (3, height - 8), (width - 8, height - 8)], start=1):
-            rm = Room(idx, rx, ry, 4, 4)
-            for yy in range(ry, ry + 4):
-                for xx in range(rx, rx + 4):
+        fb_s = min(6, max(4, rw_rng[0]))
+        for idx, (rx, ry) in enumerate(
+            [(3, 3), (width - fb_s - 4, 3), (3, height - fb_s - 4), (width - fb_s - 4, height - fb_s - 4)],
+            start=1,
+        ):
+            rm = Room(idx, rx, ry, fb_s, fb_s)
+            for yy in range(ry, ry + fb_s):
+                for xx in range(rx, rx + fb_s):
                     grid[yy][xx] = "."
             rooms.append(rm)
 
     # 2. Connect every room via Prim's minimum spanning tree (100% connectivity)
-    #    plus a few extra loops so exploration feels like a real dungeon, not a single line
+    #    plus extra loops so exploration feels like a true dungeon (fewer redundant cuts on 5-wide floors)
     connected = [rooms[0]]
     remaining = rooms[1:]
     while remaining:
@@ -481,16 +500,17 @@ def _generate_procedural_floor(
                     best_dist = d
                     best_pair = (a, b)
         assert best_pair is not None
-        _carve_corridor(grid, best_pair[0].center, best_pair[1].center, rng)
+        _carve_corridor(grid, best_pair[0].center, best_pair[1].center, rng, corridor_width=corr_w)
         connected.append(best_pair[1])
         remaining.remove(best_pair[1])
 
     # Add extra loops for tactical flanking / OSR looping architecture
-    extra_loops = max(3, len(rooms) // 4)
+    loop_div = 4 if corr_w <= 2 else (5 if corr_w == 3 else 7)
+    extra_loops = max(2, len(rooms) // loop_div)
     for _ in range(extra_loops):
         a, b = rng.choice(rooms), rng.choice(rooms)
         if a is not b:
-            _carve_corridor(grid, a.center, b.center, rng)
+            _carve_corridor(grid, a.center, b.center, rng, corridor_width=corr_w)
 
     # 3. Pick Start (staircase) and farthest room for Exit
     start_room = rooms[0]
@@ -645,35 +665,40 @@ def _generate_procedural_floor(
         landmarks[key] = _claim_tile(rm, marker)
 
     # Hidden Teleporter (Depth 2+): placed stealthily in a natural corridor/doorway chokepoint
-    # (never on start/exit/other landmarks) so players genuinely step onto it organically!
+    # (or open corridor lane on wide 2..5-tile floors, never on start/exit/other landmarks)!
     if level >= 2:
         occupied_pts = set(landmarks.values())
         sx0, sy0 = landmarks["staircase"]
         ex0, ey0 = landmarks["exit"]
         corridor_tiles: list[tuple[int, int]] = []
+        wide_corridor_tiles: list[tuple[int, int]] = []
         for ty in range(2, height - 2):
             for tx in range(2, width - 2):
-                if grid[ty][tx] != "." or (tx, ty) in occupied_pts:
+                if grid[ty][tx] not in (".", "C") or (tx, ty) in occupied_pts:
                     continue
                 if abs(tx - sx0) + abs(ty - sy0) <= 4 or abs(tx - ex0) + abs(ty - ey0) <= 3:
                     continue
-                # True corridor / doorway chokepoint: open opposite sides, walls on the perpendicular sides
-                n_open = grid[ty - 1][tx] != "#"
-                s_open = grid[ty + 1][tx] != "#"
-                e_open = grid[ty][tx + 1] != "#"
-                w_open = grid[ty][tx - 1] != "#"
+                in_reserved = any(
+                    r.x <= tx < r.x + r.w and r.y <= ty < r.y + r.h
+                    for r in (start_room, exit_room)
+                )
+                if in_reserved:
+                    continue
+                # True 1-tile corridor / doorway chokepoint: open opposite sides, walls on perpendicular sides
+                n_open = grid[ty - 1][tx] != "*"
+                s_open = grid[ty + 1][tx] != "*"
+                e_open = grid[ty][tx + 1] != "*"
+                w_open = grid[ty][tx - 1] != "*"
                 is_ns_hall = n_open and s_open and (not e_open) and (not w_open)
                 is_ew_hall = e_open and w_open and (not n_open) and (not s_open)
                 if is_ns_hall or is_ew_hall:
-                    # Ensure it's not inside the start or exit room rectangle
-                    in_reserved = any(
-                        r.x <= tx < r.x + r.w and r.y <= ty < r.y + r.h
-                        for r in (start_room, exit_room)
-                    )
-                    if not in_reserved:
-                        corridor_tiles.append((tx, ty))
+                    corridor_tiles.append((tx, ty))
+                elif grid[ty][tx] == "C":
+                    wide_corridor_tiles.append((tx, ty))
         if corridor_tiles:
             landmarks["teleporter"] = rng.choice(corridor_tiles)
+        elif wide_corridor_tiles:
+            landmarks["teleporter"] = rng.choice(wide_corridor_tiles)
         elif len(free_rooms) > 2:
             tp_rm = free_rooms.pop()
             tp_rm.stock_type = "special"
@@ -1055,26 +1080,47 @@ def _carve_corridor(
     start: tuple[int, int],
     end: tuple[int, int],
     rng: DiceRoller,
+    corridor_width: int = 1,
 ) -> None:
-    """Carve a 1-tile-wide L-shaped cardinal corridor (classic claustrophobic crawl)."""
+    """Carve an L-shaped cardinal corridor of width `corridor_width` (1, 2, 3, or 5 tiles) with clean elbows."""
     x1, y1 = start
     x2, y2 = end
+    h = len(grid)
+    w = len(grid[0]) if h else 0
+    cw = max(1, int(corridor_width))
+    lo = -(cw // 2)
+    hi = lo + cw  # half-open range [lo, hi) of length cw
+
+    def _paint(cx: int, cy: int) -> None:
+        if cw == 1:
+            if 1 <= cx < w - 1 and 1 <= cy < h - 1 and grid[cy][cx] == "*":
+                grid[cy][cx] = "C"
+            return
+        for oy in range(lo, hi):
+            yy = cy + oy
+            if not (1 <= yy < h - 1):
+                continue
+            for ox in range(lo, hi):
+                xx = cx + ox
+                if 1 <= xx < w - 1 and grid[yy][xx] == "*":
+                    grid[yy][xx] = "C"
+
     if rng.chance(0.5):
         # Horizontal first, then vertical
         step_x = 1 if x2 >= x1 else -1
         for x in range(x1, x2 + step_x, step_x):
-            grid[y1][x] = "C" if grid[y1][x] == "*" else grid[y1][x]
+            _paint(x, y1)
         step_y = 1 if y2 >= y1 else -1
         for y in range(y1, y2 + step_y, step_y):
-            grid[y][x2] = "C" if grid[y][x2] == "*" else grid[y][x2]
+            _paint(x2, y)
     else:
         # Vertical first, then horizontal
         step_y = 1 if y2 >= y1 else -1
         for y in range(y1, y2 + step_y, step_y):
-            grid[y][x1] = "C" if grid[y][x1] == "*" else grid[y][x1]
+            _paint(x1, y)
         step_x = 1 if x2 >= x1 else -1
         for x in range(x1, x2 + step_x, step_x):
-            grid[y2][x] = "C" if grid[y2][x] == "*" else grid[y2][x]
+            _paint(x, y2)
 
 
 # ---------------------------------------------------------------------------

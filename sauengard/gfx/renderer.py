@@ -433,9 +433,18 @@ class DungeonRenderer:
             clean_trail.extend(extra)
 
         if m_tile is None:
-            # Handcrafted 5-wide Boss Hallways / Sanctums (Depths 20, 25, 26):
-            # Fan the Fellowship out ABREAST alongside the hero (Magnus/Tor'Bron left, Si'Kira/Vozzbozz right)!
-            if floor.handcrafted and floor.level in (20, 25, 26):
+            # Wide Boss Hallways / Sanctums (Depths 20, 25, 26) AND wide 3..5-tile procedural avenues/vaults (Depths 12+):
+            # Fan the Fellowship out ABREAST alongside the hero when flanking floor space is open!
+            wide_here = (
+                (floor.handcrafted and floor.level in (20, 25, 26))
+                or (
+                    not floor.is_pit
+                    and floor.level >= 12
+                    and floor.is_walkable(p.x - 1, p.y)
+                    and floor.is_walkable(p.x + 1, p.y)
+                )
+            )
+            if wide_here:
                 abreast_order = {"torbron": (-1, 0), "sikira": (1, 0), "magnus": (-2, 1), "vozzbozz": (2, 1)}
                 fallback_offsets = [(-1, 0), (1, 0), (-2, 1), (2, 1), (-1, 1), (1, 1), (0, 1)]
                 for idx, ally in enumerate(allies):
@@ -1982,6 +1991,14 @@ class DungeonRenderer:
                 continue
             if lkey in ("elite_monster", "legendary_monster", "wicked_queen"):
                 tag = "wicked_queen" if lkey == "wicked_queen" else f"level {floor.level} {'elite' if lkey == 'elite_monster' else 'legendary'}"
+                if (
+                    lkey == "wicked_queen"
+                    and (
+                        queen_demise_fx is not None
+                        or (engine.active_monster is not None and engine.active_monster.boss_kind == "queen")
+                    )
+                ):
+                    continue
                 if tag in discovered or ((lx, ly) not in visible and (lx, ly) not in sconce_cull_tiles):
                     continue
                 b_los = _in_continuous_los(lx, ly)
@@ -2408,9 +2425,20 @@ class DungeonRenderer:
                     and cur_ap is not None
                     and (int(round(cur_ap[0])), int(round(cur_ap[1]))) == m_tile
                 )
-                if cur_ap is None or on_queen_tile:
+                far_during_demise = (
+                    queen_demise_fx is not None
+                    and cur_ap is not None
+                    and math.hypot(cur_ap[0] - p.x, cur_ap[1] - p.y) > 3.2
+                )
+                if cur_ap is None or on_queen_tile or far_during_demise:
                     tx, ty = ally_targets.get(ally.id, (p.x, p.y))
                     self._ally_visual_pos[ally.id] = [float(tx), float(ty)]
+                if queen_demise_fx is not None and m_tile is not None:
+                    ap_now = self._ally_visual_pos.get(ally.id, [float(p.x), float(p.y)])
+                    q_dir = self._delta_to_dir8(m_tile[0] - ap_now[0], m_tile[1] - ap_now[1])
+                    self._ally_facing_dir[ally.id] = q_dir
+                    self._ally_facing_left[ally.id] = q_dir in ("w", "nw", "sw")
+                elif cur_ap is None or on_queen_tile:
                     self._ally_facing_left[ally.id] = self.facing_left
                     self._ally_facing_dir[ally.id] = self.facing_dir
 
@@ -3905,16 +3933,20 @@ class DungeonRenderer:
                 pygame.draw.rect(ov, edge_c, (rx, ry, rw, rh), 2, border_radius=3)
 
             # 3. Royal Crimson & Tarnished Gold Ceremonial Runner Carpet running South -> North
-            #    from the southern staircase (y=32) straight up the 5-wide Long Hallway onto the Dais (y=4.8)!
+            #    from the southern staircase (y=32) straight up the Long Hallway and stopping cleanly at the foot of the dais stairs!
             rw_out = int(ts * 1.95)
             rw_in = int(ts * 1.46)
-            ry_top = int(ts * 4.65)
+            ry_top = int(ts * 5.88)
             ry_bot = int(ts * 32.85)
             rh = ry_bot - ry_top
             pygame.draw.rect(ov, (84, 18, 26, 212), (cx - rw_out // 2, ry_top, rw_out, rh))
             pygame.draw.rect(ov, (172, 128, 54, 224), (cx - rw_out // 2 + 4, ry_top, 3, rh))
             pygame.draw.rect(ov, (172, 128, 54, 224), (cx + rw_out // 2 - 7, ry_top, 3, rh))
             pygame.draw.rect(ov, (60, 12, 20, 218), (cx - rw_in // 2, ry_top, rw_in, rh))
+            # Finished tarnished-gold woven hem & fringe right where the runner meets the lowest obsidian stair
+            pygame.draw.rect(ov, (176, 134, 58, 232), (cx - rw_out // 2, ry_top, rw_out, 4))
+            for fx in range(cx - rw_out // 2 + 3, cx + rw_out // 2 - 2, 6):
+                pygame.draw.line(ov, (148, 108, 46, 170), (fx, ry_top - 4), (fx, ry_top), 1)
             # Subtle woven gold-crimson gothic diamonds spaced evenly up the runner
             for dy in range(ry_top + ts // 2, ry_bot - ts // 2, ts):
                 pts = [(cx, dy - 10), (cx + 12, dy), (cx, dy + 10), (cx - 12, dy)]

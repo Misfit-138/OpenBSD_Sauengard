@@ -10997,7 +10997,7 @@ class GameEngine:
         self.active_monster = monster
         self.active_guardian_pos = guardian_pos
         self.active_guardian_bonus_chest = bonus_chest
-        self.last_combat_tile = self._pick_combat_tile(guardian_pos)
+        self.last_combat_tile = self._pick_combat_tile(guardian_pos, monster_id=monster.id)
         self._combat_start_hp = p.hit_points
         self.last_combat_summary.clear()
 
@@ -11067,15 +11067,66 @@ class GameEngine:
         )
         return events
 
-    def _pick_combat_tile(self, guardian_pos: tuple[int, int] | None) -> tuple[int, int]:
+    _COLOSSAL_COMBAT_MONSTERS: frozenset[str] = frozenset({
+        "AdultBlackDragon", "AdultBlueDragon", "AdultGreenDragon", "AdultRedDragon",
+        "AncientDragon", "DeepWyrm",
+        "YoungBlackDragon", "YoungBlueDragon", "YoungGreenDragon", "YoungRedDragon",
+        "Wyvern", "HillGiant", "FrostGiant", "FrostGiantChampion", "FireGiant", "FireGiantCaptain",
+        "Cyclops", "MorbidBehemoth", "BoneBehemoth", "WyrdColossus", "Leviathan", "Gojira",
+    })
+
+    def _pick_combat_tile(
+        self,
+        guardian_pos: tuple[int, int] | None,
+        *,
+        monster_id: str | None = None,
+    ) -> tuple[int, int]:
         """Choose the exact walkable tile where the enemy stands for combat & VFX (never player's tile!)."""
         assert self.player is not None
         px, py = self.player.x, self.player.y
         if guardian_pos is not None and guardian_pos != (px, py):
             return guardian_pos
-        if self.floor is not None:
+        fl = self.floor
+        if fl is not None:
+            is_colossal = bool(monster_id and monster_id in self._COLOSSAL_COMBAT_MONSTERS)
+            if is_colossal:
+                best_score = -10**9
+                best_tile: tuple[int, int] | None = None
+                # Score walkable tiles 1-2 steps away (requiring clear open line between hero & 2-step tile)
+                cands: list[tuple[int, int, int]] = []
+                for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+                    tx, ty = px + dx, py + dy
+                    if fl.is_walkable(tx, ty):
+                        cands.append((tx, ty, 1))
+                        tx2, ty2 = px + dx * 2, py + dy * 2
+                        if fl.is_walkable(tx2, ty2):
+                            cands.append((tx2, ty2, 2))
+                for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                    tx, ty = px + dx, py + dy
+                    if fl.is_walkable(tx, ty) and (fl.is_walkable(px + dx, py) or fl.is_walkable(px, py + dy)):
+                        cands.append((tx, ty, 1))
+                for tx, ty, dist in cands:
+                    left_ok = fl.is_walkable(tx - 1, ty)
+                    right_ok = fl.is_walkable(tx + 1, ty)
+                    up_ok = fl.is_walkable(tx, ty - 1)
+                    down_ok = fl.is_walkable(tx, ty + 1)
+                    open_nbrs = int(left_ok) + int(right_ok) + int(up_ok) + int(down_ok)
+                    score = open_nbrs * 12
+                    if left_ok and right_ok:
+                        score += 24  # Full wingspan clearance on both flanks!
+                    if up_ok:
+                        score += 8
+                    if dist == 2 and (left_ok and right_ok):
+                        score += 14  # Dramatic 2-tile standoff in open chambers / wide avenues
+                    if ty < py:
+                        score += 6   # Classic north-south framing looking up at the beast
+                    if score > best_score:
+                        best_score = score
+                        best_tile = (tx, ty)
+                if best_tile is not None:
+                    return best_tile
             for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
-                if self.floor.is_walkable(px + dx, py + dy):
+                if fl.is_walkable(px + dx, py + dy):
                     return (px + dx, py + dy)
         return (px, max(0, py - 1)) if py > 0 else (px, py + 1)
 

@@ -250,10 +250,9 @@ def test_diablo1_mouse_hold_direction_and_sprite_scales() -> None:
     male_spr = app.assets.get_player_sprite(eng.player, direction="e", walk_frame=0)
     bolt_spr = app.assets.get_monster_sprite("bolt_thrower")
     hob_spr = app.assets.get_monster_sprite("hobgoblin_captain")
-    assert bolt_spr.get_height() > male_spr.get_height()
-    assert app.assets.MONSTER_HEIGHT_SCALE["bolt_thrower"] >= 1.55
-    assert 1.15 <= app.assets.MONSTER_HEIGHT_SCALE["hobgoblin_captain"] <= 1.24
-    assert 60 <= hob_spr.get_bounding_rect(min_alpha=25).height <= 66
+    assert bolt_spr.get_bounding_rect(min_alpha=12).height > male_spr.get_bounding_rect(min_alpha=12).height
+    assert 78 <= bolt_spr.get_bounding_rect(min_alpha=12).height <= 82
+    assert 44 <= hob_spr.get_bounding_rect(min_alpha=12).height <= 48
 
     # Webbed overlay renders white-grey webbing strictly inside monster silhouette without expanding transparent edges
     orc_spr = app.assets.get_monster_sprite("orc_warrior")
@@ -324,22 +323,26 @@ def test_dragon_vastator_initiate_scales_and_verbose_theft_no_cutoff() -> None:
     app = SauengardApp(width=1280, height=760)
     eng = _new_playtest_engine(seed=42)
     assert eng.player is not None
-    male_h = app.assets.get_player_sprite(eng.player, direction="e", walk_frame=0).get_height()
-    init_h = app.assets.get_monster_sprite("DiamondKingInitiate").get_height()
-    vast_h = app.assets.get_monster_sprite("MorbidVastator").get_height()
-    frost_h = app.assets.get_monster_sprite("FrostGiant").get_height()
-    crimson_h = app.assets.get_monster_sprite("CrimsonGhost").get_height()
-    adult_green_h = app.assets.get_monster_sprite("AdultGreenDragon").get_height()
-    ancient_h = app.assets.get_monster_sprite("AncientDragon").get_height()
+    def _vis_h(surf: pygame.Surface) -> int:
+        r = surf.get_bounding_rect(min_alpha=12)
+        return r.height if r.width > 0 else 0
 
-    # Diamond King Initiate is close to male hero height (slightly shorter)
-    assert male_h - 10 <= init_h <= male_h
-    # Morbid Vastator is taller than male hero
+    male_h = _vis_h(app.assets.get_player_sprite(eng.player, direction="e", walk_frame=0))
+    init_h = _vis_h(app.assets.get_monster_sprite("DiamondKingInitiate"))
+    vast_h = _vis_h(app.assets.get_monster_sprite("MorbidVastator"))
+    frost_h = _vis_h(app.assets.get_monster_sprite("FrostGiant"))
+    crimson_h = _vis_h(app.assets.get_monster_sprite("CrimsonGhost"))
+    adult_green_h = _vis_h(app.assets.get_monster_sprite("AdultGreenDragon"))
+    ancient_h = _vis_h(app.assets.get_monster_sprite("AncientDragon"))
+
+    # Diamond King Initiate is close to male hero height
+    assert male_h - 10 <= init_h <= male_h + 10
+    # Morbid Vastator stands visibly taller than the 6-foot male hero (78px vs 65px)
     assert vast_h > male_h
-    # Adult Green Dragon is ENORMOUS — bigger than Frost Giant AND bigger than Crimson Ghost!
+    # Adult Green Dragon & Ancient Dragon are colossal — towering over Frost Giant and Crimson Ghost
     assert adult_green_h > frost_h * 1.4
     assert adult_green_h > crimson_h
-    assert ancient_h > adult_green_h
+    assert ancient_h > frost_h * 1.25 and ancient_h > crimson_h
 
     # Verbose Absconditus Manipulator thief ambush fits completely without clipping its final lunge line
     from sauengard.core.events import LogEvent

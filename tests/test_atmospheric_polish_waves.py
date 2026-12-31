@@ -552,4 +552,117 @@ def test_queen_portrait_confrontation_grounded_victory_and_prop_collision(tmp_pa
         pygame.quit()
 
 
+def test_wave3_calibrated_heights_graduated_dungeons_and_hud_fit() -> None:
+    """Verify Commit 3 monster height calibration, 4-tier graduated dungeons, colossal staging, Vozzbozz title, and zero HUD button truncation."""
+    os.environ["SDL_VIDEODRIVER"] = "dummy"
+    os.environ["SDL_AUDIODRIVER"] = "dummy"
 
+    import json
+    from pathlib import Path
+    import pygame
+
+    from sauengard.core.dungeon_gen import _graduated_architecture_for_depth, build_floor
+    from sauengard.core.engine import GameEngine, GameMode
+    from sauengard.core.models import MonsterInstance
+    from sauengard.gfx.assets import AssetManager
+    from sauengard.gfx.hud import GameHUD
+    from sauengard.gfx.ui_theme import FontSet, wrap_text
+
+    # 1. Plain Vozzbozz title (zero Gandalf-derivative 'the Grey')
+    lore_raw = Path("data/lore_events.json").read_text(encoding="utf-8")
+    assert "the Grey" not in lore_raw and "the grey" not in lore_raw
+
+    # 2. 4-tier graduated dungeon architecture & hidden teleporters on procedural Depths 2..24
+    assert _graduated_architecture_for_depth(1)[0] == 1
+    assert _graduated_architecture_for_depth(5)[0] == 1
+    assert _graduated_architecture_for_depth(6)[0] == 2
+    assert _graduated_architecture_for_depth(11)[0] == 2
+    assert _graduated_architecture_for_depth(12)[0] == 3
+    assert _graduated_architecture_for_depth(16)[0] == 3
+    assert _graduated_architecture_for_depth(17)[0] == 5
+    assert _graduated_architecture_for_depth(24)[0] == 5
+
+    eng = GameEngine()
+    eng.new_game("Aldric")
+    for lv in (2, 6, 12, 17, 21, 24):
+        fl = build_floor(eng.data, lv, world_seed=777 + lv)
+        assert any("teleporter" in k for k in fl.landmarks), f"Depth {lv} missing hidden teleporter"
+        # Outer wall integrity
+        assert all(fl.grid[0][x] == "*" and fl.grid[fl.height - 1][x] == "*" for x in range(fl.width))
+        assert all(fl.grid[y][0] == "*" and fl.grid[y][fl.width - 1] == "*" for y in range(fl.height))
+
+    # 3. Colossal monster staging picks a 2-tile open spot in wide vaults
+    eng.player.in_town = False
+    eng.player.dungeon_level = 17
+    fl17 = eng._load_current_floor(update_fov=False)
+    rm = fl17.rooms[0]
+    eng.player.x, eng.player.y = rm.x + rm.w // 2, rm.y + rm.h // 2
+    ctile = eng._pick_combat_tile(None, monster_id="AdultRedDragon")
+    assert ctile is not None
+    dist = abs(ctile[0] - eng.player.x) + abs(ctile[1] - eng.player.y)
+    assert dist in (1, 2), f"Expected colossal combat tile 1-2 steps away, got dist={dist}"
+
+    pygame.init()
+    try:
+        pygame.display.set_mode((1920, 1080))
+        assets = AssetManager(eng.data)
+        fonts = FontSet()
+
+        # 4. Calibrated monster visible opaque heights (vs 65px Male Hero)
+        def _opaque_h(surf: pygame.Surface) -> int:
+            r = surf.get_bounding_rect(min_alpha=12)
+            return r.height if r.width > 0 else 0
+
+        expected_heights = {
+            "Kobold": (37, 41),
+            "Goblin": (40, 44),
+            "Gnoll": (44, 48),
+            "HobgoblinCaptain": (44, 48),
+            "ZombieProphet": (63, 67),
+            "HalfOgre": (71, 75),
+            "MorbidKnight": (76, 80),
+            "MorbidVastator": (76, 80),
+            "BoltThrower": (78, 82),
+            "Ogre": (79, 83),
+            "Wyvern": (85, 89),
+            "Cyclops": (88, 92),
+            "FrostGiant": (96, 100),
+            "HillGiant": (110, 114),
+            "YoungRedDragon": (108, 112),
+            "AncientDragon": (128, 132),
+            "AdultRedDragon": (146, 150),
+        }
+        for mid, (lo, hi) in expected_heights.items():
+            h = _opaque_h(assets.get_monster_sprite(mid))
+            assert lo <= h <= hi, f"{mid} opaque height {h}px outside expected [{lo}, {hi}]"
+
+        # 5. Zero HUD button truncation across 1024x700, 1280x760, and 1920x1080
+        gob = MonsterInstance.spawn(eng.data, "Goblin", eng.rng)
+        for W, H in ((1024, 700), (1280, 760), (1920, 1080)):
+            surf = pygame.Surface((W, H))
+            hud = GameHUD(fonts, assets)
+            bounds = pygame.Rect(0, 0, W, H)
+            for mode, in_town in ((GameMode.TOWN, True), (GameMode.EXPLORING, False), (GameMode.COMBAT, False)):
+                eng.player.in_town = in_town
+                eng.mode = mode
+                eng.active_monster = gob if mode == GameMode.COMBAT else None
+                hud.draw(surf, W, H, eng, muted=False, show_automap=False, fullscreen=False, mouse_pos=(0, 0))
+                for b in hud.buttons:
+                    assert bounds.contains(b.rect), f"HUD {W}x{H} {mode.name}: {b.label} out of bounds"
+                    compact = b.rect.width <= 120
+                    hk_w = fonts.micro.size(b.hotkey)[0] if b.hotkey else 0
+                    cap_w = max(20 if compact else 24, hk_w + (8 if compact else 12)) if b.hotkey else 0
+                    avail_w = (
+                        b.rect.width - (5 if compact else 9) - cap_w - (4 if compact else 8) - (4 if compact else 10)
+                        if b.hotkey
+                        else b.rect.width - 24
+                    )
+                    mw = fonts.micro.size(b.label)[0]
+                    if mw > avail_w:
+                        assert b.rect.height >= 34, f"HUD {W}x{H} {mode.name}: truncated {b.label!r} (w={b.rect.width})"
+                        wrapped = wrap_text(b.label, fonts.micro, avail_w)
+                        assert len(wrapped) == 2 and all(fonts.micro.size(ln)[0] <= avail_w for ln in wrapped), (
+                            f"HUD {W}x{H} {mode.name}: truncated {b.label!r} (avail={avail_w}, micro={mw})"
+                        )
+    finally:
+        pygame.quit()

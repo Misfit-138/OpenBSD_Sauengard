@@ -2163,20 +2163,40 @@ class DungeonRenderer:
                 sh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=136)
                 surface.blit(sh, (cx_t + (ts - sh.get_width()) // 2, base_y - sh.get_height() // 2 + 1))
 
+                def _floor_drop_angle(it_obj: Any, is_secondary: bool = False) -> float:
+                    if it_obj is None:
+                        return 0.0
+                    itype = str(getattr(it_obj, "item_type", ""))
+                    if itype == "Weapons":
+                        base_deg = -26.0
+                    elif itype == "Shields":
+                        base_deg = -18.0
+                    elif itype in ("Armor", "Cloaks", "Boots"):
+                        base_deg = -14.0
+                    else:
+                        base_deg = -10.0
+                    return -base_deg * 0.85 if is_secondary else base_deg
+
                 if len(items_here) >= 2:
                     sec_sz = max(16, int(round(_floor_drop_dims(items_here[-2])[0] * 0.86)))
                     sec_ic = self.assets.get_item_icon(items_here[-2], sec_sz, sec_sz)
                     if sec_ic is not None:
+                        sec_ang = _floor_drop_angle(items_here[-2], is_secondary=True)
+                        if abs(sec_ang) > 0.5:
+                            sec_ic = pygame.transform.rotozoom(sec_ic, sec_ang, 1.0)
                         surface.blit(
                             sec_ic,
-                            (cx_t + (ts - sec_ic.get_width()) // 2 - 5, base_y - sec_ic.get_height() - 2),
+                            (cx_t + (ts - sec_ic.get_width()) // 2 - 6, base_y - sec_ic.get_height() - 1),
                         )
                 top_ic = self.assets.get_item_icon(top_it, drop_sz, drop_sz) if top_it is not None else None
                 if top_ic is not None:
                     ic_pop = self._enhance_entity_pop(top_ic, lift=1.12, ao_alpha=46)
+                    top_ang = _floor_drop_angle(top_it, is_secondary=False)
+                    if abs(top_ang) > 0.5:
+                        ic_pop = pygame.transform.rotozoom(ic_pop, top_ang, 1.0)
                     surface.blit(
                         ic_pop,
-                        (cx_t + (ts - ic_pop.get_width()) // 2 + (3 if len(items_here) >= 2 else 0), base_y - ic_pop.get_height()),
+                        (cx_t + (ts - ic_pop.get_width()) // 2 + (3 if len(items_here) >= 2 else 0), base_y - ic_pop.get_height() + 1),
                     )
                 else:
                     sat_spr = self.assets.get_prop("abandoned_satchel")

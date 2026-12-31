@@ -1374,15 +1374,10 @@ class TownRenderer:
                                 self.visual_x - float(perch_b.x),
                                 self.visual_y - float(perch_b.y),
                             )
-                            if cd <= 0.0 and d_perch <= 1.28:
-                                if d_perch <= 1.15:
-                                    self._launch_cemetery_raven_shuttle(emit_sfx=True)
-                                else:
-                                    rs["crowd_t"] = float(rs.get("crowd_t", 0.0)) + dt
-                                    if rs["crowd_t"] >= 0.25:
-                                        self._launch_cemetery_raven_shuttle(emit_sfx=True)
+                            if cd <= 0.0 and d_perch <= 1.85:
+                                self._launch_cemetery_raven_shuttle(emit_sfx=True)
                             else:
-                                rs["crowd_t"] = max(0.0, float(rs.get("crowd_t", 0.0)) - dt * 2.0)
+                                rs["crowd_t"] = 0.0
                 continue
             dist = math.hypot(self.visual_x - cr.x, self.visual_y - cr.y)
             if dist <= 2.6:

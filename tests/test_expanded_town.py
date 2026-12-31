@@ -308,8 +308,8 @@ def test_poe_monument_varied_headstones_raven_shuttle_and_poe_toaster(monkeypatc
         tr.snap_to_player(eng)
         tr.update(eng, 0.05)
         assert tr._cemetery_raven_state["flying"] is False
-        # Stepping directly adjacent (1.0 tile south at (13, 30)) launches flight to Morrison's bust
-        p.town_x, p.town_y = 13, 30
+        # Approaching within 1.85 tiles (diagonal 1.41 tiles at (12, 30)) instantly launches flight to Morrison's bust
+        p.town_x, p.town_y = 12, 30
         tr.snap_to_player(eng)
         tr.update(eng, 0.05)
         assert tr._cemetery_raven_state["flying"] is True

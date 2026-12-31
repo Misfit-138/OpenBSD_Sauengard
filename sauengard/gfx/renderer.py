@@ -1205,7 +1205,17 @@ class DungeonRenderer:
         discovered = set(p.discovered_interactives)
         pit_pfx = "pit " if floor.is_pit else ""
         for lkey, (lx, ly) in floor.landmarks.items():
-            if lkey in ("teleporter_landing", "elevator_landing", "deaf_one_portal_gate"):
+            if lkey in ("teleporter_landing", "deaf_one_portal_gate"):
+                continue
+            if lkey == "elevator_landing":
+                grate_tag = f"level {floor.level} elevator grate revealed"
+                if (not floor.is_pit) and grate_tag in discovered and (lx, ly) in (visible | explored):
+                    sx, sy = self.tile_to_screen(viewport, lx, ly)
+                    grate_spr = self.assets.get_prop("iron_grate")
+                    if grate_spr is not None:
+                        if grate_spr.get_size() != (ts, ts):
+                            grate_spr = pygame.transform.smoothscale(grate_spr, (ts, ts))
+                        surface.blit(grate_spr, (sx, sy))
                 continue
             if lkey == "pit_landing":
                 if floor.is_pit and (lx, ly) in (visible | explored):
@@ -2304,7 +2314,7 @@ class DungeonRenderer:
         if engine.pursuer is not None:
             self._draw_pursuit_indicator(surface, viewport, engine, hud_top_y)
 
-        # 8b. FATE-style hover tooltip when mousing over dropped floor loot in the dungeon
+        # 8b. FATE-style hover tooltip when mousing over dropped floor loot or a revealed iron elevator grate
         if engine.mode == GameMode.EXPLORING and hover_tile is not None:
             sat_map = engine.floor_satchels_on_floor()
             if hover_tile in sat_map and hover_tile in (visible | explored):
@@ -2314,6 +2324,18 @@ class DungeonRenderer:
                     viewport,
                     (sat_sx + ts // 2, sat_sy + ts // 2),
                     sat_map[hover_tile],
+                )
+            elif (
+                not floor.is_pit
+                and hover_tile == floor.landmarks.get("elevator_landing")
+                and f"level {floor.level} elevator grate revealed" in discovered
+                and hover_tile in (visible | explored)
+            ):
+                gr_sx, gr_sy = self.tile_to_screen(viewport, hover_tile[0], hover_tile[1])
+                self._draw_iron_grate_tooltip(
+                    surface,
+                    viewport,
+                    (gr_sx + ts // 2, gr_sy + ts // 2),
                 )
 
         self.cam_x, self.cam_y = saved_cam_x, saved_cam_y
@@ -4956,5 +4978,42 @@ class DungeonRenderer:
         for txt, col, f in rows:
             surface.blit(f.render(txt, True, col), (tr.x + 11, cy))
             cy += f.get_height() + 4
+
+    def _draw_iron_grate_tooltip(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        mouse_pos: tuple[int, int],
+    ) -> None:
+        """Draw a crisp atmospheric hover tooltip for a revealed rusted iron elevator grate."""
+        from sauengard.gfx.ui_theme import TEXT_BONE, TEXT_GOLD, TEXT_SOFT
+
+        f_title = self._get_font()
+        f_body = self._get_tiny_font()
+        edge_col = (146, 132, 114)
+        rows: list[tuple[str, tuple[int, int, int], pygame.font.Font]] = [
+            ("Rusted Iron Elevator Grate", TEXT_GOLD, f_title),
+            ("The counterweight jammed behind you —", TEXT_BONE, f_body),
+            ("the pit shaft below is sealed.", TEXT_SOFT, f_body),
+        ]
+        max_w = max(f.size(txt)[0] for txt, _, f in rows)
+        box_w = min(viewport.width - 24, max(220, max_w + 22))
+        box_h = 16 + sum(f.get_height() + 4 for _, _, f in rows)
+        tx = mouse_pos[0] + 16
+        ty = mouse_pos[1] - box_h - 10
+        if tx + box_w > viewport.right - 8:
+            tx = max(viewport.left + 8, mouse_pos[0] - box_w - 14)
+        if ty < viewport.top + 8:
+            ty = min(viewport.bottom - box_h - 8, mouse_pos[1] + 18)
+        tr = pygame.Rect(tx, ty, box_w, box_h)
+        bg = pygame.Surface(tr.size, pygame.SRCALPHA)
+        bg.fill((12, 10, 16, 242))
+        surface.blit(bg, tr.topleft)
+        pygame.draw.rect(surface, edge_col, tr, 2, border_radius=5)
+        cy = tr.y + 8
+        for txt, col, f in rows:
+            surface.blit(f.render(txt, True, col), (tr.x + 11, cy))
+            cy += f.get_height() + 4
+
 
 

@@ -1559,7 +1559,15 @@ class GameEngine:
             known = {tuple(pt) for pt in self.player.explored_tiles.get(floor.floor_key, [])}
         else:
             known = set(self.visible_tiles)
-        return describe_location(self.data, floor, x, y, known_tiles=known)
+        base = describe_location(self.data, floor, x, y, known_tiles=known)
+        if (
+            self.player is not None
+            and not floor.is_pit
+            and floor.landmarks.get("elevator_landing") == (x, y)
+            and f"level {floor.level} elevator grate revealed" in self.player.discovered_interactives
+        ):
+            return f"{base} A rusted iron elevator grate lies flush and bolted shut beneath your boots."
+        return base
 
     def can_step_direction(self, direction: str) -> bool:
         """Return True if the player can currently step 1 tile in `direction` without hitting a wall/corner."""
@@ -9189,16 +9197,51 @@ class GameEngine:
             return pit_pos
         return main_floor.landmarks.get("elevator_landing", main_floor.landmarks["staircase"])
 
+    def _elevator_grate_exit_tile(self, main_floor: DungeonFloor) -> tuple[int, int]:
+        """Return the concealed Option A iron floor grate tile (~6-14 tiles from pit, guardian-free)."""
+        pit_pos = main_floor.landmarks.get("pit")
+        start_pos = main_floor.landmarks.get("staircase")
+        grate = main_floor.landmarks.get("elevator_landing")
+        if (
+            grate is not None
+            and main_floor.is_walkable(*grate)
+            and grate != pit_pos
+            and grate != start_pos
+            and grate not in main_floor.guardians
+        ):
+            if pit_pos is None or abs(grate[0] - pit_pos[0]) + abs(grate[1] - pit_pos[1]) >= 5:
+                return grate
+        # Fallback for legacy saves or cramped floors: pick a safe non-landmark tile 6..14 tiles from the pit
+        if pit_pos is not None:
+            px, py = pit_pos
+            used = set(main_floor.landmarks.values()) | set(main_floor.guardians.keys())
+            best: tuple[int, int] | None = None
+            best_score = 10_000
+            for ty in range(1, main_floor.height - 1):
+                for tx in range(1, main_floor.width - 1):
+                    if not main_floor.is_walkable(tx, ty) or (tx, ty) in used:
+                        continue
+                    d = abs(tx - px) + abs(ty - py)
+                    if 6 <= d <= 14:
+                        sc = abs(d - 10)
+                        if sc < best_score:
+                            best_score = sc
+                            best = (tx, ty)
+            if best is not None:
+                main_floor.landmarks["elevator_landing"] = best
+                return best
+        return self._pit_proximity_exit_tile(main_floor)
+
     def _exit_pit_now(self, *, auto: bool, via_rope: bool = False) -> list[LogEvent | AudioEvent | CombatFxEvent]:
-        """Return from a Putrid Pit to a safe floor tile adjacent to the pit shaft on the parent dungeon level."""
+        """Return from a Putrid Pit (rope -> pit rim; Iron Cage Elevator -> revealed iron floor grate in another wing)."""
         assert self.player is not None
         p = self.player
         p.in_a_pit = False
         main_floor = self._load_current_floor(update_fov=False)
-        p.x, p.y = self._pit_proximity_exit_tile(main_floor)
-        self._update_fov()
-        self.current_location_note = self._describe_floor_tile(main_floor, p.x, p.y)
         if via_rope:
+            p.x, p.y = self._pit_proximity_exit_tile(main_floor)
+            self._update_fov()
+            self.current_location_note = self._describe_floor_tile(main_floor, p.x, p.y)
             rappelled = f"level {p.dungeon_level} pit rappelled" in p.discovered_interactives
             msg = (
                 "Muscles burning, you haul yourself hand-over-hand out of the shaft and collapse beside the pit rim "
@@ -9212,10 +9255,17 @@ class GameEngine:
                 LogEvent(msg, "info"),
                 AudioEvent("music", "dungeon", loop=True),
             ]
+        grate_pos = self._elevator_grate_exit_tile(main_floor)
+        p.x, p.y = grate_pos
+        grate_tag = f"level {p.dungeon_level} elevator grate revealed"
+        if grate_tag not in p.discovered_interactives:
+            p.discovered_interactives.append(grate_tag)
+        self._update_fov()
+        self.current_location_note = self._describe_floor_tile(main_floor, p.x, p.y)
         msg = (
-            "The rusted iron cage slams shut and its ancient winch hoists you clanking back up beside the pit entrance!"
+            "The rusted iron cage slams shut and its ancient winch hoists you up through a concealed iron floor grate, which clangs locked beneath your boots!"
             if auto
-            else "Counterweights groan and iron gears clank as the cage hoists you safely back up beside the pit entrance."
+            else "Counterweights groan and iron gears clank as the cage hoists you up through a concealed iron floor grate in another wing of the dungeon!"
         )
         return [
             AudioEvent("sfx", "elevator_hoist", loop=False),

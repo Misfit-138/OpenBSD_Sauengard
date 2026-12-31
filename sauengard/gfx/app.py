@@ -737,7 +737,7 @@ class SauengardApp:
                         "direction": "ascend",
                         "transition_kind": "elevator_ascend",
                         "depth": int(self.engine.floor.level),
-                        "floor_name": f"{self.engine.floor.name} — Near the Pit Shaft",
+                        "floor_name": f"{self.engine.floor.name} — Concealed Iron Grate",
                     }
                     self._clear_held_movement()
                     self.path_queue.clear()

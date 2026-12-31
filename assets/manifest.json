@@ -27,6 +27,7 @@
     "fountain": "assets/props/fountain.png",
     "pit": "assets/props/pit.png",
     "elevator": "assets/props/elevator.png",
+    "iron_grate": "assets/props/iron_grate.png",
     "teleporter": "assets/props/teleporter.png",
     "quantum_cube": "assets/props/quantum_cube.png",
     "grey_misty_cube": "assets/props/grey_misty_cube.png",

@@ -704,25 +704,6 @@ def _generate_procedural_floor(
         else:
             landing_room = rng.choice([r for r in rooms if r is not exit_room])
             landmarks["teleporter_landing"] = landing_room.center
-    if "pit" in landmarks:
-        # Elevator returns player right in proximity to the pit entrance (never back at level start!)
-        px, py = landmarks["pit"]
-        near_pit: tuple[int, int] | None = None
-        for dist in range(1, 5):
-            for dy in range(-dist, dist + 1):
-                for dx in range(-dist, dist + 1):
-                    if abs(dx) + abs(dy) != dist:
-                        continue
-                    nx, ny = px + dx, py + dy
-                    if 0 <= nx < width and 0 <= ny < height and grid[ny][nx] != "*":
-                        if (nx, ny) not in landmarks.values():
-                            near_pit = (nx, ny)
-                            break
-                if near_pit is not None:
-                    break
-            if near_pit is not None:
-                break
-        landmarks["elevator_landing"] = near_pit if near_pit is not None else (px, py)
 
     # 5. Classic OSR 1d6 Room Stocking for all remaining chambers
     guardians: dict[tuple[int, int], dict[str, Any]] = {}
@@ -773,6 +754,73 @@ def _generate_procedural_floor(
             "monster_id": _pick_guardian_monster_id(data, level, rng),
             "bonus_chest": rng.chance(bonus_chest_prob),
         }
+
+    # Option A: Concealed Iron Elevator Grate in another chamber/wing (~6-14 tiles from the Pit, guaranteed guardian-free!)
+    if "pit" in landmarks:
+        px, py = landmarks["pit"]
+        occupied = set(landmarks.values()) | set(guardians.keys())
+        grate_pos: tuple[int, int] | None = None
+
+        # Priority 1: center/floor of an empty non-start/non-exit chamber 6..14 tiles from the Pit
+        empty_room_cands: list[tuple[int, tuple[int, int]]] = []
+        for rm in rooms:
+            if rm is start_room or rm is exit_room or rm.has_guardian:
+                continue
+            rc = rm.center
+            if rc in occupied or grid[rc[1]][rc[0]] == "*":
+                continue
+            d = abs(rc[0] - px) + abs(rc[1] - py)
+            if 6 <= d <= 14:
+                empty_room_cands.append((abs(d - 10), rc))
+        if empty_room_cands:
+            empty_room_cands.sort(key=lambda item: item[0])
+            grate_pos = empty_room_cands[0][1]
+
+        # Priority 2: any walkable non-landmark, non-guardian tile 6..14 tiles from Pit (preferring >=2 tiles from guardians)
+        if grate_pos is None:
+            tile_cands: list[tuple[int, int, tuple[int, int]]] = []
+            for ty in range(1, height - 1):
+                for tx in range(1, width - 1):
+                    if grid[ty][tx] == "*" or (tx, ty) in occupied:
+                        continue
+                    d = abs(tx - px) + abs(ty - py)
+                    if 6 <= d <= 14:
+                        near_g = 1 if any(abs(tx - gx2) + abs(ty - gy2) <= 1 for gx2, gy2 in guardians) else 0
+                        tile_cands.append((near_g, abs(d - 10), (tx, ty)))
+            if tile_cands:
+                tile_cands.sort(key=lambda item: (item[0], item[1]))
+                grate_pos = tile_cands[0][2]
+
+        # Priority 3: widen distance 5..20 tiles if level geometry is tight
+        if grate_pos is None:
+            wide_cands: list[tuple[int, tuple[int, int]]] = []
+            for ty in range(1, height - 1):
+                for tx in range(1, width - 1):
+                    if grid[ty][tx] == "*" or (tx, ty) in occupied:
+                        continue
+                    d = abs(tx - px) + abs(ty - py)
+                    if 5 <= d <= 20:
+                        wide_cands.append((abs(d - 10), (tx, ty)))
+            if wide_cands:
+                wide_cands.sort(key=lambda item: item[0])
+                grate_pos = wide_cands[0][1]
+
+        # Final fallback: any walkable non-pit, non-guardian tile
+        if grate_pos is None:
+            for dist in range(1, 8):
+                for dy in range(-dist, dist + 1):
+                    for dx in range(-dist, dist + 1):
+                        if abs(dx) + abs(dy) != dist:
+                            continue
+                        nx, ny = px + dx, py + dy
+                        if 0 <= nx < width and 0 <= ny < height and grid[ny][nx] != "*" and (nx, ny) not in occupied:
+                            grate_pos = (nx, ny)
+                            break
+                    if grate_pos is not None:
+                        break
+                if grate_pos is not None:
+                    break
+        landmarks["elevator_landing"] = grate_pos if grate_pos is not None else (px, py)
 
     if level == 1:
         intro = (

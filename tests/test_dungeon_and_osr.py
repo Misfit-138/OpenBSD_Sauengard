@@ -931,27 +931,51 @@ def test_pit_cage_elevator_lands_near_pit_with_hoist_animation_and_sfx(monkeypat
                 break
         assert pit_lvl is not None
 
+        # 1. Climbing the rope returns right beside the circular pit rim and leaves the iron grate concealed.
         eng.player.dungeon_level = pit_lvl
         eng.player.in_a_pit = True
         eng.floor = eng._load_current_floor()
-        res = eng._finish(eng._exit_pit_now(auto=False))
-        app._consume_result(res)
+        rope_res = eng._finish(eng._exit_pit_now(auto=False, via_rope=True))
+        app._consume_result(rope_res)
 
         assert not eng.player.in_a_pit
         assert eng.floor is not None and not eng.floor.is_pit
         pit_pos = eng.floor.landmarks["pit"]
         start_pos = eng.floor.landmarks["staircase"]
+        rope_landed = (eng.player.x, eng.player.y)
+        rope_dist = abs(rope_landed[0] - pit_pos[0]) + abs(rope_landed[1] - pit_pos[1])
+        assert 1 <= rope_dist <= 4, f"Expected rope exit beside pit {pit_pos}, got {rope_landed} (dist={rope_dist})"
+        assert rope_landed != pit_pos, "Rope climb should land beside the pit rim, not inside the pit tile"
+        assert eng.floor.is_walkable(*rope_landed)
+        grate_tag = f"level {pit_lvl} elevator grate revealed"
+        assert grate_tag not in eng.player.discovered_interactives, "Rope climb must not reveal the concealed iron grate"
+
+        # 2. Riding the rusted iron cage elevator emerges through the concealed iron floor grate in another wing.
+        eng.player.in_a_pit = True
+        eng.floor = eng._load_current_floor()
+        res = eng._finish(eng._exit_pit_now(auto=False, via_rope=False))
+        app._consume_result(res)
+
+        assert not eng.player.in_a_pit
+        assert eng.floor is not None and not eng.floor.is_pit
         landed = (eng.player.x, eng.player.y)
+        grate_pos = eng.floor.landmarks.get("elevator_landing")
+        assert grate_pos is not None and landed == grate_pos
         dist_to_pit = abs(landed[0] - pit_pos[0]) + abs(landed[1] - pit_pos[1])
-        assert 1 <= dist_to_pit <= 4, f"Expected landing beside pit {pit_pos}, got {landed} (dist={dist_to_pit})"
-        assert landed != pit_pos, "Elevator should land right beside the pit rim, not inside the pit tile"
-        assert landed != start_pos, "Elevator must not dump the player back at the level start!"
+        assert 5 <= dist_to_pit <= 20, f"Expected concealed iron grate 5-20 tiles from pit {pit_pos}, got {landed} (dist={dist_to_pit})"
+        assert landed != pit_pos, "Elevator grate must not overlap the pit tile"
+        assert landed != start_pos, "Elevator grate must not dump the player back at the level start!"
         assert eng.floor.is_walkable(*landed)
+        assert landed not in eng.floor.guardians, "Concealed iron grate must never spawn under a guardian"
+        assert grate_tag in eng.player.discovered_interactives, "Elevator ascent must permanently reveal the iron grate"
         assert any(isinstance(e, AudioEvent) and e.track_id == "elevator_hoist" for e in res.events)
 
         assert app._stairs_transition is not None
         assert app._stairs_transition["transition_kind"] == "elevator_ascend"
         app._stairs_transition["age"] = 0.85
+        app.render_frame()
+        # Clear transition and verify the revealed iron grate + hover tooltip render cleanly
+        app._stairs_transition = None
         app.render_frame()
     finally:
         pygame.quit()

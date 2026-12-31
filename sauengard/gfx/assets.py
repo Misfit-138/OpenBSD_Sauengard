@@ -1102,7 +1102,7 @@ class AssetManager:
         "widow": 1.24,
         "reptoranicus": 1.37,
         "mentor": 1.18,
-        "necrophagist": 1.42,
+        "necrophagist": 1.37,
         "apocryphage": 1.26,
         "harpy": 1.14,
         "wrathful_avenger": 1.26,

@@ -620,6 +620,7 @@ def test_wave3_calibrated_heights_graduated_dungeons_and_hud_fit() -> None:
             "HobgoblinCaptain": (44, 48),
             "ZombieProphet": (63, 67),
             "HalfOgre": (71, 75),
+            "Necrophagist": (73, 75),
             "MorbidKnight": (76, 80),
             "MorbidVastator": (76, 80),
             "BoltThrower": (78, 82),

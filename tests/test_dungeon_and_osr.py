@@ -1118,13 +1118,30 @@ def test_two_band_claustrophobic_torch_and_satchel_tooltips(monkeypatch: pytest.
         ws_lv1 = app.engine.effective_wyrd_sight(fl)
         assert max(3.65, ws_lv1 + 0.65) > tr_lv1 + 1.2
 
-        # 2. Floor Satchel hover tooltip & Gear Drop-to-Floor Satchel hover tooltip render cleanly
+        # 2. Floor Satchel hover tooltip & explicit-click-only rule (walking onto a satchel NEVER auto-opens it!)
         mace = Item.from_catalog(app.engine.data, "IronMace")
         app.engine.drop_items_to_floor_satchel([mace], open_tray=False)
         sat_pos = next(iter(app.engine.floor_satchels_on_floor().keys()))
+        # Step away to an adjacent walkable tile and walk back onto the satchel -> MUST NOT auto-open!
+        adj_tile = next(
+            (sat_pos[0] + dx, sat_pos[1] + dy)
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+            if fl.is_walkable(sat_pos[0] + dx, sat_pos[1] + dy)
+        )
+        app.engine.player.x, app.engine.player.y = adj_tile
+        app.engine.pending_satchel_open = None
+        app.engine.step_to_tile(sat_pos[0], sat_pos[1])
+        app._sync_inventory_overlay()
+        assert app.engine.pending_satchel_open is None and not app.inventory_ui.is_open
+
+        # Explicit left-click on the satchel DOES open the Satchel screen cleanly
         hsx, hsy = app.renderer.tile_to_screen(app.viewport, sat_pos[0], sat_pos[1])
-        pygame.mouse.set_pos((hsx + app.renderer.ts // 2, hsy + app.renderer.ts // 2))
+        sat_click_pos = (hsx + app.renderer.ts // 2, hsy + app.renderer.ts // 2)
+        pygame.mouse.set_pos(sat_click_pos)
         app.render_frame()
+        app._handle_left_click(sat_click_pos)
+        assert app.inventory_ui.is_open and app.inventory_ui.mode == "satchel"
+        app.inventory_ui.close(app.engine)
 
         app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_i, mod=0, unicode="i"))
         app.inventory_ui._compute_layout(app.viewport, app.engine)

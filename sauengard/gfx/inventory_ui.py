@@ -2599,7 +2599,7 @@ class InventoryOverlay:
             ("A temporary leather satchel left on the dungeon floor at your feet.", TEXT_BONE, self.fonts.small),
             ("• Drop gear: Drag any item from your 10×4 Pack onto this satchel.", TEXT_SOFT, self.fonts.micro),
             ("• Overflow: Loot found while your Pack is full drops into a Satchel.", TEXT_SOFT, self.fonts.micro),
-            ("• Reclaim: Click or walk onto the Satchel on this floor anytime.", TEXT_SOFT, self.fonts.micro),
+            ("• Reclaim: Click the Satchel on this floor anytime (walking over it won't interrupt).", TEXT_SOFT, self.fonts.micro),
             ("• Temporary: Vanishes if you quit — use Fieldenberg's Stash to keep gear.", (218, 138, 96), self.fonts.micro),
         ]
         sw, sh = surface.get_size()

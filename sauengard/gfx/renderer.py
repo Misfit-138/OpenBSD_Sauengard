@@ -4874,7 +4874,7 @@ class DungeonRenderer:
         rows: list[tuple[str, tuple[int, int, int], pygame.font.Font]] = [
             (f"Abandoned Satchel  ({count_txt})", TEXT_GOLD, f_title),
             ("Temporary floor drop holding overflow or discarded loot.", TEXT_BONE, f_body),
-            ("• Click or walk onto this tile to open and reclaim items.", TEXT_SOFT, f_body),
+            ("• Click this satchel (or press Space/Enter) to open and reclaim items.", TEXT_SOFT, f_body),
             ("• Drag items out of your 10×4 Pack to drop them here.", TEXT_SOFT, f_body),
             ("• Lost if you quit — stash keepers safely in Fieldenberg.", (216, 138, 96), f_body),
         ]

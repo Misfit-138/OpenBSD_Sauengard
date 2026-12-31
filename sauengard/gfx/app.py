@@ -94,6 +94,7 @@ class SauengardApp:
         self.show_automap: bool = True
         self.path_queue: list[tuple[int, int]] = []
         self._pending_town_action: str | None = None
+        self._pending_dungeon_satchel: tuple[int, int] | None = None
         self._town_hover_armed: bool = False
         self._was_in_town_view: bool = False
         self.step_cooldown: float = 0.0
@@ -287,6 +288,7 @@ class SauengardApp:
             return
         self.path_queue.clear()
         self._pending_town_action = None
+        self._pending_dungeon_satchel = None
         p = self.engine.player
         in_town = (self.engine.mode == GameMode.TOWN)
         before_pos = ((p.town_x, p.town_y) if in_town else (p.x, p.y)) if p is not None else None
@@ -817,6 +819,7 @@ class SauengardApp:
         if res.mode not in (GameMode.EXPLORING, GameMode.TOWN):
             self.path_queue.clear()
             self._pending_town_action = None
+            self._pending_dungeon_satchel = None
             self._clear_held_movement()
         now_in_town = bool(self.engine.player is not None and self.engine.player.in_town)
         if now_in_town and (
@@ -1067,6 +1070,7 @@ class SauengardApp:
                     self._mouse_hold_moved = True
                     self.path_queue.clear()
                     self._pending_town_action = None
+                    self._pending_dungeon_satchel = None
 
         # Step onto the next tile the exact frame the hero lands on tile center (0 ms gap, zero lilt!)
         if not active_renderer.is_gliding(self.engine):
@@ -1215,6 +1219,23 @@ class SauengardApp:
                             if cr is not None:
                                 self.town_renderer.trigger_critter_reaction(cr)
                         self._consume_result(self.engine.town_action(act))
+                elif (
+                    not self.path_queue
+                    and self._pending_dungeon_satchel is not None
+                    and self.engine.mode == GameMode.EXPLORING
+                ):
+                    sat_tile = self._pending_dungeon_satchel
+                    self._pending_dungeon_satchel = None
+                    p_arr = self.engine.player
+                    if (
+                        p_arr is not None
+                        and sat_tile in self.engine.floor_satchels_on_floor()
+                        and max(abs(sat_tile[0] - p_arr.x), abs(sat_tile[1] - p_arr.y)) <= 1
+                    ):
+                        logs = self.engine.open_floor_satchel(sat_tile)
+                        for lg in logs:
+                            self.engine.log_history.append(lg)
+                        self._sync_inventory_overlay()
                 elif leftover_dt > 0.0 and self.engine.mode in (GameMode.EXPLORING, GameMode.TOWN) and self._is_hero_gliding():
                     (self.town_renderer if self.engine.mode == GameMode.TOWN else self.renderer).update(self.engine, leftover_dt)
 
@@ -2525,14 +2546,12 @@ class SauengardApp:
             self._mouse_hold_moved = False
             self._mouse_press_pos = pos
             self._blocked_hold_dir = None
+            self._pending_dungeon_satchel = None
             tile, _is_monster = self.renderer.pick_world_target(self.viewport, pos, self.engine)
             if tile is not None:
                 p_cur = self.engine.player
-                if (
-                    p_cur is not None
-                    and tile in self.engine.floor_satchels_on_floor()
-                    and max(abs(tile[0] - p_cur.x), abs(tile[1] - p_cur.y)) <= 1
-                ):
+                is_satchel = (p_cur is not None and tile in self.engine.floor_satchels_on_floor())
+                if is_satchel and max(abs(tile[0] - p_cur.x), abs(tile[1] - p_cur.y)) <= 1:
                     self._mouse_hold_active = False
                     self.path_queue.clear()
                     logs = self.engine.open_floor_satchel(tile)
@@ -2543,6 +2562,8 @@ class SauengardApp:
                 path = self.engine.compute_path_to(tile)
                 if path:
                     self.path_queue = path
+                    if is_satchel:
+                        self._pending_dungeon_satchel = tile
                 elif not self.renderer.is_gliding(self.engine):
                     m_dir = self._mouse_hold_direction(pos)
                     if m_dir is not None:

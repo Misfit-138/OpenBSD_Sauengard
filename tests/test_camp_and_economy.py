@@ -102,7 +102,7 @@ def test_camp_kit_economy_reprieve_pricing_and_small_batch_restock() -> None:
     ok_over, _, _ = engine.merchant_buy_camp_kit(merchant="tavern")
     assert ok_over is False
 
-    # Even at full HP & QU, a hero with gold can Rent a Room at the Tavern to sleep until Dawn & restock shelves!
+    # At full HP & QU, clicking Rent a Room triggers Jenna's confirmation warning (0 GP spent until confirmed!)
     p.hit_points = p.maximum_hit_points
     p.quantum_units = p.maximum_quantum_units
     p.gold = 186
@@ -113,6 +113,18 @@ def test_camp_kit_economy_reprieve_pricing_and_small_batch_restock() -> None:
     assert "dawn" in room_opt.detail.lower()
     cost = engine._tavern_room_cost(p)
     engine.respond("r")
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "tavern_room_confirm"
+    assert p.gold == 186  # Not charged yet!
+
+    # Declining saves coin and returns cleanly to Jenna's Tavern Menu
+    engine.respond("n")
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "tavern"
+    assert p.gold == 186
+
+    # Confirming spends coin, sleeps until Dawn, and restocks village shelves
+    engine.respond("r")
+    assert engine.current_prompt is not None and engine.current_prompt.kind == "tavern_room_confirm"
+    engine.respond("y")
     assert p.gold == 186 - cost
     assert p.time_of_day_label() == "Dawn"
     assert engine.merchant_stock_left("jahns:town_portals") == 2

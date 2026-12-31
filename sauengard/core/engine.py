@@ -4188,6 +4188,71 @@ class GameEngine:
             allow_cancel=True,
         )
 
+        def _do_rent_room() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            paid_coin = p.gold >= cost
+            if paid_coin:
+                p.gold -= cost
+            if p.hit_points < p.maximum_hit_points:
+                p.hit_points = p.maximum_hit_points
+            p.quantum_units = p.maximum_quantum_units
+            p.clear_afflictions()
+            for ally in active_allies:
+                ally.heal_full_and_rally()
+            p.potion_of_strength_effect = False
+            p.potion_of_strength_uses = 0
+            p.quantum_strength_effect = False
+            p.quantum_strength_uses = 0
+            p.clear_protection_effect()
+            p.advance_to_dawn()
+            refreshed = self.ensure_merchant_stock()
+
+            ally_names = self._format_ally_names(active_allies)
+            restock_note = " Village merchants have restocked their shelves." if refreshed else ""
+            if paid_coin:
+                if not needs_rest:
+                    if ally_names:
+                        rest_msg = (
+                            f"Jenna sets out hot venison stew and turns down warm beds upstairs. {ally_names} trade "
+                            f"quiet stories beside the hearth before turning in—dawn breaks crisp over Fieldenberg.{restock_note}"
+                        )
+                    else:
+                        rest_msg = (
+                            "You turn in beneath heavy wool blankets upstairs while hearth-smoke curls past the "
+                            f"rafters. Dawn breaks crisp over Fieldenberg.{restock_note}"
+                        )
+                elif ally_names:
+                    rest_msg = (
+                        f"Jenna sets out hot venison stew and turns down warm beds upstairs. {ally_names} trade "
+                        "quiet stories beside the hearth before turning in—by dawn, your HP, Quantum Units, "
+                        f"afflictions, and companions are fully restored!{restock_note}"
+                    )
+                else:
+                    rest_msg = (
+                        "You sleep deeply beneath heavy wool blankets upstairs while hearth-smoke curls past the "
+                        f"rafters. HP, Quantum Units, and all afflictions fully restored!{restock_note}"
+                    )
+                sfx_ev = AudioEvent("sfx", "gold_coins", loop=False)
+            else:
+                if ally_names:
+                    rest_msg = (
+                        f"Seeing your empty purse and battered company, Jenna waves off the coin and banks up the "
+                        f"hearth. You and {ally_names} rest on wool blankets beside the embers—'Pay me when you "
+                        f"climb back out alive,' she murmurs. Full HP, QU, afflictions, and companions restored!{restock_note}"
+                    )
+                else:
+                    rest_msg = (
+                        "Seeing your empty purse and bruised face, Jenna waves off the coin and points to a warm "
+                        "cot beside the hearth. 'Pay me when you climb back out alive.' HP, Quantum Units, and "
+                        f"all afflictions fully restored!{restock_note}"
+                    )
+                sfx_ev = AudioEvent("sfx", "spell_heal", loop=False)
+
+            self._show_tavern_menu(status_note=rest_msg)
+            return [
+                sfx_ev,
+                LogEvent(rest_msg, "heal"),
+            ]
+
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             if choice == "k":
                 ok, msg, evs = self.merchant_buy_camp_kit(merchant="tavern")
@@ -4201,69 +4266,56 @@ class GameEngine:
                         else f"You are already rested and hale, and a room for the night costs {cost} GP.",
                         "info",
                     )]
-                paid_coin = p.gold >= cost
-                if paid_coin:
-                    p.gold -= cost
-                if p.hit_points < p.maximum_hit_points:
-                    p.hit_points = p.maximum_hit_points
-                p.quantum_units = p.maximum_quantum_units
-                p.clear_afflictions()
-                for ally in active_allies:
-                    ally.heal_full_and_rally()
-                p.potion_of_strength_effect = False
-                p.potion_of_strength_uses = 0
-                p.quantum_strength_effect = False
-                p.quantum_strength_uses = 0
-                p.clear_protection_effect()
-                p.advance_to_dawn()
-                refreshed = self.ensure_merchant_stock()
-
-                ally_names = self._format_ally_names(active_allies)
-                restock_note = " Village merchants have restocked their shelves." if refreshed else ""
-                if paid_coin:
-                    if not needs_rest:
-                        if ally_names:
-                            rest_msg = (
-                                f"Jenna sets out hot venison stew and turns down warm beds upstairs. {ally_names} trade "
-                                f"quiet stories beside the hearth before turning in—dawn breaks crisp over Fieldenberg.{restock_note}"
-                            )
-                        else:
-                            rest_msg = (
-                                "You turn in beneath heavy wool blankets upstairs while hearth-smoke curls past the "
-                                f"rafters. Dawn breaks crisp over Fieldenberg.{restock_note}"
-                            )
-                    elif ally_names:
-                        rest_msg = (
-                            f"Jenna sets out hot venison stew and turns down warm beds upstairs. {ally_names} trade "
-                            "quiet stories beside the hearth before turning in—by dawn, your HP, Quantum Units, "
-                            f"afflictions, and companions are fully restored!{restock_note}"
-                        )
-                    else:
-                        rest_msg = (
-                            "You sleep deeply beneath heavy wool blankets upstairs while hearth-smoke curls past the "
-                            f"rafters. HP, Quantum Units, and all afflictions fully restored!{restock_note}"
-                        )
-                    sfx_ev = AudioEvent("sfx", "gold_coins", loop=False)
-                else:
+                if (not needs_rest) and p.gold >= cost:
+                    ally_names = self._format_ally_names(active_allies)
                     if ally_names:
-                        rest_msg = (
-                            f"Seeing your empty purse and battered company, Jenna waves off the coin and banks up the "
-                            f"hearth. You and {ally_names} rest on wool blankets beside the embers—'Pay me when you "
-                            f"climb back out alive,' she murmurs. Full HP, QU, afflictions, and companions restored!{restock_note}"
+                        confirm_quote = (
+                            f"Jenna glances over you and {ally_names}, setting a mug on the oak bar.\n\n"
+                            f"\"Not a scratch on any of you, and your spirits are steady. Sure you want to spend "
+                            f"{cost} GP on rooms just to pass the night until dawn and let the village shops restock?\""
                         )
                     else:
-                        rest_msg = (
-                            "Seeing your empty purse and bruised face, Jenna waves off the coin and points to a warm "
-                            "cot beside the hearth. 'Pay me when you climb back out alive.' HP, Quantum Units, and "
-                            f"all afflictions fully restored!{restock_note}"
+                        confirm_quote = (
+                            "Jenna tilts her head, wiping down a tankard behind the bar.\n\n"
+                            f"\"You look fresh as mountain snow—no cuts, no shakes, and your Wyrd's full. "
+                            f"Sure you want to spend {cost} GP on a room just to sleep until dawn and let the village shops restock?\""
                         )
-                    sfx_ev = AudioEvent("sfx", "spell_heal", loop=False)
+                    confirm_prompt = PendingPrompt(
+                        kind="tavern_room_confirm",
+                        title="The Slumbering Bear Inn — Confirm Room",
+                        body=(
+                            f"{confirm_quote}\n\n"
+                            f"Gold: {p.gold} GP  |  HP: {p.hit_points}/{p.maximum_hit_points}  |  QU: {p.quantum_units}/{p.maximum_quantum_units}"
+                        ),
+                        portrait="portrait.jenna",
+                        context={"backdrop": "tavern"},
+                        options=[
+                            PromptOption(
+                                "y",
+                                f"Yes, rent for the night ({cost} GP)",
+                                enabled=True,
+                                detail="Pass the night until Dawn & restock town shops",
+                            ),
+                            PromptOption(
+                                "n",
+                                "Never mind — save my coin",
+                                enabled=True,
+                                detail="Return to Jenna's Tavern Menu",
+                            ),
+                        ],
+                        allow_cancel=True,
+                    )
 
-                self._show_tavern_menu(status_note=rest_msg)
-                return [
-                    sfx_ev,
-                    LogEvent(rest_msg, "heal"),
-                ]
+                    def _handle_confirm(c2: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                        if c2 == "y":
+                            return _do_rent_room()
+                        note = "\"Smart choice—keep your coin for steel and tonics,\" Jenna smiles."
+                        self._show_tavern_menu(status_note=note)
+                        return [LogEvent(note, "info")]
+
+                    self._set_prompt(confirm_prompt, _handle_confirm, return_mode=GameMode.TOWN)
+                    return []
+                return _do_rent_room()
             if choice == "t":
                 return self._show_bar_conversation("jenna")
             if choice == "b":
@@ -6003,7 +6055,7 @@ class GameEngine:
         hit = floor.landmark_at(x, y)
         if not hit:
             satchel_map = self._floor_satchels.get(floor.floor_key)
-            if satchel_map and satchel_map.get((x, y)):
+            if reinteract and satchel_map and satchel_map.get((x, y)):
                 return self.open_floor_satchel((x, y)), True
             return events, False
 

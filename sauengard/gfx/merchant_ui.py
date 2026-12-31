@@ -74,16 +74,16 @@ BLACKSMITH_TABS: tuple[tuple[str, str], ...] = (
     ("IronStash", "Iron Stash"),
 )
 
-# Compact 8-slot Equipped Wargear strip rendered directly above the 10x4 Pack across all town shops
+# FATE: The Traitor Soul style 8-slot proportional Hero Paperdoll rendered above the 10x4 Pack across all town shops
 _MERCHANT_WARGEAR_ORDER: tuple[tuple[str, str], ...] = (
-    ("weapon", "Wpn"),
-    ("swap_weapon", "Swap"),
-    ("shield", "Shd"),
-    ("armor", "Arm"),
-    ("boots", "Bts"),
-    ("cloak", "Clk"),
-    ("ring_of_reg", "Reg"),
-    ("ring_of_prot", "Prt"),
+    ("swap_weapon", "Set II"),
+    ("weapon", "Weapon"),
+    ("armor", "Armor"),
+    ("shield", "Shield"),
+    ("cloak", "Cloak"),
+    ("ring_of_reg", "Regen"),
+    ("boots", "Boots"),
+    ("ring_of_prot", "Prot"),
 )
 
 # Concise grimdark descriptions for Jahns' Apothecary shelf cards
@@ -129,6 +129,8 @@ class MerchantOverlay:
         # Cached interactive rects rebuilt cleanly each frame on draw
         self.panel_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
         self.counter_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
+        self.wargear_panel_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
+        self.wargear_stats_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
         self.equip_slot_rects: dict[str, pygame.Rect] = {}
         self.pack_grid_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
         self.pack_cell_px: int = 36
@@ -266,20 +268,21 @@ class MerchantOverlay:
             )
         )
 
-        # Enlarged merchant portrait & banter banner (scaled slightly tighter on short 700px screens to fit Wargear cleanly)
+        # Full-scale shopkeeper portrait on the left; full-height FATE Hero Inventory (Paperdoll + Pack + Belt) on the right!
         self.banner_h = max(124, min(176, int(pr.height * 0.25)))
         port_h = self.banner_h - 14
         port_w = int(round(port_h * 0.78))
         self.portrait_rect = pygame.Rect(pr.x + 16, pr.y + 10, port_w, port_h)
 
-        # Two-column split below the merchant portrait/banter banner
+        # Two-column FATE: The Traitor Soul split: Merchant Portrait+Counter (left) <-> Full-Height Hero Paperdoll+Pack+Belt (right)
         body_y = pr.y + self.banner_h + 10
-        body_h = pr.bottom - body_y - 30
+        body_h = pr.bottom - body_y - 26
+        right_top_y = pr.y + 54
+        right_body_h = pr.bottom - right_top_y - 26
         gap = 16
-        wg_h = 46 if body_h >= 340 else 42
-        belt_h = 44 if body_h >= 340 else 40
-        # Right column sized cleanly around permanent Wargear Strip + 10x4 Pack + Quick Belt + Utility row
-        pack_cell = max(26, min(38, (pr.width - 36 - gap) // 20, (body_h - wg_h - belt_h - 104) // 4))
+        belt_h = 44 if right_body_h >= 500 else 40
+        ctrl_h = 28
+        pack_cell = max(26, min(42, (pr.width - 36 - gap) // 20, (right_body_h - belt_h - ctrl_h - 230) // 4))
         self.pack_cell_px = pack_cell
         pack_w = pack_cell * 10
         pack_h = pack_cell * 4
@@ -290,32 +293,75 @@ class MerchantOverlay:
 
         self.counter_rect = pygame.Rect(left_x, body_y, left_w, body_h)
 
-        # Right Top: Compact 8-Slot Equipped Wargear Strip (always visible alongside Pack!)
-        wg_y = body_y + 16
-        wg_gap = 4
-        n_wg = len(_MERCHANT_WARGEAR_ORDER)
-        wg_sw = max(30, (pack_w - wg_gap * (n_wg - 1)) // n_wg)
-        wg_used = wg_sw * n_wg + wg_gap * (n_wg - 1)
-        wg_x0 = right_x + max(0, (pack_w - wg_used) // 2)
-        for i, (skey, _lbl) in enumerate(_MERCHANT_WARGEAR_ORDER):
-            self.equip_slot_rects[skey] = pygame.Rect(wg_x0 + i * (wg_sw + wg_gap), wg_y, wg_sw, wg_h)
+        # Right Top: HUGE FATE: The Traitor Soul Proportional 8-Slot Hero Paperdoll Chamber!
+        wg_y = right_top_y + 16
+        avail_doll_h = right_body_h - 16 - (pack_h + 22) - (belt_h + 18) - (ctrl_h + 10)
+        doll_h = max(180, min(286, avail_doll_h))
+        self.wargear_panel_rect = pygame.Rect(right_x, wg_y, pack_w, doll_h)
 
-        # Right Middle: 10x4 Pack Grid
-        pack_y = wg_y + wg_h + 22
+        inner_pad = 6
+        col_gap = 6
+        row_gap = 6
+        inner_w = pack_w - inner_pad * 2
+        inner_h = doll_h - inner_pad * 2
+        row1_h = max(100, int(round((inner_h - row_gap) * 0.63)))
+        row2_h = max(56, inner_h - row_gap - row1_h)
+
+        # 5 proportional columns mirroring FATE's iconic tall Weapon / Armor / Shield / Cloak silhouette
+        weights = (0.175, 0.200, 0.235, 0.200, 0.190)
+        usable_w = inner_w - col_gap * 4
+        col_ws = [int(round(usable_w * w)) for w in weights]
+        col_ws[2] += usable_w - sum(col_ws)  # absorb rounding pixel into center Armor column
+        col_xs: list[int] = []
+        cx = right_x + inner_pad
+        for cw in col_ws:
+            col_xs.append(cx)
+            cx += cw + col_gap
+
+        r1_y = wg_y + inner_pad
+        r2_y = r1_y + row1_h + row_gap
+
+        # Row 1: Set II (Swap) | Weapon (Set I) | Armor (Center) | Shield | Cloak
+        self.equip_slot_rects["swap_weapon"] = pygame.Rect(col_xs[0], r1_y, col_ws[0], row1_h)
+        self.equip_slot_rects["weapon"] = pygame.Rect(col_xs[1], r1_y, col_ws[1], row1_h)
+        self.equip_slot_rects["armor"] = pygame.Rect(col_xs[2], r1_y, col_ws[2], row1_h)
+        self.equip_slot_rects["shield"] = pygame.Rect(col_xs[3], r1_y, col_ws[3], row1_h)
+        self.equip_slot_rects["cloak"] = pygame.Rect(col_xs[4], r1_y, col_ws[4], row1_h)
+
+        # Row 2: [Swap] button | Regen Ring | Boots (under Armor) | Prot Ring | Live AC/ATK/HP Readout
+        swap_btn_h = min(34, row2_h)
+        swap_btn_y = r2_y + (row2_h - swap_btn_h) // 2
+        self.buttons.append(
+            UIButton(
+                pygame.Rect(col_xs[0], swap_btn_y, col_ws[0], swap_btn_h),
+                "merch_swap_weapon",
+                "Swap" if col_ws[0] >= 56 else "[X]",
+                enabled=engine.can_quick_swap_weapon(),
+                hotkey="",
+                accent=(198, 172, 118),
+            )
+        )
+        self.equip_slot_rects["ring_of_reg"] = pygame.Rect(col_xs[1], r2_y, col_ws[1], row2_h)
+        self.equip_slot_rects["boots"] = pygame.Rect(col_xs[2], r2_y, col_ws[2], row2_h)
+        self.equip_slot_rects["ring_of_prot"] = pygame.Rect(col_xs[3], r2_y, col_ws[3], row2_h)
+        self.wargear_stats_rect = pygame.Rect(col_xs[4], r2_y, col_ws[4], row2_h)
+
+        # Right Middle: 10x4 Pack Grid directly below the Paperdoll Chamber
+        pack_y = wg_y + doll_h + 22
         self.pack_grid_rect = pygame.Rect(right_x, pack_y, pack_w, pack_h)
 
         # Right Lower: 5-slot Quick Belt directly below the 10x4 Pack Grid
-        belt_y = self.pack_grid_rect.bottom + 20
+        belt_y = self.pack_grid_rect.bottom + 18
         belt_gap = 6
         belt_w = max(52, (pack_w - 4 * belt_gap) // 5)
         for i, (attr, _, _, _) in enumerate(BELT_SLOTS):
             self.belt_slot_rects[attr] = pygame.Rect(right_x + i * (belt_w + belt_gap), belt_y, belt_w, belt_h)
 
         # Pack utility buttons directly below Quick Belt
-        ctrl_y = min(belt_y + belt_h + 10, pr.bottom - 62)
+        ctrl_y = min(belt_y + belt_h + 8, pr.bottom - 54)
         self.buttons.append(
             UIButton(
-                pygame.Rect(right_x, ctrl_y, 120, 30),
+                pygame.Rect(right_x, ctrl_y, 120, ctrl_h),
                 "merch_sort_pack",
                 "Tidy Pack",
                 enabled=True,
@@ -326,7 +372,7 @@ class MerchantOverlay:
         if self.merchant == "blacksmith":
             self.buttons.append(
                 UIButton(
-                    pygame.Rect(right_x + 128, ctrl_y, max(112, pack_w - 128), 30),
+                    pygame.Rect(right_x + 128, ctrl_y, max(112, pack_w - 128), ctrl_h),
                     "merch_manage_gear",
                     "360° Hero View",
                     enabled=True,
@@ -1105,6 +1151,65 @@ class MerchantOverlay:
         if self.held is not None:
             return self._attempt_drop_held(pos, engine)
 
+        # FATE: The Traitor Soul Shift+Left-Click shortcut: instant Buy (wares), Sell/Stash (Pack), Withdraw (Stash), or Unequip (Paperdoll)
+        shift_held = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+        if shift_held and self.held is None:
+            for skey, rect in self.equip_slot_rects.items():
+                if rect.collidepoint(pos):
+                    if skey == "swap_weapon":
+                        ok, msg = engine.inventory_unequip_swap_weapon()
+                    else:
+                        ok, msg = engine.inventory_unequip_slot(skey)
+                    self.set_status(msg, EMERALD_OK if ok else TEXT_GOLD)
+                    return (True, ["sfx:equip_gear"] if ok else [])
+            if self.merchant == "blacksmith" and self.bs_tab == "IronStash" and self.stash_grid_rect.collidepoint(pos):
+                cell = self._stash_cell_for_pos(engine, pos)
+                if cell is not None:
+                    entry = p.stash_grid.item_at(cell[0], cell[1])
+                    if entry is not None:
+                        ok, msg = engine.inventory_transfer_entry("stash", entry)
+                        self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
+                        return (True, ["sfx:equip_gear"] if ok else [])
+                return (True, [])
+            for kind, key, _it, price, _en, rect, _meta in self.ware_slots:
+                if rect.collidepoint(pos):
+                    if kind == "curio_lockpick":
+                        return (True, ["prompt:buy:lockpick"])
+                    if kind == "curio_mystery":
+                        return (True, ["prompt:buy:curio"])
+                    return self._buy_ware_direct(kind, key, price, engine)
+            if self.pack_grid_rect.collidepoint(pos):
+                cell = self._pack_cell_for_pos(engine, pos)
+                if cell is not None:
+                    entry = p.pack_grid.item_at(cell[0], cell[1])
+                    if entry is not None:
+                        if self.merchant == "blacksmith" and self.bs_tab == "IronStash":
+                            ok, msg = engine.inventory_transfer_entry("pack", entry)
+                            self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
+                            return (True, ["sfx:equip_gear"] if ok else [])
+                        if self.merchant == "blacksmith":
+                            ok, msg, evs = engine.merchant_sell_pack_entry(entry, merchant="lucino")
+                            self.quip = msg
+                            self.set_status(msg if not ok else f"Sold {entry.item.name} (+{entry.item.sell_price} GP).", EMERALD_OK if ok else TEXT_GOLD)
+                            return (True, self._emit_engine_events(engine, evs))
+                        if self.merchant == "chemist":
+                            ok, msg, evs = engine.merchant_sell_pack_entry(entry, merchant="jahns")
+                            self.quip = msg
+                            self.set_status(msg if not ok else f"Sold {entry.item.name} (+{entry.item.sell_price} GP).", EMERALD_OK if ok else TEXT_GOLD)
+                            return (True, self._emit_engine_events(engine, evs))
+                        if not is_consumable_item(entry.item):
+                            ok, msg = engine.inventory_quick_equip_entry(entry)
+                            self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
+                            return (True, ["sfx:equip_gear"] if ok else [])
+                return (True, [])
+            if self.merchant == "chemist":
+                for attr, rect in self.belt_slot_rects.items():
+                    if rect.collidepoint(pos):
+                        ok, msg, evs = engine.merchant_sell_belt_consumable(attr)
+                        self.quip = msg
+                        self.set_status(msg, EMERALD_OK if ok else TEXT_MUTED)
+                        return (True, self._emit_engine_events(engine, evs))
+
         # 4. Left-click a merchant ware card (Wares tabs)
         for kind, key, it, price, en, rect, _meta in self.ware_slots:
             if rect.collidepoint(pos):
@@ -1535,6 +1640,11 @@ class MerchantOverlay:
             return (True, ["sfx:equip_gear"] if ok else [])
         if action_id == "merch_manage_gear":
             return (True, ["prompt:manage"])
+        if action_id == "merch_swap_weapon":
+            res = engine.quick_swap_weapon()
+            if res.events:
+                self.set_status(res.events[-1].text, EMERALD_OK)
+            return (True, ["sfx:weapon_swap"])
         if action_id == "bs_repair_all":
             return (True, ["prompt:repair_all"])
         if action_id == "bs_repair_one":
@@ -1643,18 +1753,25 @@ class MerchantOverlay:
         ps = purse_font.render(purse_txt, True, TEXT_GOLD)
         surface.blit(ps, (pr.right - 110 - ps.get_width(), pr.y + 17))
 
-        # Word-wrapped live merchant banter beside the larger painted portrait
+        # Word-wrapped live merchant banter cleanly inside the left merchant header column
         quote = self.quip or fallback_quip
-        quote_w = max(240, pr.right - 22 - tx)
-        q_lines = wrap_text(f"\"{quote}\"", self.fonts.body, quote_w)[:4]
-        qy = pr.y + 48
+        quote_w = max(180, self.counter_rect.right - tx - 4)
+        q_step = self.fonts.body.get_height() + 3
+        max_ql = max(1, min(4, (banner_h - 46) // max(1, q_step)))
+        q_lines = wrap_text(f"\"{quote}\"", self.fonts.body, quote_w)[:max_ql]
+        qy = pr.y + 44
         for ql in q_lines:
             qs = self.fonts.body.render(ql, True, TEXT_SOFT)
             surface.blit(qs, (tx, qy))
-            qy += self.fonts.body.get_height() + 3
+            qy += q_step
 
         div_y = pr.y + banner_h + 4
-        pygame.draw.line(surface, (70, 58, 48), (pr.x + 16, div_y), (pr.right - 16, div_y), 1)
+        pygame.draw.line(surface, (70, 58, 48), (pr.x + 16, div_y), (self.counter_rect.right, div_y), 1)
+        # Subtle vertical divider separating Merchant (left) and Full-Height FATE Hero Inventory (right)
+        split_x = self.counter_rect.right + max(4, (self.wargear_panel_rect.x - self.counter_rect.right) // 2)
+        pygame.draw.line(surface, (62, 52, 44), (split_x, pr.y + 48), (split_x, pr.bottom - 30), 1)
+        # Thin header separator beneath the top Gold / Leave bar on the right column
+        pygame.draw.line(surface, (62, 52, 44), (split_x + 6, pr.y + 48), (pr.right - 16, pr.y + 48), 1)
 
         eff_pos = self._effective_pointer_pos(engine, mouse_pos)
 
@@ -1692,7 +1809,7 @@ class MerchantOverlay:
             surface.blit(ss, (pr.x + 18, foot_y))
         else:
             hints = {
-                "blacksmith": "Drag Ware→Wargear: Buy & Equip • Iron Stash Tab: Store/Withdraw • [X] Swap • R-Click: Buy/Sell • Esc: Leave",
+                "blacksmith": "Drag to Wargear: Buy & Equip • Shift/R-Click: Buy/Sell • Iron Stash Tab • [X] Swap • Esc: Leave",
                 "chemist": "Drag: Move/Equip • R-Click: Buy/Sell Pack & Bandolier • [X] Swap • Esc: Leave",
                 "curio_cart": "Drag: Buy/Move/Equip • R-Click: Instant Buy • [X] Swap • Esc: Leave",
             }[self.merchant]
@@ -1891,22 +2008,22 @@ class MerchantOverlay:
         pygame.draw.rect(surface, QUANTUM_BRIGHT, gr.inflate(4, 4), 1, border_radius=4)
 
     def _draw_wargear_strip(self, surface: pygame.Surface, engine: GameEngine, mouse_pos: tuple[int, int]) -> None:
-        """Render the permanent Compact 8-Slot Equipped Wargear bar directly above the 10x4 Pack."""
+        """Render the large FATE: The Traitor Soul Hero Paperdoll Chamber directly above the 10x4 Pack."""
         assert engine.player is not None
         p = engine.player
         if not self.equip_slot_rects:
             return
-        rects = [self.equip_slot_rects[k] for k, _ in _MERCHANT_WARGEAR_ORDER if k in self.equip_slot_rects]
-        if not rects:
-            return
-        first_r = rects[0]
-        last_r = rects[-1]
+        pr = self.wargear_panel_rect
         hdr_l = self.fonts.micro.render("EQUIPPED WARGEAR", True, TEXT_GOLD)
-        surface.blit(hdr_l, (first_r.x, first_r.y - 16))
-        hdr_r_txt = "Drag Ware: Buy & Equip • [X] Swap" if self.merchant == "blacksmith" else "Drag: Equip/Swap • [X] Swap"
+        surface.blit(hdr_l, (pr.x, pr.y - 16))
+        hdr_r_txt = "Drag: Equip/Buy • Shift+Click: Trade • [X] Swap" if self.merchant == "blacksmith" else "Drag: Equip • Shift+Click: Trade • [X] Swap"
         hdr_r = self.fonts.micro.render(hdr_r_txt, True, TEXT_MUTED)
-        if last_r.right - hdr_r.get_width() > first_r.x + hdr_l.get_width() + 8:
-            surface.blit(hdr_r, (last_r.right - hdr_r.get_width(), first_r.y - 16))
+        if pr.right - hdr_r.get_width() > pr.x + hdr_l.get_width() + 8:
+            surface.blit(hdr_r, (pr.right - hdr_r.get_width(), pr.y - 16))
+
+        # Recessed dark-velvet Paperdoll Chamber backing with subtle forged gold border
+        pygame.draw.rect(surface, (14, 12, 17), pr, border_radius=6)
+        pygame.draw.rect(surface, (62, 54, 46), pr, 1, border_radius=6)
 
         for skey, short_lbl in _MERCHANT_WARGEAR_ORDER:
             rect = self.equip_slot_rects.get(skey)
@@ -1918,7 +2035,7 @@ class MerchantOverlay:
             is_slung = (skey == "shield" and p.shield_stowed_by_two_hand)
 
             border_col = (74, 65, 56)
-            fill_col = (19, 17, 23) if skey == "swap_weapon" else (22, 19, 25)
+            fill_col = (19, 17, 23) if skey == "swap_weapon" else (23, 20, 27)
             if self.held is not None and self.held.source in ("ware_gear", "pack", "stash", "equip"):
                 expected = slot_key_for_item(self.held.item)
                 is_valid = (expected == skey) or (skey == "swap_weapon" and self.held.item.item_type == "Weapons")
@@ -1932,42 +2049,76 @@ class MerchantOverlay:
                 tier = item_rarity_tier(item)
                 border_col = TEXT_GOLD if hovered else RARITY_COLORS[tier][0]
 
-            pygame.draw.rect(surface, fill_col, rect, border_radius=4)
+            pygame.draw.rect(surface, fill_col, rect, border_radius=5)
             if not empty and item is not None:
                 tier = item_rarity_tier(item)
                 tint = pygame.Surface((rect.width - 2, rect.height - 2), pygame.SRCALPHA)
                 tint.fill(RARITY_FILLS[tier])
                 surface.blit(tint, (rect.x + 1, rect.y + 1))
-            pygame.draw.rect(surface, border_col, rect, 2 if hovered or not empty else 1, border_radius=4)
+            pygame.draw.rect(surface, border_col, rect, 2 if hovered or not empty else 1, border_radius=5)
+
+            # Subtle FATE Set I / II corner pip on Weapon & Swap slots
+            if skey in ("weapon", "swap_weapon"):
+                set_tag = "I" if skey == "weapon" else "II"
+                tag_col = TEXT_GOLD if skey == "weapon" else (142, 134, 124)
+                tag_s = self.fonts.micro.render(set_tag, True, tag_col)
+                surface.blit(tag_s, (rect.x + 4, rect.y + 2))
 
             if empty or item is None:
-                lbl_s = self.fonts.micro.render(short_lbl, True, (96, 88, 80))
+                lbl_s = self.fonts.micro.render(short_lbl, True, (108, 98, 88))
                 surface.blit(lbl_s, (rect.centerx - lbl_s.get_width() // 2, rect.centery - lbl_s.get_height() // 2))
             else:
                 has_bar = item.is_repairable and item.durability_ratio < 0.99
-                cap_txt = "2H" if is_slung else short_lbl
-                cap_col = (224, 178, 108) if is_slung else (164, 154, 138)
+                cap_txt = "2H Stowed" if (is_slung and rect.width >= 66) else ("2H" if is_slung else short_lbl)
+                cap_col = (224, 178, 108) if is_slung else (182, 170, 152)
                 cap = self.fonts.micro.render(cap_txt, True, cap_col)
-                cap_y = rect.bottom - cap.get_height() - 1
-                bar_y = cap_y - 3
-                icon_bottom = (bar_y - 2) if has_bar else (cap_y - 1)
-                icon_h_avail = max(10, icon_bottom - (rect.y + 2))
-                icon = self.assets.get_item_icon(item, max(12, rect.width - 8), icon_h_avail)
+                cap_y = rect.bottom - cap.get_height() - 2
+                bar_y = cap_y - 4
+                icon_top = rect.y + (12 if skey in ("weapon", "swap_weapon") else 4)
+                icon_bottom = (bar_y - 3) if has_bar else (cap_y - 2)
+                icon_h_avail = max(16, icon_bottom - icon_top)
+                icon = self.assets.get_item_icon(item, max(16, rect.width - 10), icon_h_avail)
                 if icon is not None:
                     if is_slung:
                         icon = icon.copy()
-                        icon.set_alpha(105)
+                        icon.set_alpha(108)
                     surface.blit(
                         icon,
-                        (rect.centerx - icon.get_width() // 2, rect.y + 2 + max(0, (icon_h_avail - icon.get_height()) // 2)),
+                        (rect.centerx - icon.get_width() // 2, icon_top + max(0, (icon_h_avail - icon.get_height()) // 2)),
                     )
                 if has_bar:
-                    bar_w = max(12, rect.width - 8)
+                    bar_w = max(16, rect.width - 12)
                     bar_x = rect.x + (rect.width - bar_w) // 2
-                    pygame.draw.rect(surface, (14, 12, 14), (bar_x, bar_y, bar_w, 2))
+                    pygame.draw.rect(surface, (14, 12, 14), (bar_x, bar_y, bar_w, 3))
                     bcol = BLOOD_BRIGHT if item.durability_ratio <= 0.25 else ((232, 168, 66) if item.durability_ratio < 0.75 else EMERALD_OK)
-                    pygame.draw.rect(surface, bcol, (bar_x, bar_y, max(2, int(bar_w * item.durability_ratio)), 2))
+                    pygame.draw.rect(surface, bcol, (bar_x, bar_y, max(2, int(bar_w * item.durability_ratio)), 3))
                 surface.blit(cap, (rect.centerx - cap.get_width() // 2, cap_y))
+
+        # Bottom-right live Hero Combat Readout card (updates live as you equip/swap gear at the shop!)
+        sr = self.wargear_stats_rect
+        if sr.width >= 44 and sr.height >= 44:
+            pygame.draw.rect(surface, (19, 17, 23), sr, border_radius=5)
+            pygame.draw.rect(surface, (62, 54, 46), sr, 1, border_radius=5)
+            wpn = get_equipped_for_slot(p, "weapon")
+            dmg_b = int(getattr(wpn, "damage_bonus", 0) or 0) + int(getattr(wpn, "honed_bonus", 0) or 0) if wpn is not None else 0
+            hit_b = int(getattr(wpn, "to_hit_bonus", 0) or 0) if wpn is not None else 0
+            wpn_txt = f"ATK +{dmg_b}/+{hit_b}" if hit_b >= 0 else f"ATK +{dmg_b}/{hit_b}"
+            stat_rows = [
+                (f"AC {p.armor_class}", (154, 206, 236)),
+                (wpn_txt, TEXT_GOLD),
+                (f"HP {p.hit_points}/{p.maximum_hit_points}", (212, 150, 142)),
+            ]
+            line_h = self.fonts.micro.get_height()
+            total_th = line_h * len(stat_rows) + 2 * (len(stat_rows) - 1)
+            sy = sr.y + max(3, (sr.height - total_th) // 2)
+            for txt, col in stat_rows:
+                s_surf = self.fonts.micro.render(txt, True, col)
+                if s_surf.get_width() > sr.width - 6:
+                    s_surf = pygame.transform.smoothscale(
+                        s_surf, (max(12, sr.width - 6), max(8, int(s_surf.get_height() * (sr.width - 6) / s_surf.get_width())))
+                    )
+                surface.blit(s_surf, (sr.centerx - s_surf.get_width() // 2, sy))
+                sy += line_h + 2
 
     def _draw_pack_grid(self, surface: pygame.Surface, engine: GameEngine, mouse_pos: tuple[int, int]) -> None:
         assert engine.player is not None

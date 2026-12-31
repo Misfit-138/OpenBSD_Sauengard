@@ -2606,7 +2606,7 @@ class GameEngine:
                         "Amontillado's Edge — A sip of cellar fire that steadies the blade to strike first (+2 Initiative, +1 To-Hit for your next delve)!"
                     )
                     self._prompt_cemetery_epitaph(kind, status_note=note, poe_facing_reverse=facing_reverse)
-                    return [AudioEvent("sfx", "spell_cast", loop=False), LogEvent(note, "lore")]
+                    return [AudioEvent("sfx", "poe_amontillado", loop=False), LogEvent(note, "lore")]
                 if choice in ("masque", "m") and bool(getattr(p, "poe_offering_ready", False)):
                     p.poe_offering_ready = False
                     p.poe_boon = {
@@ -2621,7 +2621,7 @@ class GameEngine:
                         "Masque of the Red Death — A crimson rose holding pestilence and venom at bay!"
                     )
                     self._prompt_cemetery_epitaph(kind, status_note=note, poe_facing_reverse=facing_reverse)
-                    return [AudioEvent("sfx", "spell_cast", loop=False), LogEvent(note, "lore")]
+                    return [AudioEvent("sfx", "poe_masque_pickup", loop=False), LogEvent(note, "lore")]
                 if choice in ("other_side", "o", "r"):
                     poe_b = self.town.building_by_id("cemetery_poe_monument") if hasattr(self.town, "building_by_id") else None
                     px = poe_b.x if poe_b is not None else 13
@@ -10485,11 +10485,11 @@ class GameEngine:
         return pack_wpns[0]
 
     def _in_equipment_prompt(self) -> bool:
-        """Return True when the hero is currently viewing the Wargear & Pack overlay."""
+        """Return True when the hero is viewing the Wargear & Pack or a town merchant counter."""
         return (
             self.mode == GameMode.PROMPT
             and self.current_prompt is not None
-            and self.current_prompt.kind == "equipment"
+            and self.current_prompt.kind in ("equipment", "blacksmith", "chemist", "curio_cart")
         )
 
     def can_quick_swap_weapon(self) -> bool:

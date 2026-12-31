@@ -222,3 +222,94 @@ def test_merchant_shopkeeper_portraits_large_and_non_overlapping() -> None:
         app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
         app.render_frame()
 
+
+def test_fate_paperdoll_shift_trade_and_poe_boon_sfx(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify large FATE-style Merchant Paperdoll, Swap button, Shift+Click quick buy/sell, and Poe boon SFX."""
+    import json
+    from pathlib import Path
+    from sauengard.core.combat import _monster_poison_attack
+    from sauengard.core.models import MonsterInstance
+    from sauengard.core.dice import DiceRoller
+
+    # 1. All 3 Poe boon SFX tracks are registered and present as valid .ogg files
+    rules = json.loads(Path("data/rules.json").read_text(encoding="utf-8"))
+    for key in ("poe_amontillado", "poe_masque_pickup", "poe_masque_ward"):
+        assert key in rules["audio_tracks"], f"Missing {key} in rules.json"
+        p_ogg = Path(rules["audio_tracks"][key])
+        assert p_ogg.is_file() and p_ogg.stat().st_size > 2000
+
+    app, eng = _make_town_app(seed=505)
+    p = eng.player
+    assert p is not None
+    p.level = 6
+    p.gold = 2000
+
+    # 2. Poe boon pickup SFX (A2 Amontillado & M3 Masque) + combat ward trigger SFX (W2)
+    p.poe_offering_ready = True
+    eng._prompt_cemetery_epitaph("cemetery_poe_monument")
+    res_a = eng.respond("amontillado")
+    assert any(getattr(ev, "track_id", "") == "poe_amontillado" for ev in res_a.events)
+
+    p.poe_offering_ready = True
+    eng._prompt_cemetery_epitaph("cemetery_poe_monument")
+    res_m = eng.respond("masque")
+    assert any(getattr(ev, "track_id", "") == "poe_masque_pickup" for ev in res_m.events)
+    assert p.has_masque_ward is True
+
+    # Trigger Masque combat ward on venom attack (guaranteed hit via roll=20)
+    from types import SimpleNamespace
+    venom_foe = SimpleNamespace(
+        poison_phrase="",
+        intelligence_modifier=20,
+        named_ref="Venom Spider",
+        dot_multiplier=2,
+        dot_turns=3,
+    )
+    class _Fixed20(DiceRoller):
+        def d20(self) -> int:
+            return 20
+    ward_evs = _monster_poison_attack(venom_foe, p, _Fixed20(seed=1))  # type: ignore[arg-type]
+    assert any(getattr(ev, "track_id", "") == "poe_masque_ward" for ev in ward_evs)
+    assert p.poisoned is False and p.has_masque_ward is False
+
+    # 3. FATE-style Blacksmith Paperdoll proportions + Swap button + Shift+Click quick buy/sell
+    app._consume_result(eng.open_blacksmith())
+    app.render_frame()
+    m_ui = app.merchant_ui
+    assert m_ui.is_open and m_ui.merchant == "blacksmith"
+    assert m_ui.wargear_panel_rect.height >= 180
+    assert m_ui.equip_slot_rects["weapon"].height >= 100
+    assert m_ui.equip_slot_rects["armor"].width >= 60
+    assert not m_ui.wargear_panel_rect.colliderect(m_ui.portrait_rect)
+    assert not m_ui.wargear_panel_rect.colliderect(m_ui.pack_grid_rect)
+
+    # Shift+Left-Click a ware -> instant Buy without dragging!
+    gold_before = p.gold
+    bs_slot = next(s for s in m_ui.ware_slots if s[0] == "ware_gear" and s[4])
+    ware_id = bs_slot[1]
+    monkeypatch.setattr(pygame.key, "get_mods", lambda: pygame.KMOD_SHIFT)
+    handled, _acts = m_ui.handle_left_down(bs_slot[5].center, eng)
+    assert handled and p.gold < gold_before
+    bought = next((e for e in p.pack_grid.entries if e.item.id == ware_id), None)
+    assert bought is not None
+
+    # Shift+Left-Click the bought item in Pack -> instant Sell!
+    gold_after_buy = p.gold
+    px = m_ui.pack_grid_rect.x + bought.gx * m_ui.pack_cell_px + m_ui.pack_cell_px // 2
+    py = m_ui.pack_grid_rect.y + bought.gy * m_ui.pack_cell_px + m_ui.pack_cell_px // 2
+    handled, _acts = m_ui.handle_left_down((px, py), eng)
+    assert handled and p.gold > gold_after_buy
+
+    # Swap button cleanly swaps Set I <-> Set II weapons
+    monkeypatch.setattr(pygame.key, "get_mods", lambda: 0)
+    from sauengard.core.models import Item
+    from sauengard.core.inventory import get_equipped_for_slot
+    p.swap_weapon = Item.from_catalog(eng.data, "IronMace")
+    app.render_frame()
+    old_wpn = get_equipped_for_slot(p, "weapon").id
+    swap_btn = next(b for b in m_ui.buttons if b.action_id == "merch_swap_weapon")
+    assert swap_btn.enabled
+    m_ui.handle_left_down(swap_btn.rect.center, eng)
+    assert get_equipped_for_slot(p, "weapon").id == "IronMace" and p.swap_weapon is not None and p.swap_weapon.id == old_wpn
+
+

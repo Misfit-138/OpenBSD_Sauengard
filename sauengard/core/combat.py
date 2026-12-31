@@ -1630,7 +1630,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
     if roll == 20 or m_total >= p_total:
         ward_msg = player.consume_masque_ward("venom")
         if ward_msg is not None:
-            events.append(AudioEvent("sfx", "spell_cast", loop=False))
+            events.append(AudioEvent("sfx", "poe_masque_ward", loop=False))
             events.append(LogEvent(ward_msg, "lore"))
             events.append(CombatFxEvent("miss", "player", 0, (218, 62, 78), "MASQUE WARD", source="player", effect_id="resist:masque"))
         else:
@@ -1668,7 +1668,7 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
     if roll == 20 or m_total >= p_total:
         ward_msg = player.consume_masque_ward("necrotic pestilence")
         if ward_msg is not None:
-            events.append(AudioEvent("sfx", "spell_cast", loop=False))
+            events.append(AudioEvent("sfx", "poe_masque_ward", loop=False))
             events.append(LogEvent(ward_msg, "lore"))
             events.append(CombatFxEvent("miss", "player", 0, (218, 62, 78), "MASQUE WARD", source="player", effect_id="resist:masque"))
         else:

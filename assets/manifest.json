@@ -151,7 +151,8 @@
     "portrait.hero_warrior_hooded": "assets/portraits/hero_warrior_hooded.png",
     "portrait.hero_valkyrie_raven": "assets/portraits/hero_valkyrie_raven.png",
     "portrait.hero_valkyrie_auburn": "assets/portraits/hero_valkyrie_auburn.png",
-    "portrait.hero_valkyrie_blonde": "assets/portraits/hero_valkyrie_blonde.png"
+    "portrait.hero_valkyrie_blonde": "assets/portraits/hero_valkyrie_blonde.png",
+    "portrait.peewee": "assets/portraits/peewee.png"
   },
   "cutscenes": {
     "cutscene.grim_reaper": "assets/cutscenes/grim_reaper.png",
@@ -317,6 +318,22 @@
     "bat_2": "assets/sprites/critters/bat_2.png",
     "crawling_skeleton_0": "assets/sprites/critters/crawling_skeleton_0.png",
     "crawling_skeleton_1": "assets/sprites/critters/crawling_skeleton_1.png",
-    "crawling_skeleton_2": "assets/sprites/critters/crawling_skeleton_2.png"
+    "crawling_skeleton_2": "assets/sprites/critters/crawling_skeleton_2.png",
+    "peewee_s": "assets/sprites/critters/peewee_s.png",
+    "peewee_s_body": "assets/sprites/critters/peewee_s_body.png",
+    "peewee_s_shoes": "assets/sprites/critters/peewee_s_shoes.png",
+    "peewee_se": "assets/sprites/critters/peewee_se.png",
+    "peewee_se_body": "assets/sprites/critters/peewee_se_body.png",
+    "peewee_se_shoes": "assets/sprites/critters/peewee_se_shoes.png",
+    "peewee_e": "assets/sprites/critters/peewee_e.png",
+    "peewee_e_body": "assets/sprites/critters/peewee_e_body.png",
+    "peewee_e_shoes": "assets/sprites/critters/peewee_e_shoes.png",
+    "peewee_ne": "assets/sprites/critters/peewee_ne.png",
+    "peewee_ne_body": "assets/sprites/critters/peewee_ne_body.png",
+    "peewee_ne_shoes": "assets/sprites/critters/peewee_ne_shoes.png",
+    "peewee_n": "assets/sprites/critters/peewee_n.png",
+    "peewee_n_body": "assets/sprites/critters/peewee_n_body.png",
+    "peewee_n_shoes": "assets/sprites/critters/peewee_n_shoes.png",
+    "peewee_swing": "assets/sprites/critters/peewee_swing.png"
   }
 }

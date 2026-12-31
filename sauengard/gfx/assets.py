@@ -1406,6 +1406,63 @@ class AssetManager:
             frames.append(surf)
         return frames
 
+    def get_peewee_layers(self, dir8: str = "s") -> tuple[pygame.Surface, pygame.Surface]:
+        """Return cached 45px-scaled (body_with_intact_yardstick, black_wingtip_shoes) surfaces for 8-way W1 waddle."""
+        d = (dir8 or "s").strip().lower()
+        mirror_map = {"nw": ("ne", True), "w": ("e", True), "sw": ("se", True)}
+        base_dir, flip_x = mirror_map.get(d, (d if d in ("s", "se", "e", "ne", "n") else "s", False))
+
+        target_h = max(24, int(round(45.0 * (float(self.tile_size) / 56.0))))
+        cache_key = f"critter:peewee_layers:{base_dir}:{int(flip_x)}:{target_h}"
+        cached = self._surface_cache.get(cache_key)
+        if cached is not None:
+            return cached  # type: ignore[return-value]
+
+        critters_map = self.manifest.get("critters", {})
+        res_pair: list[pygame.Surface] = []
+        for suffix in ("body", "shoes"):
+            rel = critters_map.get(f"peewee_{base_dir}_{suffix}")
+            surf = self._try_load_png(rel) if rel else None
+            if surf is None:
+                surf = pygame.Surface((int(round(target_h * 0.9)), target_h), pygame.SRCALPHA)
+                if suffix == "body":
+                    pygame.draw.ellipse(surf, (108, 122, 110, 235), (6, 6, surf.get_width() - 12, target_h - 10))
+            else:
+                sc = float(target_h) / max(1.0, float(surf.get_height()))
+                nw = max(6, int(round(surf.get_width() * sc)))
+                surf = pygame.transform.smoothscale(surf, (nw, target_h))
+                if flip_x:
+                    surf = pygame.transform.flip(surf, True, False)
+            res_pair.append(surf)
+
+        pair = (res_pair[0], res_pair[1])
+        self._surface_cache[cache_key] = pair  # type: ignore[assignment]
+        return pair
+
+    def get_peewee_swing(self, *, face_right: bool = False) -> pygame.Surface:
+        """Return cached 45px-scaled one-handed yardstick swing sprite (native art swings left; flipped for right)."""
+        target_h = max(24, int(round(45.0 * (float(self.tile_size) / 56.0))))
+        cache_key = f"critter:peewee_swing:{int(face_right)}:{target_h}"
+        cached = self._surface_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        critters_map = self.manifest.get("critters", {})
+        rel = critters_map.get("peewee_swing")
+        surf = self._try_load_png(rel) if rel else None
+        if surf is None:
+            surf = pygame.Surface((target_h, target_h), pygame.SRCALPHA)
+            pygame.draw.ellipse(surf, (108, 122, 110, 235), (6, 6, target_h - 12, target_h - 10))
+        else:
+            sc = float(target_h) / max(1.0, float(surf.get_height()))
+            nw = max(8, int(round(surf.get_width() * sc)))
+            surf = pygame.transform.smoothscale(surf, (nw, target_h))
+            if face_right:
+                surf = pygame.transform.flip(surf, True, False)
+
+        self._surface_cache[cache_key] = surf
+        return surf
+
 
 def pick_monster_sprite_key(
     monster_id: str,

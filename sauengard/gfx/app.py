@@ -164,6 +164,7 @@ class SauengardApp:
         self._exit_unseal_fx: dict[str, Any] | None = None
         self._crimson_vanish_fx: dict[str, Any] | None = None
         self._queen_demise_fx: dict[str, Any] | None = None
+        self._peewee_cutscene: dict[str, Any] | None = None
         self._hero_aura_fx: dict[str, Any] | None = None
         self._last_seen_hero_level: tuple[str, int] | None = None
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
@@ -436,6 +437,7 @@ class SauengardApp:
         self._exit_unseal_fx = None
         self._crimson_vanish_fx = None
         self._queen_demise_fx = None
+        self._peewee_cutscene = None
         self._hero_aura_fx = None
         self._last_seen_hero_level = None
         self._last_in_town = False
@@ -445,10 +447,13 @@ class SauengardApp:
         self.engine.pending_exit_unseal_fx = None
         self.engine.pending_crimson_vanish_fx = None
         self.engine.pending_queen_demise = None
+        self.engine.pending_peewee_cutscene = None
         self.engine.pending_hero_aura_fx = None
         self.engine.pending_town_celebration = False
         self.engine.pending_poe_toaster = False
         self.renderer.lighting.clear_floor_cache()
+        self.renderer._peewee_vis = None
+        self.renderer._peewee_dust.clear()
         self.town_renderer._poe_toaster = None
         self.town_renderer._poe_toaster_rect = None
         self.town_renderer._celebration = None
@@ -692,6 +697,16 @@ class SauengardApp:
             self.town_renderer.snap_to_player(self.engine, facing_dir="e")
             self.town_renderer.trigger_poe_toaster(self.engine)
 
+        if getattr(self.engine, "pending_peewee_cutscene", None) is not None:
+            pw = dict(self.engine.pending_peewee_cutscene)
+            self.engine.pending_peewee_cutscene = None
+            pw["age"] = 0.0
+            pw["shuffle_played"] = False
+            self._peewee_cutscene = pw
+            self.renderer._peewee_dust.clear()
+            self._clear_held_movement()
+            self.path_queue.clear()
+
         has_portal_warp = any(
             isinstance(e, AudioEvent) and e.channel == "sfx" and e.track_id == "portal_warp"
             for e in res.events
@@ -927,6 +942,15 @@ class SauengardApp:
         elif self.engine.mode == GameMode.CUTSCENE:
             self.modals.update_cutscene_crawl(dt)
 
+        if self._peewee_cutscene is not None:
+            pw = self._peewee_cutscene
+            pw["age"] = float(pw.get("age", 0.0)) + dt
+            if pw["age"] >= 0.54 and not pw.get("shuffle_played"):
+                pw["shuffle_played"] = True
+                self.audio.play_sfx("peewee_shuffle", volume_scale=0.68)
+            if pw["age"] >= float(pw.get("duration", 1.85)):
+                self._peewee_cutscene = None
+
         if self._wall_bump_sfx_cd > 0.0:
             self._wall_bump_sfx_cd = max(0.0, self._wall_bump_sfx_cd - dt)
         if self._defer_prompt_timer > 0.0:
@@ -1085,6 +1109,7 @@ class SauengardApp:
             and self._stairs_transition is None
             and self._teleporter_fx is None
             and self._town_portal_fx is None
+            and self._peewee_cutscene is None
             and not self.modals.grimoire_open
             and not self.modals.system_menu_open
             and not self.modals.bestiary_open
@@ -1096,7 +1121,7 @@ class SauengardApp:
         if not can_explore:
             self._pad_last_dir = None
             self._mouse_hold_active = False
-            if self._joysticks and self._queen_demise_fx is None:
+            if self._joysticks and self._queen_demise_fx is None and self._peewee_cutscene is None:
                 pad_ui_act = self._pad_menu_repeater.poll(self._joysticks, dt)
                 if pad_ui_act is not None:
                     self._handle_ui_action(pad_ui_act)
@@ -1602,6 +1627,7 @@ class SauengardApp:
                 hero_aura_fx=self._hero_aura_fx,
                 crimson_vanish_fx=self._crimson_vanish_fx,
                 queen_demise_fx=self._queen_demise_fx,
+                peewee_cutscene=self._peewee_cutscene,
             )
             prompt_overlay_visible = (
                 self.engine.mode == GameMode.PROMPT
@@ -2474,7 +2500,7 @@ class SauengardApp:
             self._dismiss_splash()
             return
 
-        if self._queen_demise_fx is not None:
+        if self._queen_demise_fx is not None or self._peewee_cutscene is not None:
             return
 
         if self._stairs_transition is not None:
@@ -2928,7 +2954,7 @@ class SauengardApp:
             p_arg = parts[2] if len(parts) > 2 else ""
             res = self.engine.playtest_action(p_act, p_arg)
             self._consume_result(res)
-            if p_act in ("warp_depth", "warp_lair", "warp_town", "spawn_monster", "trigger_celebration", "trigger_queen_demise", "trigger_poe_toaster"):
+            if p_act in ("warp_depth", "warp_lair", "warp_town", "spawn_monster", "trigger_celebration", "trigger_queen_demise", "trigger_poe_toaster", "spawn_peewee"):
                 self.modals.sandbox_open = False
                 if p_act not in ("trigger_queen_demise", "trigger_celebration", "trigger_poe_toaster"):
                     self.renderer.snap_to_player(self.engine)
@@ -3152,6 +3178,9 @@ class SauengardApp:
             if action == UIAction.BACK and float(self._queen_demise_fx.get("age", 0.0)) >= 3.8:
                 self.audio.stop_sfx("queen_demise")
                 self._finish_queen_demise_fx()
+            return True
+
+        if self._peewee_cutscene is not None:
             return True
 
         if self.splash_active and self.engine.mode == GameMode.TITLE:
@@ -3468,6 +3497,9 @@ class SauengardApp:
             if ev.key == pygame.K_ESCAPE and float(self._queen_demise_fx.get("age", 0.0)) >= 3.8:
                 self.audio.stop_sfx("queen_demise")
                 self._finish_queen_demise_fx()
+            return
+
+        if self._peewee_cutscene is not None:
             return
 
         # Classic "PRESS ANY KEY TO START" transition from SSI Gold Box splash screen into the main menu

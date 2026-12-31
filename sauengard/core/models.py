@@ -941,6 +941,8 @@ class PlayerState:
     poe_boon: dict[str, Any] | None = None  # Poe Toaster temporary delve boon ("Amontillado's Edge" or "Masque of the Red Death")
     poe_offering_ready: bool = False  # True while cognac & three crimson roses rest unclaimed at Poe's monument
     poe_toaster_rolled_this_visit: bool = False  # Caps the rare midnight visitor roll to once per delve return
+    peewee_encountered: bool = False  # One-off Easter egg: Pee-wee appears at most once per regular quest
+    peewee_rolled_floors: list[str] = field(default_factory=list)  # Floor keys already rolled (5% chance once per floor)
     unlocked_town_stairways: list[int] = field(default_factory=list)  # Dungeon levels whose hidden town side-stairway is open
     lockpicks: int = 0
     forge_buff: dict[str, Any] | None = None  # Lucino's Whetstone Hone / Armor Strap Tighten (expires on town return)
@@ -1777,6 +1779,8 @@ class PlayerState:
             "poe_boon": dict(self.poe_boon) if isinstance(self.poe_boon, dict) else None,
             "poe_offering_ready": bool(self.poe_offering_ready),
             "poe_toaster_rolled_this_visit": bool(self.poe_toaster_rolled_this_visit),
+            "peewee_encountered": bool(self.peewee_encountered),
+            "peewee_rolled_floors": [str(k) for k in self.peewee_rolled_floors],
             "unlocked_town_stairways": [int(lvl) for lvl in self.unlocked_town_stairways],
             "lockpicks": int(self.lockpicks),
             "forge_buff": dict(self.forge_buff) if isinstance(self.forge_buff, dict) else None,
@@ -1876,6 +1880,11 @@ class PlayerState:
         d["poe_boon"] = dict(raw_poe_boon) if isinstance(raw_poe_boon, dict) else None
         d["poe_offering_ready"] = bool(d.get("poe_offering_ready", False))
         d["poe_toaster_rolled_this_visit"] = bool(d.get("poe_toaster_rolled_this_visit", False))
+        d["peewee_encountered"] = bool(d.get("peewee_encountered", False))
+        raw_pw_floors = d.get("peewee_rolled_floors")
+        d["peewee_rolled_floors"] = (
+            [str(k) for k in raw_pw_floors] if isinstance(raw_pw_floors, list) else []
+        )
         raw_stairs = d.get("unlocked_town_stairways")
         d["unlocked_town_stairways"] = (
             [int(lvl) for lvl in raw_stairs] if isinstance(raw_stairs, list) else []

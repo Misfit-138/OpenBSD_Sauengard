@@ -1,7 +1,14 @@
 {
   "_notes": "Tunable core game rules for Sauengard. Edit numbers here to rebalance progression, OSR encounter pacing, or economy without changing engine code.",
   "starting_stats": {
-    "pool": [15, 14, 13, 12, 10, 9],
+    "pool": [
+      15,
+      14,
+      13,
+      12,
+      10,
+      9
+    ],
     "defaults": {
       "strength": 15,
       "dexterity": 14,
@@ -23,40 +30,232 @@
     }
   },
   "level_table": [
-    {"level": 1,  "min_xp": 0,       "quantum_level": 1, "max_qu": 2,    "acumen": 1},
-    {"level": 2,  "min_xp": 300,     "quantum_level": 1, "max_qu": 4,    "acumen": 2},
-    {"level": 3,  "min_xp": 900,     "quantum_level": 2, "max_qu": 6,    "acumen": 2},
-    {"level": 4,  "min_xp": 2700,    "quantum_level": 2, "max_qu": 6,    "acumen": 3},
-    {"level": 5,  "min_xp": 6500,    "quantum_level": 2, "max_qu": 6,    "acumen": 3},
-    {"level": 6,  "min_xp": 14000,   "quantum_level": 3, "max_qu": 8,    "acumen": 3},
-    {"level": 7,  "min_xp": 24000,   "quantum_level": 3, "max_qu": 8,    "acumen": 4},
-    {"level": 8,  "min_xp": 36000,   "quantum_level": 4, "max_qu": 10,   "acumen": 4},
-    {"level": 9,  "min_xp": 52000,   "quantum_level": 4, "max_qu": 10,   "acumen": 4},
-    {"level": 10, "min_xp": 72000,   "quantum_level": 5, "max_qu": 12,   "acumen": 4},
-    {"level": 11, "min_xp": 96000,   "quantum_level": 5, "max_qu": 12,   "acumen": 4},
-    {"level": 12, "min_xp": 124000,  "quantum_level": 5, "max_qu": 14,   "acumen": 4},
-    {"level": 13, "min_xp": 156000,  "quantum_level": 5, "max_qu": 16,   "acumen": 5},
-    {"level": 14, "min_xp": 192000,  "quantum_level": 5, "max_qu": 18,   "acumen": 5},
-    {"level": 15, "min_xp": 232000,  "quantum_level": 6, "max_qu": 18,   "acumen": 5},
-    {"level": 16, "min_xp": 276000,  "quantum_level": 6, "max_qu": 20,   "acumen": 5},
-    {"level": 17, "min_xp": 324000,  "quantum_level": 6, "max_qu": 24,   "acumen": 6},
-    {"level": 18, "min_xp": 376000,  "quantum_level": 6, "max_qu": 30,   "acumen": 6},
-    {"level": 19, "min_xp": 432000,  "quantum_level": 6, "max_qu": 36,   "acumen": 6},
-    {"level": 20, "min_xp": 495000,  "quantum_level": 6, "max_qu": 42,   "acumen": 6},
-    {"level": 21, "min_xp": 565000,  "quantum_level": 6, "max_qu": 46,   "acumen": 7},
-    {"level": 22, "min_xp": 645000,  "quantum_level": 6, "max_qu": 50,   "acumen": 7},
-    {"level": 23, "min_xp": 735000,  "quantum_level": 6, "max_qu": 54,   "acumen": 7},
-    {"level": 24, "min_xp": 835000,  "quantum_level": 6, "max_qu": 58,   "acumen": 7},
-    {"level": 25, "min_xp": 945000,  "quantum_level": 6, "max_qu": 62,   "acumen": 8},
-    {"level": 26, "min_xp": 1070000, "quantum_level": 6, "max_qu": 66,   "acumen": 8},
-    {"level": 27, "min_xp": 1210000, "quantum_level": 6, "max_qu": 70,   "acumen": 8},
-    {"level": 28, "min_xp": 1365000, "quantum_level": 6, "max_qu": 75,   "acumen": 8},
-    {"level": 29, "min_xp": 1535000, "quantum_level": 6, "max_qu": 80,   "acumen": 9},
-    {"level": 30, "min_xp": 1720000, "quantum_level": 6, "max_qu": 85,   "acumen": 9}
+    {
+      "level": 1,
+      "min_xp": 0,
+      "quantum_level": 1,
+      "max_qu": 2,
+      "acumen": 1
+    },
+    {
+      "level": 2,
+      "min_xp": 300,
+      "quantum_level": 1,
+      "max_qu": 4,
+      "acumen": 2
+    },
+    {
+      "level": 3,
+      "min_xp": 900,
+      "quantum_level": 2,
+      "max_qu": 6,
+      "acumen": 2
+    },
+    {
+      "level": 4,
+      "min_xp": 2700,
+      "quantum_level": 2,
+      "max_qu": 6,
+      "acumen": 3
+    },
+    {
+      "level": 5,
+      "min_xp": 6500,
+      "quantum_level": 2,
+      "max_qu": 6,
+      "acumen": 3
+    },
+    {
+      "level": 6,
+      "min_xp": 14000,
+      "quantum_level": 3,
+      "max_qu": 8,
+      "acumen": 3
+    },
+    {
+      "level": 7,
+      "min_xp": 24000,
+      "quantum_level": 3,
+      "max_qu": 8,
+      "acumen": 4
+    },
+    {
+      "level": 8,
+      "min_xp": 36000,
+      "quantum_level": 4,
+      "max_qu": 10,
+      "acumen": 4
+    },
+    {
+      "level": 9,
+      "min_xp": 52000,
+      "quantum_level": 4,
+      "max_qu": 10,
+      "acumen": 4
+    },
+    {
+      "level": 10,
+      "min_xp": 72000,
+      "quantum_level": 5,
+      "max_qu": 12,
+      "acumen": 4
+    },
+    {
+      "level": 11,
+      "min_xp": 96000,
+      "quantum_level": 5,
+      "max_qu": 12,
+      "acumen": 4
+    },
+    {
+      "level": 12,
+      "min_xp": 124000,
+      "quantum_level": 5,
+      "max_qu": 14,
+      "acumen": 4
+    },
+    {
+      "level": 13,
+      "min_xp": 156000,
+      "quantum_level": 5,
+      "max_qu": 16,
+      "acumen": 5
+    },
+    {
+      "level": 14,
+      "min_xp": 192000,
+      "quantum_level": 5,
+      "max_qu": 18,
+      "acumen": 5
+    },
+    {
+      "level": 15,
+      "min_xp": 232000,
+      "quantum_level": 6,
+      "max_qu": 18,
+      "acumen": 5
+    },
+    {
+      "level": 16,
+      "min_xp": 276000,
+      "quantum_level": 6,
+      "max_qu": 20,
+      "acumen": 5
+    },
+    {
+      "level": 17,
+      "min_xp": 324000,
+      "quantum_level": 6,
+      "max_qu": 24,
+      "acumen": 6
+    },
+    {
+      "level": 18,
+      "min_xp": 376000,
+      "quantum_level": 6,
+      "max_qu": 30,
+      "acumen": 6
+    },
+    {
+      "level": 19,
+      "min_xp": 432000,
+      "quantum_level": 6,
+      "max_qu": 36,
+      "acumen": 6
+    },
+    {
+      "level": 20,
+      "min_xp": 495000,
+      "quantum_level": 6,
+      "max_qu": 42,
+      "acumen": 6
+    },
+    {
+      "level": 21,
+      "min_xp": 565000,
+      "quantum_level": 6,
+      "max_qu": 46,
+      "acumen": 7
+    },
+    {
+      "level": 22,
+      "min_xp": 645000,
+      "quantum_level": 6,
+      "max_qu": 50,
+      "acumen": 7
+    },
+    {
+      "level": 23,
+      "min_xp": 735000,
+      "quantum_level": 6,
+      "max_qu": 54,
+      "acumen": 7
+    },
+    {
+      "level": 24,
+      "min_xp": 835000,
+      "quantum_level": 6,
+      "max_qu": 58,
+      "acumen": 7
+    },
+    {
+      "level": 25,
+      "min_xp": 945000,
+      "quantum_level": 6,
+      "max_qu": 62,
+      "acumen": 8
+    },
+    {
+      "level": 26,
+      "min_xp": 1070000,
+      "quantum_level": 6,
+      "max_qu": 66,
+      "acumen": 8
+    },
+    {
+      "level": 27,
+      "min_xp": 1210000,
+      "quantum_level": 6,
+      "max_qu": 70,
+      "acumen": 8
+    },
+    {
+      "level": 28,
+      "min_xp": 1365000,
+      "quantum_level": 6,
+      "max_qu": 75,
+      "acumen": 8
+    },
+    {
+      "level": 29,
+      "min_xp": 1535000,
+      "quantum_level": 6,
+      "max_qu": 80,
+      "acumen": 9
+    },
+    {
+      "level": 30,
+      "min_xp": 1720000,
+      "quantum_level": 6,
+      "max_qu": 85,
+      "acumen": 9
+    }
   ],
   "progression": {
     "extra_attack_level": 5,
-    "augmentation_levels": [4, 6, 8, 10, 12, 14, 16, 18, 22, 26, 30],
+    "augmentation_levels": [
+      4,
+      6,
+      8,
+      10,
+      12,
+      14,
+      16,
+      18,
+      22,
+      26,
+      30
+    ],
     "augmentation_points_per_tier": 2,
     "max_ability_score": 20,
     "min_hp_roll_floor": 6,
@@ -77,13 +276,13 @@
     "boss_loot_dc": 9,
     "boss_chest_dc": 16,
     "chest_loot_dc": 9,
-    "regular_chest_trap_chance": 0.40,
+    "regular_chest_trap_chance": 0.4,
     "regular_chest_disarm_dc": 12,
     "quantum_chest_unlock_dc": 10,
     "quantum_chest_level_bonus": 2,
     "equipment_keep_chance": 0.62,
     "ring_keep_chance": 0.35,
-    "regen_ring_keep_chance": 0.10,
+    "regen_ring_keep_chance": 0.1,
     "tiered_gear": {
       "tier1_min_depth": 3,
       "tier2_min_depth": 7,
@@ -277,6 +476,8 @@
     "victory_boss": "assets/sfx/victory_heroic.ogg",
     "evade": "assets/sfx/sword_miss.ogg",
     "rat_scurry": "assets/sfx/rat_scurry.ogg",
-    "bat_flap": "assets/sfx/bat_flap.ogg"
+    "bat_flap": "assets/sfx/bat_flap.ogg",
+    "peewee_shuffle": "assets/sfx/peewee_shuffle.ogg",
+    "peewee_yardstick_crack": "assets/sfx/peewee_yardstick_crack.ogg"
   }
 }

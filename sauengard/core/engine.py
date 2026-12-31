@@ -214,6 +214,8 @@ class GameEngine:
         self.pending_poe_toaster: bool = False
         self.pending_crimson_vanish_fx: dict[str, Any] | None = None
         self.pending_queen_demise: dict[str, Any] | None = None
+        self.peewee_actor: dict[str, Any] | None = None
+        self.pending_peewee_cutscene: dict[str, Any] | None = None
         self._last_finished_hero_level: tuple[str, int] | None = None
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
@@ -468,6 +470,7 @@ class GameEngine:
             self.floor.landmarks["encounter_the_party"] = (7, 8)
         self._ensure_bounty_targets_on_floor(self.floor)
         self._ensure_crimson_ghost_on_floor(self.floor)
+        self._ensure_peewee_on_floor(self.floor)
         self.pursuer = None
         self._stalk_rolled.clear()
         self._announced_shadows.clear()
@@ -3140,6 +3143,417 @@ class GameEngine:
             "kind": cg_kind,
             "bonus_chest": False,
         }
+
+    # -----------------------------------------------------------------------
+    # Rare One-Off Dungeon Easter Egg: Pee-wee (5% per floor, once per quest)
+    # -----------------------------------------------------------------------
+
+    _PEEWEE_FLOOR_CHANCE: float = 0.05
+    _PEEWEE_EXCLUDED_LEVELS: frozenset[int] = frozenset({20, 25, 26})
+    _PEEWEE_PROMPT_BODY: str = (
+        "A remarkably short figure in an oversized trenchcoat and cap stands on the flagstones, "
+        "clutching a 1950s hickory yardstick. He regards you as though you smell faintly rancid."
+    )
+
+    def _build_peewee_patrol_tiles(
+        self,
+        floor: DungeonFloor,
+        home: tuple[int, int],
+    ) -> list[tuple[int, int]]:
+        """Collect 2-6 unobstructed walkable tiles near `home` for Pee-wee's calm corridor patrol."""
+        blocked = set(floor.landmarks.values()) | set(floor.guardians.keys())
+        patrol: list[tuple[int, int]] = [home]
+        visited: set[tuple[int, int]] = {home}
+        q: deque[tuple[int, int, int]] = deque([(home[0], home[1], 0)])
+        while q and len(patrol) < 6:
+            cx, cy, dist = q.popleft()
+            if dist >= 2:
+                continue
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)):
+                nx, ny = cx + dx, cy + dy
+                if (nx, ny) in visited:
+                    continue
+                visited.add((nx, ny))
+                if not (0 <= nx < floor.width and 0 <= ny < floor.height):
+                    continue
+                if not floor.is_walkable(nx, ny) or (nx, ny) in blocked:
+                    continue
+                patrol.append((nx, ny))
+                q.append((nx, ny, dist + 1))
+                if len(patrol) >= 6:
+                    break
+        return patrol
+
+    def _pick_peewee_spawn_tile(
+        self,
+        floor: DungeonFloor,
+        *,
+        near_player: bool = False,
+        rng_override: DiceRoller | None = None,
+    ) -> tuple[int, int] | None:
+        """Pick an unobstructed walkable tile for Pee-wee (far from stairs on regular roll, nearby in F9 sandbox)."""
+        assert self.player is not None
+        p = self.player
+        origin = (p.x, p.y)
+        blocked = (
+            set(floor.landmarks.values())
+            | set(floor.guardians.keys())
+            | self.dropped_chests_on_floor().keys()
+            | {origin}
+        )
+
+        if near_player:
+            # BFS 1-4 tiles from the hero so F9 sandbox spawns Pee-wee right in view!
+            visited: set[tuple[int, int]] = {origin}
+            q: deque[tuple[int, int, int]] = deque([(origin[0], origin[1], 0)])
+            cands: list[tuple[int, tuple[int, int]]] = []
+            while q:
+                cx, cy, dist = q.popleft()
+                if dist >= 4:
+                    continue
+                for dx, dy in ((0, -1), (1, 0), (-1, 0), (0, 1), (1, -1), (-1, -1), (1, 1), (-1, 1)):
+                    nx, ny = cx + dx, cy + dy
+                    if (nx, ny) in visited:
+                        continue
+                    visited.add((nx, ny))
+                    if not (0 <= nx < floor.width and 0 <= ny < floor.height):
+                        continue
+                    if not floor.is_walkable(nx, ny):
+                        continue
+                    if (nx, ny) not in blocked:
+                        # Prefer 2 tiles away (visible and immediately approachable without overlapping)
+                        score = abs((dist + 1) - 2)
+                        cands.append((score, (nx, ny)))
+                    q.append((nx, ny, dist + 1))
+            if cands:
+                cands.sort(key=lambda item: item[0])
+                return cands[0][1]
+            return None
+
+        # Regular dungeon spawn: choose a clear corridor or room tile at least 5 tiles from hero/stairs
+        stair = floor.landmarks.get("staircase") or origin
+        candidates: list[tuple[int, int]] = []
+        for y in range(1, floor.height - 1):
+            for x in range(1, floor.width - 1):
+                if (x, y) in blocked or not floor.is_walkable(x, y):
+                    continue
+                if abs(x - stair[0]) + abs(y - stair[1]) < 5:
+                    continue
+                if abs(x - origin[0]) + abs(y - origin[1]) < 5:
+                    continue
+                # Ensure at least 2 open adjacent walkable neighbors so he has space to patrol & exit cleanly
+                open_nbrs = sum(
+                    1
+                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                    if floor.is_walkable(x + dx, y + dy) and (x + dx, y + dy) not in blocked
+                )
+                if open_nbrs >= 2:
+                    candidates.append((x, y))
+        if not candidates:
+            return None
+        return (rng_override or self.rng).choice(candidates)
+
+    def _peewee_floor_roll(self, floor: DungeonFloor) -> bool:
+        """Isolated 5% per-floor roll keyed to world_seed + floor level (never perturbs main combat/loot RNG)."""
+        assert self.player is not None
+        pw_rng = DiceRoller(seed=int(self.player.world_seed) * 1955 + int(floor.level) * 47 + 7919)
+        return pw_rng.chance(self._PEEWEE_FLOOR_CHANCE)
+
+    def _ensure_peewee_on_floor(self, floor: DungeonFloor) -> None:
+        """Roll the rare 5% per-floor Pee-wee spawn (strictly one-off per regular quest; never re-rolls a floor)."""
+        if self.player is None:
+            self.peewee_actor = None
+            return
+        p = self.player
+
+        # Keep an already-active Pee-wee on the same floor (including F9 sandbox spawns)
+        if self.peewee_actor is not None and self.peewee_actor.get("floor_key") == floor.floor_key:
+            return
+
+        # Clear any Pee-wee belonging to a different floor
+        self.peewee_actor = None
+
+        # Never spawn in pits, dedicated boss sanctums, or once already encountered in this quest
+        if floor.is_pit or int(floor.level) in self._PEEWEE_EXCLUDED_LEVELS or p.peewee_encountered:
+            return
+
+        # Roll each floor at most once (prevents stair-scumming / reload-farming)
+        if floor.floor_key in p.peewee_rolled_floors:
+            return
+        p.peewee_rolled_floors.append(floor.floor_key)
+
+        if not self._peewee_floor_roll(floor):
+            return
+
+        pw_rng = DiceRoller(seed=int(p.world_seed) * 1955 + int(floor.level) * 47 + 12347)
+        tile = self._pick_peewee_spawn_tile(floor, near_player=False, rng_override=pw_rng)
+        if tile is None:
+            return
+        self.peewee_actor = {
+            "floor_key": floor.floor_key,
+            "tile": tile,
+            "home_tile": tile,
+            "patrol_tiles": self._build_peewee_patrol_tiles(floor, tile),
+            "sandbox": False,
+        }
+
+    def _pick_peewee_escape_path(
+        self,
+        floor: DungeonFloor,
+        start_tile: tuple[int, int],
+        hero_tile: tuple[int, int],
+        steps: int = 4,
+    ) -> list[tuple[int, int]]:
+        """Choose 3-4 unobstructed walkable tiles leading away from the hero into the dungeon shadows."""
+        hx, hy = hero_tile
+        path: list[tuple[int, int]] = []
+        cx, cy = start_tile
+        visited: set[tuple[int, int]] = {start_tile, hero_tile}
+        blocked = set(floor.guardians.keys())
+        for _ in range(steps):
+            best: tuple[float, tuple[int, int]] | None = None
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)):
+                nx, ny = cx + dx, cy + dy
+                if (nx, ny) in visited:
+                    continue
+                if not can_step_diagonal(floor, cx, cy, dx, dy):
+                    continue
+                if (nx, ny) in blocked:
+                    continue
+                dist_hero = math.hypot(nx - hx, ny - hy)
+                # Prefer open corridor continuity and strong distance away from hero
+                score = dist_hero
+                if best is None or score > best[0]:
+                    best = (score, (nx, ny))
+            if best is None:
+                break
+            nxt = best[1]
+            path.append(nxt)
+            visited.add(nxt)
+            cx, cy = nxt
+        if not path:
+            # Fallback vector away from hero even in a tight 1-tile pocket
+            vx = 1 if start_tile[0] >= hx else -1
+            vy = 1 if start_tile[1] >= hy else -1
+            path.append((start_tile[0] + vx, start_tile[1] + vy))
+        return path
+
+    def _roll_peewee_treasure(
+        self,
+        *,
+        level_bonus: int = 2,
+        extra_quality: bool = False,
+    ) -> tuple[int, list[Item]]:
+        """Roll treasure-chest+ high-quality canonical in-world gear & gold (weapons, armor, shields, elixirs, etc.)."""
+        assert self.player is not None
+        p = self.player
+        from sauengard.core.combat import apply_enchantment_tier, apply_weapon_affixes
+
+        depth = max(1, int(p.dungeon_level))
+        base_gold = self.rng.d20() * depth + 16
+        if extra_quality:
+            base_gold += self.rng.randint(15, 30)
+
+        dc = 9 if extra_quality else 10
+        drops = roll_loot_drops(self.data, p, self.rng, loot_dc=dc, level_bonus=level_bonus)
+
+        # Guarantee at least 1 high-quality canonical in-world gear item (weapons/armor/shields/boots/cloaks/rings)
+        if not drops:
+            cats = self.data.items_data["loot_categories"]
+            gear_cats = [
+                c for c in ("Weapons", "Armors", "Shields", "Boots", "Cloaks", "Elixirs")
+                if c in cats and cats[c]
+            ]
+            chosen_cat = self.rng.choice(gear_cats) if gear_cats else next(iter(cats))
+            eligible = []
+            max_req = max(1, int(p.level) + level_bonus)
+            for iid in cats[chosen_cat]:
+                cand = Item.from_catalog(self.data, iid)
+                if cand.minimum_level <= max_req:
+                    eligible.append(cand)
+            if not eligible:
+                eligible = [Item.from_catalog(self.data, cats[chosen_cat][0])]
+            # Bias toward the upper half of level-appropriate gear for authentic chest+ quality
+            eligible.sort(key=lambda it: (it.minimum_level, it.buy_price))
+            upper = eligible[len(eligible) // 2 :] or eligible
+            item = self.rng.choice(upper)
+            apply_enchantment_tier(self.data, p, item, self.rng, level_bonus=level_bonus)
+            if item.item_type == "Weapons":
+                apply_weapon_affixes(self.data, p, item, self.rng, level_bonus=level_bonus)
+            drops.append(item)
+
+        # On high-quality rolls, ensure at least one equipment drop has an enchantment or affix upgrade when possible
+        for it in drops:
+            if it.item_type in ("Weapons", "Armors", "Shields", "Boots", "Cloaks"):
+                if it.enchant_tier <= 0 and not it.has_affixes:
+                    if extra_quality or self.rng.chance(0.60):
+                        apply_enchantment_tier(self.data, p, it, self.rng, level_bonus=level_bonus + 1)
+                        if it.item_type == "Weapons" and not it.has_affixes:
+                            apply_weapon_affixes(self.data, p, it, self.rng, level_bonus=level_bonus + 1)
+                break
+
+        return base_gold, drops
+
+    def interact_peewee(self) -> StepResult:
+        """Trigger Pee-wee's 1B encounter modal if he is present on the active floor."""
+        if self.player is None or self.floor is None or self.peewee_actor is None:
+            return self._finish([])
+        if self.peewee_actor.get("floor_key") != self.floor.floor_key:
+            return self._finish([])
+        if self.mode != GameMode.EXPLORING:
+            return self._finish([])
+        self._open_peewee_prompt()
+        return self._finish([LogEvent("You step up to the peculiar little figure on the flagstones.", "lore")])
+
+    def _open_peewee_prompt(self) -> None:
+        """Open the 1B encounter modal for Pee-wee (with portrait and 3 choices)."""
+        assert self.player is not None
+        p = self.player
+        can_bribe = int(p.gold) >= 15
+        prompt = PendingPrompt(
+            kind="peewee_encounter",
+            title="A Peculiar Figure",
+            body=self._PEEWEE_PROMPT_BODY,
+            portrait="portrait.peewee",
+            options=[
+                PromptOption(
+                    "1",
+                    "Shake Him Down",
+                    enabled=True,
+                    detail="Demand whatever he's hoarding inside that oversized trenchcoat.",
+                ),
+                PromptOption(
+                    "2",
+                    "Offer Him 15 Gold",
+                    enabled=can_bribe,
+                    detail=(
+                        "Slip him 15 GP for a peek inside his coat."
+                        if can_bribe
+                        else "Requires 15 GP."
+                    ),
+                ),
+                PromptOption(
+                    "3",
+                    "Let Him Waddle On",
+                    enabled=True,
+                    detail="Step aside and mind your own business.",
+                ),
+            ],
+        )
+        self._set_prompt(prompt, self._resolve_peewee_choice)
+
+    def _resolve_peewee_choice(self, key: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Resolve Pee-wee's 1B modal choice: he ALWAYS cracks your shins (SW1) and waddles into the shadows."""
+        assert self.player is not None and self.floor is not None
+        p = self.player
+        floor = self.floor
+        actor = self.peewee_actor
+        start_tile = tuple(actor["tile"]) if actor is not None else (p.x, p.y)
+        is_sandbox = bool(actor.get("sandbox", False)) if actor is not None else False
+
+        choice = key.strip().lower()
+        if choice not in ("1", "2", "3"):
+            choice = "3"
+        if choice == "2" and int(p.gold) < 15:
+            choice = "1"
+
+        # Lock one-off regular-quest appearance permanently
+        if not is_sandbox:
+            p.peewee_encountered = True
+
+        # Clear active patrolling actor immediately (handed off to the ~1.85s mini-cutscene)
+        self.peewee_actor = None
+
+        # Non-lethal cheeky shin-whack (1-3 HP sting, NEVER kills a hero at 1 HP!)
+        raw_dmg = self.rng.randint(1, 3)
+        actual_dmg = 0 if p.invulnerable else min(raw_dmg, max(0, int(p.hit_points) - 1))
+        if actual_dmg > 0:
+            p.hit_points = max(1, int(p.hit_points) - actual_dmg)
+
+        dmg_tag = f"-{actual_dmg} HP" if actual_dmg > 0 else "glancing sting"
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            AudioEvent("sfx", "peewee_yardstick_crack", loop=False),
+            CombatFxEvent(
+                kind="damage",
+                target="player",
+                amount=actual_dmg,
+                color=(255, 212, 118),
+                label=f"-{actual_dmg} CRACK!" if actual_dmg > 0 else "CRACK!",
+                source="peewee",
+                effect_id="peewee_yardstick",
+            ),
+        ]
+
+        drop_tile: tuple[int, int] | None = None
+        dropped_labels: list[str] = []
+
+        if choice == "1":
+            gold, items = self._roll_peewee_treasure(level_bonus=2, extra_quality=False)
+            p.gold += gold
+            events.append(AudioEvent("sfx", "gold_coins", loop=False))
+            drop_tile = self.pick_satchel_tile(start_tile)
+            if drop_tile is not None and items:
+                bucket = self._floor_satchels.setdefault(floor.floor_key, {})
+                bucket.setdefault(drop_tile, []).extend(items)
+                dropped_labels = [it.name for it in items]
+            loot_desc = ", ".join(dropped_labels[:3]) if dropped_labels else "a heavy coin pouch"
+            events.append(
+                LogEvent(
+                    f"Before you can lay a hand on him, Pee-wee whips his hickory yardstick across your shins "
+                    f"({dmg_tag})! {gold} GP and {loot_desc} tumble from his coat onto the flagstones as he "
+                    f"waddles briskly into the shadows.",
+                    "loot",
+                )
+            )
+            choice_tag = "shake"
+        elif choice == "2":
+            p.gold = max(0, int(p.gold) - 15)
+            gold, items = self._roll_peewee_treasure(level_bonus=3, extra_quality=True)
+            p.gold += gold
+            events.append(AudioEvent("sfx", "gold_coins", loop=False))
+            drop_tile = self.pick_satchel_tile(start_tile)
+            if drop_tile is not None and items:
+                bucket = self._floor_satchels.setdefault(floor.floor_key, {})
+                bucket.setdefault(drop_tile, []).extend(items)
+                dropped_labels = [it.name for it in items]
+            loot_desc = ", ".join(dropped_labels[:3]) if dropped_labels else "a heavy coin pouch"
+            events.append(
+                LogEvent(
+                    f"He pockets your 15 GP without altering his disgusted scowl, cracks you across the shins "
+                    f"with his yardstick anyway ({dmg_tag}), shakes {loot_desc} and {gold} GP loose onto the "
+                    f"flagstones, and waddles briskly into the shadows.",
+                    "loot",
+                )
+            )
+            choice_tag = "bribe"
+        else:
+            # 2B: Even when you politely step aside, he STILL whacks your shins out of pure spite (no loot!)
+            events.append(
+                LogEvent(
+                    f"You politely step aside—and he whips his hickory yardstick across your shins anyway "
+                    f"({dmg_tag}) out of sheer spite, then waddles briskly into the shadows.",
+                    "warning",
+                )
+            )
+            choice_tag = "pass"
+
+        escape_path = self._pick_peewee_escape_path(floor, start_tile, (p.x, p.y), steps=4)
+        self.pending_peewee_cutscene = {
+            "floor_key": floor.floor_key,
+            "start_tile": start_tile,
+            "hero_tile": (p.x, p.y),
+            "escape_path": escape_path,
+            "damage": actual_dmg,
+            "dropped_tile": drop_tile,
+            "dropped_labels": dropped_labels,
+            "choice": choice_tag,
+            "age": 0.0,
+            "duration": 1.85,
+            "crack_fx_spawned": False,
+            "shuffle_played": False,
+        }
+        self.mode = GameMode.EXPLORING
+        return events
 
     def _available_bounties(self) -> list[dict[str, Any]]:
         """Return 3 freshly generated unique named Village Bounty contracts anchored near reached depth."""
@@ -5886,6 +6300,16 @@ class GameEngine:
                     monster_id=ginfo.get("monster_id"),
                 )
             )
+            return self._finish(events)
+
+        # 0b2. Walking directly onto Pee-wee's tile: hold position facing him and open the 1B encounter modal!
+        if (
+            self.peewee_actor is not None
+            and self.peewee_actor.get("floor_key") == floor.floor_key
+            and tuple(self.peewee_actor["tile"]) == (nx, ny)
+        ):
+            self._open_peewee_prompt()
+            events.append(LogEvent("You step up to the peculiar little figure on the flagstones.", "lore"))
             return self._finish(events)
 
         # 0c. Walking directly onto an undefeated Exit Guardian or stationary floor boss:
@@ -12534,6 +12958,47 @@ class GameEngine:
                     "lore",
                 )
             )
+            return self._finish(events)
+
+        if action == "spawn_peewee":
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.pursuer = None
+            self.current_prompt = None
+            self._prompt_handler = None
+            self.pending_peewee_cutscene = None
+            if p.in_town or self.floor is None:
+                p.in_town = False
+                p.in_a_pit = False
+                p.first_descent_done = True
+                p.dungeon_level = max(1, int(p.dungeon_level))
+                fl = self._load_current_floor(update_fov=False)
+                sx, sy = fl.landmarks.get("staircase") or fl.spawn_tile
+                p.x, p.y = sx, sy
+                self._update_fov()
+            else:
+                fl = self.floor
+            self.mode = GameMode.EXPLORING
+            tile = self._pick_peewee_spawn_tile(fl, near_player=True)
+            if tile is not None:
+                self.peewee_actor = {
+                    "floor_key": fl.floor_key,
+                    "tile": tile,
+                    "home_tile": tile,
+                    "patrol_tiles": self._build_peewee_patrol_tiles(fl, tile),
+                    "sandbox": True,
+                }
+                events.append(AudioEvent("sfx", "peewee_shuffle", loop=False))
+                events.append(
+                    LogEvent(
+                        "Playtest Sandbox: A remarkably short figure in an oversized grey-green trenchcoat "
+                        "shuffles into view nearby!",
+                        "lore",
+                    )
+                )
+            else:
+                events.append(LogEvent("Playtest Sandbox: No clear tile nearby to spawn Pee-wee.", "warning"))
             return self._finish(events)
 
         if action == "trigger_queen_demise":

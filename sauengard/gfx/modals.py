@@ -2917,6 +2917,7 @@ class ModalRenderer:
             ("playtest:trigger_celebration", "Celebrate!"),
             ("playtest:trigger_queen_demise", "Queen Fall"),
             ("playtest:trigger_poe_toaster", "Poe Toaster"),
+            ("playtest:spawn_peewee", "Pee-wee"),
         ]
         cols = 7
         gap = 6
@@ -2927,7 +2928,7 @@ class ModalRenderer:
                 pygame.Rect(pad_x + c * (cell_w + gap), y + r * 32, cell_w, 26),
                 aid,
                 lbl,
-                accent=BLOOD_BRIGHT if lbl in ("Queen Fall", "Poe Toaster") else (BORDER_GOLD if lbl in ("Town", "D20", "D25", "Celebrate!") else BORDER_IRON),
+                accent=BLOOD_BRIGHT if lbl in ("Queen Fall", "Poe Toaster") else (BORDER_GOLD if lbl in ("Town", "D20", "D25", "Celebrate!", "Pee-wee") else BORDER_IRON),
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))

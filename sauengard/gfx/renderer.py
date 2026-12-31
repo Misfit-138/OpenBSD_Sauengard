@@ -269,6 +269,9 @@ class DungeonRenderer:
         # Level 20 Long Hallway fleeing triad (crawling broken-backed skeletons, panicked rats, pale soul-wisps)
         self._hallway_refugees: list[dict[str, Any]] = []
         self._refugee_timers: dict[str, float] = {"skeleton": 6.0, "rat": 4.0, "wisp": 7.0}
+        # Rare one-off dungeon Easter egg: Pee-wee calm patrol visual state & subtle under-heel dust
+        self._peewee_vis: dict[str, Any] | None = None
+        self._peewee_dust: list[dict[str, float]] = []
         # Pre-baked architectural floor canvases for handcrafted boss lairs (zero per-frame allocations)
         self._lair_floor_cache: dict[tuple[str, int], pygame.Surface] = {}
         # Legacy dim_overlay retained only for backward compatibility with external helpers; unused by draw()
@@ -864,6 +867,7 @@ class DungeonRenderer:
 
         # Advance harmless ambient fauna (8-way floor rats & Pit-only overhead bats)
         self._update_dungeon_critters(engine, dt)
+        self._update_peewee_patrol(engine, dt)
         return leftover_dt
 
     def set_dock_offset(self, dock_h: int) -> None:
@@ -877,6 +881,307 @@ class DungeonRenderer:
         cues = list(self._pending_ambient_sfx)
         self._pending_ambient_sfx.clear()
         return cues
+
+    @staticmethod
+    def _peewee_dir8_from_vec(dx: float, dy: float) -> str:
+        """Quantize a 2D motion vector into one of 8 compass directions (`s, se, e, ne, n, nw, w, sw`)."""
+        if abs(dx) < 1e-4 and abs(dy) < 1e-4:
+            return "s"
+        ang = math.degrees(math.atan2(dy, dx))
+        if -22.5 <= ang < 22.5:
+            return "e"
+        if 22.5 <= ang < 67.5:
+            return "se"
+        if 67.5 <= ang < 112.5:
+            return "s"
+        if 112.5 <= ang < 157.5:
+            return "sw"
+        if ang >= 157.5 or ang < -157.5:
+            return "w"
+        if -157.5 <= ang < -112.5:
+            return "nw"
+        if -112.5 <= ang < -67.5:
+            return "n"
+        return "ne"
+
+    def _update_peewee_patrol(self, engine: GameEngine, dt: float) -> None:
+        """Calmly waddle Pee-wee along his corridor patrol tiles (1A) and fade any subtle trailing floor dust."""
+        # Always decay subtle dust particles
+        if self._peewee_dust:
+            kept: list[dict[str, float]] = []
+            for d in self._peewee_dust:
+                d["age"] += dt
+                d["wx"] += d["vx"] * dt
+                d["wy"] += d["vy"] * dt
+                if d["age"] < d["ttl"]:
+                    kept.append(d)
+            self._peewee_dust = kept
+
+        actor = getattr(engine, "peewee_actor", None)
+        floor = engine.floor
+        p = engine.player
+        if actor is None or floor is None or p is None or p.in_town or actor.get("floor_key") != floor.floor_key:
+            self._peewee_vis = None
+            return
+
+        tx, ty = tuple(actor["tile"])
+        vis = self._peewee_vis
+        if vis is None or vis.get("floor_key") != floor.floor_key:
+            self._peewee_vis = {
+                "floor_key": floor.floor_key,
+                "wx": float(tx),
+                "wy": float(ty),
+                "target": (tx, ty),
+                "dir8": "s",
+                "phase": 0.0,
+                "moving": False,
+                "pause_t": 0.65,
+                "sfx_cd": 1.2,
+            }
+            return
+
+        # Freeze patrol visually while a modal prompt is open so he faces the hero attentively
+        if engine.mode != GameMode.EXPLORING:
+            vis["moving"] = False
+            vis["dir8"] = self._peewee_dir8_from_vec(float(p.x) - float(vis["wx"]), float(p.y) - float(vis["wy"]))
+            return
+
+        vis["sfx_cd"] = max(0.0, float(vis.get("sfx_cd", 0.0)) - dt)
+        tgt_x, tgt_y = tuple(vis["target"])
+        dx = float(tgt_x) - float(vis["wx"])
+        dy = float(tgt_y) - float(vis["wy"])
+        dist = math.hypot(dx, dy)
+
+        if dist < 0.04:
+            vis["wx"] = float(tgt_x)
+            vis["wy"] = float(tgt_y)
+            vis["moving"] = False
+            actor["tile"] = (int(tgt_x), int(tgt_y))
+            vis["pause_t"] = float(vis.get("pause_t", 0.0)) - dt
+            if vis["pause_t"] <= 0.0:
+                patrol = [tuple(t) for t in actor.get("patrol_tiles", []) if tuple(t) != (p.x, p.y)]
+                # Choose a neighboring patrol tile cleanly (avoiding hero tile!)
+                adj = [
+                    t
+                    for t in patrol
+                    if t != (int(tgt_x), int(tgt_y))
+                    and max(abs(t[0] - int(tgt_x)), abs(t[1] - int(tgt_y))) <= 1
+                ]
+                if adj:
+                    nxt = self._critter_rng.choice(adj)
+                    vis["target"] = nxt
+                    vis["moving"] = True
+                else:
+                    vis["pause_t"] = 1.2
+        else:
+            # If hero stepped onto Pee-wee's target tile, halt smoothly on current tile
+            if (int(tgt_x), int(tgt_y)) == (p.x, p.y):
+                cur_t = (int(round(vis["wx"])), int(round(vis["wy"])))
+                vis["target"] = cur_t
+                vis["moving"] = False
+                vis["pause_t"] = 0.8
+                return
+            spd = 1.15  # Calm W1 stroll (~1.15 tiles/sec)
+            step = min(dist, spd * dt)
+            vis["wx"] = float(vis["wx"]) + (dx / dist) * step
+            vis["wy"] = float(vis["wy"]) + (dy / dist) * step
+            vis["dir8"] = self._peewee_dir8_from_vec(dx, dy)
+            vis["moving"] = True
+            vis["phase"] = float(vis.get("phase", 0.0)) + dt * 3.1 * math.pi
+            actor["tile"] = (int(round(vis["wx"])), int(round(vis["wy"])))
+            # Soft ambient SH1 pavement-shoe shuffle when waddling within 5 tiles of hero
+            if vis["sfx_cd"] <= 0.0 and math.hypot(vis["wx"] - p.x, vis["wy"] - p.y) <= 5.0:
+                self._pending_ambient_sfx.append(("peewee_shuffle", 0.34))
+                vis["sfx_cd"] = 2.6
+
+    def _draw_peewee_w1(
+        self,
+        surface: pygame.Surface,
+        cx: int,
+        foot_y: int,
+        dir8: str,
+        phase: float,
+        *,
+        is_moving: bool = True,
+        is_scurry: bool = False,
+        alpha: int = 255,
+    ) -> None:
+        """Render Pee-wee with locked W1 Stiff-Coat Knee-Waddle (zero-tear separate shoe & body layers)."""
+        if alpha <= 4:
+            return
+        body_surf, shoes_surf = self.assets.get_peewee_layers(dir8)
+        scale_px = float(self.ts) / 56.0
+        sin_p = math.sin(phase) if is_moving else 0.0
+        abs_sin = abs(sin_p)
+
+        roll_deg = (11.0 if is_scurry else 8.5) * sin_p
+        hop_px = (3.6 if is_scurry else 2.3) * abs_sin * scale_px
+        sway_x = 1.2 * sin_p * scale_px
+        shoe_slide = -1.6 * sin_p * scale_px
+        shoe_lift = 0.8 * abs_sin * scale_px
+
+        # 1. Ground contact shadow
+        sh_w = max(14, int(round(body_surf.get_width() * 0.56)))
+        sh_h = max(6, int(round(9 * scale_px)))
+        sh_surf = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+        sh_a = int(round(135 * (alpha / 255.0)))
+        pygame.draw.ellipse(sh_surf, (6, 5, 10, sh_a), sh_surf.get_rect())
+        surface.blit(sh_surf, (int(round(cx + sway_x * 0.5)) - sh_w // 2, foot_y - sh_h // 2))
+
+        # 2. Black wingtip shoes ONLY (clean alternating floor shuffle, ZERO yardstick pixels!)
+        sh_copy = shoes_surf
+        if alpha < 252:
+            sh_copy = shoes_surf.copy()
+            sh_copy.set_alpha(alpha)
+        surface.blit(
+            sh_copy,
+            (
+                int(round(cx + shoe_slide)) - sh_copy.get_width() // 2,
+                int(round(foot_y - shoe_lift)) - sh_copy.get_height(),
+            ),
+        )
+
+        # 3. Upper grey-green trenchcoat + head + 100% intact 1950s hickory yardstick rocking over shoes
+        # Rotate cleanly around the coat-hem pivot so yardstick stays razor-sharp and tear-free!
+        rot_body = pygame.transform.rotozoom(body_surf, -roll_deg, 1.0) if abs(roll_deg) > 0.25 else body_surf
+        if alpha < 252:
+            if rot_body is body_surf:
+                rot_body = body_surf.copy()
+            rot_body.set_alpha(alpha)
+        # Keep bottom hem aligned cleanly to foot_y - hop_px
+        bx = int(round(cx + sway_x)) - rot_body.get_width() // 2
+        by = int(round(foot_y - hop_px)) - rot_body.get_height()
+        surface.blit(rot_body, (bx, by))
+
+    def _draw_peewee_cutscene(
+        self,
+        surface: pygame.Surface,
+        viewport: pygame.Rect,
+        cutscene: dict[str, Any],
+    ) -> None:
+        """Render Pee-wee's ~1.85s mini-cutscene: wind-up -> one-handed yardstick crack -> brisk shadow waddle-exit."""
+        age = float(cutscene.get("age", 0.0))
+        dur = max(1.2, float(cutscene.get("duration", 1.85)))
+        st_x, st_y = tuple(cutscene.get("start_tile", (0, 0)))
+        hx, hy = tuple(cutscene.get("hero_tile", (st_x, st_y + 1)))
+        escape_path = [tuple(t) for t in cutscene.get("escape_path", [])]
+        scale_px = float(self.ts) / 56.0
+        face_right = hx >= st_x
+        dir_sign = 1 if face_right else -1
+
+        swing_start = 0.11
+        swing_end = 0.54
+
+        # Subtle trailing floor dust drawn strictly UNDERNEATH heels
+        for d in self._peewee_dust:
+            dsx, dsy = self.tile_to_screen(viewport, d["wx"], d["wy"])
+            dfy = dsy + int(self.ts * 0.64)
+            u = max(0.0, 1.0 - d["age"] / max(0.05, d["ttl"]))
+            da = int(round(68 * u))
+            dr = max(1, int(round(d["r"] * scale_px)))
+            if da > 4:
+                ds = pygame.Surface((dr * 2 + 2, dr * 2 + 2), pygame.SRCALPHA)
+                pygame.draw.circle(ds, (186, 174, 152, da), (dr + 1, dr + 1), dr)
+                surface.blit(ds, (dsx + self.ts // 2 - dr - 1, dfy - dr - 1))
+
+        if age < swing_start:
+            # Beat 1a: Snappy wind-up coil facing the hero
+            sx, sy = self.tile_to_screen(viewport, st_x, st_y)
+            cx = sx + self.ts // 2 - int(round(dir_sign * 3.0 * (age / swing_start) * scale_px))
+            foot_y = sy + int(self.ts * 0.66)
+            d8 = self._peewee_dir8_from_vec(float(hx - st_x), float(hy - st_y))
+            self._draw_peewee_w1(surface, cx, foot_y, d8, phase=0.0, is_moving=False)
+            return
+
+        if age < swing_end:
+            # Beat 1b: ONE-HANDED YARDSTICK SWING & CRACK!
+            t = (age - swing_start) / max(0.05, swing_end - swing_start)
+            sx, sy = self.tile_to_screen(viewport, st_x, st_y)
+            snap = math.sin(min(1.0, t * 2.5) * math.pi * 0.5)
+            lunge_x = int(round(dir_sign * snap * 7.5 * scale_px))
+            hop_y = int(round(math.sin(t * math.pi) * 3.8 * scale_px))
+            cx = sx + self.ts // 2 + lunge_x
+            foot_y = sy + int(self.ts * 0.66) - hop_y
+
+            sw_surf = self.assets.get_peewee_swing(face_right=face_right)
+            # Shadow
+            sh_w = max(16, int(round(sw_surf.get_width() * 0.52)))
+            sh_h = max(6, int(round(9 * scale_px)))
+            sh = pygame.Surface((sh_w, sh_h), pygame.SRCALPHA)
+            pygame.draw.ellipse(sh, (6, 5, 10, 140), sh.get_rect())
+            surface.blit(sh, (cx - sh_w // 2, sy + int(self.ts * 0.66) - sh_h // 2))
+
+            surface.blit(sw_surf, (cx - sw_surf.get_width() // 2, foot_y - sw_surf.get_height()))
+
+            # Crisp golden-white whip motion arc + impact sparks right on crack!
+            if t < 0.55:
+                arc_a = int(round(225 * (1.0 - t / 0.55)))
+                arc_r = max(14, int(round(sw_surf.get_height() * 0.56)))
+                arc_box = pygame.Surface((arc_r * 2 + 8, arc_r * 2 + 8), pygame.SRCALPHA)
+                rect = pygame.Rect(4, 4, arc_r * 2, arc_r * 2)
+                if face_right:
+                    a0, a1 = -0.35, 0.80
+                else:
+                    a0, a1 = math.pi - 0.80, math.pi + 0.35
+                pygame.draw.arc(arc_box, (255, 236, 164, arc_a), rect, a0, a1, max(2, int(round(3 * scale_px))))
+                pygame.draw.arc(arc_box, (255, 255, 255, int(arc_a * 0.8)), rect.inflate(-6, -6), a0 + 0.1, a1 - 0.1, max(1, int(round(1.6 * scale_px))))
+                ax = cx + int(round(dir_sign * sw_surf.get_width() * 0.18)) - arc_r - 4
+                ay = foot_y - int(round(sw_surf.get_height() * 0.52)) - arc_r - 4
+                surface.blit(arc_box, (ax, ay))
+
+                # Impact sparks radiating from yardstick tip
+                tip_x = cx + int(round(dir_sign * sw_surf.get_width() * 0.44))
+                tip_y = foot_y - int(round(sw_surf.get_height() * 0.54))
+                sp_a = int(round(240 * (1.0 - t / 0.55)))
+                for k in range(7):
+                    ang = (0.0 if face_right else math.pi) + (k - 3) * 0.34
+                    r0 = (4.0 + t * 18.0) * scale_px
+                    r1 = r0 + 5.5 * scale_px
+                    p0 = (int(round(tip_x + math.cos(ang) * r0)), int(round(tip_y + math.sin(ang) * r0)))
+                    p1 = (int(round(tip_x + math.cos(ang) * r1)), int(round(tip_y + math.sin(ang) * r1)))
+                    col = (255, 255, 255) if (k % 2 == 0) else (255, 218, 120)
+                    pygame.draw.line(surface, col, p0, p1, 2)
+            return
+
+        # Beat 3: Brisk W1 scurry waddle along escape_path, smoothly fading into dungeon shadows!
+        walk_t = max(0.0, min(1.0, (age - swing_end) / max(0.25, dur - swing_end)))
+        pts = [(float(st_x), float(st_y))] + [(float(px), float(py)) for px, py in escape_path]
+        segs = max(1, len(pts) - 1)
+        pos_f = walk_t * segs
+        idx = min(segs - 1, int(pos_f))
+        frac = pos_f - idx
+        x0, y0 = pts[idx]
+        x1, y1 = pts[idx + 1]
+        wx = x0 + (x1 - x0) * frac
+        wy = y0 + (y1 - y0) * frac
+        d8 = self._peewee_dir8_from_vec(x1 - x0, y1 - y0)
+
+        # Spawn occasional tiny low-opacity floor dust behind heels while scurrying
+        if len(self._peewee_dust) < 10 and int(age * 16.0) != int((age - 0.016) * 16.0):
+            self._peewee_dust.append(
+                {
+                    "wx": wx + self._critter_rng.uniform(-0.10, 0.10),
+                    "wy": wy + self._critter_rng.uniform(-0.05, 0.06),
+                    "vx": -(x1 - x0) * 0.25 + self._critter_rng.uniform(-0.12, 0.12),
+                    "vy": -(y1 - y0) * 0.20 + self._critter_rng.uniform(-0.08, 0.08),
+                    "age": 0.0,
+                    "ttl": 0.26,
+                    "r": 1.6,
+                }
+            )
+
+        # Smooth fade into the shadows over the final 45% of his exit
+        if walk_t <= 0.55:
+            alpha = 255
+        else:
+            fade_u = (walk_t - 0.55) / 0.45
+            alpha = max(0, int(round(255.0 * (1.0 - fade_u * fade_u))))
+
+        sx, sy = self.tile_to_screen(viewport, wx, wy)
+        cx = sx + self.ts // 2
+        foot_y = sy + int(self.ts * 0.66)
+        phase = (age - swing_end) * 5.3 * math.pi
+        self._draw_peewee_w1(surface, cx, foot_y, d8, phase, is_moving=True, is_scurry=True, alpha=alpha)
 
     @staticmethod
     def _rat_pos_walkable(floor: Any, x: float, y: float) -> bool:
@@ -1578,6 +1883,7 @@ class DungeonRenderer:
         hero_aura_fx: dict[str, Any] | None = None,
         crimson_vanish_fx: dict[str, Any] | None = None,
         queen_demise_fx: dict[str, Any] | None = None,
+        peewee_cutscene: dict[str, Any] | None = None,
     ) -> None:
         """Render the complete 2.5D claustrophobic dungeon into `viewport`."""
         if engine.player is None or engine.floor is None:
@@ -1611,6 +1917,13 @@ class DungeonRenderer:
             qsx, qsy = queen_demise_camera_shake(float(queen_demise_fx.get("age", 0.0)))
             self.cam_x += qsx
             self.cam_y += qsy
+        if peewee_cutscene is not None and peewee_cutscene.get("floor_key") == floor.floor_key:
+            pw_age = float(peewee_cutscene.get("age", 0.0))
+            if 0.11 <= pw_age <= 0.25:
+                u_sh = 1.0 - (pw_age - 0.11) / 0.14
+                mag = 2.6 * u_sh
+                self.cam_x += math.sin(pw_age * 165.0) * mag
+                self.cam_y += math.cos(pw_age * 130.0) * (mag * 0.7)
         # Unexplored abyss is pure pitch black (multiplicative lightmap reveals lit & softly explored areas)
         surface.fill((0, 0, 0), viewport)
 
@@ -2497,6 +2810,31 @@ class DungeonRenderer:
             monster_screen_pos = (mx, my)
             draw_queue.append((float(dtile[1]), 20, ("dying_monster", dm, dtile[0], dtile[1])))
 
+        if peewee_cutscene is not None and peewee_cutscene.get("floor_key") == floor.floor_key:
+            st_x, st_y = tuple(peewee_cutscene.get("start_tile", (p.x, p.y)))
+            # Compute current visual Y for accurate depth sorting behind/in front of hero & walls!
+            pw_age = float(peewee_cutscene.get("age", 0.0))
+            pw_dur = max(1.2, float(peewee_cutscene.get("duration", 1.85)))
+            pw_sort_y = float(st_y)
+            if pw_age >= 0.54:
+                walk_t = max(0.0, min(1.0, (pw_age - 0.54) / max(0.25, pw_dur - 0.54)))
+                pts = [(float(st_x), float(st_y))] + [(float(tx), float(ty)) for tx, ty in peewee_cutscene.get("escape_path", [])]
+                segs = max(1, len(pts) - 1)
+                idx = min(segs - 1, int(walk_t * segs))
+                frac = walk_t * segs - idx
+                pw_sort_y = pts[idx][1] + (pts[idx + 1][1] - pts[idx][1]) * frac
+            draw_queue.append((pw_sort_y, 19, ("peewee_cutscene", peewee_cutscene, st_x, st_y)))
+        elif (
+            getattr(engine, "peewee_actor", None) is not None
+            and engine.peewee_actor.get("floor_key") == floor.floor_key
+        ):
+            pw_tile = tuple(engine.peewee_actor["tile"])
+            vis_pw = self._peewee_vis
+            pw_wx = float(vis_pw["wx"]) if (vis_pw is not None and vis_pw.get("floor_key") == floor.floor_key) else float(pw_tile[0])
+            pw_wy = float(vis_pw["wy"]) if (vis_pw is not None and vis_pw.get("floor_key") == floor.floor_key) else float(pw_tile[1])
+            if (int(round(pw_wx)), int(round(pw_wy))) in visible or pw_tile in visible:
+                draw_queue.append((pw_wy, 19, ("peewee_patrol", vis_pw, pw_wx, pw_wy)))
+
         draw_queue.sort(key=lambda item: (item[0], item[1]))
 
         walk_f = self.current_walk_frame(engine)
@@ -2949,6 +3287,24 @@ class DungeonRenderer:
                     ts=ts,
                     flip_x=q_flip,
                 )
+            elif kind == "peewee_patrol":
+                vis_pw = obj
+                psx, psy = self.tile_to_screen(viewport, ex, ey)
+                d8 = str(vis_pw.get("dir8", "s")) if isinstance(vis_pw, dict) else "s"
+                ph = float(vis_pw.get("phase", 0.0)) if isinstance(vis_pw, dict) else 0.0
+                mv = bool(vis_pw.get("moving", False)) if isinstance(vis_pw, dict) else False
+                self._draw_peewee_w1(
+                    surface,
+                    psx + ts // 2,
+                    psy + int(ts * 0.66),
+                    d8,
+                    ph,
+                    is_moving=mv,
+                    is_scurry=False,
+                    alpha=255,
+                )
+            elif kind == "peewee_cutscene" and peewee_cutscene is not None:
+                self._draw_peewee_cutscene(surface, viewport, peewee_cutscene)
 
         # 5a-ii. Unified Continuous 2D Dynamic Lightmap (Hero Torch + Wall Sconces + Soft Persistent Fog-of-War)
         self.lighting.render_lightmap(

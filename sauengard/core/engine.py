@@ -6096,13 +6096,22 @@ class GameEngine:
                 return pos, floor.guardians[pos]
         return None
 
-    def _check_osr_wandering_monster(self, floor: DungeonFloor, *, noise: bool) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+    def _check_osr_wandering_monster(
+        self,
+        floor: DungeonFloor,
+        *,
+        noise: bool,
+        die_override: int | None = None,
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Classic OSR wandering monster roll (1d6 / 1d8 every N steps, or immediately on noise)."""
         assert self.player is not None
         p = self.player
         _, bcfg = self.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
         interval = int(bcfg["wandering_step_interval"])
-        die = int(self.data.rules["osr_encounters"]["noise_check_die"]) if noise else int(bcfg["wandering_die"])
+        if die_override is not None:
+            die = max(1, int(die_override))
+        else:
+            die = int(self.data.rules["osr_encounters"]["noise_check_die"]) if noise else int(bcfg["wandering_die"])
 
         if not noise and p.steps_since_wandering_check < interval:
             return []
@@ -7147,23 +7156,36 @@ class GameEngine:
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
 
-    def _prompt_quantum_chest(self, tag: str) -> None:
-        """Present the Quantum Treasure Chest encounter (WIS-gated ward disarm, force open, or leave)."""
+    def _prompt_quantum_chest(self, tag: str, *, blast_note: str | None = None) -> None:
+        """Present the Quantum Treasure Chest encounter (ward disarm or leave; retries seamlessly after non-ambushed blasts)."""
         assert self.player is not None
         p = self.player
         gut = self._stat_gut_feeling(p.wisdom, aspect="mind")
-        prompt = PendingPrompt(
-            kind="quantum_chest",
-            title="Quantum Treasure Chest",
-            body=(
+        if blast_note:
+            body_text = (
+                f"{blast_note}\n\n"
+                "The ironbound chest still hums before you, its lock flickering between realities "
+                f"under unstable Quantum sigils.\n\n{gut}"
+            )
+            options = [
+                PromptOption("u", "Try unbinding the Quantum seals again"),
+                PromptOption("i", "Step back and leave it"),
+            ]
+        else:
+            body_text = (
                 "A heavy ironbound chest hums before you, its lock flickering between realities "
                 "under unstable Quantum sigils. The air crackles with perilous energy — a misstep "
                 f"could unleash a violent discharge.\n\n{gut}"
-            ),
-            options=[
+            )
+            options = [
                 PromptOption("u", "Unbind the Quantum seals"),
                 PromptOption("i", "Ignore"),
-            ],
+            ]
+        prompt = PendingPrompt(
+            kind="quantum_chest",
+            title="Quantum Treasure Chest",
+            body=body_text,
+            options=options,
             allow_cancel=True,
         )
 
@@ -7187,12 +7209,12 @@ class GameEngine:
             if p.hit_points <= 0:
                 evs.extend(self._begin_death_saves())
             elif self.floor is not None:
-                evs.extend(self._check_osr_wandering_monster(self.floor, noise=True))
+                det_die = int(self.data.rules["osr_encounters"].get("quantum_detonation_noise_die", 4))
+                evs.extend(self._check_osr_wandering_monster(self.floor, noise=True, die_override=det_die))
                 if self.mode == GameMode.EXPLORING and self.active_monster is None:
-                    self._queue_outcome_prompt(
-                        "Quantum Seal Detonated!",
-                        [det_line, "", f"Remaining Health: {p.hit_points} / {p.maximum_hit_points} HP"],
-                        kind="outcome",
+                    self._prompt_quantum_chest(
+                        tag,
+                        blast_note=f"{det_line}\nRemaining Health: {p.hit_points} / {p.maximum_hit_points} HP",
                     )
             return evs
 

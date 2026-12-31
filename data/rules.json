@@ -109,6 +109,7 @@
     },
     "monster_room_treasure_chance": 0.5,
     "noise_check_die": 6,
+    "quantum_detonation_noise_die": 4,
     "stealth_awareness_dc": 12
   },
   "osr_perception": {

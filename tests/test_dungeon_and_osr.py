@@ -566,6 +566,32 @@ def test_trapped_regular_chests_and_full_sfx_coverage() -> None:
             break
     assert zapped, "Failed Quantum Treasure Chest unbind must emit quantum_zap SFX!"
 
+    # Verify Option 1 seamless re-prompt (no dead-end modal) AND 25% (1-in-4) wandering monster chance on detonation
+    assert int(eng3.data.rules["osr_encounters"]["quantum_detonation_noise_die"]) == 4
+    seen_reprompt = False
+    seen_ambush = False
+    for s in range(1, 80):
+        eng3.rng = DiceRoller(seed=s)
+        eng3.active_monster = None
+        eng3.current_prompt = None
+        eng3.mode = GameMode.EXPLORING
+        eng3.player.hit_points = 50
+        eng3._prompt_quantum_chest("level 2 quantum treasure chest")
+        res_q = eng3.respond("u")
+        if not any(isinstance(e, AudioEvent) and e.track_id == "quantum_zap" for e in res_q.events):
+            continue
+        if eng3.active_monster is not None:
+            seen_ambush = True
+        elif eng3.current_prompt is not None and eng3.current_prompt.kind == "quantum_chest":
+            assert "detonate for" in eng3.current_prompt.body.lower()
+            assert "remaining health:" in eng3.current_prompt.body.lower()
+            assert any("again" in o.label.lower() for o in eng3.current_prompt.options)
+            seen_reprompt = True
+        if seen_reprompt and seen_ambush:
+            break
+    assert seen_reprompt, "Non-ambushed failed Quantum Chest unbind must seamlessly re-prompt chest choices!"
+    assert seen_ambush, "Failed Quantum Chest detonation must trigger 25% (1-in-4) wandering monster ambushes!"
+
 
 def test_wave1_tiles_and_props_loaded_from_manifest():
     """All 12 biome floor/wall tiles and 10 dungeon props exist on disk and load via AssetManager."""

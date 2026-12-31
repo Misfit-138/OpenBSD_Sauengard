@@ -11396,6 +11396,27 @@ class GameEngine:
             self.active_pursuer_room_id = None
             return self._finish(events)
 
+        if not p.has_allies() and not m.is_boss:
+            prefix = "You're rooted to the spot! "
+            subline = log.text[len(prefix):] if log.text.startswith(prefix) else log.text
+            beat_evs: list[LogEvent | AudioEvent | CombatFxEvent] = [
+                log,
+                AudioEvent("sfx", "spell_bind", loop=False),
+                CombatFxEvent("status", "player", 0, (242, 108, 96), "ROOTED!"),
+            ]
+
+            def _after_rooted() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                turn_evs = self._finish_player_combat_turn()
+                if self.mode == GameMode.COMBAT:
+                    self._record_combat_ticker(turn_evs)
+                return turn_evs
+
+            presented = self._present_combat_beats(
+                [("You're rooted to the spot!", subline, beat_evs, True)],
+                after=_after_rooted,
+            )
+            return self._finish(presented)
+
         events.extend(self._finish_player_combat_turn())
         if self.mode == GameMode.COMBAT:
             self._record_combat_ticker(events)

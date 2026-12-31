@@ -667,3 +667,50 @@ def test_wave3_calibrated_heights_graduated_dungeons_and_hud_fit() -> None:
                         )
     finally:
         pygame.quit()
+
+
+def test_failed_evade_telengard_rooted_combat_beat() -> None:
+    """Failed solo evade presents the Telengard 'You're rooted to the spot!' beat with subline, ROOTED! VFX, and snare SFX before monster counterattack."""
+    from sauengard.core.engine import GameEngine, GameMode
+    from sauengard.core.events import AudioEvent, CombatFxEvent, LogEvent
+    from sauengard.core.models import MonsterInstance
+    from sauengard.core.dice import DiceRoller
+
+    class _FailEvadeRng(DiceRoller):
+        def __init__(self) -> None:
+            super().__init__(seed=13)
+            self._forced_d20s = [1, 20]
+
+        def d20(self) -> int:
+            return self._forced_d20s.pop(0) if self._forced_d20s else super().d20()
+
+    eng = GameEngine()
+    eng.new_game("Aldric")
+    assert eng.player is not None
+    eng.player.in_town = False
+    eng.player.dungeon_level = 1
+    eng._load_current_floor(update_fov=False)
+    eng.mode = GameMode.COMBAT
+    eng.active_monster = MonsterInstance.spawn(eng.data, "Goblin", DiceRoller(seed=7))
+    eng.rng = _FailEvadeRng()  # type: ignore[assignment]
+    hp_before = eng.player.hit_points
+
+    res = eng.combat_evade()
+    assert eng.mode == GameMode.PROMPT
+    assert eng.current_prompt is not None
+    assert eng.current_prompt.kind == "combat_beat"
+    assert eng.current_prompt.title == "You're rooted to the spot!"
+    assert "blocks your escape!" in eng.current_prompt.body
+    assert eng.current_prompt.context.get("dock") == "bottom"
+    assert eng.current_prompt.context.get("danger") is True
+    assert any(isinstance(e, LogEvent) and "You're rooted to the spot!" in e.text for e in res.events)
+    assert any(isinstance(e, AudioEvent) and e.track_id == "spell_bind" for e in res.events)
+    assert any(isinstance(e, CombatFxEvent) and e.label == "ROOTED!" and e.target == "player" for e in res.events)
+    # Monster has NOT swung yet until player dismisses the beat
+    assert eng.player.hit_points == hp_before
+
+    # Dismissing the beat triggers the monster's counterattack turn
+    res2 = eng.respond("enter")
+    assert res2.events
+    assert eng.mode in (GameMode.COMBAT, GameMode.PROMPT)
+

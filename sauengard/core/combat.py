@@ -982,7 +982,7 @@ def attempt_evade(player: PlayerState, monster: MonsterInstance, rng: DiceRoller
     m_math = f"d20:{m_roll}{monster.dexterity_modifier:+d} DEX"
     if evade_total >= m_total or p_roll == 20:
         return True, LogEvent(f"You slip away from {monster.named_ref} into the darkness! ({evade_total} [{p_math}] vs {m_total} [{m_math}])", "info")
-    return False, LogEvent(f"{monster.cap_named_ref} blocks your escape! ({evade_total} [{p_math}] vs {m_total} [{m_math}])", "warning")
+    return False, LogEvent(f"You're rooted to the spot! {monster.cap_named_ref} blocks your escape! ({evade_total} [{p_math}] vs {m_total} [{m_math}])", "warning")
 
 
 # ---------------------------------------------------------------------------

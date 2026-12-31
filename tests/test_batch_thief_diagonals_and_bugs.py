@@ -301,11 +301,13 @@ def test_encounter_sfx_routing_assets_and_reworked_chests() -> None:
         p_sfx = data.root / data.rules["audio_tracks"][sfx_key]
         assert p_sfx.is_file() and p_sfx.stat().st_size > 4000, f"Missing or tiny SFX: {p_sfx}"
 
-    # Verify slender Gnoll renders noticeably smaller than Goblin
+    # Verify calibrated RPG Gnoll (~46px) stands taller than Goblin (~42px)
     pygame.display.init()
     try:
         assets = AssetManager(data)
-        assert assets.get_monster_sprite("Gnoll").get_height() < assets.get_monster_sprite("Goblin").get_height()
+        gnoll_h = assets.get_monster_sprite("Gnoll").get_bounding_rect(min_alpha=12).height
+        goblin_h = assets.get_monster_sprite("Goblin").get_bounding_rect(min_alpha=12).height
+        assert gnoll_h > goblin_h
     finally:
         pygame.display.quit()
 

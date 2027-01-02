@@ -3680,6 +3680,11 @@ class GameEngine:
         f3 = int(m.get("boss_clue_3_floor", 15))
         f_final = int(m.get("final_boss_floor", 20))
 
+        dagger_done_lbl = (
+            f"Depth {f2} Clue — Ornate Runed Dagger (Delivered to Tor'Bron)"
+            if p.boss_hint_2_event
+            else f"Key Item: Ornate Runed Dagger — Deliver to the Slumbering Bear Inn"
+        )
         clues = [
             (
                 p.boss_hint_1,
@@ -3688,8 +3693,8 @@ class GameEngine:
             ),
             (
                 p.boss_hint_2,
-                f"Depth {f2} Clue — Ancient Runed Dagger",
-                f"Defeat the Exit Guardian on Depth {f2} to recover the runed blade.",
+                dagger_done_lbl,
+                f"Defeat the Exit Guardian on Depth {f2} to recover Vozzbozz's ornate dagger.",
             ),
             (
                 p.boss_hint_3,
@@ -4646,6 +4651,132 @@ class GameEngine:
         ]
         return self._finish(events)
 
+    def _build_hint_event_body(self, hint_id: str) -> str:
+        """Assemble the full story prose for hint_event_1/2/3 including restored original OpenBSD dynamic scenes."""
+        assert self.player is not None
+        p = self.player
+        meta = self.data.lore_data["cutscenes"][hint_id]
+        base_parts: list[str] = []
+        if meta.get("text_file"):
+            txt1 = self.data.read_lore_file(meta["text_file"]).strip()
+            if txt1:
+                base_parts.append(txt1)
+        if meta.get("secondary_text_file"):
+            txt2 = self.data.read_lore_file(meta["secondary_text_file"]).strip()
+            if txt2:
+                base_parts.append(txt2)
+        base_body = "\n\n".join(base_parts)
+
+        if hint_id == "hint_event_1":
+            _, d10_cfg = self.data.biome_for_floor(10)
+            d10_name = str(d10_cfg.get("name") or "the Dwarf Tunnels")
+            sealed_note = (
+                f"\"{p.name},\n"
+                f"The guardian of {d10_name} has, in its possession, an ornate dagger of very fine craftsmanship. "
+                f"It is imperative you retrieve it. Return here with it so that matters may progress.\n\n"
+                f"                                                  — V\""
+            )
+            return f"{base_body}\n\n{sealed_note}" if base_body else sealed_note
+
+        if hint_id == "hint_event_2":
+            armor_nm = p.armor.name.lower() if p.armor and p.armor.id != "NoArmor" else "leather tunic"
+            sikira_beat = (
+                f"\n\nBoth you and Si'Kira turn to behold him. With a curt slap on the back, Si'Kira says, "
+                f"\"Good luck, {p.name}! From the looks of him, you'll need it!\" She leaves your side and makes for the bar."
+                if p.sikira_ally
+                else ""
+            )
+            vanq_beat = ""
+            notable_foes = [str(n) for n in (getattr(p, "notable_slain_bosses", None) or []) if n]
+            if not notable_foes and getattr(p, "last_slain_boss", ""):
+                notable_foes = [str(p.last_slain_boss)]
+            if notable_foes:
+                foes_str = ", ".join(notable_foes[:4])
+                vanq_beat = f"\"The slayer of {foes_str}... and others besides!\"\n\n"
+            elif int(getattr(p, "vanquished_foes", 0) or 0) > 0:
+                vanq_beat = f"\"The slayer of {int(p.vanquished_foes)} beasts of the deep... and counting!\"\n\n"
+            opener = (
+                "As soon as she sees you, Jenna directs your attention to the opposite side of the room by raising her chin "
+                "in that general direction. At the very same booth as last time sits the hulking barbarian, Tor'Bron."
+                f"{sikira_beat}\n\n"
+                f"You cautiously approach him...\n\n"
+                f"\"Well! {p.name}!\" he bellows in his booming voice. \"Sit!\" Something in his dour demeanor tells you it is "
+                f"not an invitation, but an order. You marvel at the size and strength of the man—his jet-black hair slicked "
+                f"back, his long beard framing a strong jawbone, and his deep-set amber eyes burning with gripping intensity.\n"
+                f"\"And where is it? Do you have it?\" he asks, his tone tense and distrustful.\n\n"
+                f"You carefully retrieve the ornate runed dagger and pass it to him across the table. Roughly and without regard, "
+                f"he swipes it from you, yanks it from its sheath, and launches it across the room—over the heads of all the "
+                f"patrons on this side of the bar—until it abruptly lodges in the oak wall with a deafening bang.\n\n"
+                f"{vanq_beat}"
+                f"\"When first I saw you, I was...\" he searches for the word, \"...skeptical! But now, things are different! "
+                f"Now I know you are able-bodied and strong! Good! Very good, this!\" He nods.\n\n"
+                f"A sting of disrespect hits you. After the toil and struggle to retrieve the prized dagger, you realize it was "
+                f"nothing more than a test to prove your mettle to this stranger!\n"
+                f"\"You must be Tor'Bron!\" you say as you slide into the booth. His eyes narrow slightly and he takes a sip of ale. "
+                f"Continuing, you say, \"I heard Vozzbozz address you the last time we saw each other. And may I add, I never doubted "
+                f"your abilities!\"\n\n"
+                f"Still alert, he thinks about your words. His glowering slowly turns to what must be a smile. Then he laughs—a deep "
+                f"and hearty laugh—and fiercely slams the table with his fist so that the entire room shakes and falls silent. "
+                f"\"Good! Don't ever doubt them!\" Reaching his tree-trunk arm toward you, he slams you on the shoulder with a heavy hand. "
+                f"You are thankful for the {armor_nm} you wear; without it, the blow would undoubtedly have been an injury! "
+                f"Instinctively rubbing your aching shoulder, you reply plainly, \"I certainly will not...\""
+            )
+            return f"{opener}\n\n{base_body}" if base_body else opener
+
+        if hint_id == "hint_event_3":
+            sikira_pre = (
+                "\n\n\"Your friends await you,\" says Si'Kira with cool disinterest.\n"
+                "\"Join us, will you?\" you ask, gesturing to the booth.\n"
+                "Shaking her head and striding toward the bar she says, \"I choose my own friends.\""
+                if p.sikira_ally
+                else ""
+            )
+            armor_line = (
+                f"The heavily-armored dwarf looks you over seemingly uninterested and rumbles, "
+                f"\"That be some decent {p.armor.name.lower()} ye got there, friend.\" He takes a sip of his ale.\n\n"
+                if (p.armor and p.armor.ac > 11)
+                else ""
+            )
+            opener = (
+                "Upon entering, you are met with the familiar sights, sounds, and smells of the inn. Scanning the bar area, "
+                "you immediately notice the nasty-looking ornate dagger still lodged deep in the oak wall. Before you even "
+                "have time to react, Lazarus swiftly glides down and lands on your shoulder. \"The master awaits you!\" he says "
+                "plainly in his smooth tone. Off to your left, Vozzbozz sits in his regular booth across from a proud-looking "
+                f"and rather stout dwarf.{sikira_pre}\n\n"
+                "You approach the booth, and as you arrive, Lazarus deftly glides to Vozzbozz's shoulder.\n\n"
+                f"{armor_line}"
+                "The dwarf slides out of the booth and motions that you should take his place, then slides in next to Vozzbozz "
+                "across from you.\n"
+                f"\"Ah, {p.name}! Meet my good friend, Magnus Stormbringer,\" says Vozzbozz curtly. The dwarf promptly reaches "
+                "his hand across the table and takes yours with a firm, brief grip and a nod.\n"
+                "\"Well met,\" he says sincerely, in an alarmingly deep voice."
+            )
+            outro_parts: list[str] = []
+            if p.sikira_ally:
+                outro_parts.append(
+                    "\"The Dark She-Elf makes five...\" interjects the raven.\n"
+                    "Magnus briefly glances at Lazarus, and you suddenly deduce it has been the raven eavesdropping in the "
+                    "dungeon depths below and reporting on your victories all this time. Motioning toward Si'Kira, Magnus asks, "
+                    "\"Ye think yer friend there will lend her sword?\"\n"
+                    "With a smirk, you respond immediately, \"Without a doubt.\""
+                )
+            outro_parts.append(
+                "Magnus looks at you gravely. \"We will be meeting with Tor'Bron outside, and then joining you in the depths presently!\"\n"
+                "\"Well then, until we meet again...\" you say, draining your mug.\n"
+                "\"Until then!\" your companions say in unison as they drink. You rise to your feet and approach the bar."
+            )
+            if p.sikira_ally:
+                outro_parts.append(
+                    "With a tall mug in a smooth, slender hand, Si'Kira remarks, \"That was quick. I have not yet finished my ale!\"\n"
+                    "You set aside the pressing urgency weighing on you and reply, \"Please, take your time. In fact, I will join you.\"\n"
+                    "Jenna glides over and sets a mug on the oak bar. For a quiet moment, you share a drink and a smile beneath "
+                    "the warm hearthlight, and forget the dark below for a little while..."
+                )
+            outro = "\n\n".join(outro_parts)
+            return "\n\n".join(part for part in (opener, base_body, outro) if part)
+
+        return base_body
+
     def open_tavern(self) -> StepResult:
         """Enter the Slumbering Bear Inn, triggering any unlocked story hint cutscenes."""
         assert self.player is not None
@@ -4653,18 +4784,30 @@ class GameEngine:
         self._bar_chat_turns.clear()
         events: list[LogEvent | AudioEvent | CombatFxEvent] = [AudioEvent("music", "tavern", loop=True)]
 
-        # Check pending boss-clue tavern cutscenes
+        # Check pending boss-clue tavern cutscenes (restored with full original dynamic prose!)
         if p.boss_hint_1 and not p.boss_hint_1_event:
             p.boss_hint_1_event = True
-            self._queue_cutscene("hint_event_1", after=lambda: self._show_tavern_menu())
+            self._queue_cutscene(
+                "hint_event_1",
+                custom_body=self._build_hint_event_body("hint_event_1"),
+                after=lambda: self._show_tavern_menu(),
+            )
             return self._finish(events)
         if p.boss_hint_2 and not p.boss_hint_2_event:
             p.boss_hint_2_event = True
-            self._queue_cutscene("hint_event_2", after=lambda: self._show_tavern_menu())
+            self._queue_cutscene(
+                "hint_event_2",
+                custom_body=self._build_hint_event_body("hint_event_2"),
+                after=lambda: self._show_tavern_menu(),
+            )
             return self._finish(events)
         if p.boss_hint_3 and not p.boss_hint_3_event:
             p.boss_hint_3_event = True
-            self._queue_cutscene("hint_event_3", after=lambda: self._show_tavern_menu())
+            self._queue_cutscene(
+                "hint_event_3",
+                custom_body=self._build_hint_event_body("hint_event_3"),
+                after=lambda: self._show_tavern_menu(),
+            )
             return self._finish(events)
 
         events.extend(self._show_tavern_menu())
@@ -4708,6 +4851,21 @@ class GameEngine:
         if len(names) == 2:
             return f"{names[0]} and {names[1]}"
         return ", ".join(names[:-1]) + f", and {names[-1]}"
+
+    def _available_bar_patrons(self, p: PlayerState) -> list[tuple[str, str, str]]:
+        """Return currently introduced tavern regulars `(npc_id, short_name, menu_label)` in gradual story cadence."""
+        patrons: list[tuple[str, str, str]] = [
+            ("jenna", "Jenna", "Talk to Jenna behind the bar"),
+        ]
+        if p.boss_hint_1_event or p.vozzbozz_ally:
+            patrons.append(("vozzbozz", "Vozzbozz", "Chat with Vozzbozz (Human Wizard)"))
+        if p.boss_hint_2_event or p.torbron_ally:
+            patrons.append(("torbron", "Tor'Bron", "Drink with Tor'Bron (Barbarian)"))
+        if p.sikira_ally:
+            patrons.append(("sikira", "Si'Kira", "Talk to Si'Kira (Child of the Waning Moon)"))
+        if p.boss_hint_3_event or p.magnus_ally:
+            patrons.append(("magnus", "Magnus", "Speak with Magnus Stormbringer (Dwarven Warrior)"))
+        return patrons
 
     def _show_tavern_menu(self, *, status_note: str | None = None) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Open The Slumbering Bear Inn drawer (resting, saving to disk, bar rumors, and tavern talk)."""
@@ -4789,6 +4947,9 @@ class GameEngine:
         )
         kit_detail = f"2×1 pack bundle for dungeon camping • Have: {kit_have}"
 
+        bar_patrons = self._available_bar_patrons(p)
+        bar_names_lbl = ", ".join(short for _, short, _ in bar_patrons)
+
         prompt = PendingPrompt(
             kind="tavern",
             title="The Slumbering Bear Inn — Bar",
@@ -4802,7 +4963,7 @@ class GameEngine:
                 PromptOption("r", room_label, enabled=can_rent, detail=room_detail),
                 PromptOption("k", kit_lbl, enabled=(kit_stock > 0 and p.gold >= kit_cost), detail=kit_detail),
                 PromptOption("t", "Talk to Jenna", enabled=True),
-                PromptOption("b", "Sit at the Bar (Tor'Bron, Magnus, Vozzbozz, Si'Kira)", enabled=True),
+                PromptOption("b", f"Sit at the Bar ({bar_names_lbl})", enabled=True),
                 PromptOption("s", "Save Character to Disk", enabled=True),
                 PromptOption("e", "Exit Tavern", enabled=True),
             ],
@@ -4952,31 +5113,33 @@ class GameEngine:
         return []
 
     def _show_bar_patrons(self) -> None:
-        """Let the player sit at the Slumbering Bear bar with Jenna, Tor'Bron, Magnus, Vozzbozz, or Si'Kira."""
+        """Let the player sit at the Slumbering Bear bar with Jenna and any companions already met in the story."""
         assert self.player is not None
         p = self.player
-        sikira_lbl = "Talk to Si'Kira" if p.sikira_ally else "Approach the Shadow Elf in the Corner Booth (Si'Kira)"
+        patrons = self._available_bar_patrons(p)
+        allowed_ids = {npc_id for npc_id, _, _ in patrons}
+        opts = [PromptOption(f"talk:{npc_id}", lbl) for npc_id, _, lbl in patrons]
+        opts.append(PromptOption("back", "Back to Tavern Menu"))
+        bar_body = (
+            "Firelight dances across oak stools and pewter tankards. The common room is quiet tonight—only Jenna "
+            "tends the counter while a few cloaked strangers keep to the corners."
+            if len(patrons) == 1
+            else "Firelight dances across oak stools and pewter tankards. Who do you share a drink with?"
+        )
         prompt = PendingPrompt(
             kind="tavern_bar",
             title="The Slumbering Bear — At the Bar",
-            body="Firelight dances across oak stools and pewter tankards. Who do you share a drink with?",
+            body=bar_body,
             portrait="portrait.jenna",
             context={"backdrop": "tavern", "pointer_menu": True},
-            options=[
-                PromptOption("talk:jenna", "Talk to Jenna behind the bar"),
-                PromptOption("talk:torbron", "Drink with Tor'Bron (Barbarian)"),
-                PromptOption("talk:magnus", "Speak with Magnus (Dwarven Warrior)"),
-                PromptOption("talk:vozzbozz", "Chat with Vozzbozz (Human Wizard)"),
-                PromptOption("talk:sikira", sikira_lbl),
-                PromptOption("back", "Back to Tavern Menu"),
-            ],
+            options=opts,
             allow_cancel=True,
         )
 
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             if choice.startswith("talk:"):
                 npc_id = choice.split(":", 1)[1]
-                if npc_id in ("jenna", "torbron", "magnus", "vozzbozz", "sikira"):
+                if npc_id in allowed_ids:
                     return self._show_bar_conversation(npc_id)
             self._show_tavern_menu()
             return []
@@ -6431,6 +6594,15 @@ class GameEngine:
                 events.extend(self._start_encounter(cg_kind, guardian_pos=(fx, fy), monster_id="CrimsonGhost"))
                 return self._finish(events)
 
+        # 0c. Unmissable Act I Story Guardrail: on Depths 6, 11, and 16, if the hero holds the prior
+        #     clue/dagger and has not yet viewed the Slumbering Bear Inn cutscene, a forced Quantum Portal
+        #     tears open as soon as they step off the entry staircase so story beats never go off the rails!
+        if not floor.is_pit:
+            forced_ev = self._maybe_trigger_forced_story_portal(floor)
+            if forced_ev:
+                events.extend(forced_ev)
+                return self._finish(events)
+
         # 1. Check OSR stocked room guardians (stepping adjacent with clear sightline inside their room)
         guardian_trigger = self._find_triggered_guardian(floor, nx, ny)
         if guardian_trigger is not None:
@@ -6739,6 +6911,125 @@ class GameEngine:
     # Landmarks & Interactive Dungeon Events
     # -----------------------------------------------------------------------
 
+    def _maybe_trigger_forced_story_portal(
+        self,
+        floor: DungeonFloor,
+        *,
+        require_clue: bool = True,
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Pull the hero back to Fieldenberg on Depth 6/11/16 if the prior clue's tavern cutscene hasn't played yet."""
+        if self.player is None:
+            return []
+        p = self.player
+        required = self.data.lore_data["story_milestones"]["forced_portal_floors"].get(str(floor.level))
+        if not required:
+            return []
+        if getattr(p, f"{required}_event", False):
+            return []
+        if require_clue and not getattr(p, required, False):
+            return []
+
+        hint_map = {
+            "boss_hint_1": "hint_event_1",
+            "boss_hint_2": "hint_event_2",
+            "boss_hint_3": "hint_event_3",
+        }
+        hint_id = hint_map.get(str(required), "")
+        p.forced_portal = True
+        p.in_town = True
+        p.town_portal_exists = True
+        self.mode = GameMode.TOWN
+        self._place_in_town(self.town.portal_return_tile)
+        self.pending_town_portal_fx = {
+            "direction": "to_town",
+            "level": floor.level,
+            "in_pit": p.in_a_pit,
+            "floor_name": floor.name,
+            "forced": True,
+            "forced_story_hint": hint_id,
+        }
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            AudioEvent("sfx", "portal_warp", loop=False),
+            LogEvent(
+                "A crackling Quantum Portal tears open before you, pulling you back to Fieldenberg!",
+                "quantum",
+            ),
+        ]
+        events.extend(self._expire_shrine_blessing_on_town_return())
+        events.append(AudioEvent("music", "town", loop=True))
+        return events
+
+    def trigger_forced_portal_arrival_interception(self, hint_id: str) -> StepResult:
+        """Meet the hero right at Fieldenberg's portal dais after a forced story return and escort them into the Inn."""
+        assert self.player is not None
+        p = self.player
+        if hint_id == "hint_event_1" and p.boss_hint_1 and not p.boss_hint_1_event:
+            title = "At the Portal Stones — Vozzbozz & Lazarus"
+            portrait = "portrait.vozzbozz"
+            body = (
+                "As the violet rift steadies behind your boots, a tall figure in deep-purple robes steps forward from "
+                "the flagstones—a glossy black raven perched motionless upon his shoulder.\n\n"
+                f"\"Well returned, {p.name},\" says Vozzbozz quietly, his eyes catching the faint mark you bore from "
+                "the Catacombs below. \"The dark beneath Fieldenberg has already taken notice of you.\"\n\n"
+                "\"Ale is pouring at the Slumbering Bear!\" calls Lazarus in a surprisingly smooth, mellow baritone, "
+                "hopping once upon his master's collar.\n\n"
+                "Vozzbozz gestures down the lantern-lit lane toward the inn. \"Walk with me to the Slumbering Bear—there "
+                "are matters we must speak of behind thick oak walls.\""
+            )
+            btn_lbl = "Walk with Vozzbozz to the Slumbering Bear Inn"
+        elif hint_id == "hint_event_2" and p.boss_hint_2 and not p.boss_hint_2_event:
+            title = "At the Portal Stones — Lazarus"
+            portrait = "portrait.torbron"
+            body = (
+                "Before the last sparks of the Quantum Portal fade from your cloak, dark wings beat down out of the "
+                "dusk and Lazarus lands squarely upon your shoulder!\n\n"
+                f"\"Caw—you carry the ornate blade, {p.name}!\" the raven murmurs smoothly into your ear, eyeing the "
+                "runed hilt tucked into your belt. \"Tor'Bron waits in the back booth at the Slumbering Bear, and his "
+                "patience grows thinner by the tankard.\"\n\n"
+                "Lazarus lifts off your shoulder and banks straight toward the glowing tavern doorway, glancing back to "
+                "make certain you follow."
+            )
+            btn_lbl = "Follow Lazarus into the Slumbering Bear Inn"
+        elif hint_id == "hint_event_3" and p.boss_hint_3 and not p.boss_hint_3_event:
+            title = "At the Portal Stones — Lazarus"
+            portrait = "portrait.magnus"
+            body = (
+                "As you step clear of Fieldenberg's carved portal stones, Lazarus swoops silently from the eaves and "
+                "settles upon your shoulder with a soft rustle of black feathers.\n\n"
+                f"\"The master awaits you at the Slumbering Bear, {p.name},\" Lazarus says gravely. \"And he does not "
+                "sit alone—a stout son of the mountain has come to take your measure before the final descent.\"\n\n"
+                "Taking wing toward the inn's hearth-lit windows, the raven calls back: \"Come—the hour of the deep "
+                "halls is upon us!\""
+            )
+            btn_lbl = "Enter the Slumbering Bear Inn"
+        else:
+            return self._finish([])
+
+        prompt = PendingPrompt(
+            kind="story_portal_arrival",
+            title=title,
+            body=body,
+            portrait=portrait,
+            context={"backdrop": "tavern"},
+            options=[
+                PromptOption("enter", btn_lbl, enabled=True, detail="Proceed directly into the Slumbering Bear Inn"),
+                PromptOption("later", "Remain in Fieldenberg Square for now", enabled=True, detail="Visit the Tavern whenever you are ready"),
+            ],
+            allow_cancel=True,
+        )
+
+        def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+            if choice == "enter":
+                # Place hero right outside the tavern door and enter directly into the pending hint cutscene!
+                if "tavern" in self.town.buildings:
+                    self._place_in_town(self.town.buildings["tavern"].door)
+                res = self.open_tavern()
+                return list(res.events)
+            return [LogEvent("The Slumbering Bear Inn awaits in Fieldenberg Square whenever you are ready.", "lore")]
+
+        self._set_prompt(prompt, _handle, return_mode=GameMode.TOWN)
+        return self._finish([])
+
     def _handle_landmarks(
         self,
         floor: DungeonFloor,
@@ -6768,29 +7059,9 @@ class GameEngine:
         pit_pfx = "pit " if floor.is_pit else ""
         for key in hit:
             if key == "deaf_one_portal_gate":
-                required = self.data.lore_data["story_milestones"]["forced_portal_floors"].get(str(floor.level))
-                if required and not getattr(p, f"{required}_event", False):
-                    p.forced_portal = True
-                    p.in_town = True
-                    p.town_portal_exists = True
-                    self.mode = GameMode.TOWN
-                    self._place_in_town(self.town.portal_return_tile)
-                    self.pending_town_portal_fx = {
-                        "direction": "to_town",
-                        "level": floor.level,
-                        "in_pit": p.in_a_pit,
-                        "floor_name": floor.name,
-                        "forced": True,
-                    }
-                    events.append(AudioEvent("sfx", "portal_warp", loop=False))
-                    events.append(
-                        LogEvent(
-                            "A crackling Quantum Portal tears open before you, pulling you back to the Slumbering Bear Inn!",
-                            "quantum",
-                        )
-                    )
-                    events.extend(self._expire_shrine_blessing_on_town_return())
-                    events.append(AudioEvent("music", "town", loop=True))
+                forced_ev = self._maybe_trigger_forced_story_portal(floor, require_clue=False)
+                if forced_ev:
+                    events.extend(forced_ev)
                     return events, True
 
             elif key == "treasure_chest":
@@ -6988,64 +7259,13 @@ class GameEngine:
                     triggered = True
 
             elif key == "encounter_sikira":
-                tag = "encounter_sikira"
-                if tag not in p.discovered_interactives:
-                    p.discovered_interactives.append(tag)
-                    p.sikira_ally = True
-                    self._update_fov()
-                    tier = str(min(20, max(1, p.level + 1)))
-                    foe_id = self.rng.choice(self.data.monsters_data["challenge_table"][tier])
-                    foe_name = self.data.monsters[foe_id]["name"]
-                    flank = self.rng.choice(("left", "right", "rear"))
-                    tpl = self.data.lore_data["cutscenes"]["sikira_join"]["dialogue"]
-                    body = tpl.format(
-                        monster_name=foe_name,
-                        weapon_name=p.wielded_weapon.name,
-                        flank=flank,
-                        player_name=p.name,
-                    )
-                    events.append(LogEvent("Si'Kira, Child of the Waning Moon, joins your quest!", "lore"))
-                    events.extend(
-                        self._queue_cutscene(
-                            "sikira_join",
-                            custom_body=body,
-                            after=lambda: [AudioEvent("music", "dungeon", loop=True)],
-                        )
-                    )
+                if not p.sikira_ally and "encounter_sikira" not in p.discovered_interactives:
+                    events.extend(self._trigger_sikira_encounter())
                     triggered = True
 
             elif key == "encounter_the_party":
-                tag = "encounter_the_party"
-                if tag not in p.discovered_interactives:
-                    p.discovered_interactives.append(tag)
-                    p.torbron_ally = True
-                    p.magnus_ally = True
-                    p.vozzbozz_ally = True
-                    self._update_fov()
-                    # Bug 5 dialogue polish: only greet Si'Kira if she actually joined!
-                    sikira_line = (
-                        " 'And I speak for us all when I say you are a welcome ally, Si'Kira!'"
-                        if p.sikira_ally
-                        else ""
-                    )
-                    party_txt = self.data.read_lore_file("encounter_the_party.txt")
-                    if floor.level < 20:
-                        lead_in = (
-                            f"Out of the vaulted granite gloom of Depth {floor.level}, Tor'Bron, Magnus, and Vozzbozz stride forward with steel drawn!\n"
-                            f"'Well met, {p.name},' says Vozzbozz.{sikira_line}\n\n"
-                        )
-                        party_txt = party_txt.replace(
-                            "This tunnel will bring us to her lair.",
-                            "These outer granite sanctums lead down to her lair.",
-                        )
-                    else:
-                        lead_in = (
-                            f"Due east, Tor'Bron, Magnus, and Vozzbozz emerge from the torchlit haze!\n"
-                            f"'Well met, {p.name},' says Vozzbozz.{sikira_line}\n\n"
-                        )
-                    intro = lead_in + party_txt
-                    events.append(LogEvent("Tor'Bron, Magnus, and Vozzbozz join your party!", "lore"))
-                    events.extend(self._queue_cutscene("party_reunion", custom_body=intro, after=lambda: [AudioEvent("music", "dungeon", loop=True)]))
+                if "encounter_the_party" not in p.discovered_interactives:
+                    events.extend(self._trigger_party_reunion(floor))
                     triggered = True
 
             elif key == "elite_monster":
@@ -7090,6 +7310,37 @@ class GameEngine:
 
                         events.extend(self._trigger_deaf_one_1(after=_after_deaf_one_at_exit, at_exit=True))
                         triggered = True
+                    # Guarantee players ALWAYS meet Si'Kira on Depth 12 even if they speedrun to the exit!
+                    elif floor.level == int(self.data.lore_data["story_milestones"].get("sikira_floor", 12)) and not p.sikira_ally:
+                        lvl_s = floor.level
+
+                        def _after_sikira_at_exit() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                            if not self.is_exit_cleared(lvl_s):
+                                return [
+                                    AudioEvent("music", "dungeon", loop=True),
+                                    LogEvent("A dreadful guardian bars the descending passage!", "warning"),
+                                ] + self._start_encounter("exit")
+                            return [AudioEvent("music", "dungeon", loop=True)] + self._prompt_descend_exit(lvl_s)
+
+                        events.extend(self._trigger_sikira_encounter(after=_after_sikira_at_exit))
+                        triggered = True
+                    # Guarantee players ALWAYS reunite with Tor'Bron, Magnus Stormbringer & Vozzbozz on Depth 17!
+                    elif (
+                        floor.level == int(self.data.lore_data["story_milestones"].get("party_reunion_floor", 17))
+                        and "encounter_the_party" not in p.discovered_interactives
+                    ):
+                        lvl_p = floor.level
+
+                        def _after_party_at_exit() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                            if not self.is_exit_cleared(lvl_p):
+                                return [
+                                    AudioEvent("music", "dungeon", loop=True),
+                                    LogEvent("A dreadful guardian bars the descending passage!", "warning"),
+                                ] + self._start_encounter("exit")
+                            return [AudioEvent("music", "dungeon", loop=True)] + self._prompt_descend_exit(lvl_p)
+
+                        events.extend(self._trigger_party_reunion(floor, after=_after_party_at_exit))
+                        triggered = True
                     elif floor.level == 25 and not p.deaf_one_slain and "TheDeafOne" in self.data.monsters:
                         events.append(
                             LogEvent(
@@ -7119,6 +7370,80 @@ class GameEngine:
                         triggered = True
 
         return events, triggered
+
+    def _trigger_sikira_encounter(
+        self,
+        *,
+        after: Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]] | None = None,
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Trigger the mandatory Depth 12 dungeon introduction of Si'Kira (in her room or as exit failsafe)."""
+        assert self.player is not None
+        p = self.player
+        if "encounter_sikira" not in p.discovered_interactives:
+            p.discovered_interactives.append("encounter_sikira")
+        p.sikira_ally = True
+        self._update_fov()
+        tier = str(min(20, max(1, p.level + 1)))
+        foe_id = self.rng.choice(self.data.monsters_data["challenge_table"][tier])
+        foe_name = self.data.monsters[foe_id]["name"]
+        flank = self.rng.choice(("left", "right", "rear"))
+        tpl = self.data.lore_data["cutscenes"]["sikira_join"]["dialogue"]
+        body = tpl.format(
+            monster_name=foe_name,
+            weapon_name=p.wielded_weapon.name,
+            flank=flank,
+            player_name=p.name,
+        )
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            LogEvent("Si'Kira, Child of the Waning Moon, joins your quest!", "lore"),
+        ]
+        after_cb = after if after is not None else (lambda: [AudioEvent("music", "dungeon", loop=True)])
+        events.extend(self._queue_cutscene("sikira_join", custom_body=body, after=after_cb))
+        return events
+
+    def _trigger_party_reunion(
+        self,
+        floor: DungeonFloor,
+        *,
+        after: Callable[[], list[LogEvent | AudioEvent | CombatFxEvent]] | None = None,
+    ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Reunite the hero with Tor'Bron, Magnus Stormbringer, and Vozzbozz cleanly on Depth 17."""
+        assert self.player is not None
+        p = self.player
+        if "encounter_the_party" not in p.discovered_interactives:
+            p.discovered_interactives.append("encounter_the_party")
+        p.torbron_ally = True
+        p.magnus_ally = True
+        p.vozzbozz_ally = True
+        self._update_fov()
+        sikira_line = (
+            " 'And I speak for us all when I say you are a welcome ally, Si'Kira!'"
+            if p.sikira_ally
+            else ""
+        )
+        party_txt = self.data.read_lore_file("encounter_the_party.txt")
+        if floor.level < 20:
+            lead_in = (
+                f"Right beside the granite stair landing of Depth {floor.level}, Tor'Bron, Magnus Stormbringer, "
+                "and Vozzbozz step forward from the torchlit vestibule with steel drawn!\n"
+                f"'Well met, {p.name},' says Vozzbozz.{sikira_line}\n\n"
+            )
+            party_txt = party_txt.replace(
+                "This tunnel will bring us to her lair.",
+                "These outer granite sanctums lead down to her lair.",
+            )
+        else:
+            lead_in = (
+                "Tor'Bron, Magnus Stormbringer, and Vozzbozz fall in beside you along the torchlit flagstones!\n"
+                f"'Well met, {p.name},' says Vozzbozz.{sikira_line}\n\n"
+            )
+        intro = lead_in + party_txt
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            LogEvent("Tor'Bron, Magnus Stormbringer, and Vozzbozz join your party!", "lore"),
+        ]
+        after_cb = after if after is not None else (lambda: [AudioEvent("music", "dungeon", loop=True)])
+        events.extend(self._queue_cutscene("party_reunion", custom_body=intro, after=after_cb))
+        return events
 
     def _trigger_deaf_one_1(
         self,
@@ -12224,8 +12549,8 @@ class GameEngine:
             )
 
         if is_queen:
-            # Final Act I Victory! Capture the live Depth 20 Hallway defeat scene BEFORE moving state to Town
-            # so the graphical client can play the full 4-act Queen Demise + Scepter Drop + Companion Rally!
+            # Final Act I Victory! Keep the live Depth 20 Throneroom rendered underneath the 4-act Queen Demise
+            # -> Wyrd Sword Claim -> Vozzbozz Town Portal opening -> Close in Town -> Fieldenberg Celebration!
             queen_tile = self.last_combat_tile
             if queen_tile is None or queen_tile == (p.x, p.y):
                 queen_tile = self._pick_combat_tile(None)
@@ -12235,8 +12560,6 @@ class GameEngine:
                 "hero_tile": (p.x, p.y),
                 "flip_x": (p.x < queen_tile[0]),
             }
-            # Keep companions together, stow old weapon safely, award Wyrd Sword,
-            # and launch the live Fieldenberg Victory Celebration after the end_game plate!
             if p.wielded_weapon.id not in ("BareFists", "WeirdSword"):
                 old_wep = p.wielded_weapon
                 placed_w, _ov_w = add_item_to_player_pack_or_overflow(self.data, p, old_wep)
@@ -12254,18 +12577,21 @@ class GameEngine:
             p.last_slain_boss = "Queen Jannbrielle the Wicked"
             p.max_depth_reached = max(int(p.max_depth_reached), 20)
             p.dungeon_level = 21
-            p.in_town = True
             p.in_a_pit = False
             p.town_portal_exists = False
-            p.town_x, p.town_y = self.town.spawn_tile
+            p.town_x, p.town_y = self.town.portal_return_tile
+            # Save a safe Fieldenberg-arrival snapshot to disk immediately, then stay in Depth 20 in memory
+            # so Vozzbozz's Town Portal visibly tears open in the throneroom before transporting the heroes home!
+            p.in_town = True
             save_game(p, save_dir=self.save_dir)
+            p.in_town = False
             events.append(
                 LogEvent(
-                    f"Queen Jannbrielle falls! You claim the legendary Wyrd Sword! All of Fieldenberg prepares to welcome you home — {p.name} saved to disk.",
+                    f"Queen Jannbrielle falls! You claim the legendary Wyrd Sword! Vozzbozz prepares a Town Portal home — {p.name} saved to disk.",
                     "quantum",
                 )
             )
-            events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_post_queen_town_celebration()))
+            events.extend(self._queue_cutscene("end_game", after=lambda: self._trigger_vozzbozz_victory_portal()))
             return events
 
         # Include any Level-Up / HP / Quantum gain lines cleanly in the Victory summary
@@ -12434,6 +12760,41 @@ class GameEngine:
         self.mode = GameMode.VICTORY
         return []
 
+    def _trigger_vozzbozz_victory_portal(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
+        """Open Vozzbozz's automatic Town Portal in Depth 20, carry the heroes to Fieldenberg, and close it in town."""
+        assert self.player is not None
+        p = self.player
+        p.in_town = True
+        p.in_a_pit = False
+        p.town_portal_exists = False
+        p.celebration_pending = True
+        self.mode = GameMode.TOWN
+        self._place_in_town(self.town.portal_return_tile)
+        save_game(p, save_dir=self.save_dir)
+        self.pending_town_portal_fx = {
+            "direction": "to_town",
+            "level": 20,
+            "in_pit": False,
+            "floor_name": "Queen's Throne Chamber",
+            "forced": False,
+            "vozzbozz_victory_portal": True,
+            "close_in_town": True,
+        }
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = [
+            AudioEvent("sfx", "portal_warp", loop=False),
+            LogEvent(
+                "Vozzbozz sweeps his staff—a shimmering Town Portal tears open, carrying you and your companions "
+                "straight to Fieldenberg Square before sealing shut behind you!",
+                "quantum",
+            ),
+        ]
+        events.extend(self._expire_shrine_blessing_on_town_return())
+        return events
+
+    def trigger_post_queen_celebration(self) -> StepResult:
+        """Public hook fired by the graphical client once Vozzbozz's victory portal closes in Fieldenberg."""
+        return self._finish(self._enter_post_queen_town_celebration())
+
     def _enter_post_queen_town_celebration(self) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Return the victorious hero and companions to Fieldenberg square and trigger the full-town celebration."""
         assert self.player is not None
@@ -12461,19 +12822,46 @@ class GameEngine:
         return events
 
     def _award_boss_clue(self) -> list[LogEvent]:
-        """Unlock the next main-story Queen Jannbrielle clue upon clearing biome milestone exit guardians."""
+        """Unlock the next main-story Queen Jannbrielle clue & queue a crisp discovery modal on Floors 5, 10, and 15."""
         assert self.player is not None
         p = self.player
         m = self.data.lore_data["story_milestones"]
         # Trigger clues when slaying the biome exit guardians on Floors 5, 10, and 15 (or deeper if still missing)
         if not p.boss_hint_1 and p.dungeon_level >= int(m["boss_clue_1_floor"]):
             p.boss_hint_1 = True
+            self._queue_outcome_prompt(
+                "Story Clue Uncovered — The Crowned Sigil",
+                [
+                    "Stitched in coppery thread across the fallen guardian's cloak is a grim emblem: a crowned woman ringed by tiny skulls.",
+                    "",
+                    "Return to the Slumbering Bear Inn in Fieldenberg—Jenna or a keen-eyed stranger there may know whose banner you have crossed.",
+                ],
+                kind="story_clue",
+            )
             return [LogEvent("CLUE FOUND: On the guardian's cloak is stitched a crowned woman ringed by skulls! Return to the Tavern in Fieldenberg.", "lore")]
         if p.boss_hint_1 and not p.boss_hint_2 and p.dungeon_level >= int(m["boss_clue_2_floor"]):
             p.boss_hint_2 = True
-            return [LogEvent("CLUE FOUND: You recover an ancient runed dagger! Jenna and the regulars at the Tavern should see this.", "lore")]
+            self._queue_outcome_prompt(
+                "Key Item Recovered — Ornate Runed Dagger",
+                [
+                    "Tucked into the fallen guardian's belt is an ornate dagger of remarkably fine craftsmanship—matching Vozzbozz's sealed parchment to the letter.",
+                    "",
+                    "You secure the Ornate Runed Dagger safely in your pack. Return to the Slumbering Bear Inn in Fieldenberg so matters may progress!",
+                ],
+                kind="story_clue",
+            )
+            return [LogEvent("KEY ITEM FOUND: You recover the Ornate Runed Dagger! Return to the Slumbering Bear Inn in Fieldenberg.", "lore")]
         if p.boss_hint_2 and not p.boss_hint_3 and p.dungeon_level >= int(m["boss_clue_3_floor"]):
             p.boss_hint_3 = True
+            self._queue_outcome_prompt(
+                "Story Clue Uncovered — The Winged Emblem",
+                [
+                    "Etched into the guardian's iron signet is a dark winged creature encircling the Queen's skull crown—its cold runes burning sharply into your memory.",
+                    "",
+                    "Seek Vozzbozz at the Slumbering Bear Inn in Fieldenberg before descending into the final vaults!",
+                ],
+                kind="story_clue",
+            )
             return [LogEvent("CLUE FOUND: A dark emblem of a winged creature burns into your memory. Seek Vozzbozz at the Tavern!", "lore")]
         return []
 
@@ -13177,16 +13565,16 @@ class GameEngine:
             p.last_slain_boss = "Queen Jannbrielle the Wicked"
             p.max_depth_reached = max(int(p.max_depth_reached), 20)
             p.dungeon_level = 21
-            p.in_town = True
+            p.in_town = False
             p.town_portal_exists = False
-            p.town_x, p.town_y = self.town.spawn_tile
+            p.town_x, p.town_y = self.town.portal_return_tile
             events.append(
                 LogEvent(
-                    "Playtest Climax: Wicked Queen Jannbrielle falls in the Long Hallway! Watch her scepter drop, ash-cloaked collapse, Wyrd Sword gleam, and companion rally!",
+                    "Playtest Climax: Wicked Queen Jannbrielle falls in the Long Hallway! Watch her scepter drop, ash-cloaked collapse, Wyrd Sword claim, Vozzbozz Town Portal, and Fieldenberg celebration!",
                     "quantum",
                 )
             )
-            events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_post_queen_town_celebration()))
+            events.extend(self._queue_cutscene("end_game", after=lambda: self._trigger_vozzbozz_victory_portal()))
             return self._finish(events)
 
         if action == "trigger_deaf_one_victory":

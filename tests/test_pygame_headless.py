@@ -397,6 +397,20 @@ def test_town_interiors_npc_portraits_and_merchant_banter(tmp_path: Path) -> Non
         assert engine.current_prompt.kind == "tavern_bar"
         app.render_frame()
         assert all(b.hotkey == "" for b in app.modals.buttons)
+        # Depth 1 gradual bar unlock: only Jenna sits at the bar before the story introduces the allies!
+        depth1_keys = [o.key for o in engine.current_prompt.options]
+        assert "talk:jenna" in depth1_keys
+        assert "talk:vozzbozz" not in depth1_keys
+        assert "talk:torbron" not in depth1_keys
+        assert "talk:sikira" not in depth1_keys
+        assert "talk:magnus" not in depth1_keys
+
+        # Once met through story progression, all 5 patrons sit at the bar with full portraits
+        engine.player.boss_hint_1_event = True
+        engine.player.boss_hint_2_event = True
+        engine.player.boss_hint_3_event = True
+        engine.player.sikira_ally = True
+        engine._show_bar_patrons()
         expected_patrons = [
             ("talk:jenna", "portrait.jenna"),
             ("talk:torbron", "portrait.torbron"),
@@ -414,6 +428,10 @@ def test_town_interiors_npc_portraits_and_merchant_banter(tmp_path: Path) -> Non
             app._dispatch_button("prompt:p")
         app._dispatch_button("prompt:back")  # back to tavern root
         app._dispatch_button("prompt:e")  # exit tavern
+        # Restore hint event flags so Section 6 can verify the tavern hint cutscenes cleanly
+        engine.player.boss_hint_1_event = False
+        engine.player.boss_hint_2_event = False
+        engine.player.boss_hint_3_event = False
 
         # 4. Lucino's Blacksmith: portrait, forge backdrop, browse/buy/sell/liquidate small talk, zero overflow, zero numbering
         app._consume_result(engine.open_blacksmith())

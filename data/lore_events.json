@@ -126,12 +126,24 @@
       ]
     },
     "end_game": {
-      "title": "Victory Over Sauengard",
+      "title": "The Wyrd Sword Claimed",
       "text_file": "end_game.txt",
       "secondary_text_file": "end_game2.txt",
-      "portrait": "cutscene.victory",
+      "portrait": "item.WeirdSword",
       "music": "final_victory",
-      "voice_id": "narration_end_game"
+      "voice_id": "narration_end_game",
+      "beats": [
+        {
+          "title": "The Wyrd Sword Claimed",
+          "portrait": "item.WeirdSword",
+          "body": "Standing before the blackened bone dais, boots planted on the ash-strewn stone, you and your companions catch your breath. Slow nods pass around the circle—hard-won relief breaking into grim grins and tired laughter.\n\n\"We live! Pure, unbroken victory!\" shouts Magnus, lowering his battered axe in quiet disbelief.\nTor'Bron raises his great blade steadily skyward and lets out a fierce, hollow-chested cry: \"So it ends!\"\nOnly Vozzbozz does not raise his staff. He rests its iron-shod tip against the obsidian floor and hangs his head—half relief, half an old, quiet sorrow that needs no speech.\n\nThen, squinting through the brazier smoke, you spy a dim, pulsing glow beneath the shattered regalia of the fallen queen.\n\"Wait!\" you call out.\n\nKneeling beside the dais, you uncover the hilt of a greatsword of eerie, otherworldly craft. Grasping the grip, you behold the gleaming skull crowning its pommel and draw it free from the ash. As its full length catches the firelight, the company draws a sharp breath.\n\"A Sword of Wyrdness!\" Magnus whispers in awe.\n\"Truly, a blade of old kings,\" murmurs Vozzbozz, looking up at last.\n\"Well—you have claimed the prize of your quest,\" says Tor'Bron.\n\"Aye,\" you reply, looking from face to face, \"yet this steel is not the true prize. The fellowship that walked these dark halls with me—that has been the reward. Thank you, my friends.\"\n\nAs the company turns south, Vozzbozz lingers a single silent heartbeat beside the blackened dais. Slowly, he unclasps the cracked bronze-and-onyx medallion from his throat, and lets it slip from his fingers beside her cold hand in the ash."
+        },
+        {
+          "title": "Vozzbozz Opens the Way Home",
+          "portrait": "portrait.vozzbozz",
+          "body": "Vozzbozz rises from the dais and lifts his gnarled staff, tracing a slow arc of violet-gold fire through the brazier smoke.\n\nWith a resonant chime, a shimmering Town Portal tears open across the obsidian flagstones—warm lantern-light and the crisp mountain air of Fieldenberg spilling through the rift.\n\n\"Step through, {player_name},\" Vozzbozz says softly, his weathered eyes steady once more. \"There is no need to march back through twenty vaults of bone tonight. Fieldenberg awaits its deliverers.\"\n\n\"For tonight, there is ale waiting at the Slumbering Bear!\" Si'Kira calls with a rare, warm smile as Tor'Bron and Magnus raise a weary cheer.\n\"To the Slumbering Bear, then!\" cries Lazarus, banking straight through the glowing doorway ahead of you."
+        }
+      ]
     },
     "death": {
       "title": "Claimed by the Dark",

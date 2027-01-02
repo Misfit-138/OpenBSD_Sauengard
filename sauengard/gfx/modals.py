@@ -133,9 +133,14 @@ class ModalRenderer:
         self.cutscene_crawl_line_h: int = 27
         self.last_bottom_dock_h: int = 0
 
+    @staticmethod
+    def is_crawl_cutscene_id(cutscene_id: str) -> bool:
+        """Return True for cinematic auto-crawling story cutscenes ('The Fall of Tinbar' and 'The Deaf One')."""
+        return cutscene_id in ("introduction", "deaf_one_1")
+
     def update_cutscene_crawl(self, dt: float) -> None:
-        """Advance smooth bottom-up crawl automatically during 'The Fall of Tinbar' intro."""
-        if self.cutscene_id_active != "introduction" or not self.cutscene_crawl_active:
+        """Advance smooth bottom-up crawl automatically during 'The Fall of Tinbar' and 'The Deaf One'."""
+        if not self.is_crawl_cutscene_id(self.cutscene_id_active) or not self.cutscene_crawl_active:
             return
         step = max(0.0, min(0.1, float(dt)))
         self.cutscene_crawl_px += self.cutscene_crawl_speed * step
@@ -157,8 +162,8 @@ class ModalRenderer:
             self.cutscene_reached_bottom = True
 
     def toggle_cutscene_crawl(self) -> None:
-        """Pause or resume the auto-scrolling Fall of Tinbar crawl."""
-        if self.cutscene_id_active != "introduction":
+        """Pause or resume the auto-scrolling story crawl."""
+        if not self.is_crawl_cutscene_id(self.cutscene_id_active):
             return
         if self.cutscene_crawl_active:
             self.cutscene_crawl_active = False
@@ -2315,7 +2320,7 @@ class ModalRenderer:
 
         # Render the medieval Slumbering Bear Tavern behind bar story cutscenes (Vozzbozz, Tor'Bron, Magnus)
         is_tavern_cutscene = cutscene.cutscene_id in ("hint_event_1", "hint_event_2", "hint_event_3")
-        is_queen_throne = cutscene.cutscene_id.startswith("queen_confrontation")
+        is_queen_throne = cutscene.cutscene_id.startswith(("queen_confrontation", "end_game"))
         tavern_bg = self.assets.get_backdrop("tavern", w, h) if is_tavern_cutscene else None
         if tavern_bg is not None:
             surface.blit(tavern_bg, (0, 0))
@@ -2337,7 +2342,7 @@ class ModalRenderer:
                 br_g = self._get_camp_radial_glow(int(h * 0.34), (168, 42, 24), power=2.2)
                 surface.blit(br_g, (int(w * bx_f) - br_g.get_width() // 2, int(h * 0.38) - br_g.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
 
-        is_intro_crawl = (cutscene.cutscene_id == "introduction")
+        is_intro_crawl = self.is_crawl_cutscene_id(cutscene.cutscene_id)
         if cutscene.cutscene_id != self.cutscene_id_active:
             self.cutscene_id_active = cutscene.cutscene_id
             self.cutscene_scroll = 0
@@ -2372,36 +2377,59 @@ class ModalRenderer:
         text_x = box.x + 34
         text_w = box.width - 68
 
-        art = self.assets.get_artwork(cutscene.portrait, min(420, box.width // 2 - 40), content_h)
-        if art is not None:
-            ar = pygame.Rect(box.x + 30, content_top + (content_h - art.get_height()) // 2, art.get_width(), art.get_height())
-            if is_queen_throne:
-                # Re-grade speaker portrait edges into Queen Jannbrielle's warm crimson-obsidian Bone Throneroom lighting
-                aw, ah = ar.width, ar.height
-                p_surf = art.copy()
-                # Warm brazier firelight color-grade so tavern/neutral portraits share the throneroom atmosphere
-                p_surf.fill((255, 226, 214, 255), special_flags=pygame.BLEND_RGBA_MULT)
-                # Deep crimson-obsidian throneroom edge vignette masking outer default portrait background corners
-                vig = pygame.Surface((aw, ah), pygame.SRCALPHA)
-                for ring in range(20):
-                    frac_r = ring / 19.0
-                    edge_a = int(round(215 * ((1.0 - frac_r) ** 1.85)))
-                    pad_x = int(ring * aw * 0.017)
-                    pad_y = int(ring * ah * 0.017)
-                    rr = pygame.Rect(pad_x, pad_y, max(2, aw - pad_x * 2), max(2, ah - pad_y * 2))
-                    pygame.draw.rect(vig, (28, 8, 14, edge_a), rr, max(2, int(min(aw, ah) * 0.022)))
-                p_surf.blit(vig, (0, 0))
-                # Subtle warm ember firelight rim along bottom-left/right matching the flanking braziers
-                b_glow = self._get_camp_radial_glow(int(min(aw, ah) * 0.42), (140, 38, 18), power=2.4)
-                p_surf.blit(b_glow, (aw - b_glow.get_width() // 2, ah - b_glow.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
-                surface.blit(p_surf, ar.topleft)
-                pygame.draw.rect(surface, (186, 68, 56), ar, 2)
-                pygame.draw.rect(surface, BORDER_GOLD, ar.inflate(-4, -4), 1)
-            else:
-                surface.blit(art, ar.topleft)
-                pygame.draw.rect(surface, BORDER_GOLD, ar, 2)
+        if cutscene.portrait.startswith("item."):
+            item_id = cutscene.portrait.split(".", 1)[1]
+            pw_plate = min(330, box.width // 2 - 56)
+            ph_plate = min(content_h, 390)
+            ar = pygame.Rect(box.x + 30, content_top + (content_h - ph_plate) // 2, pw_plate, ph_plate)
+            plate = pygame.Surface((ar.width, ar.height), pygame.SRCALPHA)
+            plate.fill((18, 10, 22, 245))
+            # Radiant Wyrd-violet & warm-gold relic aura behind the claimed artifact
+            g_outer = self._get_camp_radial_glow(int(min(ar.width, ar.height) * 0.48), (146, 86, 232), power=1.9)
+            g_inner = self._get_camp_radial_glow(int(min(ar.width, ar.height) * 0.28), (242, 198, 118), power=2.2)
+            plate.blit(g_outer, (ar.width // 2 - g_outer.get_width() // 2, ar.height // 2 - g_outer.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
+            plate.blit(g_inner, (ar.width // 2 - g_inner.get_width() // 2, ar.height // 2 - g_inner.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
+            icon_s = self.assets.get_item_icon(item_id, ar.width - 42, ar.height - 54)
+            if icon_s is not None:
+                plate.blit(icon_s, (ar.width // 2 - icon_s.get_width() // 2, ar.height // 2 - icon_s.get_height() // 2 - 6))
+            surface.blit(plate, ar.topleft)
+            pygame.draw.rect(surface, (196, 134, 244), ar, 2)
+            pygame.draw.rect(surface, BORDER_GOLD, ar.inflate(-5, -5), 1)
+            lbl_s = self.fonts.small_bold.render("THE WYRD SWORD", True, TEXT_GOLD)
+            surface.blit(lbl_s, (ar.centerx - lbl_s.get_width() // 2, ar.bottom - lbl_s.get_height() - 10))
             text_x = ar.right + 30
             text_w = box.right - text_x - 34
+        else:
+            art = self.assets.get_artwork(cutscene.portrait, min(420, box.width // 2 - 40), content_h)
+            if art is not None:
+                ar = pygame.Rect(box.x + 30, content_top + (content_h - art.get_height()) // 2, art.get_width(), art.get_height())
+                if is_queen_throne:
+                    # Re-grade speaker portrait edges into Queen Jannbrielle's warm crimson-obsidian Bone Throneroom lighting
+                    aw, ah = ar.width, ar.height
+                    p_surf = art.copy()
+                    # Warm brazier firelight color-grade so tavern/neutral portraits share the throneroom atmosphere
+                    p_surf.fill((255, 226, 214, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                    # Deep crimson-obsidian throneroom edge vignette masking outer default portrait background corners
+                    vig = pygame.Surface((aw, ah), pygame.SRCALPHA)
+                    for ring in range(20):
+                        frac_r = ring / 19.0
+                        edge_a = int(round(215 * ((1.0 - frac_r) ** 1.85)))
+                        pad_x = int(ring * aw * 0.017)
+                        pad_y = int(ring * ah * 0.017)
+                        rr = pygame.Rect(pad_x, pad_y, max(2, aw - pad_x * 2), max(2, ah - pad_y * 2))
+                        pygame.draw.rect(vig, (28, 8, 14, edge_a), rr, max(2, int(min(aw, ah) * 0.022)))
+                    p_surf.blit(vig, (0, 0))
+                    # Subtle warm ember firelight rim along bottom-left/right matching the flanking braziers
+                    b_glow = self._get_camp_radial_glow(int(min(aw, ah) * 0.42), (140, 38, 18), power=2.4)
+                    p_surf.blit(b_glow, (aw - b_glow.get_width() // 2, ah - b_glow.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
+                    surface.blit(p_surf, ar.topleft)
+                    pygame.draw.rect(surface, (186, 68, 56), ar, 2)
+                    pygame.draw.rect(surface, BORDER_GOLD, ar.inflate(-4, -4), 1)
+                else:
+                    surface.blit(art, ar.topleft)
+                    pygame.draw.rect(surface, BORDER_GOLD, ar, 2)
+                text_x = ar.right + 30
+                text_w = box.right - text_x - 34
 
         body_text = cutscene.body
 

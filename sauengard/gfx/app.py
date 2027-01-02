@@ -472,10 +472,20 @@ class SauengardApp:
         self.audio.play_music("sad_cello", loop=True)
 
     def _finish_town_portal_fx(self) -> None:
-        """Complete the town portal animation and begin the 1.5s post-arrival delay before Fieldenberg music starts."""
+        """Complete the town portal animation and chain any automatic victory celebration or story arrival interception."""
         pt = self._town_portal_fx
         self._town_portal_fx = None
         if isinstance(pt, dict):
+            if pt.get("vozzbozz_victory_portal"):
+                # Vozzbozz's victory portal has now closed in Fieldenberg — launch the live Town Celebration immediately!
+                res = self.engine.trigger_post_queen_celebration()
+                self._consume_result(res)
+                return
+            forced_hint = str(pt.get("forced_story_hint") or "")
+            if forced_hint:
+                res = self.engine.trigger_forced_portal_arrival_interception(forced_hint)
+                self._consume_result(res)
+                return
             deferred = pt.get("deferred_music")
             if isinstance(deferred, AudioEvent):
                 self._pending_town_music = [1.5, deferred]
@@ -589,7 +599,10 @@ class SauengardApp:
         if self.engine.pending_town_portal_fx is not None:
             pt_fx = dict(self.engine.pending_town_portal_fx)
             self.engine.pending_town_portal_fx = None
-            dur = max(1.25, min(1.65, self.audio.sfx_duration("portal_warp", default=1.45)))
+            if pt_fx.get("vozzbozz_victory_portal"):
+                dur = 2.65
+            else:
+                dur = max(1.25, min(1.65, self.audio.sfx_duration("portal_warp", default=1.45)))
             from_bg = None
             try:
                 vp = self.viewport
@@ -1900,7 +1913,20 @@ class SauengardApp:
         else:
             cx, cy = viewport.centerx, viewport.centery - 6
 
-        if forced:
+        vozz_victory = bool(pt.get("vozzbozz_victory_portal", False))
+        close_in_town = bool(pt.get("close_in_town", False))
+        if vozz_victory:
+            palette = "wyrd"
+            if u < cross_u:
+                banner_txt = "VOZZBOZZ'S TOWN PORTAL — STEPPING HOME TO FIELDENBERG"
+            elif u < 0.78:
+                banner_txt = "THE FELLOWSHIP EMERGES IN FIELDENBERG SQUARE"
+            else:
+                banner_txt = "VOZZBOZZ'S PORTAL SEALS SHUT BEHIND THE HEROES"
+            banner_col = (248, 214, 146)
+            spark_rgb = (224, 168, 255)
+            veil_rgb = (14, 6, 26)
+        elif forced:
             palette = "violet"
             banner_txt = "QUANTUM PORTAL — PULLED TO FIELDENBERG"
             banner_col = (248, 152, 224)
@@ -1944,7 +1970,7 @@ class SauengardApp:
         # 1. Ignition & vertical seam tear to doorway height (0.00 -> 0.20)
         # 2. Doorway widening with subtle ~14% energetic swell (0.20 -> 0.54)
         # 3. Radial threshold flash + doorway shockwave (0.46 -> 0.68)
-        # 4. Seamless settle onto Fieldenberg's dais / close behind hero in dungeon (0.54 -> 1.00)
+        # 4. Seamless settle onto Fieldenberg's dais / close behind hero in dungeon or victory return (0.54 -> 1.00)
         if u < 0.20:
             p1 = u / 0.20
             ease_h = 1.0 - (1.0 - p1) ** 2.3
@@ -1966,8 +1992,25 @@ class SauengardApp:
         else:
             p4 = (u - cross_u) / (1.0 - cross_u)
             ease_c = max(0.0, 1.0 - (p4 ** 1.45))
-            # When arriving in town, settle seamlessly into Fieldenberg's exact standing portal size & intensity!
-            if direction == "to_town":
+            if direction == "to_town" and close_in_town:
+                # Hold open while the heroes emerge in town (p4 < 0.48), then visibly contract & snap shut!
+                if p4 < 0.48:
+                    settle_k = p4 / 0.48
+                    rx = max(end_rx, int(round(peak_rx - (peak_rx - end_rx) * settle_k)))
+                    ry = max(end_ry, int(round(peak_ry - (peak_ry - end_ry) * settle_k)))
+                    intensity = 1.0
+                    flame_scale = 1.04 - 0.08 * settle_k
+                    spin_mult = 1.8 - 0.6 * settle_k
+                else:
+                    shut_k = (p4 - 0.48) / 0.52
+                    shut_ease = max(0.0, 1.0 - (shut_k ** 1.55))
+                    rx = max(2, int(round(end_rx * shut_ease)))
+                    ry = max(6, int(round(end_ry * (shut_ease ** 0.75))))
+                    intensity = max(0.0, 1.0 - shut_k * 0.96)
+                    flame_scale = max(0.65, 0.96 * shut_ease)
+                    spin_mult = 1.2 + 1.4 * shut_k
+            elif direction == "to_town":
+                # Regular town return: settle seamlessly into Fieldenberg's exact standing portal size & intensity!
                 rx = max(end_rx, int(round(end_rx + (peak_rx - end_rx) * ease_c)))
                 ry = max(end_ry, int(round(end_ry + (peak_ry - end_ry) * ease_c)))
                 intensity = 1.0
@@ -2472,7 +2515,7 @@ class SauengardApp:
 
     def _scroll_cutscene(self, delta_lines: int) -> None:
         """Scroll active cutscene cleanly within [0, max_scroll] and unlock Continue at bottom."""
-        if self.modals.cutscene_id_active == "introduction":
+        if self.modals.is_crawl_cutscene_id(self.modals.cutscene_id_active):
             self.modals.interrupt_cutscene_crawl(delta_lines)
             return
         new_scroll = max(0, min(self.modals.cutscene_max_scroll, self.modals.cutscene_scroll + delta_lines))
@@ -3419,7 +3462,7 @@ class SauengardApp:
             page_step = max(4, self.modals.cutscene_page_lines - 2)
             is_intro = (
                 self.engine.current_cutscene is not None
-                and self.engine.current_cutscene.cutscene_id == "introduction"
+                and self.modals.is_crawl_cutscene_id(self.engine.current_cutscene.cutscene_id)
             )
             if is_intro and action in (UIAction.BACK, UIAction.CONFIRM):
                 self._dispatch_button("skip_cutscene")
@@ -3773,7 +3816,7 @@ class SauengardApp:
             page_step = max(4, self.modals.cutscene_page_lines - 2)
             is_intro = (
                 self.engine.current_cutscene is not None
-                and self.engine.current_cutscene.cutscene_id == "introduction"
+                and self.modals.is_crawl_cutscene_id(self.engine.current_cutscene.cutscene_id)
             )
             if ev.key == pygame.K_PAGEUP:
                 self._scroll_cutscene(-page_step)

@@ -586,15 +586,40 @@ def _generate_procedural_floor(
         landmarks["encounter_sikira"] = _claim_tile(sikira_room, ".")
 
     party_floor = int(milestones.get("party_reunion_floor", 17))
-    if level == party_floor and free_rooms:
-        # Place Tor'Bron, Magnus & Vozzbozz on an early-to-mid room (~25% from staircase toward exit)
-        # so the Fellowship unites quickly upon descending into Depth 17 and shares 4 epic levels together!
-        target_x = (stair_pos[0] * 3 + exit_pos[0]) // 4
-        target_y = (stair_pos[1] * 3 + exit_pos[1]) // 4
-        party_room = min(free_rooms, key=lambda r: abs(r.center[0] - target_x) + abs(r.center[1] - target_y))
-        free_rooms.remove(party_room)
-        party_room.stock_type = "special"
-        landmarks["encounter_the_party"] = _claim_tile(party_room, ".")
+    if level == party_floor:
+        # Place Tor'Bron, Magnus Stormbringer & Vozzbozz right in the Depth 17 entry vestibule beside the
+        # staircase so stepping off the stairs greets the Fellowship naturally instead of hunting a random room!
+        sx, sy = stair_pos
+        vestibule_candidates: list[tuple[int, int]] = []
+        for rad in (1, 2, 3):
+            for dy in range(-rad, rad + 1):
+                for dx in range(-rad, rad + 1):
+                    if abs(dx) + abs(dy) != rad:
+                        continue
+                    cx, cy = sx + dx, sy + dy
+                    if (
+                        1 <= cx < width - 1
+                        and 1 <= cy < height - 1
+                        and grid[cy][cx] == "."
+                        and (cx, cy) != stair_pos
+                        and (cx, cy) != exit_pos
+                        and (cx, cy) not in landmarks.values()
+                    ):
+                        vestibule_candidates.append((cx, cy))
+            if vestibule_candidates:
+                break
+        if vestibule_candidates:
+            # Prefer a tile along the first step toward the exit so the player meets them organically!
+            best_tile = min(
+                vestibule_candidates,
+                key=lambda pt: abs(pt[0] - exit_pos[0]) + abs(pt[1] - exit_pos[1]),
+            )
+            landmarks["encounter_the_party"] = best_tile
+        elif free_rooms:
+            party_room = min(free_rooms, key=lambda r: abs(r.center[0] - sx) + abs(r.center[1] - sy))
+            free_rooms.remove(party_room)
+            party_room.stock_type = "special"
+            landmarks["encounter_the_party"] = _claim_tile(party_room, ".")
 
     # Structural dungeon backbone (always present on their depth tiers)
     backbone_slots: list[tuple[str, str]] = [

@@ -1941,15 +1941,19 @@ class ModalRenderer:
 
         # 3a. BACK ROW (Behind the central fire plane): Ambushing Monster + Upright Companion Sentry
         if is_ambush and ambush_mid:
+            from sauengard.gfx.monster_motion import strip_baked_ground_shadow
+
             low_id = ambush_mid.lower()
             if any(k in low_id for k in ("dwarf", "goblin", "kobold", "troglodyte", "wasp")):
                 h_frac = 0.23
-            elif any(k in low_id for k in ("giant", "ogre", "troll", "minotaur", "cyclops", "dragon", "behemoth", "colossus", "wyvern", "leviathan", "gojira")):
+            elif any(k in low_id for k in ("giant", "ogre", "troll", "minotaur", "cyclops", "dragon", "behemoth", "colossus", "wyvern", "leviathan", "gojira", "wyrm")):
                 h_frac = 0.39
             else:
                 h_frac = 0.30
 
-            mon_foot_y = min(fy - 18, arch_floor_y + int(round(dh * 0.032)))
+            # Anchor every ambushing creature solidly on the stone camp floor plane (matching sentry_foot_y,
+            # never hovering 4 feet up on the distant back archway wall!).
+            mon_foot_y = min(fy - 8, max(sentry_foot_y + int(round(dh * 0.015)), arch_floor_y + int(round(dh * 0.075))))
             mon_cx = arch_x
 
             arch_r = int(dh * 0.28)
@@ -1957,10 +1961,10 @@ class ModalRenderer:
             scene.blit(arch_glow, (mon_cx - arch_r, mon_foot_y - int(dh * 0.15) - arch_r), special_flags=pygame.BLEND_RGB_ADD)
 
             mon_sz = max(58, int(round(dh * h_frac)))
-            raw_mon = self.assets.get_monster_sprite(ambush_mid, size=mon_sz)
+            raw_mon = strip_baked_ground_shadow(self.assets.get_monster_sprite(ambush_mid, size=mon_sz))
             mon_g, mon_sh, (mpl, mpt) = self._get_grounded_figure_assets(
                 raw_mon,
-                cache_tag=f"ambush:{ambush_mid}",
+                cache_tag=f"ambush_g2:{ambush_mid}",
                 standing=True,
                 away_x=0.0,
                 away_y=-1.0,
@@ -2311,12 +2315,27 @@ class ModalRenderer:
 
         # Render the medieval Slumbering Bear Tavern behind bar story cutscenes (Vozzbozz, Tor'Bron, Magnus)
         is_tavern_cutscene = cutscene.cutscene_id in ("hint_event_1", "hint_event_2", "hint_event_3")
+        is_queen_throne = cutscene.cutscene_id.startswith("queen_confrontation")
         tavern_bg = self.assets.get_backdrop("tavern", w, h) if is_tavern_cutscene else None
         if tavern_bg is not None:
             surface.blit(tavern_bg, (0, 0))
             scrim = pygame.Surface((w, h), pygame.SRCALPHA)
             scrim.fill((8, 6, 11, 118))
             surface.blit(scrim, (0, 0))
+        elif is_queen_throne:
+            # Crimson-and-obsidian Bone Throneroom backdrop matching Queen Jannbrielle's Depth 20 Cathedral
+            throne_bg = self.assets.get_scene_backdrop("camp_granite_obsidian", w, h)
+            if throne_bg is not None:
+                tinted = throne_bg.copy()
+                tinted.fill((176, 92, 96, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                surface.blit(tinted, (0, 0))
+            scrim = pygame.Surface((w, h), pygame.SRCALPHA)
+            scrim.fill((22, 6, 12, 148))
+            surface.blit(scrim, (0, 0))
+            # Subtle twin flickering brazier glows flanking the throne chamber frame
+            for bx_f in (0.14, 0.86):
+                br_g = self._get_camp_radial_glow(int(h * 0.34), (168, 42, 24), power=2.2)
+                surface.blit(br_g, (int(w * bx_f) - br_g.get_width() // 2, int(h * 0.38) - br_g.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
 
         is_intro_crawl = (cutscene.cutscene_id == "introduction")
         if cutscene.cutscene_id != self.cutscene_id_active:
@@ -2331,9 +2350,9 @@ class ModalRenderer:
         draw_ornate_medieval_frame(
             surface,
             box,
-            bg=(14, 11, 18) if tavern_bg is not None else (15, 13, 19),
-            alpha=186 if tavern_bg is not None else 214,
-            border_gold=BORDER_GOLD,
+            bg=(18, 8, 13) if is_queen_throne else ((14, 11, 18) if tavern_bg is not None else (15, 13, 19)),
+            alpha=192 if (tavern_bg is not None or is_queen_throne) else 214,
+            border_gold=(216, 142, 92) if is_queen_throne else BORDER_GOLD,
             rim=28,
         )
 
@@ -2344,8 +2363,8 @@ class ModalRenderer:
             cutscene.title,
             self.fonts.title,
             max_width=box.width - 72,
-            title_color=TEXT_GOLD,
-            accent_color=BORDER_GOLD,
+            title_color=(248, 206, 168) if is_queen_throne else TEXT_GOLD,
+            accent_color=(196, 74, 62) if is_queen_throne else BORDER_GOLD,
         )
 
         content_top = box.y + 78
@@ -2356,8 +2375,31 @@ class ModalRenderer:
         art = self.assets.get_artwork(cutscene.portrait, min(420, box.width // 2 - 40), content_h)
         if art is not None:
             ar = pygame.Rect(box.x + 30, content_top + (content_h - art.get_height()) // 2, art.get_width(), art.get_height())
-            surface.blit(art, ar.topleft)
-            pygame.draw.rect(surface, BORDER_GOLD, ar, 2)
+            if is_queen_throne:
+                # Re-grade speaker portrait edges into Queen Jannbrielle's warm crimson-obsidian Bone Throneroom lighting
+                aw, ah = ar.width, ar.height
+                p_surf = art.copy()
+                # Warm brazier firelight color-grade so tavern/neutral portraits share the throneroom atmosphere
+                p_surf.fill((255, 226, 214, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                # Deep crimson-obsidian throneroom edge vignette masking outer default portrait background corners
+                vig = pygame.Surface((aw, ah), pygame.SRCALPHA)
+                for ring in range(20):
+                    frac_r = ring / 19.0
+                    edge_a = int(round(215 * ((1.0 - frac_r) ** 1.85)))
+                    pad_x = int(ring * aw * 0.017)
+                    pad_y = int(ring * ah * 0.017)
+                    rr = pygame.Rect(pad_x, pad_y, max(2, aw - pad_x * 2), max(2, ah - pad_y * 2))
+                    pygame.draw.rect(vig, (28, 8, 14, edge_a), rr, max(2, int(min(aw, ah) * 0.022)))
+                p_surf.blit(vig, (0, 0))
+                # Subtle warm ember firelight rim along bottom-left/right matching the flanking braziers
+                b_glow = self._get_camp_radial_glow(int(min(aw, ah) * 0.42), (140, 38, 18), power=2.4)
+                p_surf.blit(b_glow, (aw - b_glow.get_width() // 2, ah - b_glow.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
+                surface.blit(p_surf, ar.topleft)
+                pygame.draw.rect(surface, (186, 68, 56), ar, 2)
+                pygame.draw.rect(surface, BORDER_GOLD, ar.inflate(-4, -4), 1)
+            else:
+                surface.blit(art, ar.topleft)
+                pygame.draw.rect(surface, BORDER_GOLD, ar, 2)
             text_x = ar.right + 30
             text_w = box.right - text_x - 34
 

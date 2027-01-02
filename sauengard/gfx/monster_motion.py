@@ -428,12 +428,15 @@ def death_profile_for_monster(monster_or_key: Any) -> str:
             "dragon",
             "wyvern",
             "wyrm",
+            "wyrmling",
+            "drake",
             "giant",
             "cyclops",
             "ogre",
             "minotaur",
             "troll",
             "behemoth",
+            "colossus",
             "gojira",
             "leviathan",
             "reptoranicus",
@@ -450,9 +453,15 @@ _NON_BIPED_TOKENS: tuple[str, ...] = (
     "dragon",
     "wyvern",
     "wyrm",
+    "wyrmling",
+    "drake",
     "gojira",
     "leviathan",
     "reptoranicus",
+    "morbidbehemoth",
+    "morbid behemoth",
+    "colossus",
+    "gargoyle",
     "widow",
     "wasp",
     "spider",
@@ -1202,8 +1211,10 @@ def _render_beast_slump_collapse(
         legs_y = int(round(ground_y - lh + imp_pulse * 1.5))
 
         # 2. Mid wings/torso: drops heavily onto haunches while wings fold inward (narrowing, not flat-pancaking!)
-        torso_sx = max(0.78, 1.0 - 0.03 * buckle - 0.11 * body_g + 0.02 * imp_pulse)
-        torso_sy = max(0.46, 1.0 - 0.10 * buckle - 0.34 * body_g - 0.06 * imp_pulse)
+        seed_sx_var = (var["leg_jitter"] / 45.0) * body_g
+        seed_sy_var = (var["torso_jitter"] / 90.0) * body_g
+        torso_sx = max(0.76, 1.0 - 0.03 * buckle - 0.11 * body_g + 0.02 * imp_pulse + seed_sx_var * 0.45)
+        torso_sy = max(0.44, 1.0 - 0.10 * buckle - 0.34 * body_g - 0.06 * imp_pulse + seed_sy_var * 0.45)
         tw = max(4, int(round(torso_src.get_width() * torso_sx)))
         th = max(4, int(round(torso_src.get_height() * torso_sy)))
         torso_s = pygame.transform.smoothscale(torso_src, (tw, th))
@@ -1211,35 +1222,30 @@ def _render_beast_slump_collapse(
         if body_g > 0.12:
             shade = int(round(255 - 42 * body_g))
             torso_s.fill((shade, shade, min(255, shade + 6), 255), special_flags=pygame.BLEND_RGBA_MULT)
-        torso_x = int(round(anchor_cx - tw * 0.5 + base_shift_x * 0.90))
+        torso_x = int(round(anchor_cx - tw * 0.5 + base_shift_x * 0.90 + var["leg_jitter"] * 0.35 * body_g))
         # Overlap cleanly over the buckling haunches so no seam ever appears
         torso_y = int(round(legs_y - th * (0.64 - 0.20 * body_g) + imp_pulse * 2.0))
 
-        # 3. Upper horned head/neck: lags ~0.10 behind torso & drops heavy onto the fallen body with mild head droop
-        head_sx = max(0.86, 1.0 - 0.05 * head_g)
-        head_sy = max(0.56, 1.0 - 0.08 * buckle - 0.24 * head_g)
+        # 3. Upper horned head/neck: lags slightly behind torso and drops straight down into the fallen bulk
+        #    (ZERO rigid cardboard tilt — pure vertical gravitational slump & darkening into shadow!)
+        head_sx = max(0.82, 1.0 - 0.08 * head_g - seed_sx_var * 0.35)
+        head_sy = max(0.44, 1.0 - 0.12 * buckle - 0.36 * head_g - seed_sy_var * 0.40)
         hw = max(4, int(round(head_src.get_width() * head_sx)))
         hh = max(4, int(round(head_src.get_height() * head_sy)))
-        head_scaled = pygame.transform.smoothscale(head_src, (hw, hh))
-        head_droop_deg = -fall_dir * (7.5 + var["torso_jitter"] * 0.35) * head_g
-        head_s = (
-            pygame.transform.rotozoom(head_scaled, head_droop_deg, 1.0)
-            if abs(head_droop_deg) > 0.25
-            else head_scaled
-        )
-        if head_g > 0.15:
-            hshade = int(round(255 - 32 * head_g))
+        head_s = pygame.transform.smoothscale(head_src, (hw, hh))
+        if head_g > 0.12:
+            hshade = int(round(255 - 58 * head_g))
             head_s.fill((hshade, hshade, min(255, hshade + 4), 255), special_flags=pygame.BLEND_RGBA_MULT)
-        head_dx = fall_dir * (vis_h * 0.065 * head_g)
-        head_x = int(round(anchor_cx - head_s.get_width() * 0.5 + base_shift_x + head_dx))
-        head_y = int(round(torso_y - head_s.get_height() * (0.66 - 0.34 * head_g) + imp_pulse * 2.2))
+        head_dx = fall_dir * (vis_h * 0.03 * head_g) + (var["slide_px"] * 0.70 + var["torso_jitter"] * 0.45) * head_g
+        head_x = int(round(anchor_cx - head_s.get_width() * 0.5 + base_shift_x * 0.65 + head_dx))
+        head_y = int(round(torso_y - head_s.get_height() * (0.60 - 0.38 * head_g) + imp_pulse * 2.4))
 
-        # Ground shadow widens slightly beneath the fallen bulk and fades cleanly with it
-        sh_cx = int(round(anchor_cx + base_shift_x * 0.7))
+        # Ground shadow widens beneath the fallen bulk and fades cleanly with it
+        sh_cx = int(round(anchor_cx + base_shift_x * 0.5))
         sh_cy = base_sh_y
-        sh_rx = max(base_sh_rx, int(round(base_sh_rx * (1.0 + 0.30 * body_g))))
-        sh_ry = int(round(base_sh_ry * (1.0 + body_g * 0.38)))
-        sh_alpha = int(round((160.0 + 48.0 * body_g) * ((fade_a / 255.0) ** 1.25)))
+        sh_rx = max(base_sh_rx, int(round(base_sh_rx * (1.0 + 0.38 * body_g))))
+        sh_ry = int(round(base_sh_ry * (1.0 + body_g * 0.44)))
+        sh_alpha = int(round((168.0 + 52.0 * body_g) * ((fade_a / 255.0) ** 1.25)))
         _draw_dynamic_ground_shadow(surface, sh_cx, sh_cy, sh_rx, sh_ry, sh_alpha)
 
         for part_surf, px, py in ((legs_s, legs_x, legs_y), (torso_s, torso_x, torso_y), (head_s, head_x, head_y)):

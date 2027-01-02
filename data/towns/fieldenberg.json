@@ -1360,18 +1360,6 @@
     {
       "kind": "lantern",
       "x": 23,
-      "y": 13,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 15,
-      "y": 18,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 23,
       "y": 18,
       "blocking": true
     },
@@ -1384,82 +1372,7 @@
     {
       "kind": "lantern",
       "x": 21,
-      "y": 6,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 17,
-      "y": 10,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 21,
-      "y": 10,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 11,
-      "y": 13,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 12,
-      "y": 19,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 6,
-      "y": 19,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 25,
-      "y": 13,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 25,
-      "y": 19,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 30,
-      "y": 19,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 17,
       "y": 22,
-      "blocking": true,
-      "min_town_stage": 4
-    },
-    {
-      "kind": "lantern",
-      "x": 21,
-      "y": 22,
-      "blocking": true,
-      "min_town_stage": 4
-    },
-    {
-      "kind": "lantern",
-      "x": 17,
-      "y": 26,
-      "blocking": true,
-      "min_town_stage": 4
-    },
-    {
-      "kind": "lantern",
-      "x": 21,
-      "y": 26,
       "blocking": true,
       "min_town_stage": 4
     },
@@ -1748,18 +1661,6 @@
       "y": 27,
       "blocking": true,
       "scale": 1.06
-    },
-    {
-      "kind": "lantern",
-      "x": 7,
-      "y": 24,
-      "blocking": true
-    },
-    {
-      "kind": "lantern",
-      "x": 12,
-      "y": 24,
-      "blocking": true
     },
     {
       "kind": "lantern",

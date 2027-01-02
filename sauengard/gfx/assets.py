@@ -1406,6 +1406,30 @@ class AssetManager:
             frames.append(surf)
         return frames
 
+    def get_hallway_wisp_frames(self) -> list[pygame.Surface]:
+        """Return cached 3-frame hand-painted fleeing ghostly soul-wisp sprites for the Depth 20 Long Hallway."""
+        scale = float(self.tile_size) / 56.0
+        frames: list[pygame.Surface] = []
+        for idx in (0, 1, 2):
+            cache_key = f"critter:hallway_wisp:{idx}:{self.tile_size}"
+            cached = self._surface_cache.get(cache_key)
+            if cached is not None:
+                frames.append(cached)
+                continue
+
+            surf = self._try_load_png(f"sprites/critters/hallway_wisp_{idx}.png")
+            if surf is None:
+                surf = pygame.Surface((48, 32), pygame.SRCALPHA)
+                pygame.draw.ellipse(surf, (175, 222, 248, 175), (8, 4, 32, 24))
+            else:
+                # Target crisp ~56x38px at 56px tile size (scales cleanly with tile_size)
+                tw = max(16, int(round(58.0 * scale)))
+                th = max(12, int(round(surf.get_height() * (tw / float(max(1, surf.get_width()))))))
+                surf = pygame.transform.smoothscale(surf, (tw, th))
+            self._surface_cache[cache_key] = surf
+            frames.append(surf)
+        return frames
+
     def get_peewee_layers(self, dir8: str = "s") -> tuple[pygame.Surface, pygame.Surface]:
         """Return cached 45px-scaled (body_with_intact_yardstick, black_wingtip_shoes) surfaces for 8-way W1 waddle."""
         d = (dir8 or "s").strip().lower()

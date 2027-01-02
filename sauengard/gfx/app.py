@@ -1610,7 +1610,11 @@ class SauengardApp:
                 path_queue=self.path_queue if self.engine.mode == GameMode.TOWN else None,
                 hover_info=hover_info,
                 hero_aura_fx=self._hero_aura_fx,
-                show_automap=(self.show_automap and not town_overlay_open),
+                show_automap=(
+                    self.show_automap
+                    and not town_overlay_open
+                    and not self.town_renderer.is_celebrating
+                ),
                 suppress_live_portal=(self._town_portal_fx is not None),
             )
             if not town_overlay_open:

@@ -1151,6 +1151,7 @@ class DungeonLightingEngine:
         explored_tiles: set[tuple[int, int]],
         local_lights: list[tuple[int, int, float, tuple[int, int, int], int]],
         sconce_lights: list[tuple[int, int, float, tuple[int, int, int]]] | None = None,
+        tall_monster_rects: list[tuple[int, int, int, int, int, int]] | None = None,
     ) -> list[tuple[float, float]]:
         """Compute/reuse visibility polygon, update soft exploration mask, and composite unified lightmap.
 
@@ -1308,20 +1309,56 @@ class DungeonLightingEngine:
         # Merge active warm torchlight over cool ambient explored fog via BLEND_RGBA_MAX
         final_lm.blit(torch_lm, (0, 0), special_flags=pygame.BLEND_RGBA_MAX)
 
+        # 5b. Tall Monster Upper-Body Light Lift:
+        #     Tall sprites (dragons, giants, golems, etc.) standing on a lit hallway floor extend 1-2.5 tiles
+        #     upward across darkened north walls; softly lift final_lm over their upper body/head/wings to
+        #     match their illuminated floor tile so ceilings never slice their tops into darkness!
+        if tall_monster_rects:
+            for rx, ry, rw, rh, fx_s, fy_s in tall_monster_rects:
+                flx = max(0, min(lw - 1, int(round((fx_s - viewport.left) * inv_scale))))
+                fly = max(0, min(lh - 1, int(round((fy_s - viewport.top) * inv_scale))))
+                fc = final_lm.get_at((flx, fly))
+                if max(fc.r, fc.g, fc.b) < 42:
+                    continue
+                lx0 = max(0, int(math.floor((rx - viewport.left) * inv_scale)) - 1)
+                ly0 = max(0, int(math.floor((ry - viewport.top) * inv_scale)) - 1)
+                lx1 = min(lw, int(math.ceil((rx + rw - viewport.left) * inv_scale)) + 1)
+                ly1 = min(lh, int(math.ceil((ry + rh - viewport.top) * inv_scale)) + 1)
+                bw_l = lx1 - lx0
+                bh_l = ly1 - ly0
+                if bw_l >= 2 and bh_l >= 2:
+                    lift_s = pygame.Surface((bw_l, bh_l), pygame.SRCALPHA)
+                    # Feathered oval capsule so the lift blends organically with surrounding wall shadow
+                    pygame.draw.ellipse(lift_s, (fc.r, fc.g, fc.b, 255), (0, 0, bw_l, bh_l))
+                    final_lm.blit(lift_s, (lx0, ly0), special_flags=pygame.BLEND_RGBA_MAX)
+
         # 6. Smoothly upscale 1/4-res lightmap to full viewport size and multiply onto dungeon scene!
         pygame.transform.smoothscale(final_lm, (vw, vh), full_lm)
         surface.blit(full_lm, viewport.topleft, special_flags=pygame.BLEND_RGBA_MULT)
 
-        # 7. Subtle warm additive firelight bloom cropped strictly to the visible torch bounding rect
-        #    (never bleeds through walls and avoids a full-viewport second smoothscale!)
-        bloom_alpha = max(14, min(32, int(round(24 * (1.0 + flicker_wave * 1.4)))))
+        # 7. Subtle warm additive firelight bloom strictly from the hero's circular torch radial masked by poly_lm
+        #    (NEVER crops torch_lm directly, which sliced through bright boss-lair braziers into a moving rectangle!)
+        bloom_alpha = max(12, min(28, int(round(20 * (1.0 + flicker_wave * 1.4)))))
         bx0 = max(0, hero_lm_x - hero_rad_lm - 2)
         by0 = max(0, hero_lm_y - hero_rad_lm - 2)
         bx1 = min(lw, hero_lm_x + hero_rad_lm + 2)
         by1 = min(lh, hero_lm_y + hero_rad_lm + 2)
         if bx1 > bx0 and by1 > by0:
-            sub_torch = torch_lm.subsurface((bx0, by0, bx1 - bx0, by1 - by0))
-            sub_torch.fill(
+            sub_w = bx1 - bx0
+            sub_h = by1 - by0
+            hero_bloom_lm = pygame.Surface((sub_w, sub_h))
+            hero_bloom_lm.fill((0, 0, 0))
+            hero_bloom_lm.blit(
+                torch_grad,
+                (hero_lm_x - bx0 - torch_grad.get_width() // 2, hero_lm_y - by0 - torch_grad.get_height() // 2),
+            )
+            # Clip cleanly by visibility polygon so firelight bloom never leaks through walls
+            hero_bloom_lm.blit(
+                poly_lm.subsurface((bx0, by0, sub_w, sub_h)),
+                (0, 0),
+                special_flags=pygame.BLEND_RGBA_MULT,
+            )
+            hero_bloom_lm.fill(
                 (
                     int(round(bloom_alpha * 1.0)),
                     int(round(bloom_alpha * 0.62)),
@@ -1331,10 +1368,10 @@ class DungeonLightingEngine:
             )
             dst_x = int(round(bx0 * scale))
             dst_y = int(round(by0 * scale))
-            dst_w = min(vw - dst_x, int(round((bx1 - bx0) * scale)))
-            dst_h = min(vh - dst_y, int(round((by1 - by0) * scale)))
+            dst_w = min(vw - dst_x, int(round(sub_w * scale)))
+            dst_h = min(vh - dst_y, int(round(sub_h * scale)))
             if dst_w > 0 and dst_h > 0:
-                bloom_s = pygame.transform.smoothscale(sub_torch, (dst_w, dst_h))
+                bloom_s = pygame.transform.smoothscale(hero_bloom_lm, (dst_w, dst_h))
                 surface.blit(
                     bloom_s,
                     (viewport.left + dst_x, viewport.top + dst_y),

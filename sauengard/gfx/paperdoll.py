@@ -379,7 +379,7 @@ _V2_GEAR_LAYOUT: dict[str, dict[str, dict[str, tuple]]] = {
             "shd": (2, -1, False, False),
             "cloak_back": (0, 0, False),
             "cloak_front": (0, 0, False),  # Pure subtractive removal: keep full billowing back cloak without front chest flaps
-            "boots": (0, 0, True),
+            "boots": (0, 0, False),
         },
         "s": {
             "wpn": (-4, 7, False, False),

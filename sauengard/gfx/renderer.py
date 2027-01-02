@@ -2733,10 +2733,19 @@ class DungeonRenderer:
                 pygame.draw.line(surface, gold_bright, (cx_c, cy_c), (cx_c + dx_c, cy_c), 2)
                 pygame.draw.line(surface, gold_bright, (cx_c, cy_c), (cx_c, cy_c + dy_c), 2)
 
-        # 4d. Harmless Ambient 8-Directional Dungeon Rats (walkable stone only, strictly clipped to FOV)
+        # 4d. Harmless Ambient 8-Directional Dungeon Rats (immediately scatter/clear during combat so none sit underfoot!)
         if floor.floor_key != self._critter_floor_key:
             self._sync_dungeon_critters(engine)
-        self._draw_dungeon_rats(surface, viewport, visible, _in_continuous_los)
+        if engine.mode != GameMode.COMBAT and engine.active_monster is None:
+            self._draw_dungeon_rats(surface, viewport, visible, _in_continuous_los)
+        elif self._dungeon_rats:
+            self._dungeon_rats = [
+                r for r in self._dungeon_rats
+                if math.hypot(float(r["x"]) - p.x, float(r["y"]) - p.y) > 4.5
+            ]
+
+        # Track visible tall monster upper-body rects so render_lightmap keeps their heads/wings illuminated in hallways!
+        self._frame_tall_monster_rects: list[tuple[int, int, int, int, int, int]] = []
 
         # 5. Draw Player & Active Allies & Single Active Combat Monster
         psx, psy = self.tile_to_screen(viewport, self.visual_x, self.visual_y)
@@ -3077,9 +3086,19 @@ class DungeonRenderer:
                         webbed_override=bool(getattr(m, "webbed_turns", 0) > 0),
                     )
                 else:
+                    # Audit fix for Young Black Dragon & all wide/colossal beasts: when approached horizontally
+                    # (especially from the right), shift wide sprites cleanly away from the hero's tile so their
+                    # protruding head/snout/wings never overlap the hero's body!
+                    sep_dx = 0
+                    if abs(ex - p.x) == 1 and abs(ey - p.y) <= 1:
+                        probe_spr = self.assets.get_monster_sprite(m, flip_x=mon_flip)
+                        pw_spr = probe_spr.get_width()
+                        if pw_spr > int(ts * 1.10):
+                            push_mag = min(int(ts * 0.44), (pw_spr - ts) // 2 + 5)
+                            sep_dx = push_mag if ex > p.x else -push_mag
                     self._draw_monster_token(
                         surface,
-                        mx,
+                        mx + sep_dx,
                         my,
                         m,
                         flip_x=mon_flip,
@@ -3351,6 +3370,7 @@ class DungeonRenderer:
             explored_tiles=explored,
             local_lights=local_lights,
             sconce_lights=sconce_lights,
+            tall_monster_rects=self._frame_tall_monster_rects,
         )
 
         # 5a-ii-a. Harmless Overhead Putrid Pit Cave Bats (gliding through upper torchlight dome)
@@ -4116,6 +4136,10 @@ class DungeonRenderer:
         draw_y = sy + ts - tok.get_height() + pose.offset_y + anim_dy + pose_dy - 2
         if in_combat:
             self._last_combat_monster_box = (draw_x, draw_y, tok.get_width(), tok.get_height(), bool(flip_x))
+        if draw_y < sy and alpha >= 120 and hasattr(self, "_frame_tall_monster_rects"):
+            self._frame_tall_monster_rects.append(
+                (draw_x, draw_y, tok_pop.get_width(), tok_pop.get_height(), sx + ts // 2, sy + ts // 2)
+            )
         surface.blit(tok_pop, (draw_x, draw_y))
 
     def _resolve_combat_monster_tile(self, engine: GameEngine) -> tuple[int, int]:
@@ -4597,11 +4621,13 @@ class DungeonRenderer:
                 pygame.draw.polygon(surface, (244, 108, 36), [(bx - 7, fy), (bx + sway, fy - fh), (bx + 7, fy)])
                 pygame.draw.polygon(surface, (255, 214, 96), [(bx - 3, fy), (bx + sway // 2, fy - int(fh * 0.7)), (bx + 3, fy)])
 
-            # 2. Translucent pale fleeing soul-wisps drifting south out of the Throne Archway
-            for ref in self._hallway_refugees:
+            # 2. Hand-painted animated ghostly soul-wisps fleeing south out of the Throne Archway
+            wisp_frames = self.assets.get_hallway_wisp_frames()
+            for idx_w, ref in enumerate(self._hallway_refugees):
                 if ref.get("kind") != "wisp":
                     continue
-                rx = float(ref["x"]) + math.sin(float(ref["phase"])) * 0.28
+                phase = float(ref["phase"])
+                rx = float(ref["x"]) + math.sin(phase) * 0.28
                 ry = float(ref["y"])
                 if (int(math.floor(rx)), int(math.floor(ry))) not in visible:
                     continue
@@ -4611,11 +4637,23 @@ class DungeonRenderer:
                 fade = max(0.0, min(1.0, min((ry - 12.8) / 2.2, (32.8 - ry) / 2.8)))
                 if fade <= 0.05:
                     continue
-                w_surf = pygame.Surface((40, 56), pygame.SRCALPHA)
-                pygame.draw.ellipse(w_surf, (172, 208, 238, int(52 * fade)), (4, 6, 32, 44))
-                pygame.draw.ellipse(w_surf, (216, 236, 255, int(115 * fade)), (11, 14, 18, 28))
-                pygame.draw.circle(w_surf, (246, 252, 255, int(190 * fade)), (20, 26), 4)
-                surface.blit(w_surf, (wx - 20, wy - 28))
+                # Cycle 3 billowing frames smoothly & orient head leading south-southwest / south-southeast as it weaves
+                f_idx = int((t * 5.2 + idx_w * 0.9)) % len(wisp_frames)
+                raw_w = wisp_frames[f_idx]
+                sway_deg = math.cos(phase) * 14.0
+                # Source sprite faces right (head right, tail left) -> -90 deg points head South!
+                rot_w = pygame.transform.rotozoom(raw_w, -90.0 + sway_deg, 0.92 + 0.08 * math.sin(phase * 1.5))
+                w_alpha = int(round(205 * fade * (0.82 + 0.18 * math.sin(t * 4.5 + idx_w))))
+                if w_alpha < 255:
+                    rot_w = rot_w.copy()
+                    rot_w.fill((255, 255, 255, max(0, min(255, w_alpha))), special_flags=pygame.BLEND_RGBA_MULT)
+                # Subtle ethereal cyan aura halo behind the fleeing spirit
+                halo_r = max(14, int(round(ts * 0.42)))
+                halo_s = pygame.Surface((halo_r * 2, halo_r * 2), pygame.SRCALPHA)
+                pygame.draw.circle(halo_s, (118, 206, 242, int(36 * fade)), (halo_r, halo_r), halo_r)
+                surface.blit(halo_s, (wx - halo_r, wy - halo_r), special_flags=pygame.BLEND_RGB_ADD)
+                bob_y = int(round(math.sin(t * 3.8 + idx_w * 1.7) * 3.0))
+                surface.blit(rot_w, (wx - rot_w.get_width() // 2, wy - rot_w.get_height() // 2 + bob_y))
 
         elif lvl == 25:
             # Slow expanding silent concentric acoustic ripple around The Deaf One's northern plinth

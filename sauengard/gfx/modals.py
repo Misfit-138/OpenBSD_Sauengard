@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pygame
 
-from sauengard.core.bestiary import BestiaryEntry, build_bestiary, filter_bestiary
+from sauengard.core.bestiary import BestiaryEntry, build_bestiary, filter_bestiary, format_bestiary_slain_label
 from sauengard.core.engine import GameEngine
 from sauengard.core.events import CutscenePayload, GameMode, PendingPrompt
 from sauengard.core.save_load import list_saves
@@ -3360,7 +3360,7 @@ class ModalRenderer:
                         surface.blit(ps, (pill_rect.x + 6, pill_rect.y + 2))
                         right_reserve = pw + 12
                     elif kills > 0:
-                        pill_txt = f"Slain: {kills}"
+                        pill_txt = "Slain" if entry.is_unique_boss else f"Slain: {kills}"
                         pw = self.fonts.micro.size(pill_txt)[0] + 12
                         pill_rect = pygame.Rect(row_rect.right - pw - 6, row_rect.y + 5, pw, 17)
                         pygame.draw.rect(surface, (56, 16, 22), pill_rect, border_radius=3)
@@ -3496,7 +3496,7 @@ class ModalRenderer:
                 surface.blit(sl_surf, (slain_rect.centerx - sl_surf.get_width() // 2, slain_rect.y + 3))
             else:
                 kills = int(slain_counts.get(selected.id, 0))
-                slain_lbl = f"Slain: {kills}"
+                slain_lbl = format_bestiary_slain_label(selected, kills)
                 slain_w = max(78, self.fonts.small_bold.size(slain_lbl)[0] + 18)
                 slain_rect = pygame.Rect(right_page.right - 16 - slain_w, iy, slain_w, 22)
                 pygame.draw.rect(surface, (52, 16, 22) if kills > 0 else (24, 21, 30), slain_rect, border_radius=4)

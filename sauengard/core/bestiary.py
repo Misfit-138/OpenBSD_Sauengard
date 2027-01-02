@@ -79,6 +79,19 @@ class BestiaryEntry:
     body_archetype: str = "flesh"
     body_archetype_label: str = "Flesh"
 
+    @property
+    def is_unique_boss(self) -> bool:
+        """True for singular named story bosses (e.g. Queen Jannbrielle, The Deaf One) rather than repeatable throne/shrine bosses."""
+        return bool(self.is_boss and self.proper_name and self.proper_name != "None")
+
+
+def format_bestiary_slain_label(entry: BestiaryEntry, kills: int) -> str:
+    """Format the Bestiary slain badge text — unique story bosses show 'Slain' / 'Unslain' with no numeric count."""
+    k = max(0, int(kills))
+    if entry.is_unique_boss:
+        return "Slain" if k > 0 else "Unslain"
+    return f"Slain: {k}"
+
 
 def _spec_range(
     spec: Any,

@@ -188,6 +188,19 @@ def test_bestiary_catalog_ordering_notes_and_filters() -> None:
     slain_only = filter_bestiary(entries, "slain", {"Gnoll": 3, "BoltThrower": 1})
     assert [e.id for e in slain_only] == ["Gnoll", "BoltThrower"]
 
+    # Singular named story bosses (Queen Jannbrielle, The Deaf One) display "Slain" / "Unslain" with no numeric count
+    from sauengard.core.bestiary import format_bestiary_slain_label
+    by_id = {e.id: e for e in entries}
+    assert by_id["WickedQueenJannbrielle"].is_unique_boss is True
+    assert by_id["TheDeafOne"].is_unique_boss is True
+    assert by_id["SkeletonKing"].is_unique_boss is False
+    assert by_id["Gnoll"].is_unique_boss is False
+    assert format_bestiary_slain_label(by_id["WickedQueenJannbrielle"], 1) == "Slain"
+    assert format_bestiary_slain_label(by_id["WickedQueenJannbrielle"], 0) == "Unslain"
+    assert format_bestiary_slain_label(by_id["TheDeafOne"], 1) == "Slain"
+    assert format_bestiary_slain_label(by_id["SkeletonKing"], 1) == "Slain: 1"
+    assert format_bestiary_slain_label(by_id["Gnoll"], 3) == "Slain: 3"
+
 
 # ---------------------------------------------------------------------------
 # 5. Headless Bestiary UI Across Title Screen, Town Hub, & ESC Menu

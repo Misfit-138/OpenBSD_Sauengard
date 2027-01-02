@@ -1,0 +1,60 @@
+{
+  "level": 24,
+  "biome": "deaf_one_sanctum",
+  "name": "The Cinder-Iron Crucible",
+  "casual_name": "the cinder crucible",
+  "intro": "A wave of searing furnace heat rolls across a riveted iron war-bridge spanning glowing channels of volcanic slag.\nAhead to the north opens a jagged diamond foundry-colosseum of charred basalt, ringed by smoldering imperial standards and cauldrons of molten gold-orange iron.\nBeneath a towering crowned blast-furnace maw stands the Ash Autokrator, drifting cinders swirling about his blackened glaive.\n",
+  "handcrafted": true,
+  "width": 19,
+  "height": 24,
+  "grid": [
+    "*******************",
+    "*******************",
+    "******.......******",
+    "*****.........*****",
+    "****...........****",
+    "***.............***",
+    "**...............**",
+    "**...............**",
+    "**...............**",
+    "**...............**",
+    "***.............***",
+    "****...........****",
+    "*****.........*****",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCCCC*******",
+    "*******CCSCC*******",
+    "*******************",
+    "*******************",
+    "*******************"
+  ],
+  "landmarks": {
+    "staircase": [
+      9,
+      20
+    ],
+    "exit": [
+      9,
+      6
+    ]
+  },
+  "blocked_tiles": [
+    [8, 3],
+    [9, 3],
+    [10, 3],
+    [4, 5],
+    [14, 5],
+    [3, 7],
+    [15, 7],
+    [5, 10],
+    [13, 10],
+    [6, 11],
+    [12, 11]
+  ],
+  "pit_in_main_grid": false
+}

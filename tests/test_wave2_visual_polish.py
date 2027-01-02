@@ -80,9 +80,15 @@ def test_wave2_live_render_lighting_wisps_rats_celebrate_and_dragon_separation()
         app.renderer.snap_to_player(app.engine)
         app.render_frame()
 
-        # 2. Queen confrontation portrait backdrops render cleanly
+        # 2. Queen confrontation animated approach march + portrait backdrops render cleanly
         app.engine.player.x, app.engine.player.y = 9, 12
         app._consume_result(app.engine.step_to_tile(9, 11))
+        assert app._boss_march is not None
+        for _ in range(120):
+            app.update(1.0 / 30.0)
+            if app._boss_march is None:
+                break
+        assert app._boss_march is None
         assert app.engine.mode == GameMode.CUTSCENE
         app.render_frame()
 

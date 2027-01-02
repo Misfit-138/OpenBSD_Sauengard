@@ -336,6 +336,8 @@ def _load_handcrafted_floor(
     for bkey in ("elite_monster", "legendary_monster"):
         if bkey in landmarks:
             floor.landmark_monsters[bkey] = _pick_boss_landmark_monster_id(data, floor.level, boss_rng)
+    if floor.level == 24 and "AshAutokrator" in data.monsters:
+        floor.landmark_monsters["exit_guardian"] = "AshAutokrator"
     if floor.level == 25 and "TheDeafOne" in data.monsters:
         floor.landmark_monsters["exit_guardian"] = "TheDeafOne"
     return floor
@@ -1473,8 +1475,16 @@ def describe_location(
             else:
                 nav_sentence = "Solid stone walls enclose the chamber on all sides."
     elif (not floor.rooms) and _in_open_chamber_fallback(floor, x, y):
-        # Handcrafted floors without explicit Room rectangles: still describe open chambers cleanly.
-        shape = pit_acfg["atrium_phrase"] if pit_acfg else biome_cfg["large_atrium_phrase"]
+        # Handcrafted floors without explicit Room rectangles: describe each boss lair's unique architecture cleanly.
+        lair_phrases = {
+            24: "You stand inside a blazing volcanic forge-colosseum ringed by molten slag cauldrons and smoldering imperial standards.",
+            25: "You stand in a moonlit cruciform cathedral of pale alabaster, flanked by black-mirror basins and silent pipe-organ spires.",
+            26: "You stand inside an octagonal iron-and-basalt sanctum crackling with crimson Wyrd-Arc pylons.",
+        }
+        if floor.handcrafted and not floor.is_pit and int(floor.level) in lair_phrases:
+            shape = lair_phrases[int(floor.level)]
+        else:
+            shape = pit_acfg["atrium_phrase"] if pit_acfg else biome_cfg["large_atrium_phrase"]
         nav_sentence = (
             f"Open space stretches to the {_format_dir_list(exits)}."
             if exits

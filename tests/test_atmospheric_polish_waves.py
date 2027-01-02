@@ -584,7 +584,7 @@ def test_wave3_calibrated_heights_graduated_dungeons_and_hud_fit() -> None:
 
     eng = GameEngine()
     eng.new_game("Aldric")
-    for lv in (2, 6, 12, 17, 21, 24):
+    for lv in (2, 6, 12, 17, 21, 23):
         fl = build_floor(eng.data, lv, world_seed=777 + lv)
         assert any("teleporter" in k for k in fl.landmarks), f"Depth {lv} missing hidden teleporter"
         # Outer wall integrity

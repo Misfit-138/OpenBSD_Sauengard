@@ -3034,11 +3034,12 @@ class ModalRenderer:
         surface.blit(lbl_l, (pad_x, y))
         y += 20
         lair_specs = [
-            ("playtest:warp_lair:queen_hallway", "Queen's Hallway (D20)", BLOOD_BRIGHT),
-            ("playtest:warp_lair:deaf_sanctum", "Deaf One's Rotunda (D25)", QUANTUM_BRIGHT),
-            ("playtest:warp_lair:crimson_sanctum", "Crimson Sanctum (D26)", BLOOD_BRIGHT),
+            ("playtest:warp_lair:queen_hallway", "Queen (D20)", BLOOD_BRIGHT),
+            ("playtest:warp_lair:ash_crucible", "Ash Crucible (D24)", (236, 152, 62)),
+            ("playtest:warp_lair:deaf_sanctum", "Deaf One (D25)", QUANTUM_BRIGHT),
+            ("playtest:warp_lair:crimson_sanctum", "Crimson (D26)", BLOOD_BRIGHT),
         ]
-        lw = (inner_w - 12) // 3
+        lw = (inner_w - 18) // 4
         for idx, (aid, lbl, acc) in enumerate(lair_specs):
             btn = UIButton(
                 pygame.Rect(pad_x + idx * (lw + 6), y, lw, 28),

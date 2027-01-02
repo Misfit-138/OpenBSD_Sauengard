@@ -43,7 +43,13 @@
     "lair_fire_brazier": "assets/sprites/props/lair_fire_brazier.png",
     "lair_tuning_monolith": "assets/sprites/props/lair_tuning_monolith.png",
     "lair_wyrd_pylon": "assets/sprites/props/lair_wyrd_pylon.png",
-    "lair_cyclotrode_arch": "assets/sprites/props/lair_cyclotrode_arch.png"
+    "lair_cyclotrode_arch": "assets/sprites/props/lair_cyclotrode_arch.png",
+    "lair_silence_bell_arch": "assets/sprites/props/lair_silence_bell_arch.png",
+    "lair_organ_spire": "assets/sprites/props/lair_organ_spire.png",
+    "lair_mute_censer": "assets/sprites/props/lair_mute_censer.png",
+    "lair_cinder_furnace": "assets/sprites/props/lair_cinder_furnace.png",
+    "lair_imperial_standard": "assets/sprites/props/lair_imperial_standard.png",
+    "lair_slag_cauldron": "assets/sprites/props/lair_slag_cauldron.png"
   },
   "entities": {
     "player": "assets/sprites/hero/male_v2/armor_padded.png",

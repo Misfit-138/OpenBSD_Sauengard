@@ -165,6 +165,8 @@ class SauengardApp:
         self._crimson_vanish_fx: dict[str, Any] | None = None
         self._queen_demise_fx: dict[str, Any] | None = None
         self._peewee_cutscene: dict[str, Any] | None = None
+        self._boss_march: dict[str, Any] | None = None
+        self.engine.deferred_boss_march = True
         self._hero_aura_fx: dict[str, Any] | None = None
         self._last_seen_hero_level: tuple[str, int] | None = None
         self._delayed_audio: list[list[Any]] = []  # [remaining_sec, AudioEvent] for crisp turn-based SFX pacing
@@ -438,6 +440,7 @@ class SauengardApp:
         self._crimson_vanish_fx = None
         self._queen_demise_fx = None
         self._peewee_cutscene = None
+        self._boss_march = None
         self._hero_aura_fx = None
         self._last_seen_hero_level = None
         self._last_in_town = False
@@ -448,6 +451,7 @@ class SauengardApp:
         self.engine.pending_crimson_vanish_fx = None
         self.engine.pending_queen_demise = None
         self.engine.pending_peewee_cutscene = None
+        self.engine.pending_boss_march = None
         self.engine.pending_hero_aura_fx = None
         self.engine.pending_town_celebration = False
         self.engine.pending_poe_toaster = False
@@ -720,6 +724,22 @@ class SauengardApp:
             self._clear_held_movement()
             self.path_queue.clear()
 
+        if getattr(self.engine, "pending_boss_march", None) is not None:
+            bm = dict(self.engine.pending_boss_march)
+            self.engine.pending_boss_march = None
+            bm["path"] = [tuple(pt) for pt in bm.get("path", [])]
+            bm["step_timer"] = 0.0
+            bm["step_interval"] = 0.24
+            bm["settle_timer"] = 0.0
+            bm["settle_duration"] = 0.36
+            bm["elapsed"] = 0.0
+            bm["max_duration"] = 4.8
+            self._boss_march = bm
+            self._stairs_transition = None
+            self._clear_held_movement()
+            self.path_queue.clear()
+            self._mouse_hold_active = False
+
         if getattr(self.engine, "pending_deaf_one_fall", None) is not None:
             df = dict(self.engine.pending_deaf_one_fall)
             self.engine.pending_deaf_one_fall = None
@@ -982,6 +1002,40 @@ class SauengardApp:
             if pw["age"] >= float(pw.get("duration", 1.85)):
                 self._peewee_cutscene = None
 
+        if self._boss_march is not None:
+            bm = self._boss_march
+            bm["elapsed"] = float(bm.get("elapsed", 0.0)) + dt
+            p_m = self.engine.player
+            fl_m = self.engine.floor
+            # Safety guard: if player/floor disappeared or level changed, unfreeze immediately!
+            if p_m is None or fl_m is None or int(fl_m.level) != int(bm.get("level", fl_m.level)):
+                self._boss_march = None
+                self._clear_held_movement()
+            else:
+                path_m: list[tuple[int, int]] = bm.get("path") or []
+                if path_m and bm["elapsed"] < float(bm.get("max_duration", 4.8)):
+                    bm["step_timer"] = float(bm.get("step_timer", 0.0)) + dt
+                    step_int = max(0.08, float(bm.get("step_interval", 0.24)))
+                    while path_m and bm["step_timer"] >= step_int:
+                        bm["step_timer"] -= step_int
+                        nx, ny = path_m.pop(0)
+                        p_m.x, p_m.y = int(nx), int(ny)
+                        self.engine._update_fov()
+                        try:
+                            self.audio.play_sfx(self.engine._dungeon_footstep_sfx(fl_m, int(nx), int(ny)), volume_scale=0.72)
+                        except Exception:
+                            pass
+                else:
+                    # Hero reached battle position — face North & let allies step cleanly into flanking formation!
+                    self.renderer.facing_dir = "n"
+                    bm["settle_timer"] = float(bm.get("settle_timer", 0.0)) + dt
+                    if bm["settle_timer"] >= float(bm.get("settle_duration", 0.36)) or bm["elapsed"] >= float(bm.get("max_duration", 4.8)):
+                        # GUARANTEED UNFREEZE FIRST before triggering the climax encounter/cutscene!
+                        self._boss_march = None
+                        self._clear_held_movement()
+                        self._mouse_hold_active = False
+                        self._consume_result(self.engine.complete_boss_march(bm))
+
         if self._wall_bump_sfx_cd > 0.0:
             self._wall_bump_sfx_cd = max(0.0, self._wall_bump_sfx_cd - dt)
         if self._defer_prompt_timer > 0.0:
@@ -1141,6 +1195,7 @@ class SauengardApp:
             and self._teleporter_fx is None
             and self._town_portal_fx is None
             and self._peewee_cutscene is None
+            and self._boss_march is None
             and not self.modals.grimoire_open
             and not self.modals.system_menu_open
             and not self.modals.bestiary_open
@@ -1152,7 +1207,7 @@ class SauengardApp:
         if not can_explore:
             self._pad_last_dir = None
             self._mouse_hold_active = False
-            if self._joysticks and self._queen_demise_fx is None and self._peewee_cutscene is None:
+            if self._joysticks and self._queen_demise_fx is None and self._peewee_cutscene is None and self._boss_march is None:
                 pad_ui_act = self._pad_menu_repeater.poll(self._joysticks, dt)
                 if pad_ui_act is not None:
                     self._handle_ui_action(pad_ui_act)
@@ -1698,6 +1753,24 @@ class SauengardApp:
         # Eerie pulsing peripheral vignette around the viewport while Poisoned and/or Necrotic
         if self._queen_demise_fx is None:
             self.hud.draw_affliction_vignette(self.screen, self.viewport, self.engine)
+            if self._boss_march is not None:
+                bm_el = float(self._boss_march.get("elapsed", 0.0))
+                bar_t = min(1.0, bm_el / 0.28)
+                bar_h = max(18, int(round(30 * bar_t)))
+                bar_s = pygame.Surface((self.viewport.width, bar_h), pygame.SRCALPHA)
+                bar_s.fill((6, 5, 10, int(round(205 * bar_t))))
+                self.screen.blit(bar_s, (self.viewport.left, self.viewport.top))
+                self.screen.blit(bar_s, (self.viewport.left, self.viewport.bottom - bar_h))
+                cap = str(self._boss_march.get("caption", "") or "")
+                if cap and bar_t > 0.35:
+                    cap_s = self.fonts.small_bold.render(cap, True, (232, 206, 146))
+                    self.screen.blit(
+                        cap_s,
+                        (
+                            self.viewport.centerx - cap_s.get_width() // 2,
+                            self.viewport.bottom - bar_h + (bar_h - cap_s.get_height()) // 2,
+                        ),
+                    )
 
         # Gameplay overlays anchor cleanly inside self.viewport so the Hero Sheet & Chronicle Log stay visible!
         self.modals.last_bottom_dock_h = 0
@@ -2583,7 +2656,7 @@ class SauengardApp:
             self._dismiss_splash()
             return
 
-        if self._queen_demise_fx is not None or self._peewee_cutscene is not None:
+        if self._queen_demise_fx is not None or self._peewee_cutscene is not None or self._boss_march is not None:
             return
 
         if self._stairs_transition is not None:
@@ -3073,6 +3146,8 @@ class SauengardApp:
                 self.modals.sandbox_open = False
                 self.path_queue.clear()
                 self._clear_held_movement()
+                self._boss_march = None
+                self.engine.pending_boss_march = None
                 if p_act == "spawn_peewee":
                     self._peewee_cutscene = None
                     self.renderer._peewee_vis = None
@@ -3319,7 +3394,7 @@ class SauengardApp:
                 self._finish_queen_demise_fx()
             return True
 
-        if self._peewee_cutscene is not None:
+        if self._peewee_cutscene is not None or self._boss_march is not None:
             return True
 
         if self.splash_active and self.engine.mode == GameMode.TITLE:
@@ -3638,7 +3713,7 @@ class SauengardApp:
                 self._finish_queen_demise_fx()
             return
 
-        if self._peewee_cutscene is not None:
+        if self._peewee_cutscene is not None or self._boss_march is not None:
             return
 
         # Classic "PRESS ANY KEY TO START" transition from SSI Gold Box splash screen into the main menu

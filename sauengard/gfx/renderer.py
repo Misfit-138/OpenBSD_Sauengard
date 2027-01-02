@@ -436,10 +436,10 @@ class DungeonRenderer:
             clean_trail.extend(extra)
 
         if m_tile is None:
-            # Wide Boss Hallways / Sanctums (Depths 20, 25, 26) AND wide 3..5-tile procedural avenues/vaults (Depths 12+):
+            # Wide Boss Hallways / Sanctums (Depths 20, 24, 25, 26) AND wide 3..5-tile procedural avenues/vaults (Depths 12+):
             # Fan the Fellowship out ABREAST alongside the hero when flanking floor space is open!
             wide_here = (
-                (floor.handcrafted and floor.level in (20, 25, 26))
+                (floor.handcrafted and floor.level in (20, 24, 25, 26))
                 or (
                     not floor.is_pit
                     and floor.level >= 12
@@ -2141,8 +2141,8 @@ class DungeonRenderer:
                         in_vis,
                     )
 
-        # 1b. Handcrafted Climax Boss Lairs (Depth 20 Queen Bone Throne, Depth 25 Deaf One Rotunda, Depth 26 Crimson Sanctum)
-        if floor.handcrafted and not floor.is_pit and floor.level in (20, 25, 26):
+        # 1b. Handcrafted Climax Boss Lairs (Depth 20 Queen, Depth 24 Ash Autokrator, Depth 25 Deaf One, Depth 26 Crimson Ghost)
+        if floor.handcrafted and not floor.is_pit and floor.level in (20, 24, 25, 26):
             self._draw_boss_lair_decor(surface, viewport, floor, visible, explored, local_lights, sconce_lights)
 
         # 2. Track every visible interactive/occupant tile so mouse hover only shows a gold selection square
@@ -2385,6 +2385,18 @@ class DungeonRenderer:
                 ):
                     continue
             selectable_tiles.add((lx, ly))
+            if lkey == "exit" and floor.handcrafted and floor.level == 24 and not engine.is_exit_cleared(24):
+                if (lx, ly) in visible or (lx, ly) in sconce_cull_tiles:
+                    self._draw_monster_token(
+                        surface,
+                        sx,
+                        sy,
+                        "AshAutokrator",
+                        flip_x=(p.x < lx),
+                        phase_seed=(lx * 1.1 + ly * 0.9),
+                        in_combat=False,
+                    )
+                continue
             if lkey == "exit" and floor.handcrafted and floor.level == 25 and not p.deaf_one_slain:
                 if (lx, ly) in visible or (lx, ly) in sconce_cull_tiles:
                     self._draw_monster_token(
@@ -3382,7 +3394,7 @@ class DungeonRenderer:
             self._draw_emissive_sconce_flames(surface, emissive_flames)
 
         # 5a-ii-c. Post-lightmap Boss Lair atmospheric VFX (brazier flames, fleeing wisps, silence ripples, Crimson arcs)
-        if floor.handcrafted and not floor.is_pit and floor.level in (20, 25, 26):
+        if floor.handcrafted and not floor.is_pit and floor.level in (20, 24, 25, 26):
             self._draw_boss_lair_post_fx(surface, viewport, floor, visible)
 
         # 5a-iii. 2A Wyrd-Sight Fringe (Curios, Story NPCs, Monsters & Bosses peering from the pitch-black outer rim)
@@ -4369,42 +4381,128 @@ class DungeonRenderer:
                 pygame.draw.polygon(ov, (112, 28, 36, 155), pts)
                 pygame.draw.polygon(ov, (168, 124, 58, 130), pts, 1)
 
-        elif kind == "deaf_one":
-            # 1. Solemn silver-violet bordered 5-wide Obsidian Causeway (x=7..11, y=13..20)
-            cx0, cx1 = 7 * ts + 3, 12 * ts - 3
-            cy0, cy1 = int(ts * 12.2), int(ts * 20.9)
-            pygame.draw.line(ov, (116, 94, 174, 190), (cx0, cy0), (cx0, cy1), 3)
-            pygame.draw.line(ov, (116, 94, 174, 190), (cx1, cy0), (cx1, cy1), 3)
-            pygame.draw.line(ov, (164, 138, 226, 95), (cx0 + 8, cy0), (cx0 + 8, cy1), 1)
-            pygame.draw.line(ov, (164, 138, 226, 95), (cx1 - 8, cy0), (cx1 - 8, cy1), 1)
+        elif kind == "ash_autokrator":
+            # 1. Riveted Blackened-Iron War-Bridge (x=7..11, y=13..20) flanked by glowing molten slag gutters!
+            bx0, bx1 = 7 * ts + 2, 12 * ts - 2
+            by0, by1 = int(ts * 12.6), int(ts * 20.9)
+            # Glowing volcanic slag trenches hugging both edges of the war-bridge
+            for sx in (bx0 - 10, bx1 + 2):
+                pygame.draw.rect(ov, (198, 62, 14, 175), (sx, by0, 8, by1 - by0))
+                pygame.draw.rect(ov, (255, 168, 44, 195), (sx + 2, by0, 4, by1 - by0))
+            # Riveted iron bridge deck plates + cross-ribs
+            pygame.draw.rect(ov, (28, 22, 20, 175), (bx0, by0, bx1 - bx0, by1 - by0))
+            pygame.draw.line(ov, (124, 82, 48, 215), (bx0, by0), (bx0, by1), 3)
+            pygame.draw.line(ov, (124, 82, 48, 215), (bx1, by0), (bx1, by1), 3)
+            for ry_b in range(by0 + ts // 2, by1, ts):
+                pygame.draw.line(ov, (68, 48, 36, 170), (bx0 + 3, ry_b), (bx1 - 3, ry_b), 2)
+                for rvx in (bx0 + 8, bx1 - 8):
+                    pygame.draw.circle(ov, (168, 118, 62, 185), (rvx, ry_b), 2)
 
-            # 2. Concentric Black-Mirror Silver Acoustic Dampening Rings + 8 Radial Violet Wyrd Fissures
+            # 2. Jagged Diamond Volcanic Molten-Slag Perimeter Canal tracing the basalt colosseum walls!
+            dia_outer = [
+                (int(6.2 * ts), int(2.25 * ts)),
+                (int(12.8 * ts), int(2.25 * ts)),
+                (int(16.75 * ts), int(6.2 * ts)),
+                (int(16.75 * ts), int(9.8 * ts)),
+                (int(13.8 * ts), int(12.75 * ts)),
+                (int(5.2 * ts), int(12.75 * ts)),
+                (int(2.25 * ts), int(9.8 * ts)),
+                (int(2.25 * ts), int(6.2 * ts)),
+            ]
+            pygame.draw.polygon(ov, (176, 52, 14, 185), dia_outer, 10)
+            pygame.draw.polygon(ov, (242, 118, 24, 210), dia_outer, 5)
+            pygame.draw.polygon(ov, (255, 208, 92, 195), dia_outer, 2)
+
+            # 3. Cracked Imperial Bronze Sunburst Colosseum Mosaic (12 angular sun-rays — zero circular rings!)
             rcx = int(round(9.5 * ts))
-            rcy = int(round(7.5 * ts))
-            rx_max = int(ts * 6.05)
-            ry_max = int(ts * 4.95)
-            for frac, col, lw in (
-                (0.95, (112, 92, 166, 185), 2),
-                (0.76, (86, 72, 132, 168), 2),
-                (0.56, (118, 96, 182, 175), 2),
-                (0.36, (148, 122, 218, 185), 2),
-                (0.18, (186, 158, 248, 165), 1),
-            ):
-                rrx, rry = int(rx_max * frac), int(ry_max * frac)
-                pygame.draw.ellipse(ov, col, (rcx - rrx, rcy - rry, rrx * 2, rry * 2), lw)
-            for k in range(8):
-                ang = k * (math.tau / 8.0) + math.pi / 8.0
-                p1 = (rcx + int(math.cos(ang) * rx_max * 0.18), rcy + int(math.sin(ang) * ry_max * 0.18))
-                p2 = (rcx + int(math.cos(ang) * rx_max * 0.94), rcy + int(math.sin(ang) * ry_max * 0.94))
-                pygame.draw.line(ov, (104, 76, 178, 145), p1, p2, 3)
-                pygame.draw.line(ov, (186, 156, 255, 175), p1, p2, 1)
+            rcy = int(round(8.1 * ts))
+            star_pts: list[tuple[int, int]] = []
+            for k in range(24):
+                ang = k * (math.tau / 24.0) - math.pi / 2.0
+                rr = (3.45 * ts) if (k % 2 == 0) else (1.85 * ts)
+                star_pts.append((rcx + int(round(math.cos(ang) * rr)), rcy + int(round(math.sin(ang) * rr * 0.78))))
+            pygame.draw.polygon(ov, (44, 28, 20, 128), star_pts)
+            pygame.draw.polygon(ov, (176, 112, 48, 175), star_pts, 2)
+            # Glowing volcanic ember fissures branching straight to the 4 Slag-Cauldrons
+            for tx_c, ty_c in ((3.5, 7.8), (15.5, 7.8), (6.5, 11.8), (12.5, 11.8)):
+                c_pt = (int(round(tx_c * ts)), int(round(ty_c * ts)))
+                pygame.draw.line(ov, (186, 58, 14, 175), (rcx, rcy), c_pt, 5)
+                pygame.draw.line(ov, (255, 178, 56, 205), (rcx, rcy), c_pt, 2)
 
-            # 3. Elevated Elliptical Northern Obsidian Resonance Plinth under The Deaf One at [9, 6]
-            py = int(round(6.25 * ts))
-            prx, pry = int(ts * 1.85), int(ts * 0.82)
-            pygame.draw.ellipse(ov, (8, 6, 16, 165), (rcx - prx - 6, py - pry + 4, (prx + 6) * 2, (pry + 4) * 2))
-            pygame.draw.ellipse(ov, (42, 34, 66, 215), (rcx - prx, py - pry, prx * 2, pry * 2))
-            pygame.draw.ellipse(ov, (158, 130, 232, 225), (rcx - prx, py - pry, prx * 2, pry * 2), 2)
+            # 4. Heavy Stepped Black-Iron & Scorched-Bronze Foundry Dais beneath the Ash Autokrator at [9, 6]
+            for d_w, d_h, d_y, d_fill, d_edge in (
+                (int(ts * 4.6), int(ts * 2.55), int(ts * 4.55), (34, 24, 20, 215), (158, 92, 42, 220)),
+                (int(ts * 3.6), int(ts * 1.95), int(ts * 4.80), (48, 32, 24, 228), (226, 138, 48, 232)),
+            ):
+                rx = rcx - d_w // 2
+                pygame.draw.rect(ov, (8, 5, 4, 155), (rx - 4, d_y + 4, d_w + 8, d_h + 6), border_radius=3)
+                pygame.draw.rect(ov, d_fill, (rx, d_y, d_w, d_h), border_radius=2)
+                pygame.draw.rect(ov, d_edge, (rx, d_y, d_w, d_h), 2, border_radius=2)
+            # Twin molten spill-runnels pouring South from the Blast Furnace into the dais edge
+            for sp_x in (rcx - int(ts * 1.05), rcx + int(ts * 1.05)):
+                pygame.draw.line(ov, (238, 102, 22, 210), (sp_x, int(ts * 4.2)), (sp_x, int(ts * 5.3)), 4)
+                pygame.draw.line(ov, (255, 222, 118, 230), (sp_x, int(ts * 4.2)), (sp_x, int(ts * 5.3)), 2)
+
+        elif kind == "deaf_one":
+            # 1. Pale Alabaster & Midnight-Slate Checkered Gothic Nave Stairway (x=7..11, y=12..20)
+            nx0, nx1 = 7 * ts + 2, 12 * ts - 2
+            ny0, ny1 = int(ts * 11.4), int(ts * 20.9)
+            for ty_c in range(12, 21):
+                for tx_c in range(7, 12):
+                    is_light = ((tx_c + ty_c) % 2 == 0)
+                    col_sq = (146, 156, 182, 74) if is_light else (22, 26, 44, 112)
+                    pygame.draw.rect(ov, col_sq, (tx_c * ts + 2, ty_c * ts + 2, ts - 4, ts - 4))
+            # Carved tarnished-silver alabaster nave trim & step risers
+            pygame.draw.line(ov, (164, 184, 216, 200), (nx0, ny0), (nx0, ny1), 3)
+            pygame.draw.line(ov, (164, 184, 216, 200), (nx1, ny0), (nx1, ny1), 3)
+            pygame.draw.line(ov, (206, 222, 248, 110), (nx0 + 7, ny0), (nx0 + 7, ny1), 1)
+            pygame.draw.line(ov, (206, 222, 248, 110), (nx1 - 7, ny0), (nx1 - 7, ny1), 1)
+            for riser_y in (12.85, 11.35, 9.65):
+                ry_px = int(round(riser_y * ts))
+                w_ris = int(ts * (5.0 if riser_y > 12.0 else 6.6))
+                pygame.draw.rect(ov, (186, 204, 232, 165), (cx - w_ris // 2, ry_px, w_ris, 4))
+                pygame.draw.rect(ov, (12, 16, 30, 145), (cx - w_ris // 2, ry_px + 4, w_ris, 4))
+
+            # 2. Twin Sunken Black-Mirror Acoustic Reflection Basins filling East & West Transept Choir Wings!
+            for b_left in (2.35, 13.15):
+                bx = int(round(b_left * ts))
+                by = int(round(5.45 * ts))
+                bw = int(round(3.5 * ts))
+                bh = int(round(5.1 * ts))
+                # Deep still midnight-blue mirror water with carved pale-alabaster parapet border
+                pygame.draw.rect(ov, (10, 14, 28, 222), (bx, by, bw, bh), border_radius=4)
+                pygame.draw.rect(ov, (26, 38, 68, 140), (bx + 6, by + 6, bw - 12, bh - 12), border_radius=3)
+                # Subtle horizontal moonlit glass-water reflection bands
+                for r_off in (0.22, 0.48, 0.74):
+                    ly_m = by + int(bh * r_off)
+                    pygame.draw.line(ov, (148, 182, 232, 62), (bx + 12, ly_m), (bx + bw - 12, ly_m), 2)
+                pygame.draw.rect(ov, (172, 190, 218, 215), (bx, by, bw, bh), 3, border_radius=4)
+                pygame.draw.rect(ov, (112, 134, 174, 145), (bx + 5, by + 5, bw - 10, bh - 10), 1, border_radius=3)
+
+            # 3. Pale Alabaster Checkered Central Crossing Floor (x=6..12, y=5..11)
+            for ty_c in range(5, 12):
+                for tx_c in range(6, 13):
+                    is_light = ((tx_c + ty_c) % 2 == 0)
+                    col_sq = (154, 166, 194, 68) if is_light else (24, 30, 50, 102)
+                    pygame.draw.rect(ov, col_sq, (tx_c * ts + 2, ty_c * ts + 2, ts - 4, ts - 4))
+            # Square Gothic Crossing Choir Border
+            pygame.draw.rect(ov, (174, 194, 226, 185), (6 * ts + 2, 5 * ts + 2, 7 * ts - 4, 7 * ts - 4), 2)
+
+            # 4. Stepped Gothic Alabaster & Tarnished-Silver Bell-Choir Sanctuary Apse Dais under The Deaf One [9, 6]
+            for d_w, d_h, d_y, d_fill, d_edge in (
+                (int(ts * 5.2), int(ts * 3.15), int(ts * 3.85), (36, 42, 64, 210), (168, 188, 222, 225)),
+                (int(ts * 4.1), int(ts * 2.45), int(ts * 4.25), (52, 60, 86, 222), (206, 224, 250, 238)),
+            ):
+                rx = cx - d_w // 2
+                pygame.draw.rect(ov, (6, 8, 18, 160), (rx - 4, d_y + 5, d_w + 8, d_h + 6), border_radius=4)
+                pygame.draw.rect(ov, d_fill, (rx, d_y, d_w, d_h), border_radius=3)
+                pygame.draw.rect(ov, d_edge, (rx, d_y, d_w, d_h), 2, border_radius=3)
+            # Inlaid Tarnished-Silver Gothic Diamond Quatrefoil beneath The Deaf One's boots (square gothic — NOT circular!)
+            q_cy = int(round(6.1 * ts))
+            q_pts = [(cx, q_cy - 26), (cx + 46, q_cy), (cx, q_cy + 26), (cx - 46, q_cy)]
+            pygame.draw.polygon(ov, (194, 216, 248, 210), q_pts, 2)
+            pygame.draw.line(ov, (154, 184, 232, 165), (cx - 58, q_cy), (cx + 58, q_cy), 1)
+            pygame.draw.line(ov, (154, 184, 232, 165), (cx, q_cy - 34), (cx, q_cy + 34), 1)
 
         elif kind == "crimson":
             # 1. Crimson-edged Shattered Obsidian Bridge (x=7..11, y=13..19)
@@ -4454,11 +4552,11 @@ class DungeonRenderer:
         local_lights: list[tuple[int, int, float, tuple[int, int, int], int]],
         sconce_lights: list[tuple[int, int, float, tuple[int, int, int]]] | None = None,
     ) -> None:
-        """Render pre-baked 2.5D architecture, bespoke props, & panoramic lighting for Depths 20, 25, and 26."""
+        """Render pre-baked 2.5D architecture, bespoke props, & panoramic lighting for Depths 20, 24, 25, and 26."""
         ts = self.assets.tile_size
         seen = visible | explored
         t = self._time
-        kind = "queen" if floor.level == 20 else ("deaf_one" if floor.level == 25 else "crimson")
+        kind = {20: "queen", 24: "ash_autokrator", 25: "deaf_one"}.get(int(floor.level), "crimson")
 
         # 1. Blit pre-baked architectural floor canvas cleanly aligned to world tile (0, 0)
         ov = self._get_lair_floor_overlay(kind, floor)
@@ -4537,30 +4635,75 @@ class DungeonRenderer:
                     if sconce_lights is not None:
                         sconce_lights.append((bx, by - 18, rad_sconce, (255, 148, 72)))
 
-        elif kind == "deaf_one":
-            # Soft cold indigo resonance pool over The Deaf One's elevated northern plinth
-            ok_pl, in_vpl = _is_seen(9.5, 6.2)
-            if ok_pl and in_vpl:
-                plx, ply = self.tile_to_screen(viewport, 9.5, 6.2)
-                pulse = 0.82 + 0.18 * math.sin(t * 1.6)
-                local_lights.append((plx, ply, ts * 3.8, (148, 106, 246), int(58 * pulse)))
+        elif kind == "ash_autokrator":
+            # Monumental Northern Crowned Imperial Blast Furnace-Maw behind The Ash Autokrator!
+            fx, fy, in_vf = _blit_prop("lair_cinder_furnace", 9.5, 5.15, scale=1.06, sh_w=162, sh_h=34)
+            if in_vf:
+                flick = 0.84 + 0.16 * math.sin(t * 5.8) + 0.06 * math.cos(t * 11.4)
+                local_lights.append((fx, fy - 48, ts * 5.2, (255, 138, 38), int(92 * flick)))
                 if sconce_lights is not None:
-                    sconce_lights.append((plx, ply, ts * 4.8, (166, 132, 252)))
+                    sconce_lights.append((fx, fy - 48, ts * 6.4, (255, 162, 68)))
 
-            # 6 Towering Iron Tuning-Monoliths (on blocked_tiles) + 2 Wall-Recessed Causeway Monoliths!
-            mono_coords = (
-                (6.5, 3.85), (12.5, 3.85),
+            # 4 Towering Smoldering Imperial War-Standards (on blocked_tiles) + 2 War-Bridge Banner Standards!
+            standard_coords = (
+                (4.5, 5.85), (14.5, 5.85),
+                (5.5, 10.85), (13.5, 10.85),
+                (6.78, 15.2), (12.22, 15.2),
+            )
+            for idx, (sx_w, sy_w) in enumerate(standard_coords):
+                sx_p, sy_p, in_vs = _blit_prop("lair_imperial_standard", sx_w, sy_w, scale=1.02, sh_w=46, sh_h=16)
+                if in_vs:
+                    pulse = 0.82 + 0.18 * math.sin(t * 4.1 + idx * 1.3)
+                    local_lights.append((sx_p, sy_p - 38, ts * 2.8, (238, 112, 34), int(46 * pulse)))
+
+            # 4 Blazing Molten Slag-Cauldrons (on blocked_tiles) casting fierce volcanic amber-gold firelight!
+            cauldron_coords = (
+                (3.5, 7.85), (15.5, 7.85),
+                (6.5, 11.85), (12.5, 11.85),
+            )
+            for idx, (cx_w, cy_w) in enumerate(cauldron_coords):
+                cx_p, cy_p, in_vc = _blit_prop("lair_slag_cauldron", cx_w, cy_w, scale=1.04, sh_w=48, sh_h=18)
+                if in_vc:
+                    flick = 0.85 + 0.15 * math.sin(t * 6.6 + idx * 2.2)
+                    local_lights.append((cx_p, cy_p - 26, ts * 4.4, (255, 152, 42), int(82 * flick)))
+                    if sconce_lights is not None:
+                        sconce_lights.append((cx_p, cy_p - 26, ts * 5.6, (255, 174, 72)))
+
+        elif kind == "deaf_one":
+            # Colossal Northern Gothic Belfry Arch & Cracked Tarnished-Silver Great Bell of Silence!
+            bx, by, in_vb = _blit_prop("lair_silence_bell_arch", 9.5, 5.20, scale=1.06, sh_w=160, sh_h=34)
+            if in_vb:
+                pulse = 0.84 + 0.16 * math.sin(t * 1.5)
+                local_lights.append((bx, by - 58, ts * 5.0, (158, 198, 252), int(82 * pulse)))
+                if sconce_lights is not None:
+                    sconce_lights.append((bx, by - 58, ts * 6.2, (186, 214, 255)))
+
+            # 4 Towering Gothic Cathedral Pipe-Organ Spires framing the East & West Choir Transept Wings!
+            organ_coords = (
                 (4.5, 5.85), (14.5, 5.85),
                 (4.5, 10.85), (14.5, 10.85),
+            )
+            for idx, (ox_w, oy_w) in enumerate(organ_coords):
+                ox_p, oy_p, in_vo = _blit_prop("lair_organ_spire", ox_w, oy_w, scale=1.02, sh_w=54, sh_h=18)
+                if in_vo:
+                    pulse = 0.86 + 0.14 * math.sin(t * 1.4 + idx * 0.8)
+                    local_lights.append((ox_p, oy_p - 52, ts * 3.8, (132, 168, 236), int(58 * pulse)))
+                    if sconce_lights is not None:
+                        sconce_lights.append((ox_p, oy_p - 52, ts * 4.8, (164, 194, 248)))
+
+            # 4 Ornate Silver Mute-Censers lining the Central Cathedral Nave + 2 Stairway Threshold Censers!
+            censer_coords = (
+                (6.5, 7.85), (12.5, 7.85),
+                (6.5, 11.85), (12.5, 11.85),
                 (6.82, 14.8), (12.18, 14.8),
             )
-            for idx, (mx_w, my_w) in enumerate(mono_coords):
-                mx, my, in_vm = _blit_prop("lair_tuning_monolith", mx_w, my_w, scale=1.0, sh_w=48, sh_h=16)
+            for idx, (mx_w, my_w) in enumerate(censer_coords):
+                mx, my, in_vm = _blit_prop("lair_mute_censer", mx_w, my_w, scale=1.0, sh_w=34, sh_h=12)
                 if in_vm:
-                    pulse = 0.84 + 0.16 * math.sin(t * 1.8 + idx * 0.9)
-                    local_lights.append((mx, my - 42, ts * 3.5, (152, 112, 248), int(62 * pulse)))
+                    pulse = 0.86 + 0.14 * math.sin(t * 1.9 + idx * 1.1)
+                    local_lights.append((mx, my - 46, ts * 3.4, (148, 206, 248), int(64 * pulse)))
                     if sconce_lights is not None:
-                        sconce_lights.append((mx, my - 42, ts * 4.6, (168, 136, 255)))
+                        sconce_lights.append((mx, my - 46, ts * 4.4, (176, 222, 255)))
 
         elif kind == "crimson":
             # Monumental Northern Cyclotrode Rift Conduit Arch behind The Crimson Ghost!
@@ -4659,19 +4802,91 @@ class DungeonRenderer:
                 surface.blit(halo_s, (wx - halo_r, wy - halo_r + bob_y))
                 surface.blit(rot_w, (wx - rot_w.get_width() // 2, wy - rot_w.get_height() // 2 + bob_y))
 
+        elif lvl == 24:
+            # 1. Pulsing molten furnace heat-haze pouring out of the Imperial Blast Furnace-Maw
+            if (9, 6) in visible or (9, 5) in visible:
+                fx, fy = self.tile_to_screen(viewport, 9.5, 4.45)
+                pulse = 0.78 + 0.22 * math.sin(t * 5.2)
+                h_rad = max(24, int(round(ts * 1.15)))
+                h_surf = pygame.Surface((h_rad * 2, h_rad * 2), pygame.SRCALPHA)
+                for frac, col_a in ((1.0, 20), (0.68, 36), (0.40, 48)):
+                    rr = max(6, int(round(h_rad * frac)))
+                    pygame.draw.circle(h_surf, (255, 138, 34, int(round(col_a * pulse))), (h_rad, h_rad), rr)
+                surface.blit(h_surf, (fx - h_rad, fy - int(round(52 * ts / 56.0)) - h_rad))
+
+            # 2. Rising molten amber-gold sparks from all 4 visible Slag-Cauldrons + Furnace
+            spark_sources = ((9.5, 4.3), (3.5, 7.6), (15.5, 7.6), (6.5, 11.6), (12.5, 11.6))
+            for s_idx, (swx, swy) in enumerate(spark_sources):
+                stx, sty = int(math.floor(swx)), int(math.floor(swy))
+                if not any((stx + dx, sty + dy) in visible for dx in (0, -1, 1) for dy in (0, -1, 1)):
+                    continue
+                bsx, bsy = self.tile_to_screen(viewport, swx, swy)
+                for pi in range(5):
+                    u = (t * 0.62 + s_idx * 0.19 + pi * 0.21) % 1.0
+                    sx = bsx + int(round(math.sin(u * 5.2 + pi * 1.7 + s_idx) * 14.0 + u * 8.0))
+                    sy = bsy - int(round(24 * ts / 56.0 + u * ts * 1.35))
+                    sa = int(round(220 * math.sin(u * math.pi)))
+                    if sa > 18 and viewport.collidepoint(sx, sy):
+                        col = (255, 224, 116) if pi % 2 == 0 else (255, 138, 38)
+                        pygame.draw.circle(surface, col, (sx, sy), 2 if u < 0.55 else 1)
+
+            # 3. Drifting grey-white cinder-ash flakes sweeping across the diamond colosseum
+            for ai in range(18):
+                au = (t * 0.14 + ai * 0.057) % 1.0
+                awx = 2.8 + ((ai * 1.93 + au * 3.8) % 13.4)
+                awy = 2.6 + ((ai * 1.37 + au * 9.5) % 10.6)
+                if (int(math.floor(awx)), int(math.floor(awy))) not in visible:
+                    continue
+                ax, ay = self.tile_to_screen(viewport, awx, awy)
+                if viewport.collidepoint(ax, ay):
+                    aa = int(round(132 * math.sin(au * math.pi)))
+                    if aa > 14:
+                        ash_s = pygame.Surface((6, 6), pygame.SRCALPHA)
+                        pygame.draw.circle(ash_s, (206, 198, 192, aa), (3, 3), 2 if ai % 3 == 0 else 1)
+                        surface.blit(ash_s, (ax - 3, ay - 3))
+
         elif lvl == 25:
-            # Slow expanding silent concentric acoustic ripple around The Deaf One's northern plinth
-            if (9, 6) in visible:
-                px, py = self.tile_to_screen(viewport, 9.5, 6.25)
-                for ring_i in range(2):
-                    u = (t * 0.26 + ring_i * 0.5) % 1.0
-                    a = int(round(92 * math.sin(u * math.pi) * (1.0 - u * 0.4)))
+            # 1. Slow hypnotic moon-silver sound-canceling ripples radiating from the Great Bell of Silence
+            if (9, 6) in visible or (9, 5) in visible:
+                px, py = self.tile_to_screen(viewport, 9.5, 5.15)
+                for ring_i in range(3):
+                    u = (t * 0.22 + ring_i / 3.0) % 1.0
+                    a = int(round(88 * math.sin(u * math.pi) * (1.0 - u * 0.38)))
                     if a > 6:
-                        rrx = max(12, int(round(ts * (1.2 + u * 3.8))))
-                        rry = max(8, int(round(rrx * 0.54)))
+                        rrx = max(14, int(round(ts * (0.9 + u * 4.4))))
+                        rry = max(9, int(round(rrx * 0.56)))
                         r_surf = pygame.Surface((rrx * 2 + 4, rry * 2 + 4), pygame.SRCALPHA)
-                        pygame.draw.ellipse(r_surf, (176, 144, 248, a), (2, 2, rrx * 2, rry * 2), 2)
+                        pygame.draw.ellipse(r_surf, (176, 212, 255, a), (2, 2, rrx * 2, rry * 2), 2)
                         surface.blit(r_surf, (px - rrx - 2, py - rry - 2))
+
+            # 2. Gentle shimmering moonlit reflection glints across the twin sunken Black-Mirror Transept Basins
+            for b_idx, b_cx in enumerate((4.1, 14.9)):
+                for gi in range(3):
+                    gu = (t * 0.35 + b_idx * 0.41 + gi * 0.33) % 1.0
+                    gwx = b_cx + math.sin(gi * 2.1 + b_idx) * 0.9
+                    gwy = 6.2 + gi * 1.65 + math.sin(t * 0.8 + gi) * 0.18
+                    if (int(math.floor(gwx)), int(math.floor(gwy))) not in visible:
+                        continue
+                    gx, gy = self.tile_to_screen(viewport, gwx, gwy)
+                    ga = int(round(78 * math.sin(gu * math.pi)))
+                    if ga > 10 and viewport.collidepoint(gx, gy):
+                        gs = pygame.Surface((36, 4), pygame.SRCALPHA)
+                        pygame.draw.line(gs, (186, 218, 255, ga), (2, 2), (34, 2), 2)
+                        surface.blit(gs, (gx - 18, gy - 2))
+
+            # 3. Drifting pale silver-blue hush-motes falling slowly through the silent cathedral air
+            for mi in range(16):
+                mu = (t * 0.11 + mi * 0.063) % 1.0
+                mwx = 3.2 + ((mi * 2.11) % 12.6) + math.sin(t * 0.9 + mi) * 0.25
+                mwy = 3.0 + ((mi * 1.43 + mu * 8.8) % 9.8)
+                if (int(math.floor(mwx)), int(math.floor(mwy))) not in visible:
+                    continue
+                mx, my = self.tile_to_screen(viewport, mwx, mwy)
+                ma = int(round(124 * math.sin(mu * math.pi)))
+                if ma > 12 and viewport.collidepoint(mx, my):
+                    ms = pygame.Surface((6, 6), pygame.SRCALPHA)
+                    pygame.draw.circle(ms, (194, 224, 255, ma), (3, 3), 2 if mi % 4 == 0 else 1)
+                    surface.blit(ms, (mx - 3, my - 3))
 
         elif lvl == 26:
             # Live crackling crimson-violet lightning arcs jumping between Wyrd-Arc Pylons and the Cyclotrode Rift Arch!

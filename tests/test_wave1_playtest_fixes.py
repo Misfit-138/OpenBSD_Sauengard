@@ -195,3 +195,76 @@ def test_magnus_stormbringer_standardized() -> None:
     titles = [b.get("title", "") for b in beats]
     assert "Magnus Stormbringer" in titles
     assert "Magnus Ironbrow" not in titles
+
+
+def test_ash_crucible_deaf_cathedral_and_animated_climax_march(monkeypatch) -> None:
+    """Verify D24 Ash Autokrator Crucible, reworked D25 Cathedral of Silence, all 6 bespoke props, and animated climax march with control freeze/unfreeze."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.gfx.app import SauengardApp
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app._consume_result(app.engine.new_game("Champion", world_seed=42))
+        app.splash_active = False
+        p = app.engine.player
+        assert p is not None
+        p.is_playtest = True
+
+        # 1. All 6 new bespoke D24/D25 architectural props load cleanly
+        for pkey in (
+            "lair_cinder_furnace",
+            "lair_imperial_standard",
+            "lair_slag_cauldron",
+            "lair_silence_bell_arch",
+            "lair_organ_spire",
+            "lair_mute_censer",
+        ):
+            s = app.assets.get_lair_prop(pkey)
+            assert s.get_width() >= 28 and s.get_height() >= 48
+
+        # 2. D24 Ash Autokrator Crucible loads handcrafted with AshAutokrator, zero stray spawns, and animated climax march!
+        app._consume_result(app.engine.playtest_action("warp_lair", "ash_crucible"))
+        assert app.engine.floor is not None and app.engine.floor.level == 24 and app.engine.floor.handcrafted
+        assert app.engine.floor.landmark_monsters.get("exit_guardian") == "AshAutokrator"
+        assert app.engine._check_osr_wandering_monster(app.engine.floor, noise=True, die_override=1) == []
+        assert (p.x, p.y) == (9, 13)
+
+        # Crossing threshold (9, 13) -> (9, 12) starts animated march (does NOT teleport immediately!)
+        app._consume_result(app.engine.step_to_tile(9, 12))
+        assert app._boss_march is not None
+        assert (p.x, p.y) == (9, 12), "Hero must walk step-by-step instead of teleporting directly to (9, 7)!"
+
+        # Controls are frozen while marching (keydowns ignored)
+        app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_s, unicode="s", mod=0))
+        assert (p.x, p.y) == (9, 12), "Movement keys must stay frozen during climax approach march"
+
+        # Stepping time smoothly advances hero North step-by-step and unconditionally unfreezes controls on arrival!
+        seen_ys = {p.y}
+        for _ in range(120):
+            app.update(1.0 / 30.0)
+            seen_ys.add(p.y)
+            if app._boss_march is None:
+                break
+        assert app._boss_march is None, "Controls MUST unfreeze when climax march finishes!"
+        assert len(seen_ys) >= 4, f"Expected multi-tile walking progression, saw y-coords {sorted(seen_ys)}"
+        assert (p.x, p.y) == (9, 7)
+        assert app.engine.mode in (GameMode.COMBAT, GameMode.PROMPT)
+
+        # 3. Reworked D25 Cathedral of Silence & preserved D26 Crimson Sanctum also march smoothly & unfreeze!
+        for lair_id, expected_lvl in (("deaf_sanctum", 25), ("crimson_sanctum", 26)):
+            app._consume_result(app.engine.playtest_action("warp_lair", lair_id))
+            assert app.engine.floor is not None and app.engine.floor.level == expected_lvl
+            app._consume_result(app.engine.step_to_tile(9, 12))
+            assert app._boss_march is not None
+            for _ in range(120):
+                app.update(1.0 / 30.0)
+                if app._boss_march is None:
+                    break
+            assert app._boss_march is None, f"Controls must unfreeze after {lair_id} march!"
+            assert (p.x, p.y) == (9, 7)
+            assert app.engine.mode in (GameMode.COMBAT, GameMode.PROMPT)
+    finally:
+        pygame.quit()
+

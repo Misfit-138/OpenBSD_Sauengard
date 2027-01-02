@@ -226,6 +226,8 @@ class GameEngine:
         self.pending_deaf_one_fall: dict[str, Any] | None = None
         self.peewee_actor: dict[str, Any] | None = None
         self.pending_peewee_cutscene: dict[str, Any] | None = None
+        self.deferred_boss_march: bool = False
+        self.pending_boss_march: dict[str, Any] | None = None
         self._last_finished_hero_level: tuple[str, int] | None = None
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
@@ -495,13 +497,106 @@ class GameEngine:
 
     @staticmethod
     def _is_boss_lair_floor(floor: DungeonFloor | None) -> bool:
-        """True for dedicated handcrafted boss sanctums (Depth 20 Queen, Depth 25 Deaf One, Depth 26 Crimson Ghost)."""
+        """True for dedicated handcrafted boss sanctums (Depth 20 Queen, Depth 24 Ash Autokrator, Depth 25 Deaf One, Depth 26 Crimson Ghost)."""
         return (
             floor is not None
             and not floor.is_pit
             and bool(floor.handcrafted)
-            and int(floor.level) in (20, 25, 26)
+            and int(floor.level) in (20, 24, 25, 26)
         )
+
+    @staticmethod
+    def _build_boss_march_path(
+        floor: DungeonFloor,
+        start: tuple[int, int],
+        target: tuple[int, int],
+    ) -> list[tuple[int, int]]:
+        """Return a short walkable step-by-step path from `start` to `target` (excluding `start`) for animated climax walk-ins."""
+        if start == target:
+            return []
+        from collections import deque
+
+        q: deque[tuple[int, int]] = deque([start])
+        parent: dict[tuple[int, int], tuple[int, int] | None] = {start: None}
+        # Prefer straight cardinal North/East/West then diagonals for crisp marching choreography
+        dirs = ((0, -1), (-1, 0), (1, 0), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1))
+        while q:
+            cx, cy = q.popleft()
+            if (cx, cy) == target:
+                break
+            for dx, dy in dirs:
+                nx, ny = cx + dx, cy + dy
+                if (nx, ny) in parent:
+                    continue
+                if not floor.is_walkable(nx, ny):
+                    continue
+                if dx != 0 and dy != 0:
+                    if not (floor.is_walkable(cx + dx, cy) and floor.is_walkable(cx, cy + dy)):
+                        continue
+                parent[(nx, ny)] = (cx, cy)
+                q.append((nx, ny))
+        if target not in parent:
+            return [target]
+        path: list[tuple[int, int]] = []
+        cur: tuple[int, int] | None = target
+        while cur is not None and cur != start:
+            path.append(cur)
+            cur = parent.get(cur)
+        path.reverse()
+        return path
+
+    def _launch_boss_climax(
+        self,
+        kind: str,
+        target: tuple[int, int],
+        boss_pos: tuple[int, int],
+        events: list[LogEvent | AudioEvent | CombatFxEvent],
+    ) -> None:
+        """Position hero cleanly at `target`, refresh FOV, and launch the climactic showdown for `kind`."""
+        assert self.player is not None
+        p = self.player
+        p.x, p.y = target
+        self._update_fov()
+        if kind == "queen":
+            if "wicked_queen" not in p.discovered_interactives:
+                p.discovered_interactives.append("wicked_queen")
+            events.extend(
+                self._queue_cutscene(
+                    "queen_confrontation",
+                    after=lambda pos=boss_pos: self._start_encounter("queen", guardian_pos=pos),
+                )
+            )
+        elif kind == "ash_autokrator":
+            events.append(
+                LogEvent(
+                    "Searing cinders storm across the iron war-bridge — the Ash Autokrator steps forward from the blast furnace!",
+                    "warning",
+                )
+            )
+            events.extend(self._start_encounter("exit", guardian_pos=boss_pos, monster_id="AshAutokrator"))
+        elif kind == "deaf_one":
+            events.append(
+                LogEvent(
+                    "All sound vanishes beneath the silent cathedral — The Deaf One, Architect of Silence, rises to meet you!",
+                    "warning",
+                )
+            )
+            events.extend(self._start_encounter("deaf_one", guardian_pos=boss_pos, monster_id="TheDeafOne"))
+        elif kind == "crimson_ghost":
+            cg_kind = "crimson_ghost_duel2" if int(p.crimson_ghost_stage) >= 2 else "crimson_ghost_duel1"
+            events.extend(self._start_encounter(cg_kind, guardian_pos=boss_pos, monster_id="CrimsonGhost"))
+
+    def complete_boss_march(self, march: dict[str, Any]) -> EngineResult:
+        """Finalize an animated graphical climax walk-in and launch the boss confrontation."""
+        self.pending_boss_march = None
+        if self.player is None or self.floor is None:
+            return self._finish([])
+        events: list[LogEvent | AudioEvent | CombatFxEvent] = []
+        kind = str(march.get("kind", ""))
+        target = tuple(march.get("target", (self.player.x, self.player.y)))
+        boss_pos = tuple(march.get("boss_pos", target))
+        self._launch_boss_climax(kind, (int(target[0]), int(target[1])), (int(boss_pos[0]), int(boss_pos[1])), events)
+        return self._finish(events)
 
     def dropped_chests_on_floor(self) -> dict[tuple[int, int], dict[str, Any]]:
         """Return unlooted hoarded/spoils chests currently sitting on the active floor."""
@@ -1409,7 +1504,7 @@ class GameEngine:
         in_boss_lair_chamber = (
             not floor.is_pit
             and floor.handcrafted
-            and floor.level in (20, 25, 26)
+            and floor.level in (20, 24, 25, 26)
             and p.y <= 14
         )
         if in_boss_lair_chamber:
@@ -1464,7 +1559,7 @@ class GameEngine:
         if (
             not self.floor.is_pit
             and self.floor.handcrafted
-            and self.floor.level in (20, 25, 26)
+            and self.floor.level in (20, 24, 25, 26)
             and self.player.y <= 14
             and ty <= 13
         ):
@@ -3235,7 +3330,7 @@ class GameEngine:
     # -----------------------------------------------------------------------
 
     _PEEWEE_FLOOR_CHANCE: float = 0.05
-    _PEEWEE_EXCLUDED_LEVELS: frozenset[int] = frozenset({20, 25, 26})
+    _PEEWEE_EXCLUDED_LEVELS: frozenset[int] = frozenset({20, 24, 25, 26})
     _PEEWEE_PROMPT_BODY: str = (
         "A remarkably short figure in an oversized trenchcoat and cap stands on the flagstones, "
         "clutching a 1950s hickory yardstick. He regards you as though you smell faintly rancid."
@@ -6573,8 +6668,11 @@ class GameEngine:
         max_lvl = int(self.data.rules["progression"]["max_dungeon_level"])
         can_descend_step = (p.dungeon_level < max_lvl) or bool(p.queen_slain)
         if floor.landmarks.get("exit") == (nx, ny) and can_descend_step and not self.is_exit_cleared(floor.level):
-            if floor.level == 25 and not p.deaf_one_slain and "TheDeafOne" in self.data.monsters:
-                events.append(LogEvent("All sound vanishes beneath the obsidian vault — The Deaf One, Architect of Silence, bars the abyssal descent!", "warning"))
+            if floor.level == 24 and "AshAutokrator" in self.data.monsters:
+                events.append(LogEvent("Furnace heat surges from the basalt dais — the Ash Autokrator raises his smoldering glaive to bar the descent!", "warning"))
+                events.extend(self._start_encounter("exit", guardian_pos=(nx, ny), monster_id="AshAutokrator"))
+            elif floor.level == 25 and not p.deaf_one_slain and "TheDeafOne" in self.data.monsters:
+                events.append(LogEvent("All sound vanishes beneath the silent cathedral — The Deaf One, Architect of Silence, bars the abyssal descent!", "warning"))
                 events.extend(self._start_encounter("deaf_one", guardian_pos=(nx, ny), monster_id="TheDeafOne"))
             else:
                 events.append(LogEvent("A dreadful guardian bars the descending passage!", "warning"))
@@ -6609,8 +6707,9 @@ class GameEngine:
         self._update_fov()
 
         # 0d. Automatic Boss Lair Threshold Triggers (no clicking needed — crossing the chamber threshold
-        # positions the hero cleanly facing North and launches the climactic showdown!)
+        # marches hero & allies smoothly into battle positions facing North, then launches the climax!)
         if self._is_boss_lair_floor(floor):
+            climax_spec: tuple[str, tuple[int, int], tuple[int, int], str] | None = None
             if (
                 floor.level == 20
                 and not p.queen_slain
@@ -6619,17 +6718,17 @@ class GameEngine:
             ):
                 qx, qy = floor.landmarks.get("wicked_queen", (9, 5))
                 hx, hy = (qx, qy + 2) if floor.is_walkable(qx, qy + 2) else ((qx, qy + 1) if floor.is_walkable(qx, qy + 1) else (p.x, p.y))
-                p.x, p.y = hx, hy
-                p.discovered_interactives.append("wicked_queen")
-                self._update_fov()
-                events.extend(
-                    self._queue_cutscene(
-                        "queen_confrontation",
-                        after=lambda pos=(qx, qy): self._start_encounter("queen", guardian_pos=pos),
-                    )
-                )
-                return self._finish(events)
-            if (
+                climax_spec = ("queen", (hx, hy), (qx, qy), "Advancing toward the Throne of Bone...")
+            elif (
+                floor.level == 24
+                and not self.is_exit_cleared(24)
+                and "AshAutokrator" in self.data.monsters
+                and p.y <= 12
+            ):
+                ex, ey = floor.landmarks.get("exit", (9, 6))
+                hx, hy = (ex, ey + 1) if floor.is_walkable(ex, ey + 1) else (p.x, p.y)
+                climax_spec = ("ash_autokrator", (hx, hy), (ex, ey), "Advancing into the Cinder-Iron Crucible...")
+            elif (
                 floor.level == 25
                 and not p.deaf_one_slain
                 and "TheDeafOne" in self.data.monsters
@@ -6637,17 +6736,8 @@ class GameEngine:
             ):
                 ex, ey = floor.landmarks.get("exit", (9, 6))
                 hx, hy = (ex, ey + 1) if floor.is_walkable(ex, ey + 1) else (p.x, p.y)
-                p.x, p.y = hx, hy
-                self._update_fov()
-                events.append(
-                    LogEvent(
-                        "All sound vanishes beneath the obsidian vault — The Deaf One, Architect of Silence, rises to meet you!",
-                        "warning",
-                    )
-                )
-                events.extend(self._start_encounter("deaf_one", guardian_pos=(ex, ey), monster_id="TheDeafOne"))
-                return self._finish(events)
-            if (
+                climax_spec = ("deaf_one", (hx, hy), (ex, ey), "Advancing into the Cathedral of Silence...")
+            elif (
                 floor.level == 26
                 and "crimson_ghost_focal" in floor.landmarks
                 and int(p.crimson_ghost_stage) < 3
@@ -6655,10 +6745,22 @@ class GameEngine:
             ):
                 fx, fy = floor.landmarks["crimson_ghost_focal"]
                 hx, hy = (fx, fy + 1) if floor.is_walkable(fx, fy + 1) else (p.x, p.y)
-                p.x, p.y = hx, hy
-                self._update_fov()
-                cg_kind = "crimson_ghost_duel2" if int(p.crimson_ghost_stage) >= 2 else "crimson_ghost_duel1"
-                events.extend(self._start_encounter(cg_kind, guardian_pos=(fx, fy), monster_id="CrimsonGhost"))
+                climax_spec = ("crimson_ghost", (hx, hy), (fx, fy), "Advancing toward the Cyclotrode Rift...")
+
+            if climax_spec is not None:
+                c_kind, c_target, c_boss_pos, c_caption = climax_spec
+                if self.deferred_boss_march and (p.x, p.y) != c_target:
+                    march_path = self._build_boss_march_path(floor, (p.x, p.y), c_target)
+                    self.pending_boss_march = {
+                        "kind": c_kind,
+                        "level": int(floor.level),
+                        "path": march_path,
+                        "target": c_target,
+                        "boss_pos": c_boss_pos,
+                        "caption": c_caption,
+                    }
+                    return self._finish(events)
+                self._launch_boss_climax(c_kind, c_target, c_boss_pos, events)
                 return self._finish(events)
 
         # 0c. Unmissable Act I Story Guardrail: on Depths 6, 11, and 16, if the hero holds the prior
@@ -13405,19 +13507,31 @@ class GameEngine:
                     ally.alive = True
                     ally.retreating = False
                     ally.hit_points = ally.maximum_hit_points
+            if lair_id == "ash_crucible":
+                p.queen_slain = True
+                p.discovered_interactives = [t for t in p.discovered_interactives if t != "level 24 exit"]
+                p.dungeon_level = 24
+                fl = self._load_current_floor(update_fov=False)
+                p.x, p.y = (9, 13) if fl.is_walkable(9, 13) else fl.landmarks.get("staircase", (9, 20))
+                self._update_fov()
+                self.mode = GameMode.EXPLORING
+                events.append(AudioEvent("sfx", "stairs_descend", loop=False))
+                events.append(AudioEvent("music", self._current_ambient_music_track(), loop=True))
+                events.append(LogEvent("Playtest Lair: Arrived on the iron war-bridge of The Ash Autokrator's Cinder-Iron Crucible (Depth 24).", "quantum"))
+                return self._finish(events)
             if lair_id == "deaf_sanctum":
                 p.queen_slain = True
                 p.deaf_one_slain = False
                 p.discovered_interactives = [t for t in p.discovered_interactives if t != "level 25 exit"]
                 p.dungeon_level = 25
                 fl = self._load_current_floor(update_fov=False)
-                # Place at southern Causeway threshold looking straight North into the Rotunda of Silence!
+                # Place at southern Alabaster Stairway threshold looking straight North into the Sunken Cathedral of Silence!
                 p.x, p.y = (9, 13) if fl.is_walkable(9, 13) else fl.landmarks.get("staircase", (9, 20))
                 self._update_fov()
                 self.mode = GameMode.EXPLORING
                 events.append(AudioEvent("sfx", "stairs_descend", loop=False))
                 events.append(AudioEvent("music", self._current_ambient_music_track(), loop=True))
-                events.append(LogEvent("Playtest Lair: Arrived at the threshold of The Deaf One's Rotunda of Silence (Depth 25).", "quantum"))
+                events.append(LogEvent("Playtest Lair: Arrived at the threshold of The Deaf One's Sunken Cathedral of Silence (Depth 25).", "quantum"))
                 return self._finish(events)
             if lair_id == "crimson_sanctum":
                 p.queen_slain = True

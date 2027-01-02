@@ -248,11 +248,16 @@ def test_no_town_hotkeys_and_headless_town_rendering(monkeypatch: pytest.MonkeyP
         assert p is not None
         start_pos = (p.town_x, p.town_y)
 
-        # Pressing T, B, C, E MUST NOT open Tavern/Blacksmith/Chemist/Dungeon (user decision: No Hotkeys!)
-        for k, ch in ((pygame.K_t, "t"), (pygame.K_b, "b"), (pygame.K_c, "c"), (pygame.K_e, "e")):
+        # Pressing T, C, E MUST NOT open Tavern/Chemist/Dungeon (user decision: No Building Hotkeys!)
+        for k, ch in ((pygame.K_t, "t"), (pygame.K_c, "c"), (pygame.K_e, "e")):
             app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=k, unicode=ch, mod=0))
             assert app.engine.mode == GameMode.TOWN
             assert app.engine.current_prompt is None
+        # Unified Wave 4 keymap: [B] opens Bestiary cleanly in Fieldenberg and [Esc] closes it
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_b, unicode="b", mod=0))
+        assert app.modals.bestiary_open is True
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))
+        assert app.modals.bestiary_open is False
 
         # Pressing D walks EAST (does NOT descend to dungeon!), pressing S walks SOUTH (does NOT save!)
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d, unicode="d", mod=0))
@@ -879,7 +884,8 @@ def test_town_portal_delays_fieldenberg_music_1_5s_after_arrival(monkeypatch) ->
         p = eng.player
         p.in_town = False
         p.dungeon_level = 1
-        p.town_portals = 2
+        from sauengard.core.inventory import add_consumable_to_player
+        add_consumable_to_player(eng.data, p, "town_portals", 2)
         eng.mode = GameMode.EXPLORING
         eng._load_current_floor()
         app.audio._current_music_id = "dungeon"
@@ -959,14 +965,14 @@ def test_town_click_and_diagonal_never_snag_on_lampposts(monkeypatch: pytest.Mon
         p = app.engine.player
         assert p is not None
 
-        # 1. Stand at (16, 17) with lamppost directly diagonally SW at (15, 18) while both S & W are open:
+        # 1. Stand at (24, 17) with lamppost directly diagonally SW at (23, 18) while both S & W are open:
         #    stepping southwest must sidestep cleanly around the post instead of deadlocking!
-        p.town_x, p.town_y = 16, 17
-        assert not app.engine.town.is_walkable(15, 18)
-        assert app.engine.town.is_walkable(16, 18) and app.engine.town.is_walkable(15, 17)
+        p.town_x, p.town_y = 24, 17
+        assert not app.engine.town.is_walkable(23, 18)
+        assert app.engine.town.is_walkable(24, 18) and app.engine.town.is_walkable(23, 17)
         app.town_renderer.snap_to_player(app.engine)
         app._step_held_direction("southwest", is_repeat=False)
-        assert (p.town_x, p.town_y) in ((15, 17), (16, 18))
+        assert (p.town_x, p.town_y) in ((23, 17), (24, 18))
 
         # 2. Stand on the opposite side of the (23, 18) lamppost from the Notice Board (memorial_cairn at 22, 16)
         #    and click the Notice Board -> must NOT arm hold-steering and must walk cleanly around the post to open it!

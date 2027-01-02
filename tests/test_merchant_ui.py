@@ -101,6 +101,9 @@ def test_blacksmith_drag_buy_drag_sell_repair_paperdoll_and_liquidate() -> None:
     assert not any(e.item.id == "LeatherArmor" for e in p.pack_grid.entries)
 
     # 4. Right-clicking a 1x1 Healing Potion in pack at Lucino's Forge refuses politely & keeps the potion!
+    from sauengard.core.models import Item
+    if not any(e.item.id == "HealingPotion" for e in p.pack_grid.entries):
+        p.pack_grid.add_auto(Item.from_catalog(eng.data, "HealingPotion"))
     app.render_frame()
     pot_e = next(e for e in p.pack_grid.entries if e.item.id == "HealingPotion")
     pot_pos = (
@@ -129,7 +132,7 @@ def test_blacksmith_drag_buy_drag_sell_repair_paperdoll_and_liquidate() -> None:
 
 
 def test_chemist_buy_sell_pack_belt_and_refusal_snapback() -> None:
-    """Jahns' Chemist buys into Belt/1x1 Pack, sells pack reserves before belt, and snaps back steel safely."""
+    """Jahns' Chemist buys into Belt/1x1 Pack, sells exact 6-slot belt items on R-click, and snaps back steel safely."""
     app, eng = _make_town_app(seed=202)
     p = eng.player
     assert p is not None
@@ -139,18 +142,19 @@ def test_chemist_buy_sell_pack_belt_and_refusal_snapback() -> None:
     m_ui = app.merchant_ui
     assert m_ui.is_open and m_ui.merchant == "chemist"
 
-    # 1. Single-click (down + up) Healing Potion buys 1 into 1x1 pack reserve (since belt is already 2/2!)
+    # 1. Single-click (down + up) Healing Potion buys 1 into Belt or 1x1 pack reserve
     heals_before = total_consumable_count(p, "potions_of_healing")
     heal_slot = next(s for s in m_ui.ware_slots if s[1] == "potions_of_healing")
     app._handle_left_click(heal_slot[5].center)
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=heal_slot[5].center))
     assert total_consumable_count(p, "potions_of_healing") == heals_before + 1
 
-    # 2. Right-click Healing Quick Belt slot sells pack reserve first (keeping belt at 2/2!)
+    # 2. Right-click a Healing Potion socket on the 6-slot Diablo Belt sells that exact socket to Jahns!
     app.render_frame()
-    belt_r = m_ui.belt_slot_rects["potions_of_healing"]
+    heal_bidx = next(i for i, it in enumerate(p.belt_slots) if it is not None and it.id == "HealingPotion")
+    belt_r = m_ui.belt_slot_rects[heal_bidx]
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=belt_r.center))
-    assert p.potions_of_healing == 2
+    assert p.belt_slots[heal_bidx] is None
     assert total_consumable_count(p, "potions_of_healing") == heals_before
 
     # 3. Dragging WeirdSword onto Jahns' counter refuses politely and snaps WeirdSword safely back to pack!

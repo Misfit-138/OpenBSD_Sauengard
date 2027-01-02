@@ -91,7 +91,7 @@ def test_buff_duration_clamps_and_no_equip_choice_next_text() -> None:
     # _process_loot_items still separates auto spoils from equip prompts without relying on suffix text
     engine._finish(engine._process_loot_items([Item.from_catalog(data, "BattleAxe"), Item.from_catalog(data, "Antidote")], announce_auto=True))
     assert engine.current_prompt is not None and engine.current_prompt.kind == "chest_outcome"
-    assert "Venom-Purge Vial" in engine.current_prompt.body
+    assert "Antivenom" in engine.current_prompt.body
     assert "Battle Axe" not in engine.current_prompt.body
     assert "equip choice next" not in engine.current_prompt.body.lower()
 

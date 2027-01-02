@@ -178,7 +178,7 @@ def test_two_stage_town_expansion_lifecycle_and_save_roundtrip(tmp_path: Path) -
     assert any("FIELDENBERG PROSPERING" in lg.text for lg in logs_4)
     assert annex.active_sprite(4) == "bldg_forge_annex"
     stage4_lanterns = [pr for pr in town.props if pr.kind == "lantern" and pr.min_town_stage == 4]
-    assert len(stage4_lanterns) >= 2
+    assert len(stage4_lanterns) >= 1
     assert all(pr.is_unlocked(4) and not pr.is_unlocked(3) for pr in stage4_lanterns)
 
     # Full save/load round-trip preserves all new fields

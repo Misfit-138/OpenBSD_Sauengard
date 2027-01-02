@@ -73,8 +73,14 @@ class AudioManager:
             # Headless environment or missing audio device — degrade silently
             self._ready = False
 
+    # Quiet atmospheric tracks (e.g. Deaf One's eerie 'pit' motif) receive a gentle makeup boost
+    _MUSIC_TRACK_GAIN: dict[str, float] = {
+        "pit": 1.55,
+        "deaf_one": 1.55,
+    }
+
     def _effective_music_gain(self) -> float:
-        """Perceptual music bus curve (M2) + gentle -3 dB combat ducking (M3).
+        """Perceptual music bus curve (M2) + gentle -3 dB combat ducking (M3) + per-track makeup gain.
 
         Maps the user's [0.0, 1.0] Music slider smoothly via `(level ** 1.8) * 0.42`
         so 50-65% sits naturally beneath SFX instead of crowding usable range into 1-12%.
@@ -83,6 +89,8 @@ class AudioManager:
         if lvl <= 0.0:
             return 0.0
         gain = (lvl ** 1.8) * 0.42
+        track_boost = self._MUSIC_TRACK_GAIN.get(str(self._current_music_id or ""), 1.0)
+        gain *= track_boost
         if self._music_ducked:
             gain *= 0.708  # -3.0 dB automatic combat ducking
         return max(0.0, min(1.0, gain))

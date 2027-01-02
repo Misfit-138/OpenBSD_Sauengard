@@ -650,6 +650,9 @@ def test_wave3_calibrated_heights_graduated_dungeons_and_hud_fit() -> None:
                 hud.draw(surf, W, H, eng, muted=False, show_automap=False, fullscreen=False, mouse_pos=(0, 0))
                 for b in hud.buttons:
                     assert bounds.contains(b.rect), f"HUD {W}x{H} {mode.name}: {b.label} out of bounds"
+                    if b.action_id.startswith("use_belt:"):
+                        # Icon-only 6-slot Diablo Belt sockets render artwork + [1]-[6] pip rather than full item names.
+                        continue
                     compact = b.rect.width <= 120
                     hk_w = fonts.micro.size(b.hotkey)[0] if b.hotkey else 0
                     cap_w = max(20 if compact else 24, hk_w + (8 if compact else 12)) if b.hotkey else 0

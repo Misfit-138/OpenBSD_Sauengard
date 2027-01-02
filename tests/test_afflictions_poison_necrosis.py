@@ -322,16 +322,16 @@ def test_hud_affliction_banners_clickable_cure_and_vignette_rendering() -> None:
             assert app.hud.log_rect.height >= 120, f"Chronicle log crushed in {mode} mode: {app.hud.log_rect}"
             assert (app.viewport.width, app.viewport.height, mode) in app.hud._vignette_cache
 
-            # Verify clickable cure button(s) registered in sidebar for active affliction(s)
-            sidebar_v = [b for b in app.hud.buttons if b.action_id == "use_v" and b.rect.x < app.viewport.x]
-            sidebar_c = [b for b in app.hud.buttons if b.action_id == "use_c" and b.rect.x < app.viewport.x]
+            # Verify clickable cure button(s) registered in sidebar for active affliction(s) bound to live Belt [1]-[6] slots
+            sidebar_v = [b for b in app.hud.buttons if b.action_id.startswith("use_belt:") and b.label == "POISONED" and b.rect.x < app.viewport.x]
+            sidebar_c = [b for b in app.hud.buttons if b.action_id.startswith("use_belt:") and b.label == "NECROTIC" and b.rect.x < app.viewport.x]
             if mode in ("poison", "both"):
                 assert len(sidebar_v) == 1
             if mode in ("necrotic", "both"):
                 assert len(sidebar_c) == 1
 
-        # Clicking the sidebar Poison danger banner directly drinks Venom-Purge Vial & clears Poison!
-        sidebar_v_btn = next(b for b in app.hud.buttons if b.action_id == "use_v" and b.rect.x < app.viewport.x)
+        # Clicking the sidebar Poison danger banner directly drinks Antivenom from the Belt & clears Poison!
+        sidebar_v_btn = next(b for b in app.hud.buttons if b.action_id.startswith("use_belt:") and b.label == "POISONED" and b.rect.x < app.viewport.x)
         app._handle_left_click(sidebar_v_btn.rect.center)
         assert p.poisoned is False
         assert p.necrotic is True  # Necrosis stays active independently!

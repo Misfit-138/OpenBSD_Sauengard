@@ -27,7 +27,9 @@ PACK_GRID_ROWS = 4
 STASH_GRID_COLS = 10
 STASH_GRID_ROWS = 8
 
-# Each of the 5 typed Quick Belt slots holds up to 2 ready consumables before overflowing to 1x1 pack cells
+# 6-slot freeform Diablo-style Quick Belt ([1]-[6]); any consumable fits any slot, with NO auto-backfill!
+BELT_SLOT_COUNT = 6
+# Legacy per-type constant kept for compatibility with older callers
 BELT_SLOT_CAP = 2
 
 # Canonical mapping between Player belt integer attributes, item catalog IDs, item_types, & short UI labels
@@ -38,6 +40,14 @@ BELT_SLOTS: tuple[tuple[str, str, str, str], ...] = (
     ("elixirs", "Elixir", "Elixirs", "Elix"),
     ("town_portals", "TownPortalImplements", "Town Portal Implements", "Wyrd"),
 )
+
+_CONSUMABLE_FALLBACK_META: dict[str, tuple[str, str, int, int]] = {
+    "HealingPotion": ("Potion of Healing", "Healing", 20, 10),
+    "StrengthPotion": ("Potion of Strength", "Potions of Strength", 25, 12),
+    "Antidote": ("Antivenom", "Antidotes", 45, 22),
+    "Elixir": ("Clarifying Elixir", "Elixirs", 75, 37),
+    "TownPortalImplements": ("Scroll of Wyrd Reprieve", "Town Portal Implements", 25, 12),
+}
 
 BELT_ATTR_BY_ITEM_ID: dict[str, str] = {iid: attr for attr, iid, _, _ in BELT_SLOTS}
 BELT_ATTR_BY_ITEM_TYPE: dict[str, str] = {itype: attr for attr, _, itype, _ in BELT_SLOTS}
@@ -526,36 +536,96 @@ def pack_consumable_entries(player: Player, attr: str) -> list[GridEntry]:
     ]
 
 
+def _make_consumable_item(item_id: str, data: GameData | None = None) -> Item:
+    """Create a fresh consumable `Item` using `data` when available or clean built-in fallback metadata."""
+    if data is not None and item_id in data.items:
+        return Item.from_catalog(data, item_id)
+    nm, itype, bp, sp = _CONSUMABLE_FALLBACK_META.get(
+        item_id,
+        (item_id, "Healing", 20, 10),
+    )
+    return Item(id=item_id, name=nm, item_type=itype, buy_price=bp, sell_price=sp)
+
+
+def ensure_belt_slots_len(player: Player) -> list[Item | None]:
+    """Ensure `player.belt_slots` is always a mutable list of length `BELT_SLOT_COUNT` (6)."""
+    slots = getattr(player, "belt_slots", None)
+    if not isinstance(slots, list):
+        slots = [None] * BELT_SLOT_COUNT
+        player.belt_slots = slots
+    if len(slots) < BELT_SLOT_COUNT:
+        slots.extend([None] * (BELT_SLOT_COUNT - len(slots)))
+    elif len(slots) > BELT_SLOT_COUNT:
+        del slots[BELT_SLOT_COUNT:]
+    return slots
+
+
+def sync_belt_counts(player: Player) -> None:
+    """Synchronize legacy per-type belt integer counts from `player.belt_slots`."""
+    slots = ensure_belt_slots_len(player)
+    counts: dict[str, int] = {attr: 0 for attr, _, _, _ in BELT_SLOTS}
+    for it in slots:
+        if it is None:
+            continue
+        attr = BELT_ATTR_BY_ITEM_ID.get(it.id) or BELT_ATTR_BY_ITEM_TYPE.get(it.item_type)
+        if attr in counts:
+            counts[attr] += 1
+    for attr, cnt in counts.items():
+        setattr(player, attr, cnt)
+
+
+def populate_belt_from_legacy_counts(player: Player, data: GameData | None = None) -> None:
+    """Migrate legacy integer consumable counts into the 6 freeform `belt_slots` (overflowing extras into `pack_grid`)."""
+    slots = ensure_belt_slots_len(player)
+    if any(it is not None for it in slots):
+        sync_belt_counts(player)
+        return
+    idx = 0
+    overflow_pack = False
+    for attr, iid, _itype, _short in BELT_SLOTS:
+        qty = max(0, int(getattr(player, attr, 0) or 0))
+        for _ in range(qty):
+            it = _make_consumable_item(iid, data)
+            if idx < BELT_SLOT_COUNT:
+                slots[idx] = it
+                idx += 1
+            elif player.pack_grid is not None and player.pack_grid.add_auto(it) is not None:
+                overflow_pack = True
+            elif player.stash_grid is not None:
+                _stash_add_lossless(player.stash_grid, it)
+                overflow_pack = True
+    sync_belt_counts(player)
+    if overflow_pack:
+        sync_legacy_views(player)
+
+
 def pack_consumable_count(player: Player, attr: str) -> int:
     """Count spare `1x1` consumables of belt type `attr` stored inside `pack_grid`."""
     return len(pack_consumable_entries(player, attr))
 
 
+def belt_consumable_count(player: Player, attr: str) -> int:
+    """Count ready consumables of type `attr` currently slotted in the 6-slot Quick Belt."""
+    slots = ensure_belt_slots_len(player)
+    if any(it is not None for it in slots):
+        return sum(
+            1
+            for it in slots
+            if it is not None
+            and (BELT_ATTR_BY_ITEM_ID.get(it.id) == attr or BELT_ATTR_BY_ITEM_TYPE.get(it.item_type) == attr)
+        )
+    return max(0, int(getattr(player, attr, 0) or 0))
+
+
 def total_consumable_count(player: Player, attr: str) -> int:
     """Return total count of consumable `attr` across Quick Belt + `1x1` pack reserves."""
-    return int(getattr(player, attr, 0)) + pack_consumable_count(player, attr)
+    return belt_consumable_count(player, attr) + pack_consumable_count(player, attr)
 
 
 def backfill_belt_from_pack(player: Player, attr: str | None = None) -> int:
-    """Automatically pull matching `1x1` consumables from `pack_grid` up to `BELT_SLOT_CAP` on the belt.
-
-    If `attr` is None, backfills all 5 belt slots. Returns how many items slid up onto the belt.
-    """
-    attrs = (attr,) if attr is not None else tuple(row[0] for row in BELT_SLOTS)
-    pulled = 0
-    for a in attrs:
-        while int(getattr(player, a, 0)) < BELT_SLOT_CAP:
-            matches = pack_consumable_entries(player, a)
-            if not matches:
-                break
-            # Pull the bottom-rightmost reserve first so the player's top-left layout stays calm
-            chosen = matches[-1]
-            player.pack_grid.remove_entry(chosen)
-            setattr(player, a, int(getattr(player, a, 0)) + 1)
-            pulled += 1
-    if pulled > 0:
-        sync_legacy_views(player)
-    return pulled
+    """Retired auto-backfill hook — now a no-op so players manage their 6-slot Diablo Belt manually."""
+    _ = (player, attr)
+    return 0
 
 
 def add_consumable_to_player(
@@ -564,63 +634,184 @@ def add_consumable_to_player(
     attr: str,
     count: int = 1,
 ) -> tuple[int, int, list[Item]]:
-    """Add `count` consumables of belt type `attr`, filling Belt (cap 2) -> `1x1` Pack -> Overflow list.
+    """Add `count` consumables of type `attr`, filling empty Belt slots (`[1]-[6]`) -> `1x1` Pack -> Overflow list.
 
     Returns `(added_to_belt, added_to_pack, overflow_items)`.
     """
     iid = BELT_ITEM_ID_BY_ATTR[attr]
+    slots = ensure_belt_slots_len(player)
     to_belt = 0
     to_pack = 0
     overflow: list[Item] = []
     for _ in range(max(0, int(count))):
-        cur = int(getattr(player, attr, 0))
-        if cur < BELT_SLOT_CAP:
-            setattr(player, attr, cur + 1)
+        it = _make_consumable_item(iid, data)
+        open_idx = next((i for i, s in enumerate(slots) if s is None), None)
+        if open_idx is not None:
+            slots[open_idx] = it
             to_belt += 1
+        elif player.pack_grid.add_auto(it) is not None:
+            to_pack += 1
         else:
-            it = Item.from_catalog(data, iid)
-            if player.pack_grid.add_auto(it) is not None:
-                to_pack += 1
-            else:
-                overflow.append(it)
+            overflow.append(it)
+    sync_belt_counts(player)
     if to_pack > 0:
         sync_legacy_views(player)
     return (to_belt, to_pack, overflow)
 
 
-def consume_belt_slot(player: Player, attr: str) -> tuple[bool, bool]:
-    """Use 1 consumable from belt slot `attr` and immediately auto-backfill from `pack_grid` if possible.
+def consume_belt_slot_at(player: Player, slot_idx: int) -> Item | None:
+    """Consume and clear exact belt slot `slot_idx` (`0..5`) with ZERO auto-backfill from pack."""
+    slots = ensure_belt_slots_len(player)
+    if not (0 <= slot_idx < BELT_SLOT_COUNT):
+        return None
+    it = slots[slot_idx]
+    if it is None:
+        return None
+    slots[slot_idx] = None
+    sync_belt_counts(player)
+    return it
 
-    Returns `(consumed, backfilled_from_pack)`.
+
+def consume_belt_slot(player: Player, attr: str) -> tuple[bool, bool]:
+    """Use 1 consumable of type `attr` from the 6-slot belt (NO auto-backfill from `pack_grid`).
+
+    Returns `(consumed, False)`.
     """
-    # Defensive backfill first in case a belt slot was 0 while reserves sit in pack_grid
-    if int(getattr(player, attr, 0)) <= 0:
-        backfill_belt_from_pack(player, attr)
-    cur = int(getattr(player, attr, 0))
-    if cur <= 0:
-        return (False, False)
-    setattr(player, attr, cur - 1)
-    pulled = backfill_belt_from_pack(player, attr)
-    return (True, pulled > 0)
+    slots = ensure_belt_slots_len(player)
+    for i, it in enumerate(slots):
+        if it is not None and (
+            BELT_ATTR_BY_ITEM_ID.get(it.id) == attr or BELT_ATTR_BY_ITEM_TYPE.get(it.item_type) == attr
+        ):
+            slots[i] = None
+            sync_belt_counts(player)
+            return (True, False)
+    # Fallback for direct legacy integer mutation in unit tests when belt_slots was untouched
+    cur = int(getattr(player, attr, 0) or 0)
+    if cur > 0:
+        setattr(player, attr, cur - 1)
+        return (True, False)
+    return (False, False)
+
+
+def place_item_in_belt_slot(
+    player: Player,
+    slot_idx: int,
+    item: Item,
+) -> tuple[bool, Item | None, str]:
+    """Place a consumable `item` into belt slot `slot_idx` (`0..5`), returning `(ok, displaced_item, msg)`."""
+    if not is_consumable_item(item):
+        return (False, None, f"Only potions, antivenom, elixirs, and scrolls fit on your belt.")
+    slots = ensure_belt_slots_len(player)
+    if not (0 <= slot_idx < BELT_SLOT_COUNT):
+        return (False, None, "Invalid belt slot.")
+    prev = slots[slot_idx]
+    slots[slot_idx] = item
+    sync_belt_counts(player)
+    return (True, prev, f"Slotted {item.name} into Belt [{slot_idx + 1}].")
+
+
+def remove_item_from_belt_slot(player: Player, slot_idx: int) -> Item | None:
+    """Remove and return the consumable currently in belt slot `slot_idx` (`0..5`)."""
+    slots = ensure_belt_slots_len(player)
+    if not (0 <= slot_idx < BELT_SLOT_COUNT):
+        return None
+    it = slots[slot_idx]
+    if it is None:
+        return None
+    slots[slot_idx] = None
+    sync_belt_counts(player)
+    return it
+
+
+def move_pack_entry_to_belt(
+    player: Player,
+    entry: GridEntry,
+    target_slot: int | None = None,
+) -> tuple[bool, str]:
+    """Move a `1x1` consumable from `pack_grid` into the 6-slot Diablo Belt (first open slot or swap)."""
+    if not is_consumable_item(entry.item):
+        return (False, f"{entry.item.name} cannot be placed on your belt.")
+    slots = ensure_belt_slots_len(player)
+    if target_slot is None:
+        target_slot = next((i for i, s in enumerate(slots) if s is None), None)
+        if target_slot is None:
+            return (False, "All 6 belt slots are full — drag directly onto a slot to swap.")
+    if not (0 <= target_slot < BELT_SLOT_COUNT):
+        return (False, "Invalid belt slot.")
+    item = entry.item
+    orig_x, orig_y = entry.x, entry.y
+    player.pack_grid.remove_entry(entry)
+    prev = slots[target_slot]
+    slots[target_slot] = item
+    if prev is not None:
+        if player.pack_grid.can_place(prev, orig_x, orig_y):
+            player.pack_grid.place_at(prev, orig_x, orig_y)
+        elif player.pack_grid.add_auto(prev) is None:
+            # Rollback safely if pack could not accept swapped item
+            slots[target_slot] = prev
+            player.pack_grid.place_at(item, orig_x, orig_y)
+            return (False, "Pack full — could not swap belt item.")
+    sync_belt_counts(player)
+    sync_legacy_views(player)
+    return (True, f"Moved {item.name} to Belt [{target_slot + 1}].")
+
+
+def move_belt_slot_to_pack(
+    player: Player,
+    slot_idx: int,
+    target_xy: tuple[int, int] | None = None,
+) -> tuple[bool, str]:
+    """Move consumable from belt slot `slot_idx` (`0..5`) into `pack_grid`."""
+    slots = ensure_belt_slots_len(player)
+    if not (0 <= slot_idx < BELT_SLOT_COUNT) or slots[slot_idx] is None:
+        return (False, "That belt slot is empty.")
+    it = slots[slot_idx]
+    assert it is not None
+    if target_xy is not None:
+        tx, ty = target_xy
+        if not player.pack_grid.can_place(it, tx, ty):
+            return (False, "That pack space is blocked.")
+        player.pack_grid.place_at(it, tx, ty)
+    else:
+        if player.pack_grid.add_auto(it) is None:
+            return (False, f"No free pack space for {it.name}.")
+    slots[slot_idx] = None
+    sync_belt_counts(player)
+    sync_legacy_views(player)
+    return (True, f"Moved {it.name} from Belt [{slot_idx + 1}] to Pack.")
 
 
 def remove_consumable_from_player(player: Player, attr: str, count: int = 1) -> int:
     """Remove up to `count` consumables (selling at Chemist), preferring pack reserves before belt slots."""
+    slots = ensure_belt_slots_len(player)
     removed = 0
     for _ in range(max(0, int(count))):
         matches = pack_consumable_entries(player, attr)
         if matches:
             player.pack_grid.remove_entry(matches[-1])
             removed += 1
+            continue
+        # Otherwise clear the last matching slot in belt_slots (no auto-backfill!)
+        belt_hit = None
+        for i in range(BELT_SLOT_COUNT - 1, -1, -1):
+            it = slots[i]
+            if it is not None and (
+                BELT_ATTR_BY_ITEM_ID.get(it.id) == attr or BELT_ATTR_BY_ITEM_TYPE.get(it.item_type) == attr
+            ):
+                belt_hit = i
+                break
+        if belt_hit is not None:
+            slots[belt_hit] = None
+            removed += 1
         else:
-            cur = int(getattr(player, attr, 0))
+            cur = int(getattr(player, attr, 0) or 0)
             if cur > 0:
                 setattr(player, attr, cur - 1)
                 removed += 1
             else:
                 break
     if removed > 0:
-        backfill_belt_from_pack(player, attr)
+        sync_belt_counts(player)
         sync_legacy_views(player)
     return removed
 

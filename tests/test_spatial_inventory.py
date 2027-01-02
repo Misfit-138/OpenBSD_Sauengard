@@ -117,62 +117,68 @@ def test_spatial_grid_place_collision_diablo_swap_and_autosort() -> None:
 
 
 def test_quick_belt_cap_overflow_and_automatic_backfill() -> None:
-    """Quick Belt caps at 2 per slot, overflows extras into 1x1 pack cells, and auto-backfills on drink."""
+    """6-slot freeform Diablo Belt holds any mix up to 6 items, overflows extras into 1x1 pack cells, and NEVER auto-backfills."""
+    from sauengard.core.inventory import BELT_SLOT_COUNT, sync_belt_counts
+
     eng, p = _new_hero(seed=7)
     eng.enter_dungeon()
     eng.dismiss_cutscene()
 
-    # Clear belt first so test counts are exact
-    p.potions_of_healing = 0
-    p.potions_of_strength = 0
-    p.antidotes = 0
-    p.elixirs = 0
-    p.town_portals = 0
+    # Clear 6-slot belt first so test counts are exact
+    p.belt_slots = [None] * BELT_SLOT_COUNT
+    sync_belt_counts(p)
 
-    to_belt, to_pack, ov = add_consumable_to_player(eng.data, p, "potions_of_healing", 5)
-    assert to_belt == BELT_SLOT_CAP == 2
-    assert to_pack == 3
+    # Add 8 healing potions -> 6 fill Belt [1]-[6], 2 overflow cleanly into 1x1 pack cells!
+    to_belt, to_pack, ov = add_consumable_to_player(eng.data, p, "potions_of_healing", 8)
+    assert to_belt == BELT_SLOT_COUNT == 6
+    assert to_pack == 2
     assert ov == []
-    assert p.potions_of_healing == 2
-    assert pack_consumable_count(p, "potions_of_healing") == 3
-    assert total_consumable_count(p, "potions_of_healing") == 5
+    assert p.potions_of_healing == 6
+    assert pack_consumable_count(p, "potions_of_healing") == 2
+    assert total_consumable_count(p, "potions_of_healing") == 8
 
-    # Drink 1 healing potion -> belt stays at 2 because a 1x1 pack reserve automatically slides up!
+    # Drink 1 healing potion -> belt drops to 5, pack stays at 2 (NO auto-backfill!)
     p.hit_points = max(1, p.maximum_hit_points // 2)
     eng.use_consumable("heal")
-    assert p.potions_of_healing == 2
+    assert p.potions_of_healing == 5
     assert pack_consumable_count(p, "potions_of_healing") == 2
-    assert total_consumable_count(p, "potions_of_healing") == 4
+    assert total_consumable_count(p, "potions_of_healing") == 7
 
-    # Test antidote, elixir, strength, and town portal backfill too
-    add_consumable_to_player(eng.data, p, "antidotes", 3)
+    # Clear belt and test antidote, elixir, strength, and town portal direct belt use with NO auto-backfill
+    p.belt_slots = [None] * BELT_SLOT_COUNT
+    sync_belt_counts(p)
+    add_consumable_to_player(eng.data, p, "antidotes", 1)
     p.poisoned = True
     eng.use_consumable("antidote")
     assert p.poisoned is False
-    assert p.antidotes == 2 and pack_consumable_count(p, "antidotes") == 0
+    assert p.antidotes == 0
 
-    add_consumable_to_player(eng.data, p, "elixirs", 3)
+    add_consumable_to_player(eng.data, p, "elixirs", 1)
     p.necrotic = True
     eng.use_consumable("elixir")
     assert p.necrotic is False
-    assert p.elixirs == 2 and pack_consumable_count(p, "elixirs") == 0
+    assert p.elixirs == 0
 
-    add_consumable_to_player(eng.data, p, "potions_of_strength", 3)
+    add_consumable_to_player(eng.data, p, "potions_of_strength", 1)
     eng.use_consumable("strength")
-    assert p.potions_of_strength == 2 and pack_consumable_count(p, "potions_of_strength") == 0
+    assert p.potions_of_strength == 0
 
-    add_consumable_to_player(eng.data, p, "town_portals", 3)
+    add_consumable_to_player(eng.data, p, "town_portals", 1)
     eng.use_consumable("portal")
     assert p.in_town is True
-    assert p.town_portals == 2 and pack_consumable_count(p, "town_portals") == 0
+    assert p.town_portals == 0
 
 
 def test_shops_preserve_pack_potions_and_enforce_spatial_capacity() -> None:
     """Blacksmith liquidate keeps 1x1 pack potions, buy checks 10x4 space, Chemist sells pack before belt."""
+    from sauengard.core.inventory import BELT_SLOT_COUNT, sync_belt_counts
+
     eng, p = _new_hero(seed=19)
     p.gold = 10_000
     p.level = 10
-    p.potions_of_healing = 2
+    # Fill all 6 belt slots with healing potions so subsequent additions go cleanly to the 10x4 Pack
+    p.belt_slots = [Item.from_catalog(eng.data, "HealingPotion") for _ in range(BELT_SLOT_COUNT)]
+    sync_belt_counts(p)
 
     # Put 2 spare potions + 2 swords in pack
     add_consumable_to_player(eng.data, p, "potions_of_healing", 2)
@@ -186,13 +192,13 @@ def test_shops_preserve_pack_potions_and_enforce_spatial_capacity() -> None:
     eng.respond("liquidate")
     assert sum(len(v) for v in p.pack.values()) == 0
     assert pack_consumable_count(p, "potions_of_healing") == 2
-    assert total_consumable_count(p, "potions_of_healing") == 4
+    assert total_consumable_count(p, "potions_of_healing") == 8
 
-    # Chemist sell removes pack reserves BEFORE touching the 2 ready belt slots
+    # Chemist sell removes pack reserves BEFORE touching the 6 ready belt slots
     eng.open_chemist()
     eng.respond("sell")
     eng.respond("sell:healingpotion")
-    assert p.potions_of_healing == 2
+    assert p.potions_of_healing == 6
     assert pack_consumable_count(p, "potions_of_healing") == 1
 
     # Fill remaining pack completely with FullPlate (2x3) + Bucklers (2x2) + potions so no 2x3 space remains
@@ -254,14 +260,13 @@ def test_quick_equip_atomic_rollback_unequip_and_stat_comparison() -> None:
 
 
 def test_thief_theft_syncs_pack_grid_and_backfills_belt() -> None:
-    """Pickpocket reaction removes stolen pack items from pack_grid and auto-backfills stolen belt items."""
+    """Pickpocket reaction removes stolen pack items from pack_grid and removes stolen belt items without auto-backfill."""
+    from sauengard.core.inventory import BELT_SLOT_COUNT, sync_belt_counts
+
     eng, p = _new_hero(seed=31)
-    p.potions_of_healing = 2
-    p.potions_of_strength = 0
-    p.antidotes = 0
-    p.elixirs = 0
-    p.town_portals = 0
-    add_consumable_to_player(eng.data, p, "potions_of_healing", 1)  # 2 on belt + 1 in pack
+    p.belt_slots = [Item.from_catalog(eng.data, "HealingPotion"), Item.from_catalog(eng.data, "HealingPotion")] + [None] * (BELT_SLOT_COUNT - 2)
+    sync_belt_counts(p)
+    p.pack_grid.add_auto(Item.from_catalog(eng.data, "HealingPotion"))  # 1 reserve in pack
     sword = Item.from_catalog(eng.data, "BroadSword")
     p.pack_grid.add_auto(sword)
     sync_legacy_views(p)
@@ -281,12 +286,12 @@ def test_thief_theft_syncs_pack_grid_and_backfills_belt() -> None:
     assert not any(e.item is sword for e in p.pack_grid.entries)
     assert len(p.pack["Weapons"]) == 0
 
-    # Second pickpocket steals a ready belt Healing Potion -> automatically backfills from the 1x1 pack reserve!
+    # Second pickpocket steals a belt Healing Potion -> belt drops to 1 and pack reserve remains untouched (NO auto-backfill!)
     ended2, logs2 = check_pre_combat_reaction(eng.data, p, mon, _PickpocketRng(seed=2))
     assert ended2 is True
     assert any("Potion of Healing" in lg.text for lg in logs2)
-    assert p.potions_of_healing == 2
-    assert pack_consumable_count(p, "potions_of_healing") == 0
+    assert p.potions_of_healing == 1
+    assert pack_consumable_count(p, "potions_of_healing") == 1
 
 
 def test_option_2_lite_abandoned_satchel_avoidance_reopen_and_pruning() -> None:

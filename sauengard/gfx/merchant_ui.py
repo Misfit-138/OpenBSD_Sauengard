@@ -26,21 +26,24 @@ from sauengard.core.inventory import (
     BELT_ITEM_ID_BY_ATTR,
     BELT_SLOTS,
     BELT_SLOT_CAP,
+    BELT_SLOT_COUNT,
     EQUIP_SLOTS,
     compare_item_to_equipped,
+    ensure_belt_slots_len,
     get_equipped_for_slot,
     is_consumable_item,
     is_placeholder_item,
     item_grid_size,
     item_rarity_tier,
     pack_consumable_count,
+    place_item_in_belt_slot,
     set_equipped_for_slot,
     slot_key_for_item,
     sync_legacy_views,
     total_consumable_count,
 )
 from sauengard.core.models import Item
-from sauengard.gfx.inventory_ui import RARITY_COLORS, RARITY_FILLS
+from sauengard.gfx.inventory_ui import BELT_SHORT_TAG_BY_ATTR, RARITY_COLORS, RARITY_FILLS
 from sauengard.gfx.ui_theme import (
     BLOOD_BRIGHT,
     BORDER_GOLD,
@@ -98,13 +101,14 @@ CHEMIST_DESCS: dict[str, str] = {
 
 @dataclass
 class MerchantHeldItem:
-    """Item lifted on cursor inside a shop (from hero's Pack, Wargear, Iron Stash, or merchant stock)."""
+    """Item lifted on cursor inside a shop (from hero's Pack, Belt, Wargear, Iron Stash, or merchant stock)."""
 
     item: Item
-    source: str  # "pack" | "stash" | "equip" | "ware_gear" | "ware_consumable" | "ware_camp_kit"
+    source: str  # "pack" | "belt" | "stash" | "equip" | "ware_gear" | "ware_consumable" | "ware_camp_kit"
     origin_gx: int = 0
     origin_gy: int = 0
     origin_slot: str = ""
+    origin_belt_idx: int = -1
     ware_key: str = ""  # item_id for gear, belt attr for consumable
     ware_price: int = 0
     press_pos: tuple[int, int] = (0, 0)
@@ -137,7 +141,7 @@ class MerchantOverlay:
         self.stash_grid_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self.stash_sell_drop_rect: pygame.Rect = pygame.Rect(0, 0, 0, 0)
         self.stash_cell_px: int = 24
-        self.belt_slot_rects: dict[str, pygame.Rect] = {}
+        self.belt_slot_rects: dict[int, pygame.Rect] = {}
         self.tab_buttons: list[UIButton] = []
         self.buttons: list[UIButton] = []
         # Clickable ware slots: (kind, key, item_or_none, price, enabled, rect, meta_dict)
@@ -218,6 +222,13 @@ class MerchantOverlay:
         if held.source == "pack":
             if p.pack_grid.can_place(held.item, held.origin_gx, held.origin_gy):
                 p.pack_grid.place_at(held.item, held.origin_gx, held.origin_gy)
+            else:
+                p.pack_grid.add_auto(held.item)
+            sync_legacy_views(p)
+        elif held.source == "belt":
+            slots = ensure_belt_slots_len(p)
+            if 0 <= held.origin_belt_idx < BELT_SLOT_COUNT and slots[held.origin_belt_idx] is None:
+                place_item_in_belt_slot(p, held.origin_belt_idx, held.item)
             else:
                 p.pack_grid.add_auto(held.item)
             sync_legacy_views(p)
@@ -352,12 +363,12 @@ class MerchantOverlay:
         pack_y = wg_y + doll_h + 22
         self.pack_grid_rect = pygame.Rect(right_x, pack_y, pack_w, pack_h)
 
-        # Right Lower: 5-slot Quick Belt directly below the 10x4 Pack Grid
+        # Right Lower: 6-slot Quick Belt ([1]-[6]) directly below the 10x4 Pack Grid
         belt_y = self.pack_grid_rect.bottom + 18
         belt_gap = 6
-        belt_w = max(52, (pack_w - 4 * belt_gap) // 5)
-        for i, (attr, _, _, _) in enumerate(BELT_SLOTS):
-            self.belt_slot_rects[attr] = pygame.Rect(right_x + i * (belt_w + belt_gap), belt_y, belt_w, belt_h)
+        belt_w = max(40, (pack_w - (BELT_SLOT_COUNT - 1) * belt_gap) // BELT_SLOT_COUNT)
+        for i in range(BELT_SLOT_COUNT):
+            self.belt_slot_rects[i] = pygame.Rect(right_x + i * (belt_w + belt_gap), belt_y, belt_w, belt_h)
 
         # Pack utility buttons directly below Quick Belt
         ctrl_y = min(belt_y + belt_h + 8, pr.bottom - 54)
@@ -828,16 +839,18 @@ class MerchantOverlay:
                         hint = "L-Drag: Move / Equip  •  R-Click: Equip"
                     return (entry.item, "pack", entry.item.sell_price, hint)
 
-        # 3. Hovering a Quick Belt slot
-        for attr, rect in self.belt_slot_rects.items():
+        # 3. Hovering a 6-slot Quick Belt socket ([1]-[6])
+        slots = ensure_belt_slots_len(p)
+        for b_idx, rect in self.belt_slot_rects.items():
             if rect.collidepoint(mouse_pos):
-                it = Item.from_catalog(engine.data, BELT_ITEM_ID_BY_ATTR[attr])
-                cnt = total_consumable_count(p, attr)
-                if self.merchant == "chemist" and cnt > 0:
-                    hint = f"Have {cnt} total  •  R-Click: Sell 1 to Jahns (+{it.sell_price} GP)"
-                else:
-                    hint = f"Belt: {int(getattr(p, attr, 0))}/{BELT_SLOT_CAP} (+{pack_consumable_count(p, attr)} in pack)"
-                return (it, "belt", it.sell_price, hint)
+                b_it = slots[b_idx] if 0 <= b_idx < len(slots) else None
+                if b_it is not None:
+                    if self.merchant == "chemist":
+                        hint = f"Belt [{b_idx + 1}]  •  R-Click / Shift+Click: Sell to Jahns (+{b_it.sell_price} GP)"
+                    else:
+                        hint = f"Belt [{b_idx + 1}]  •  L-Drag: Move  •  Shift+Click: Pack"
+                    return (b_it, "belt", b_it.sell_price, hint)
+                return (None, "", 0, "")
 
         return (None, "", 0, "")
 
@@ -1213,13 +1226,16 @@ class MerchantOverlay:
                             self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
                             return (True, ["sfx:equip_gear"] if ok else [])
                 return (True, [])
-            if self.merchant == "chemist":
-                for attr, rect in self.belt_slot_rects.items():
-                    if rect.collidepoint(pos):
-                        ok, msg, evs = engine.merchant_sell_belt_consumable(attr)
+            for b_idx, rect in self.belt_slot_rects.items():
+                if rect.collidepoint(pos):
+                    if self.merchant == "chemist":
+                        ok, msg, evs = engine.merchant_sell_belt_slot(b_idx)
                         self.quip = msg
                         self.set_status(msg, EMERALD_OK if ok else TEXT_MUTED)
                         return (True, self._emit_engine_events(engine, evs))
+                    ok, msg = engine.inventory_move_belt_to_pack(b_idx)
+                    self.set_status(msg, EMERALD_OK if ok else TEXT_MUTED)
+                    return (True, ["sfx:equip_gear"] if ok else [])
 
         # 4. Left-click a merchant ware card (Wares tabs)
         for kind, key, it, price, en, rect, _meta in self.ware_slots:
@@ -1305,6 +1321,23 @@ class MerchantOverlay:
                         dragged=False,
                     )
                     return (True, ["sfx:equip_gear"])
+                return (True, [])
+
+        # 4d. Left-click inside 6-slot Quick Belt ([1]-[6]) -> lift item to reorder, move to Pack, or drag left to Jahns to sell!
+        for b_idx, rect in self.belt_slot_rects.items():
+            if rect.collidepoint(pos):
+                slots = ensure_belt_slots_len(p)
+                if 0 <= b_idx < len(slots) and slots[b_idx] is not None:
+                    ok, taken_it, _msg = engine.inventory_take_belt(b_idx)
+                    if ok and taken_it is not None:
+                        self.held = MerchantHeldItem(
+                            item=taken_it,
+                            source="belt",
+                            origin_belt_idx=b_idx,
+                            press_pos=pos,
+                            dragged=False,
+                        )
+                        return (True, ["sfx:scroll_read"])
                 return (True, [])
 
         # 5. Left-click inside 10x4 Pack Grid -> lift item to rearrange, equip, stash, or drag left to sell!
@@ -1405,14 +1438,17 @@ class MerchantOverlay:
                         return (True, ["sfx:equip_gear"] if ok else [])
             return (True, [])
 
-        # 3. Right-click a Quick Belt slot at Jahns' Chemist -> sell 1 consumable (pack reserve first, then belt!)
-        if self.merchant == "chemist":
-            for attr, rect in self.belt_slot_rects.items():
-                if rect.collidepoint(pos):
-                    ok, msg, evs = engine.merchant_sell_belt_consumable(attr)
+        # 3. Right-click a 6-slot Quick Belt socket -> sell to Jahns, or stow into Pack at other merchants
+        for b_idx, rect in self.belt_slot_rects.items():
+            if rect.collidepoint(pos):
+                if self.merchant == "chemist":
+                    ok, msg, evs = engine.merchant_sell_belt_slot(b_idx)
                     self.quip = msg
                     self.set_status(msg, EMERALD_OK if ok else TEXT_MUTED)
                     return (True, self._emit_engine_events(engine, evs))
+                ok, msg = engine.inventory_move_belt_to_pack(b_idx)
+                self.set_status(msg, EMERALD_OK if ok else TEXT_MUTED)
+                return (True, ["sfx:equip_gear"] if ok else [])
 
         return (self.panel_rect.collidepoint(pos), [])
 
@@ -1453,13 +1489,13 @@ class MerchantOverlay:
         return (True, [])
 
     def _attempt_drop_held(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
-        """Resolve dropping dragged wares, pack, stash, or equipped gear across Wargear, Pack, Iron Stash, and Counter."""
+        """Resolve dropping dragged wares, pack, belt, stash, or equipped gear across Wargear, Pack, Belt, Stash, and Counter."""
         held = self.held
         p = engine.player
         if held is None or p is None:
             return (False, [])
 
-        # Case A: Dragging a merchant ware onto Wargear (Buy & Equip!), Pack Grid (Buy), or Belt!
+        # Case A: Dragging a merchant ware onto Wargear (Buy & Equip!), Pack Grid (Buy), or Belt [1]-[6]!
         if held.source in ("ware_gear", "ware_consumable", "ware_camp_kit"):
             if held.source == "ware_gear":
                 for skey, rect in self.equip_slot_rects.items():
@@ -1502,8 +1538,8 @@ class MerchantOverlay:
                 self.held = None
                 return self._buy_ware_direct(held.source, held.ware_key, held.ware_price, engine, target_xy=cell)
             if held.source == "ware_consumable":
-                for attr, rect in self.belt_slot_rects.items():
-                    if rect.collidepoint(pos) and attr == held.ware_key:
+                for b_idx, rect in self.belt_slot_rects.items():
+                    if rect.collidepoint(pos):
                         self.held = None
                         return self._buy_ware_direct(held.source, held.ware_key, held.ware_price, engine)
             self.held = None
@@ -1553,7 +1589,30 @@ class MerchantOverlay:
                 self.set_status(msg, BLOOD_BRIGHT)
                 return (True, [])
 
-        # Case C: Dropping Pack / Stash / Equipped item onto Fieldenberg Iron Stash Grid (Lucino's Iron Stash tab!)
+        # Case B2: Dropping Pack / Belt / Stash consumable onto 6-slot Quick Belt [1]-[6]
+        for b_idx, rect in self.belt_slot_rects.items():
+            if rect.collidepoint(pos):
+                if not is_consumable_item(held.item):
+                    self.set_status("Only potions and scrolls fit on the Quick Belt.", BLOOD_BRIGHT)
+                    return (True, [])
+                ok, displaced, msg = engine.inventory_place_belt(b_idx, held.item)
+                if ok:
+                    if displaced is not None:
+                        self.held = MerchantHeldItem(
+                            item=displaced,
+                            source="belt",
+                            origin_belt_idx=b_idx,
+                            press_pos=pos,
+                            dragged=False,
+                        )
+                    else:
+                        self.held = None
+                    self.set_status(msg, EMERALD_OK)
+                    return (True, ["sfx:equip_gear"])
+                self.set_status(msg, BLOOD_BRIGHT)
+                return (True, [])
+
+        # Case C: Dropping Pack / Belt / Stash / Equipped item onto Fieldenberg Iron Stash Grid (Lucino's Iron Stash tab!)
         if self.merchant == "blacksmith" and self.bs_tab == "IronStash" and self.stash_grid_rect.collidepoint(pos):
             cell = self._stash_cell_for_pos(engine, pos, item=held.item)
             if cell is not None:
@@ -1576,7 +1635,7 @@ class MerchantOverlay:
             self.set_status("Blocked — overlaps multiple items in Iron Stash.", BLOOD_BRIGHT)
             return (True, [])
 
-        # Case D: Dragging a hero Pack / Stash / Equipped item onto the Merchant's counter, portrait, or Iron Stash Sell Bar -> SELL IT!
+        # Case D: Dragging a hero Pack / Belt / Stash / Equipped item onto the Merchant's counter, portrait, or Iron Stash Sell Bar -> SELL IT!
         on_stash_sell_target = (
             self.merchant == "blacksmith"
             and self.bs_tab == "IronStash"
@@ -1590,7 +1649,7 @@ class MerchantOverlay:
             or on_stash_sell_target
             or (self.merchant in ("blacksmith", "chemist") and self.portrait_rect.collidepoint(pos))
         )
-        if held.source in ("pack", "stash", "equip") and on_wares_counter:
+        if held.source in ("pack", "belt", "stash", "equip") and on_wares_counter:
             is_cons = is_consumable_item(held.item)
             if self.merchant == "blacksmith" and not is_cons:
                 p.gold += held.item.sell_price
@@ -1622,8 +1681,8 @@ class MerchantOverlay:
             self.set_status(msg, TEXT_GOLD)
             return (True, [])
 
-        # Case E: Dropping Pack / Stash / Equipped item onto Hero's 10x4 Pack Grid (place or Diablo swap!)
-        if held.source in ("pack", "stash", "equip") and self.pack_grid_rect.collidepoint(pos):
+        # Case E: Dropping Pack / Belt / Stash / Equipped item onto Hero's 10x4 Pack Grid (place or Diablo swap!)
+        if held.source in ("pack", "belt", "stash", "equip") and self.pack_grid_rect.collidepoint(pos):
             cell = self._pack_cell_for_pos(engine, pos, item=held.item)
             if cell is not None:
                 ok, _entry, displaced = engine.inventory_grid_place_or_swap("pack", held.item, cell[0], cell[1])
@@ -2224,30 +2283,33 @@ class MerchantOverlay:
         p = engine.player
         if not self.belt_slot_rects:
             return
-        first_r = next(iter(self.belt_slot_rects.values()))
-        hdr = self.fonts.micro.render("BANDOLIER (CAP 2 + PACK AUTO-BACKFILL)", True, TEXT_GOLD)
+        slots = ensure_belt_slots_len(p)
+        first_r = self.belt_slot_rects.get(0) or next(iter(self.belt_slot_rects.values()))
+        hdr_txt = "QUICK BELT [1]–[6]  (R-CLICK TO SELL)" if self.merchant == "chemist" else "QUICK BELT [1]–[6]"
+        hdr = self.fonts.micro.render(hdr_txt, True, TEXT_GOLD)
         surface.blit(hdr, (first_r.x, first_r.y - 16))
-        for attr, iid, _itype, short_lbl in BELT_SLOTS:
-            rect = self.belt_slot_rects[attr]
-            b_cnt = int(getattr(p, attr, 0))
-            pk_cnt = pack_consumable_count(p, attr)
+        for b_idx in range(BELT_SLOT_COUNT):
+            rect = self.belt_slot_rects.get(b_idx)
+            if rect is None:
+                continue
+            item = slots[b_idx] if b_idx < len(slots) else None
             hovered = rect.collidepoint(mouse_pos)
-            pygame.draw.rect(surface, (24, 20, 26), rect, border_radius=4)
-            pygame.draw.rect(surface, BORDER_GOLD if hovered else (86, 74, 62), rect, 2 if hovered else 1, border_radius=4)
-            icon = self.assets.get_item_icon(iid, rect.height - 14, rect.height - 14)
-            if icon is not None:
-                if b_cnt <= 0:
-                    icon = icon.copy()
-                    icon.set_alpha(64)
-                surface.blit(icon, (rect.x + 5, rect.centery - icon.get_height() // 2))
-            cs = self.fonts.small_bold.render(f"{b_cnt}/{BELT_SLOT_CAP}", True, TEXT_BONE if b_cnt > 0 else TEXT_MUTED)
-            surface.blit(cs, (rect.right - cs.get_width() - 4, rect.y + 4))
-            if pk_cnt > 0:
-                rs = self.fonts.micro.render(f"+{pk_cnt}", True, EMERALD_OK)
-                surface.blit(rs, (rect.right - rs.get_width() - 4, rect.bottom - rs.get_height() - 3))
-            else:
-                ls = self.fonts.micro.render(short_lbl, True, TEXT_MUTED)
-                surface.blit(ls, (rect.right - ls.get_width() - 4, rect.bottom - ls.get_height() - 3))
+            border_col = BORDER_GOLD if hovered else ((122, 102, 72) if item is not None else (76, 66, 56))
+            if self.held is not None and is_consumable_item(self.held.item):
+                border_col = TEXT_GOLD if (hovered and item is not None) else (EMERALD_OK if item is None else (188, 156, 76))
+            pygame.draw.rect(surface, (22, 18, 25), rect, border_radius=4)
+            if item is not None:
+                tier = item_rarity_tier(item)
+                tint = pygame.Surface((max(1, rect.width - 2), max(1, rect.height - 2)), pygame.SRCALPHA)
+                tint.fill(RARITY_FILLS.get(tier, RARITY_FILLS["consumable"]))
+                surface.blit(tint, (rect.x + 1, rect.y + 1))
+            pygame.draw.rect(surface, border_col, rect, 2 if hovered else 1, border_radius=4)
+            pip_s = self.fonts.micro.render(str(b_idx + 1), True, TEXT_GOLD if item is not None else TEXT_MUTED)
+            surface.blit(pip_s, (rect.x + 4, rect.y + 2))
+            if item is not None:
+                icon = self.assets.get_item_icon(item, max(16, rect.width - 14), max(16, rect.height - 10))
+                if icon is not None:
+                    surface.blit(icon, (rect.centerx - icon.get_width() // 2 + 2, rect.centery - icon.get_height() // 2))
 
     def _draw_held_cursor_item(self, surface: pygame.Surface, mouse_pos: tuple[int, int]) -> None:
         assert self.held is not None

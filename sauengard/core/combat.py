@@ -1247,6 +1247,8 @@ def pick_monster_encounter_sfx(monster: MonsterInstance) -> str:
     key = f"{monster.id} {monster.display_name}".lower()
     if "machinegunn" in key or "machine gunn" in key:
         return "enc_machine_gunn"
+    if "darkdwarf" in key or "dark dwarf" in key or "dwarf" in key:
+        return "enc_dark_dwarf"
     if "jannbrielle" in key or monster.boss_kind == "queen":
         return "enc_queen"
     if any(k in key for k in ("bolt", "chaos")):
@@ -1280,6 +1282,23 @@ def pick_monster_encounter_sfx(monster: MonsterInstance) -> str:
     return "enc_cultist"
 
 
+def _monster_prose_ref(monster_name: str, *, capitalize: bool = False) -> str:
+    """Format a monster name cleanly in English prose without awkward proper-noun 'the'."""
+    nm = (monster_name or "foe").strip()
+    low = nm.lower()
+    if low.startswith(("the ", "a ", "an ")):
+        return (nm[0].upper() + nm[1:]) if capitalize else nm
+    is_proper_named = (
+        " the " in low
+        or " of " in low
+        or low.startswith(("queen ", "king ", "lord ", "lady ", "baron ", "sir ", "deaf one"))
+        or low in {"gojira", "leviathan", "reptoranicus", "machine gunn", "pee-wee", "apocryphage", "necrophagist"}
+    )
+    if is_proper_named:
+        return nm
+    return f"The {nm}" if capitalize else f"the {nm}"
+
+
 def pick_player_defense_feedback(
     player: PlayerState,
     monster_name: str,
@@ -1311,48 +1330,50 @@ def pick_player_defense_feedback(
 
     weapon_name = player.wielded_weapon.name
     is_unarmed = (player.wielded_weapon.id == "BareFists" or weapon_name == "Bare Fists")
+    m_cap = _monster_prose_ref(monster_name, capitalize=True)
+    m_low = _monster_prose_ref(monster_name, capitalize=False)
 
     # 1. Blow hit AC, but armor absorbed 0-damage impact
     if absorbed:
         if is_metal_armor:
-            return ("armor_metal", f"The {monster_name} strikes, but your {armor_name} deflects the blow!", "DEFLECTED")
+            return ("armor_metal", f"{m_cap} strikes, but your {armor_name} deflects the blow!", "DEFLECTED")
         if is_leather_armor:
-            return ("armor_leather", f"The {monster_name} strikes, but your {armor_name} absorbs the blow!", "ABSORBED")
-        return ("armor_padded", f"The {monster_name} strikes, but your {armor_name} cushions the blow!", "ABSORBED")
+            return ("armor_leather", f"{m_cap} strikes, but your {armor_name} absorbs the blow!", "ABSORBED")
+        return ("armor_padded", f"{m_cap} strikes, but your {armor_name} cushions the blow!", "ABSORBED")
 
     # 2. Monster rolled a natural 1 awkward lunge -> active block/parry with shield, weapon, or nimble dodge
     if nat1:
         if is_wood_shield:
-            return ("block_shield_wood", f"The {monster_name} lunges awkwardly (nat 1) and you turn it aside with your {shield_name}.", "BLOCKED")
+            return ("block_shield_wood", f"{m_cap} lunges awkwardly (nat 1) and you turn it aside with your {shield_name}.", "BLOCKED")
         if has_shield:
-            return ("block_shield_metal", f"The {monster_name} lunges awkwardly (nat 1) and you block cleanly with your {shield_name}.", "BLOCKED")
+            return ("block_shield_metal", f"{m_cap} lunges awkwardly (nat 1) and you block cleanly with your {shield_name}.", "BLOCKED")
         if is_unarmed:
-            return ("sword_miss", f"The {monster_name} lunges awkwardly (nat 1) and you slip cleanly aside.", "DODGED")
-        return ("block_sword", f"The {monster_name} lunges awkwardly (nat 1) and you parry easily with your {weapon_name}.", "PARRIED")
+            return ("sword_miss", f"{m_cap} lunges awkwardly (nat 1) and you slip cleanly aside.", "DODGED")
+        return ("block_sword", f"{m_cap} lunges awkwardly (nat 1) and you parry easily with your {weapon_name}.", "PARRIED")
 
     # 3. On-target swing (10 <= total < AC) stopped by shield band, armor band, weapon parry, or dodge
     if has_shield and total >= (ac - player.shield.ac):
         if is_wood_shield:
-            return ("block_shield_wood", f"You block the {monster_name}'s blow with your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
-        return ("block_shield_metal", f"The {monster_name}'s strike clangs off your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
+            return ("block_shield_wood", f"You block {m_low}'s blow with your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
+        return ("block_shield_metal", f"{m_cap}'s strike clangs off your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
 
     if (is_metal_armor or is_leather_armor) and total >= (10 + max(0, player.dexterity_modifier)):
         if is_metal_armor:
-            return ("armor_metal", f"The {monster_name}'s strike scrapes harmlessly off your {armor_name} ({total} vs AC {ac})!", "DEFLECTED")
-        return ("armor_leather", f"The {monster_name}'s blow glances off your {armor_name} ({total} vs AC {ac})!", "DEFLECTED")
+            return ("armor_metal", f"{m_cap}'s strike scrapes harmlessly off your {armor_name} ({total} vs AC {ac})!", "DEFLECTED")
+        return ("armor_leather", f"{m_cap}'s blow glances off your {armor_name} ({total} vs AC {ac})!", "DEFLECTED")
 
     if has_shield:
         if is_wood_shield:
-            return ("block_shield_wood", f"You turn aside the {monster_name}'s blow with your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
-        return ("block_shield_metal", f"You block the {monster_name}'s blow with your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
+            return ("block_shield_wood", f"You turn aside {m_low}'s blow with your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
+        return ("block_shield_metal", f"You block {m_low}'s blow with your {shield_name} ({total} vs AC {ac})!", "BLOCKED")
 
     if "padded" in armor_id and total >= (ac - 1):
-        return ("armor_padded", f"Your {armor_name} cushions the {monster_name}'s glancing blow ({total} vs AC {ac})!", "ABSORBED")
+        return ("armor_padded", f"Your {armor_name} cushions {m_low}'s glancing blow ({total} vs AC {ac})!", "ABSORBED")
 
     if is_unarmed:
-        return ("sword_miss", f"You duck aside from the {monster_name}'s strike ({total} vs AC {ac})!", "DODGED")
+        return ("sword_miss", f"You duck aside from {m_low}'s strike ({total} vs AC {ac})!", "DODGED")
 
-    return ("block_sword", f"You parry the {monster_name}'s strike with your {weapon_name} ({total} vs AC {ac})!", "PARRIED")
+    return ("block_sword", f"You parry {m_low}'s strike with your {weapon_name} ({total} vs AC {ac})!", "PARRIED")
 
 
 def pick_monster_defense_feedback(monster: MonsterInstance, *, total: int) -> tuple[str, str, str]:
@@ -1630,6 +1651,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
         events.append(LogEvent(monster.poison_phrase, "status"))
     roll = rng.d20()
     if roll == 1:
+        events.append(AudioEvent("sfx", "sword_miss", loop=False))
         events.append(LogEvent(f"You easily dodge {monster.named_ref}'s poison!", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (130, 200, 110), "DODGED", source="monster", effect_id="resist:mon_poison"))
         return events
@@ -1656,6 +1678,7 @@ def _monster_poison_attack(monster: MonsterInstance, player: PlayerState, rng: D
             )
             events.append(CombatFxEvent("status", "player", 0, (110, 210, 80), "POISONED", source="monster", effect_id="mon_poison"))
     else:
+        events.append(AudioEvent("sfx", "sword_miss", loop=False))
         events.append(LogEvent(f"You resist {monster.named_ref}'s poison ({p_total} vs {m_total})!", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (130, 200, 110), "RESISTED", source="monster", effect_id="resist:mon_poison"))
     return events
@@ -1668,6 +1691,7 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
         events.append(LogEvent(monster.necrotic_phrase, "status"))
     roll = rng.d20()
     if roll == 1:
+        events.append(AudioEvent("sfx", "spell_fail", loop=False))
         events.append(LogEvent(f"You evade {monster.named_ref}'s necrotic mist!", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (165, 115, 205), "EVADED", source="monster", effect_id="resist:mon_necrotic"))
         return events
@@ -1694,6 +1718,7 @@ def _monster_necrotic_attack(monster: MonsterInstance, player: PlayerState, rng:
             )
             events.append(CombatFxEvent("status", "player", 0, (165, 90, 210), "NECROTIC", source="monster", effect_id="mon_necrotic"))
     else:
+        events.append(AudioEvent("sfx", "spell_fail", loop=False))
         events.append(LogEvent(f"You ward off {monster.named_ref}'s necrotic rot ({p_total} vs {m_total})!", "combat"))
         events.append(CombatFxEvent("miss", "player", 0, (165, 115, 205), "WARDED", source="monster", effect_id="resist:mon_necrotic"))
     return events
@@ -2225,7 +2250,7 @@ def apply_found_item_auto(
     belt_map = {
         "Healing": ("potions_of_healing", "Potion of Healing"),
         "Potions of Strength": ("potions_of_strength", "Potion of Strength"),
-        "Antidotes": ("antidotes", "Venom-Purge Vial"),
+        "Antidotes": ("antidotes", "Antivenom"),
         "Elixirs": ("elixirs", "Clarifying Elixir"),
         "Town Portal Implements": ("town_portals", "Scroll of Wyrd Reprieve"),
     }

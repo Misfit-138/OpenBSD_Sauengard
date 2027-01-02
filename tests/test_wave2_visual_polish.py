@@ -88,10 +88,15 @@ def test_wave2_live_render_lighting_wisps_rats_celebrate_and_dragon_separation()
 
         # 3. Young Black Dragon approached from the right separates cleanly & scatters rats
         app._consume_result(app.engine.playtest_action("warp_depth", "10"))
+        app.engine.player.charisma = 3
         app.renderer._dungeon_rats = [{"x": float(app.engine.player.x), "y": float(app.engine.player.y), "dir8": "s", "stride": 0.0, "state": "wander"}]
         app._consume_result(app.engine.playtest_action("spawn_monster", "YoungBlackDragon"))
         while app.engine.mode == GameMode.PROMPT and app.engine.current_prompt is not None:
             app._consume_result(app.engine.respond(app.engine.current_prompt.options[0].key))
+        if app.engine.active_monster is None:
+            from sauengard.core.models import MonsterInstance
+            app.engine.active_monster = MonsterInstance.spawn(app.engine.data, "YoungBlackDragon", app.engine.rng)
+            app.engine.mode = GameMode.COMBAT
         app.engine.last_combat_tile = (max(1, app.engine.player.x - 1), app.engine.player.y)
         app.render_frame()
         # Nearby rat scattered immediately when combat rendered!

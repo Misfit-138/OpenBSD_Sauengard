@@ -29,16 +29,19 @@ from sauengard.core.inventory import (
     BELT_ITEM_ID_BY_ATTR,
     BELT_SLOTS,
     BELT_SLOT_CAP,
+    BELT_SLOT_COUNT,
     EQUIP_SLOTS,
     GridEntry,
     add_item_to_player_pack_or_overflow,
     compare_item_to_equipped,
+    ensure_belt_slots_len,
     get_equipped_for_slot,
     is_consumable_item,
     is_placeholder_item,
     item_grid_size,
     item_rarity_tier,
     pack_consumable_count,
+    place_item_in_belt_slot,
     slot_key_for_item,
     total_consumable_count,
 )
@@ -91,6 +94,15 @@ RARITY_FILLS: dict[str, tuple[int, int, int, int]] = {
     "consumable": (28, 42, 58, 135),
 }
 
+# Short readable tag for 6-slot Diablo Belt consumables
+BELT_SHORT_TAG_BY_ATTR: dict[str, str] = {
+    "potions_of_healing": "Heal",
+    "potions_of_strength": "Str",
+    "antidotes": "Anti",
+    "elixirs": "Elix",
+    "town_portals": "Port",
+}
+
 # Belt attribute -> engine.use_consumable short key
 BELT_USE_KEY_BY_ATTR: dict[str, str] = {
     "potions_of_healing": "h",
@@ -110,10 +122,11 @@ class HeldItem:
     """
 
     item: Item
-    origin_kind: str  # "pack" | "stash" | "equip" | "satchel"
+    origin_kind: str  # "pack" | "stash" | "equip" | "satchel" | "belt"
     origin_gx: int = 0
     origin_gy: int = 0
     origin_slot: str = ""
+    origin_belt_idx: int = -1
     origin_tile: tuple[int, int] | None = None
     origin_satchel_idx: int = -1
     press_pos: tuple[int, int] = (0, 0)
@@ -135,7 +148,7 @@ PREVIEW_DIR_LABELS: dict[str, str] = {
 
 
 class InventoryOverlay:
-    """Interactive Diablo 1 / Fate spatial inventory overlay for Gear, Iron Stash, and Abandoned Satchel."""
+    """Interactive Diablo 1 / Fate spatial inventory overlay for Gear, Iron Stash, and Floor Loot."""
 
     def __init__(self, fonts: FontSet, assets: AssetManager) -> None:
         self.fonts = fonts
@@ -150,6 +163,10 @@ class InventoryOverlay:
         self.status_color: tuple[int, int, int] = TEXT_SOFT
         self.status_timer: float = 0.0
         self.satchel_scroll: int = 0
+        self._floor_loot_cell_px: int = 38
+        self._floor_loot_max_scroll: int = 0
+        self._floor_loot_content_h: int = 0
+        self._floor_loot_clip_rect: pygame.Rect | None = None
         self._anim_time: float = 0.0
 
         # Live high-res Wargear hero turntable facing (defaults to signature 3/4 "se")
@@ -165,7 +182,7 @@ class InventoryOverlay:
         self.stash_grid_rect: pygame.Rect = pygame.Rect(0, 0, 1, 1)
         self.stash_cell_px: int = 36
         self.equip_slot_rects: dict[str, pygame.Rect] = {}
-        self.belt_slot_rects: dict[str, pygame.Rect] = {}
+        self.belt_slot_rects: dict[int, pygame.Rect] = {}
         self.satchel_item_rects: list[tuple[int, pygame.Rect]] = []
         self.satchel_take_rects: list[tuple[int, pygame.Rect]] = []
         self.satchel_tray_rect: pygame.Rect | None = None
@@ -283,6 +300,14 @@ class InventoryOverlay:
             else:
                 set_equipped_for_slot(p, held.origin_slot, it)
             sync_legacy_views(p)
+        elif held.origin_kind == "belt":
+            slots = ensure_belt_slots_len(p)
+            if 0 <= held.origin_belt_idx < BELT_SLOT_COUNT and slots[held.origin_belt_idx] is None:
+                place_item_in_belt_slot(p, held.origin_belt_idx, it)
+            elif p.pack_grid.add_auto(it) is None:
+                engine.drop_items_to_floor_satchel([it], open_tray=False)
+            from sauengard.core.inventory import sync_legacy_views
+            sync_legacy_views(p)
         elif held.origin_kind == "satchel" and held.origin_tile is not None and engine.floor is not None:
             bucket = engine._floor_satchels.setdefault(engine.floor.floor_key, {})
             sat_list = bucket.setdefault(held.origin_tile, [])
@@ -370,15 +395,15 @@ class InventoryOverlay:
         # Pure FATE/Diablo Option A: dragging outside the panel drops straight onto the dungeon floor (no satchel drop box)
         self.drop_zone_rect = None
 
-        # 2. Quick Belt strip (5 brass-buckled slots directly above the 10x4 Pack Grid)
+        # 2. Quick Belt strip (6 numbered Diablo sockets [1]-[6] directly above the 10x4 Pack Grid)
         belt_h = 50
         belt_y = grid_y - belt_h - 18
-        belt_slot_w = min(84, max(66, (grid_w - 32) // 5))
         belt_gap = 8
+        belt_slot_w = min(74, max(50, (grid_w - (BELT_SLOT_COUNT - 1) * belt_gap) // BELT_SLOT_COUNT))
         belt_start_x = grid_x
-        for i, (attr, _iid, _itype, _lbl) in enumerate(BELT_SLOTS):
+        for i in range(BELT_SLOT_COUNT):
             bx = belt_start_x + i * (belt_slot_w + belt_gap)
-            self.belt_slot_rects[attr] = pygame.Rect(bx, belt_y, belt_slot_w, belt_h)
+            self.belt_slot_rects[i] = pygame.Rect(bx, belt_y, belt_slot_w, belt_h)
 
         # 3. Hero Inspection Alcove + Paper-Doll Chamber balanced cleanly above the Quick Belt
         doll_top = pr.y + 52
@@ -514,7 +539,7 @@ class InventoryOverlay:
 
         self.stash_grid_rect = pygame.Rect(start_x, top_y, stash_w, stash_h)
 
-        # Right column: Permanent Consolidated Hero Column (Wargear Strip -> 10x4 Pack -> Quick Belt)
+        # Right column: Permanent Consolidated Hero Column (Wargear Strip -> 10x4 Pack -> Quick Belt [1]-[6])
         right_x = start_x + stash_w + gap
         wg_h = 48 if pr.height >= 500 else 44
         self._layout_compact_wargear_strip(right_x, top_y, pack_w, wg_h)
@@ -524,10 +549,10 @@ class InventoryOverlay:
 
         belt_y = self.pack_grid_rect.bottom + 22
         belt_gap = 6
-        belt_w = max(56, (pack_w - 4 * belt_gap) // 5)
+        belt_w = max(40, (pack_w - (BELT_SLOT_COUNT - 1) * belt_gap) // BELT_SLOT_COUNT)
         belt_h = 44
-        for i, (attr, _, _, _) in enumerate(BELT_SLOTS):
-            self.belt_slot_rects[attr] = pygame.Rect(
+        for i in range(BELT_SLOT_COUNT):
+            self.belt_slot_rects[i] = pygame.Rect(
                 self.pack_grid_rect.x + i * (belt_w + belt_gap),
                 belt_y,
                 belt_w,
@@ -558,8 +583,8 @@ class InventoryOverlay:
         )
 
     def _layout_satchel_mode(self, pr: pygame.Rect, engine: GameEngine) -> None:
-        """Side-by-side Polished Abandoned Satchel Tray (left) <-> Equipped Wargear + 10x4 Pack + Belt (right)."""
-        left_w = max(254, min(308, int(pr.width * 0.35)))
+        """Side-by-side Pack-sized scrollable Floor Loot pane (left) <-> Wargear + 10x4 Pack + Belt (right)."""
+        left_w = max(268, min(334, int(pr.width * 0.37)))
         right_avail_w = pr.width - left_w - 50
         wg_h = 48 if pr.height >= 510 else 44
         cell = max(28, min(42, right_avail_w // 10, (pr.height - 294) // 4))
@@ -574,20 +599,20 @@ class InventoryOverlay:
 
         self.satchel_tray_rect = pygame.Rect(left_x, tray_y, left_w, pr.bottom - 34 - tray_y)
 
-        # Right column: Permanent Consolidated Hero Column (Wargear Strip -> 10x4 Pack -> Quick Belt)
+        # Right column: Permanent Consolidated Hero Column (Wargear Strip -> 10x4 Pack -> Quick Belt [1]-[6])
         self._layout_compact_wargear_strip(right_x, right_top_y, pack_w, wg_h)
         pack_y = right_top_y + wg_h + 22
         self.pack_grid_rect = pygame.Rect(right_x, pack_y, pack_w, pack_h)
 
-        # Quick Belt below Pack Grid
+        # 6-slot Quick Belt [1]-[6] below Pack Grid
         belt_y = self.pack_grid_rect.bottom + 20
         belt_gap = 6
-        belt_w = min(84, max(56, (pack_w - 4 * belt_gap) // 5))
+        belt_w = min(68, max(40, (pack_w - (BELT_SLOT_COUNT - 1) * belt_gap) // BELT_SLOT_COUNT))
         belt_h = 44
-        for i, (attr, _, _, _) in enumerate(BELT_SLOTS):
-            self.belt_slot_rects[attr] = pygame.Rect(right_x + i * (belt_w + belt_gap), belt_y, belt_w, belt_h)
+        for i in range(BELT_SLOT_COUNT):
+            self.belt_slot_rects[i] = pygame.Rect(right_x + i * (belt_w + belt_gap), belt_y, belt_w, belt_h)
 
-        # Drop-to-satchel zone + Tidy Pack button right below Quick Belt
+        # Drop-to-floor zone + Tidy Pack button right below Quick Belt
         ctrl_y = min(belt_y + belt_h + 10, pr.bottom - 66)
         self.buttons.append(
             UIButton(
@@ -601,21 +626,64 @@ class InventoryOverlay:
         )
         self.drop_zone_rect = pygame.Rect(right_x + 132, ctrl_y, max(140, pack_w - 132), 32)
 
-        # Left Satchel Tray painted cards + per-row "Take ->" pills + "Take All That Fits"
-        tray_top = tray_y + 52
-        tray_bot = pr.bottom - 82
-        row_h = 46
+        # Left Floor Loot grid: render items close to Pack cell size; shrink & scroll automatically if overflowing!
         items = self._active_satchel_items(engine)
-        max_vis = max(1, (tray_bot - tray_top) // (row_h + 6))
-        max_scroll = max(0, len(items) - max_vis)
-        self.satchel_scroll = max(0, min(self.satchel_scroll, max_scroll))
-        take_w, take_h = 56, 26
-        for vis_i, idx in enumerate(range(self.satchel_scroll, min(len(items), self.satchel_scroll + max_vis))):
-            ry = tray_top + vis_i * (row_h + 6)
-            row_rect = pygame.Rect(left_x + 8, ry, left_w - 16, row_h)
-            self.satchel_item_rects.append((idx, row_rect))
-            take_rect = pygame.Rect(row_rect.right - take_w - 6, row_rect.centery - take_h // 2, take_w, take_h)
-            self.satchel_take_rects.append((idx, take_rect))
+        clip_top = tray_y + 46
+        clip_bot = pr.bottom - 78
+        clip_h = max(60, clip_bot - clip_top)
+        clip_rect = pygame.Rect(left_x + 8, clip_top, left_w - 16, clip_h)
+        self._floor_loot_clip_rect = clip_rect
+
+        def _pack_floor_cells(cell_px: int, flow_w: int) -> tuple[list[tuple[int, int, int, int, int]], int]:
+            gap_px = 6
+            placed: list[tuple[int, int, int, int, int]] = []
+            cur_x = 0
+            cur_y = 0
+            row_h = 0
+            for idx_i, it_i in enumerate(items):
+                gw, gh = item_grid_size(it_i)
+                iw = max(cell_px, min(flow_w, gw * cell_px))
+                ih = max(cell_px, gh * cell_px)
+                if cur_x > 0 and cur_x + iw > flow_w:
+                    cur_x = 0
+                    cur_y += row_h + gap_px
+                    row_h = 0
+                placed.append((idx_i, cur_x, cur_y, iw, ih))
+                cur_x += iw + gap_px
+                row_h = max(row_h, ih)
+            tot_h = (cur_y + row_h) if placed else 0
+            return (placed, tot_h)
+
+        chosen_cell = self.pack_cell_px
+        chosen_layout: list[tuple[int, int, int, int, int]] = []
+        chosen_total_h = 0
+        fits_without_scroll = False
+
+        if items:
+            # Start at 100% Pack cell scale and step down gently only if the pile overflows vertically.
+            for scale in (1.0, 0.90, 0.80, 0.72):
+                cand_cell = max(24, int(round(self.pack_cell_px * scale)))
+                cand_layout, cand_h = _pack_floor_cells(cand_cell, clip_rect.width - 4)
+                chosen_cell = cand_cell
+                chosen_layout = cand_layout
+                chosen_total_h = cand_h
+                if cand_h <= clip_h:
+                    fits_without_scroll = True
+                    break
+            if not fits_without_scroll:
+                # Pile still exceeds viewport -> keep compact readable size & reserve 10px for scrollbar!
+                chosen_cell = max(24, int(round(self.pack_cell_px * 0.72)))
+                chosen_layout, chosen_total_h = _pack_floor_cells(chosen_cell, max(60, clip_rect.width - 12))
+
+        self._floor_loot_cell_px = chosen_cell
+        self._floor_loot_content_h = chosen_total_h
+        self._floor_loot_max_scroll = max(0, chosen_total_h - clip_h)
+        self.satchel_scroll = max(0, min(self.satchel_scroll, self._floor_loot_max_scroll))
+
+        for idx_i, rx, ry, iw, ih in chosen_layout:
+            screen_r = pygame.Rect(clip_rect.x + 2 + rx, clip_rect.y + ry - self.satchel_scroll, iw, ih)
+            if screen_r.bottom > clip_rect.top and screen_r.top < clip_rect.bottom:
+                self.satchel_item_rects.append((idx_i, screen_r))
 
         self.buttons.append(
             UIButton(
@@ -694,15 +762,15 @@ class InventoryOverlay:
                     return (it, "equip", hint)
                 return (None, "", "")
 
-        # 2. Quick Belt slots
-        for attr, rect in self.belt_slot_rects.items():
+        # 2. 6-slot Quick Belt ([1]-[6])
+        slots = ensure_belt_slots_len(p)
+        for b_idx, rect in self.belt_slot_rects.items():
             if rect.collidepoint(mouse_pos):
-                iid = BELT_ITEM_ID_BY_ATTR[attr]
-                it = Item.from_catalog(engine.data, iid)
-                b_cnt = int(getattr(p, attr, 0))
-                pk_cnt = pack_consumable_count(p, attr)
-                hint = f"Belt: {b_cnt}/{BELT_SLOT_CAP} (+{pk_cnt} in pack)  •  R-Click: Use"
-                return (it, "belt", hint)
+                b_it = slots[b_idx] if 0 <= b_idx < len(slots) else None
+                if b_it is not None:
+                    hint = f"Belt [{b_idx + 1}]  •  L-Drag: Move  •  Shift+Click: Pack  •  R-Click: Use"
+                    return (b_it, "belt", hint)
+                return (None, "", "")
 
         # 3. 10x4 Pack Grid
         if self.pack_grid_rect.collidepoint(mouse_pos):
@@ -721,15 +789,11 @@ class InventoryOverlay:
                         hint = "L-Drag: Move / Equip  •  Shift/R-Click: Store in Iron Coffer"
                     elif self.mode == "satchel":
                         if is_consumable_item(entry.item):
-                            hint = "L-Click / Shift+Click: Drop on Floor  •  R-Click: Drink / Use"
+                            hint = "L-Click: Drop on Floor  •  R-Click: Load to Belt"
                         else:
                             hint = "L-Click / Shift+Click: Drop on Floor  •  R-Click: Equip"
                     elif is_consumable_item(entry.item):
-                        hint = (
-                            "L-Drag: Move  •  Shift+Click: Drop on Floor  •  R-Click: Drink / Use"
-                            if in_dungeon_now
-                            else "L-Click: Move  •  R-Click: Drink / Use"
-                        )
+                        hint = "L-Drag: Belt [1]-[6] or Pack  •  Shift/R-Click: Load to Belt"
                     else:
                         hint = (
                             "L-Drag: Move  •  Shift+Click: Drop on Floor  •  R-Click: Quick-Equip"
@@ -752,12 +816,12 @@ class InventoryOverlay:
                 if entry is not None:
                     return (entry.item, "stash", "L-Drag: Move / Equip  •  Shift/R-Click: Withdraw to Pack")
 
-        # 5. Abandoned Satchel Tray
+        # 5. Floor Loot Grid
         if self.mode == "satchel":
             items = self._active_satchel_items(engine)
             for idx, rect in self.satchel_item_rects:
                 if rect.collidepoint(mouse_pos) and 0 <= idx < len(items):
-                    return (items[idx], "satchel", "Click / R-Click: Take to Pack  •  Drag onto Wargear: Equip")
+                    return (items[idx], "satchel", "Click / R-Click: Take to Pack/Belt  •  Drag onto Wargear: Equip")
 
         return (None, "", "")
 
@@ -766,12 +830,12 @@ class InventoryOverlay:
     # -----------------------------------------------------------------------
 
     def handle_scroll(self, delta: int, engine: GameEngine) -> bool:
-        """Scroll the Satchel item list when wheel is spun in Satchel mode."""
+        """Scroll the Floor Loot grid smoothly when mouse wheel is spun."""
         if not self.is_open:
             return False
         if self.mode == "satchel":
-            items = self._active_satchel_items(engine)
-            self.satchel_scroll = max(0, min(max(0, len(items) - 1), self.satchel_scroll + delta))
+            step_px = max(28, int(self._floor_loot_cell_px))
+            self.satchel_scroll = max(0, min(self._floor_loot_max_scroll, self.satchel_scroll + int(delta) * step_px))
             return True
         return True
 
@@ -1168,6 +1232,10 @@ class InventoryOverlay:
                             ok, msg = engine.inventory_transfer_entry("pack", entry)
                             self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
                             return (True, ["sfx:equip_gear"] if ok else [])
+                        if self.mode == "gear" and is_consumable_item(entry.item):
+                            ok, msg = engine.inventory_move_pack_to_belt(entry)
+                            self.set_status(msg, EMERALD_OK if ok else TEXT_GOLD)
+                            return (True, ["sfx:equip_gear"] if ok else [])
                         in_dungeon = (not p.in_town) and (engine.floor is not None)
                         if in_dungeon:
                             item_to_drop = entry.item
@@ -1262,7 +1330,27 @@ class InventoryOverlay:
                     return (True, ["sfx:equip_gear"])
                 return (True, [])
 
-        # 3d. From Abandoned Satchel tray (clicking the green "Take ->" pill takes instantly!)
+        # 3c-ii. From 6-slot Quick Belt ([1]-[6]): L-Drag to move/reorder, Shift+Click -> Pack
+        for b_idx, rect in self.belt_slot_rects.items():
+            if rect.collidepoint(pos):
+                slots = ensure_belt_slots_len(p)
+                if 0 <= b_idx < len(slots) and slots[b_idx] is not None:
+                    if shift_held:
+                        ok, msg = engine.inventory_move_belt_to_pack(b_idx)
+                        self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
+                        return (True, ["sfx:equip_gear"] if ok else [])
+                    ok, taken_it, _msg = engine.inventory_take_belt(b_idx)
+                    if ok and taken_it is not None:
+                        self.held = HeldItem(
+                            item=taken_it,
+                            origin_kind="belt",
+                            origin_belt_idx=b_idx,
+                            press_pos=pos,
+                        )
+                        return (True, ["sfx:scroll_read"])
+                return (True, [])
+
+        # 3d. From Floor Loot grid
         if self.mode == "satchel" and self.satchel_tile is not None and engine.floor is not None:
             for idx, take_rect in self.satchel_take_rects:
                 if take_rect.collidepoint(pos):
@@ -1298,12 +1386,12 @@ class InventoryOverlay:
         return (self.panel_rect.collidepoint(pos), [])
 
     def handle_left_up(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
-        """Complete a drag-and-drop release — or in Satchel mode, 1-click move Pack <-> Satchel!"""
+        """Complete a drag-and-drop release — or in Satchel mode, 1-click move Pack <-> Floor Loot!"""
         if not self.is_open or self.held is None:
             return (False, [])
         if self.held.dragged:
             return self._attempt_drop_held(pos, engine)
-        # Dead-simple Satchel UX: a normal single Left-Click (without dragging) instantly moves the item across!
+        # Dead-simple Floor Loot UX: a normal single Left-Click (without dragging) instantly moves the item across!
         if self.mode == "satchel" and self.satchel_tile is not None and engine.player is not None:
             p = engine.player
             held = self.held
@@ -1342,7 +1430,7 @@ class InventoryOverlay:
         return (True, [])
 
     def handle_right_click(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
-        """Right-click quick actions: equip / unequip / drink / stash-transfer / take-from-satchel."""
+        """Right-click quick actions: equip / unequip / drink / load belt / stash-transfer / take-from-floor."""
         if not self.is_open or engine.player is None:
             return (False, [])
         p = engine.player
@@ -1363,10 +1451,17 @@ class InventoryOverlay:
                 self.set_status(msg, EMERALD_OK if ok else TEXT_GOLD)
                 return (True, ["sfx:equip_gear"] if ok else [])
 
-        # 2. Right-click Quick Belt slot -> drink/use consumable (in dungeon exploration)
-        for attr, rect in self.belt_slot_rects.items():
+        # 2. Right-click 6-slot Quick Belt socket -> use consumable in that exact slot (or warn in town)
+        slots = ensure_belt_slots_len(p)
+        for b_idx, rect in self.belt_slot_rects.items():
             if rect.collidepoint(pos):
-                return self._quick_use_consumable_attr(attr, engine)
+                if not (0 <= b_idx < len(slots)) or slots[b_idx] is None:
+                    self.set_status(f"Belt [{b_idx + 1}] is empty — drag a potion or scroll here.", TEXT_MUTED)
+                    return (True, [])
+                if p.in_town:
+                    self.set_status("Rest at The Slumbering Bear Inn — save potions for the depths!", TEXT_GOLD)
+                    return (True, [])
+                return (True, [f"use_belt:{b_idx}"])
 
         # 3. Right-click 10x4 Pack Grid entry
         if self.pack_grid_rect.collidepoint(pos):
@@ -1392,9 +1487,9 @@ class InventoryOverlay:
                             self.set_status(msg, TEXT_GOLD if ok else BLOOD_BRIGHT)
                             return (True, ["sfx:weapon_swap"] if ok else [])
                     if is_consumable_item(entry.item):
-                        attr = BELT_ATTR_BY_ITEM_ID.get(entry.item.id) or BELT_ATTR_BY_ITEM_TYPE.get(entry.item.item_type)
-                        if attr is not None:
-                            return self._quick_use_consumable_attr(attr, engine)
+                        ok, msg = engine.inventory_move_pack_to_belt(entry)
+                        self.set_status(msg, EMERALD_OK if ok else TEXT_GOLD)
+                        return (True, ["sfx:equip_gear"] if ok else [])
                     ok, msg = engine.inventory_quick_equip_entry(entry)
                     self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
                     return (True, ["sfx:equip_gear"] if ok else [])
@@ -1413,7 +1508,7 @@ class InventoryOverlay:
                     return (True, ["sfx:equip_gear"] if ok else [])
             return (True, [])
 
-        # 5. Right-click Abandoned Satchel item -> take directly into Belt / Pack
+        # 5. Right-click Floor Loot item -> take directly into Belt / Pack
         if self.mode == "satchel" and self.satchel_tile is not None:
             for idx, rect in self.satchel_item_rects:
                 if rect.collidepoint(pos):
@@ -1436,7 +1531,7 @@ class InventoryOverlay:
         return (self.panel_rect.collidepoint(pos), [])
 
     def _quick_use_consumable_attr(self, attr: str, engine: GameEngine) -> tuple[bool, list[str]]:
-        """Trigger belt/pack consumable use cleanly when exploring in the dungeon."""
+        """Trigger belt consumable use cleanly when exploring in the dungeon."""
         p = engine.player
         if p is None:
             return (True, [])
@@ -1567,26 +1662,34 @@ class InventoryOverlay:
                 self.set_status(msg, BLOOD_BRIGHT)
                 return (True, [])
 
-        # 4. Drop consumable onto matching Bandolier pouch
-        for attr, rect in self.belt_slot_rects.items():
+        # 4. Drop any consumable onto ANY 6-slot Quick Belt socket [1]-[6] (supports Diablo swap!)
+        for b_idx, rect in self.belt_slot_rects.items():
             if rect.collidepoint(pos):
-                item_attr = BELT_ATTR_BY_ITEM_ID.get(held.item.id) or BELT_ATTR_BY_ITEM_TYPE.get(held.item.item_type)
-                if item_attr != attr:
-                    self.set_status("Wrong bandolier pouch for that item.", BLOOD_BRIGHT)
+                if not is_consumable_item(held.item):
+                    self.set_status("Only potions and scrolls fit on the Quick Belt.", BLOOD_BRIGHT)
                     return (True, [])
-                cur = int(getattr(p, attr, 0))
-                if cur >= BELT_SLOT_CAP:
-                    self.set_status(f"Bandolier pouch already full ({BELT_SLOT_CAP}/{BELT_SLOT_CAP}) — stow spares in pack!", TEXT_GOLD)
-                    return (True, [])
-                setattr(p, attr, cur + 1)
-                self.held = None
-                if self.mode == "satchel" and not self._active_satchel_items(engine):
-                    if self.focus_zone == "satchel":
-                        self.focus_zone = "pack"
-                    self.set_status(f"Slipped {held.item.name} into Bandolier ({cur + 1}/{BELT_SLOT_CAP}). Floor pile cleared.", EMERALD_OK)
-                else:
-                    self.set_status(f"Slipped {held.item.name} into Bandolier ({cur + 1}/{BELT_SLOT_CAP}).", EMERALD_OK)
-                return (True, ["sfx:equip_gear"])
+                ok, displaced, msg = engine.inventory_place_belt(b_idx, held.item)
+                if ok:
+                    if displaced is not None:
+                        self.held = HeldItem(
+                            item=displaced,
+                            origin_kind="belt",
+                            origin_belt_idx=b_idx,
+                            press_pos=pos,
+                            dragged=False,
+                        )
+                        self.set_status(f"Swapped {held.item.name} into Belt [{b_idx + 1}].", TEXT_GOLD, 2.0)
+                    else:
+                        self.held = None
+                        if self.mode == "satchel" and not self._active_satchel_items(engine):
+                            if self.focus_zone == "satchel":
+                                self.focus_zone = "pack"
+                            self.set_status(f"{msg} Floor pile cleared.", EMERALD_OK, 2.4)
+                        else:
+                            self.set_status(msg, EMERALD_OK, 2.0)
+                    return (True, ["sfx:equip_gear"])
+                self.set_status(msg, BLOOD_BRIGHT)
+                return (True, [])
 
         # 5. Drop onto entire Left Satchel Panel OR Floor / Satchel Drop Zone (dungeon only!)
         hit_satchel_panel = (
@@ -2227,56 +2330,57 @@ class InventoryOverlay:
         *,
         compact: bool = False,
     ) -> None:
-        """Render the 5 typed Quick Belt pouches (`x/2` ready + `+N` pack reserve badge)."""
+        """Render the interactive 6-slot Diablo Quick Belt ([1]-[6]) with drag & swap highlights."""
         assert engine.player is not None
         p = engine.player
         if not self.belt_slot_rects:
             return
-        first_r = next(iter(self.belt_slot_rects.values()))
-        hdr = self.fonts.micro.render(
-            "BANDOLIER (CAP 2 EACH — AUTO-BACKFILLS FROM PACK)" if not compact else "BANDOLIER (AUTO-BACKFILL)",
-            True,
-            TEXT_GOLD,
-        )
+        slots = ensure_belt_slots_len(p)
+        first_r = self.belt_slot_rects.get(0) or next(iter(self.belt_slot_rects.values()))
+        hdr_txt = "QUICK BELT [1]–[6]  (DRAG / SHIFT+CLICK FROM PACK)" if not compact else "QUICK BELT [1]–[6]"
+        hdr = self.fonts.micro.render(hdr_txt, True, TEXT_GOLD)
         surface.blit(hdr, (first_r.x, first_r.y - 16))
 
-        for attr, iid, _itype, short_lbl in BELT_SLOTS:
-            rect = self.belt_slot_rects.get(attr)
+        for b_idx in range(BELT_SLOT_COUNT):
+            rect = self.belt_slot_rects.get(b_idx)
             if rect is None:
                 continue
-            b_cnt = int(getattr(p, attr, 0))
-            pk_cnt = pack_consumable_count(p, attr)
+            item = slots[b_idx] if b_idx < len(slots) else None
             hovered = rect.collidepoint(mouse_pos)
-            border_col = BORDER_GOLD if hovered else (88, 76, 62)
+            border_col = BORDER_GOLD if hovered else ((122, 102, 72) if item is not None else (76, 66, 56))
             if self.held is not None:
-                held_attr = BELT_ATTR_BY_ITEM_ID.get(self.held.item.id) or BELT_ATTR_BY_ITEM_TYPE.get(self.held.item.item_type)
-                if held_attr == attr and b_cnt < BELT_SLOT_CAP:
-                    border_col = EMERALD_OK
+                if is_consumable_item(self.held.item):
+                    border_col = TEXT_GOLD if (hovered and item is not None) else (EMERALD_OK if item is None else (188, 156, 76))
                 elif hovered:
                     border_col = BLOOD_BRIGHT
 
-            pygame.draw.rect(surface, (24, 20, 26), rect, border_radius=4)
-            pygame.draw.rect(surface, border_col, rect, 2 if hovered else 1, border_radius=4)
+            pygame.draw.rect(surface, (22, 18, 25), rect, border_radius=4)
+            if item is not None:
+                tier = item_rarity_tier(item)
+                tint = pygame.Surface((max(1, rect.width - 2), max(1, rect.height - 2)), pygame.SRCALPHA)
+                tint.fill(RARITY_FILLS.get(tier, RARITY_FILLS["consumable"]))
+                surface.blit(tint, (rect.x + 1, rect.y + 1))
+            pygame.draw.rect(surface, border_col, rect, 2 if (hovered or self.held is not None and is_consumable_item(self.held.item)) else 1, border_radius=4)
 
-            icon = self.assets.get_item_icon(iid, rect.height - 14, rect.height - 14)
-            if icon is not None:
-                if b_cnt <= 0:
-                    dim_ic = icon.copy()
-                    dim_ic.set_alpha(64)
-                    surface.blit(dim_ic, (rect.x + 5, rect.centery - icon.get_height() // 2))
-                else:
-                    surface.blit(icon, (rect.x + 5, rect.centery - icon.get_height() // 2))
+            # Hotkey number pip [1]..[6] in top-left corner
+            pip_col = TEXT_GOLD if item is not None else TEXT_MUTED
+            pip_s = self.fonts.micro.render(str(b_idx + 1), True, pip_col)
+            surface.blit(pip_s, (rect.x + 4, rect.y + 2))
 
-            # Ready belt count (`2/2`) + subtle `+N` reserve tag
-            cnt_col = TEXT_BONE if b_cnt > 0 else TEXT_MUTED
-            cnt_s = self.fonts.small_bold.render(f"{b_cnt}/{BELT_SLOT_CAP}", True, cnt_col)
-            surface.blit(cnt_s, (rect.right - cnt_s.get_width() - 4, rect.y + 4))
-            if pk_cnt > 0:
-                res_s = self.fonts.micro.render(f"+{pk_cnt}", True, EMERALD_OK)
-                surface.blit(res_s, (rect.right - res_s.get_width() - 4, rect.bottom - res_s.get_height() - 3))
-            else:
-                lbl_s = self.fonts.micro.render(short_lbl, True, TEXT_MUTED)
-                surface.blit(lbl_s, (rect.right - lbl_s.get_width() - 4, rect.bottom - lbl_s.get_height() - 3))
+            if item is not None:
+                ic_h = max(16, rect.height - (16 if rect.height >= 48 else 10))
+                ic_w = max(16, rect.width - 14)
+                icon = self.assets.get_item_icon(item, ic_w, ic_h)
+                if icon is not None:
+                    ix = rect.centerx - icon.get_width() // 2 + 2
+                    iy = rect.y + (rect.height - icon.get_height()) // 2 - (3 if rect.height >= 48 else 0)
+                    surface.blit(icon, (ix, iy))
+                if rect.height >= 48:
+                    attr = BELT_ATTR_BY_ITEM_ID.get(item.id) or BELT_ATTR_BY_ITEM_TYPE.get(item.item_type) or ""
+                    short_tag = BELT_SHORT_TAG_BY_ATTR.get(attr, "")
+                    if short_tag:
+                        tg_s = self.fonts.micro.render(short_tag, True, TEXT_SOFT)
+                        surface.blit(tg_s, (rect.centerx - tg_s.get_width() // 2, rect.bottom - tg_s.get_height() - 1))
 
     def _draw_spatial_grid(
         self,
@@ -2330,7 +2434,7 @@ class InventoryOverlay:
                     surface.blit(ts, (ir.x + 3, ir.y + 1))
                     break
 
-            # In Satchel mode, hovering any Pack item shows an obvious "<- Satchel" click tag
+            # In Floor Loot mode, hovering any Pack item shows an obvious "<- Floor" click tag
             if hovered and self.mode == "satchel" and grid_rect == self.pack_grid_rect:
                 badge_txt = "<- Floor" if ir.width >= 66 else "<-"
                 bs = self.fonts.micro.render(badge_txt, True, (255, 234, 168))
@@ -2387,14 +2491,10 @@ class InventoryOverlay:
         pygame.draw.rect(surface, edge, r, 2 if (active and hovered) else 1, border_radius=5)
 
         if r.height >= 72:
-            sat_icon = self.assets.get_prop("abandoned_satchel")
-            if sat_icon is not None:
-                sc = pygame.transform.smoothscale(sat_icon, (40, 40))
-                surface.blit(sc, (r.centerx - 20, r.y + 14))
             t1 = self.fonts.small_bold.render(label, True, TEXT_GOLD if active else TEXT_MUTED)
-            surface.blit(t1, (r.centerx - t1.get_width() // 2, r.y + 62))
+            surface.blit(t1, (r.centerx - t1.get_width() // 2, r.centery - 16))
             t2 = self.fonts.micro.render("(Vanishes on quit)", True, TEXT_MUTED)
-            surface.blit(t2, (r.centerx - t2.get_width() // 2, r.y + 84))
+            surface.blit(t2, (r.centerx - t2.get_width() // 2, r.centery + 6))
         else:
             t1 = self.fonts.small_bold.render(label, True, TEXT_GOLD if active else TEXT_MUTED)
             surface.blit(t1, (r.centerx - t1.get_width() // 2, r.centery - t1.get_height() // 2))
@@ -2405,9 +2505,9 @@ class InventoryOverlay:
         engine: GameEngine,
         mouse_pos: tuple[int, int],
     ) -> None:
-        """Render the left-hand Option 2-Lite Abandoned Satchel tray alongside the 10x4 Pack Grid."""
+        """Render the left-hand Floor Loot pane with Pack-sized item tiles, auto-shrink, and scrolling (no satchel art)."""
         pr = self.panel_rect
-        tray_rect = self.satchel_tray_rect or pygame.Rect(pr.x + 18, pr.y + 78, max(254, min(304, int(pr.width * 0.36))), pr.height - 114)
+        tray_rect = self.satchel_tray_rect or pygame.Rect(pr.x + 18, pr.y + 78, max(268, min(334, int(pr.width * 0.37))), pr.height - 114)
         dragging = self.held is not None
         drag_over = dragging and tray_rect.collidepoint(mouse_pos)
         tray_bg = (34, 26, 18) if drag_over else ((20, 17, 22) if dragging else (14, 12, 17))
@@ -2415,23 +2515,27 @@ class InventoryOverlay:
         pygame.draw.rect(surface, tray_bg, tray_rect, border_radius=5)
         pygame.draw.rect(surface, tray_edge, tray_rect, 2 if dragging else 1, border_radius=5)
 
-        # Header with miniature leather satchel prop (hoverable for full Satchel rules tooltip)
-        self.satchel_header_rect = pygame.Rect(tray_rect.x + 2, tray_rect.y + 2, tray_rect.width - 4, 48)
-        mini = getattr(self, "_satchel_mini_icon", None)
-        if mini is None:
-            sat_prop = self.assets.get_prop("abandoned_satchel")
-            if sat_prop is not None:
-                mini = pygame.transform.smoothscale(sat_prop, (34, 34))
-                self._satchel_mini_icon = mini
-        if mini is not None:
-            surface.blit(mini, (tray_rect.x + 10, tray_rect.y + 8))
+        # Clean satchel-free header
+        self.satchel_header_rect = pygame.Rect(tray_rect.x + 2, tray_rect.y + 2, tray_rect.width - 4, 42)
         items = self._active_satchel_items(engine)
-        t_lbl = self.fonts.small_bold.render(f"Unclaimed Spoils ({len(items)})", True, TEXT_GOLD)
-        surface.blit(t_lbl, (tray_rect.x + 50, tray_rect.y + 8))
-        sub = self.fonts.micro.render("Click row -> Pack  •  Vanishes on quit", True, (220, 152, 102))
-        if sub.get_width() > tray_rect.width - 58:
+        t_lbl = self.fonts.small_bold.render(f"Floor Loot ({len(items)})", True, TEXT_GOLD)
+        surface.blit(t_lbl, (tray_rect.x + 12, tray_rect.y + 7))
+        sub_txt = (
+            "Click / Drag -> Pack  •  Wheel: Scroll"
+            if self._floor_loot_max_scroll > 0
+            else "Click / Drag -> Pack  •  Vanishes on quit"
+        )
+        sub = self.fonts.micro.render(sub_txt, True, (220, 152, 102))
+        if sub.get_width() > tray_rect.width - 22:
             sub = self.fonts.micro.render("Click -> Pack  •  Lost on quit", True, (220, 152, 102))
-        surface.blit(sub, (tray_rect.x + 50, tray_rect.y + 27))
+        surface.blit(sub, (tray_rect.x + 12, tray_rect.y + 25))
+        pygame.draw.line(
+            surface,
+            (58, 48, 42),
+            (tray_rect.x + 8, tray_rect.y + 42),
+            (tray_rect.right - 8, tray_rect.y + 42),
+            1,
+        )
 
         if not items:
             empty_s = self.fonts.small_bold.render("Nothing left on the floor.", True, TEXT_SOFT)
@@ -2447,71 +2551,61 @@ class InventoryOverlay:
                 surface.blit(hs, (tray_rect.centerx - hs.get_width() // 2, hy))
                 hy += 16
         else:
-            take_map = dict(self.satchel_take_rects)
+            clip_rect = self._floor_loot_clip_rect or pygame.Rect(
+                tray_rect.x + 8, tray_rect.y + 46, tray_rect.width - 16, max(40, tray_rect.height - 92)
+            )
+            prev_clip = surface.get_clip()
+            surface.set_clip(clip_rect)
+
             for idx, rect in self.satchel_item_rects:
                 if idx >= len(items):
                     continue
                 it = items[idx]
                 tier = item_rarity_tier(it)
-                hovered = (self.held is None) and rect.collidepoint(mouse_pos)
-                pygame.draw.rect(surface, (34, 29, 36) if hovered else (24, 21, 27), rect, border_radius=4)
-                pygame.draw.rect(surface, TEXT_GOLD if hovered else RARITY_COLORS[tier][0], rect, 2 if hovered else 1, border_radius=4)
+                hovered = (self.held is None) and rect.collidepoint(mouse_pos) and clip_rect.collidepoint(mouse_pos)
+                pygame.draw.rect(surface, (23, 20, 25), rect, border_radius=3)
+                tint = pygame.Surface((max(1, rect.width - 2), max(1, rect.height - 2)), pygame.SRCALPHA)
+                tint.fill(RARITY_FILLS[tier])
+                surface.blit(tint, (rect.x + 1, rect.y + 1))
+                pygame.draw.rect(surface, TEXT_GOLD if hovered else RARITY_COLORS[tier][0], rect, 2 if hovered else 1, border_radius=3)
 
-                # Recessed rarity-tinted icon well matching Pack & Merchant card polish
-                ic_r = pygame.Rect(rect.x + 5, rect.y + 5, 36, 36)
-                pygame.draw.rect(surface, (15, 13, 18), ic_r, border_radius=3)
-                ic_tint = pygame.Surface((ic_r.width - 2, ic_r.height - 2), pygame.SRCALPHA)
-                ic_tint.fill(RARITY_FILLS[tier])
-                surface.blit(ic_tint, (ic_r.x + 1, ic_r.y + 1))
-                pygame.draw.rect(surface, RARITY_COLORS[tier][0], ic_r, 1, border_radius=3)
-                icon = self.assets.get_item_icon(it, 32, 32)
+                icon = self.assets.get_item_icon(it, max(16, rect.width - 4), max(16, rect.height - 4))
                 if icon is not None:
-                    surface.blit(icon, (ic_r.centerx - icon.get_width() // 2, ic_r.centery - icon.get_height() // 2))
+                    surface.blit(icon, (rect.centerx - icon.get_width() // 2, rect.centery - icon.get_height() // 2))
 
-                take_rect = take_map.get(idx)
-                text_right = (take_rect.x - 6) if take_rect is not None else (rect.right - 8)
-                max_name_w = max(60, text_right - (ic_r.right + 8))
-                nm = it.name
-                while len(nm) > 4 and self.fonts.small_bold.size(nm)[0] > max_name_w:
-                    nm = nm[:-2].rstrip() + "…"
-                ns = self.fonts.small_bold.render(nm, True, RARITY_COLORS[tier][1])
-                surface.blit(ns, (ic_r.right + 8, rect.y + 5))
+                # Subtle enchant badge (`+1`..`+5`) in top-left corner matching Pack items
+                for tag in ("+5", "+4", "+3", "+2", "+1"):
+                    if tag in it.name:
+                        ts = self.fonts.micro.render(tag, True, RARITY_COLORS[tier][1])
+                        surface.blit(ts, (rect.x + 3, rect.y + 1))
+                        break
 
-                gw, gh = item_grid_size(it)
-                stat_bits: list[str] = []
-                if it.item_type == "Weapons":
-                    stat_bits.append(f"DMG+{it.damage_bonus}")
-                    if it.to_hit_bonus:
-                        stat_bits.append(f"Hit+{it.to_hit_bonus}")
-                    if it.two_handed:
-                        stat_bits.append("2H")
-                else:
-                    tot_ac = int(getattr(it, "ac", 0) or 0) + int(getattr(it, "armor_bonus", 0) or 0)
-                    if tot_ac:
-                        stat_bits.append(f"AC+{tot_ac}")
-                    if getattr(it, "stealth", 0):
-                        stat_bits.append(f"Stl+{it.stealth}")
-                    if getattr(it, "regen", 0):
-                        stat_bits.append(f"Reg+{it.regen}")
-                    if getattr(it, "protect", 0):
-                        stat_bits.append(f"Prt+{it.protect}")
-                if not stat_bits:
-                    stat_bits.append(it.item_type)
-                meta_txt = f"{' '.join(stat_bits)}  •  {gw}×{gh}"
-                while len(meta_txt) > 5 and self.fonts.micro.size(meta_txt)[0] > max_name_w:
-                    meta_txt = meta_txt[:-2].rstrip() + "…"
-                meta = self.fonts.micro.render(meta_txt, True, TEXT_MUTED)
-                surface.blit(meta, (ic_r.right + 8, rect.y + 25))
+                # Hover quick-take cue matching Pack's "<- Floor" pill
+                if hovered:
+                    badge_txt = "Take ->" if rect.width >= 52 else "->"
+                    bs = self.fonts.micro.render(badge_txt, True, (220, 255, 228))
+                    br = pygame.Rect(
+                        rect.centerx - (bs.get_width() + 8) // 2,
+                        rect.bottom - bs.get_height() - 3,
+                        bs.get_width() + 8,
+                        bs.get_height() + 2,
+                    )
+                    pygame.draw.rect(surface, (20, 44, 28), br, border_radius=3)
+                    pygame.draw.rect(surface, EMERALD_OK, br, 1, border_radius=3)
+                    surface.blit(bs, (br.x + 4, br.y + 1))
 
-                # Crisp green "Take ->" pill button on every Satchel row
-                if take_rect is not None:
-                    t_hov = (self.held is None) and take_rect.collidepoint(mouse_pos)
-                    t_bg = (34, 74, 48) if t_hov else ((26, 56, 38) if hovered else (22, 42, 30))
-                    t_edge = (128, 242, 162) if t_hov else EMERALD_OK
-                    pygame.draw.rect(surface, t_bg, take_rect, border_radius=4)
-                    pygame.draw.rect(surface, t_edge, take_rect, 2 if t_hov else 1, border_radius=4)
-                    t_txt = self.fonts.micro.render("Take ->", True, (220, 255, 228) if t_hov else (164, 236, 184))
-                    surface.blit(t_txt, (take_rect.centerx - t_txt.get_width() // 2, take_rect.centery - t_txt.get_height() // 2))
+            surface.set_clip(prev_clip)
+
+            # Crisp scrollbar track + thumb when Floor Loot pile exceeds viewport height
+            if self._floor_loot_max_scroll > 0 and self._floor_loot_content_h > 0:
+                sb_x = clip_rect.right - 6
+                sb_track = pygame.Rect(sb_x, clip_rect.y + 2, 5, max(20, clip_rect.height - 4))
+                pygame.draw.rect(surface, (30, 26, 34), sb_track, border_radius=2)
+                vis_ratio = min(1.0, clip_rect.height / float(max(1, self._floor_loot_content_h)))
+                thumb_h = max(20, int(round(sb_track.height * vis_ratio)))
+                scroll_frac = self.satchel_scroll / float(max(1, self._floor_loot_max_scroll))
+                thumb_y = sb_track.y + int(round((sb_track.height - thumb_h) * scroll_frac))
+                pygame.draw.rect(surface, BORDER_GOLD, pygame.Rect(sb_x, thumb_y, 5, thumb_h), border_radius=2)
 
         # Big unmistakable drop-target banner when dragging an item over the Satchel panel
         if drag_over:

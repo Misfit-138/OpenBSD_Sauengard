@@ -44,14 +44,13 @@ def test_gear_overlay_bottom_strip_toggle_and_right_click_equip_unequip() -> Non
     inv = app.inventory_ui
     assert inv.is_open and inv.mode == "gear"
 
-    # Bottom action strip stays visible with Gear enabled and Wait/Heal/Quantum greyed out
+    # Bottom action strip stays visible with Gear enabled and Wait/Quantum/Belt sockets greyed out
     gear_btn = next(b for b in app.hud.buttons if b.action_id == "open_equip")
     wait_btn = next(b for b in app.hud.buttons if b.action_id == "wait_turn")
-    heal_btn = next(b for b in app.hud.buttons if b.action_id == "use_h")
+    belt0_btn = next(b for b in app.hud.buttons if b.action_id == "use_belt:0")
     assert gear_btn.enabled is True
     assert wait_btn.enabled is False
-    assert heal_btn.enabled is False
-    assert "(2+1)" in heal_btn.label  # 2 on belt + 1 reserve in 10x4 pack!
+    assert belt0_btn.enabled is False
 
     # Right-click WeirdSword in 10x4 pack -> quick-equips it cleanly!
     ws = next(e for e in p.pack_grid.entries if e.item.id == "WeirdSword")
@@ -119,7 +118,7 @@ def test_drag_drop_diablo_single_swap_and_escape_safe_restore() -> None:
 
 
 def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() -> None:
-    """Right-clicking Quick Belt drinks + auto-backfills; dropping to floor creates, reopens, & prunes Satchel."""
+    """Right-clicking Quick Belt drinks exact slot (NO auto-backfill); dropping to floor creates, reopens, & prunes Floor Loot."""
     app, eng = _make_app(seed=33)
     eng.enter_dungeon()
     eng.dismiss_cutscene()
@@ -127,17 +126,24 @@ def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() 
     assert p is not None
     p.hit_points = p.maximum_hit_points // 2
 
+    # Ensure 1 spare Healing Potion sits in the 10x4 Pack to verify NO auto-backfill occurs!
+    p.pack_grid.add_auto(Item.from_catalog(eng.data, "HealingPotion"))
+
     app._consume_result(eng.open_equipment_manager())
     app.render_frame()
     inv = app.inventory_ui
-    assert p.potions_of_healing == 2 and pack_consumable_count(p, "potions_of_healing") == 1
+    heal_slot_idx = next(i for i, it in enumerate(p.belt_slots) if it is not None and it.id == "HealingPotion")
+    belt_heals_before = p.potions_of_healing
+    pack_heals_before = pack_consumable_count(p, "potions_of_healing")
+    assert pack_heals_before >= 1
 
-    # Right-click Heal pouch on Quick Belt -> heals hero and automatically slides 1x1 pack reserve onto belt!
-    heal_rect = inv.belt_slot_rects["potions_of_healing"]
+    # Right-click Heal socket on 6-slot Quick Belt -> heals hero, empties that exact slot, and does NOT auto-backfill from pack!
+    heal_rect = inv.belt_slot_rects[heal_slot_idx]
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=heal_rect.center))
     assert p.hit_points > p.maximum_hit_points // 2
-    assert p.potions_of_healing == 2
-    assert pack_consumable_count(p, "potions_of_healing") == 0
+    assert p.belt_slots[heal_slot_idx] is None
+    assert p.potions_of_healing == belt_heals_before - 1
+    assert pack_consumable_count(p, "potions_of_healing") == pack_heals_before
 
     # Pick up BroadSword and drop it outside the Inventory panel -> drops straight onto the dungeon floor!
     app.render_frame()
@@ -156,7 +162,7 @@ def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() 
     assert len(satchels) == 1
     sat_tile = next(iter(satchels.keys()))
 
-    # Close Gear, open Abandoned Satchel tray, click "Take All That Fits" -> collects & stays open so player can keep managing inventory!
+    # Close Gear, open Floor Loot tray, click "Take All That Fits" -> collects & stays open so player can keep managing inventory!
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
     app.render_frame()
     assert not inv.is_open
@@ -166,10 +172,10 @@ def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() 
     take_all_btn = next(b for b in inv.buttons if b.action_id == "inv_take_all")
     app._handle_left_click(take_all_btn.rect.center)
     app.render_frame()
-    assert inv.is_open and inv.mode == "satchel", "Satchel overlay must stay open after emptying so player can keep managing inventory!"
+    assert inv.is_open and inv.mode == "satchel", "Floor Loot overlay must stay open after emptying so player can keep managing inventory!"
     assert eng.floor_satchels_on_floor() == {}
     bs_entry = next(e for e in p.pack_grid.entries if e.item.id == "BroadSword")
-    # While still open with an empty satchel, 1-clicking BroadSword in Pack drops it cleanly back into the same satchel tile!
+    # While still open with an empty floor pile, 1-clicking BroadSword in Pack drops it cleanly back into the same floor tile!
     bs_pt = (
         inv.pack_grid_rect.x + bs_entry.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
         inv.pack_grid_rect.y + bs_entry.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
@@ -179,9 +185,10 @@ def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() 
     app.render_frame()
     assert inv.is_open and inv.mode == "satchel"
     assert [it.id for it in eng.floor_satchels_on_floor().get(sat_tile, [])] == ["BroadSword"]
-    # Taking it back via the green "Take ->" button ALSO keeps the screen open!
-    take_rect = inv.satchel_take_rects[0][1]
-    app._handle_left_click(take_rect.center)
+    # Taking it back via clicking the Pack-sized Floor Loot tile ALSO keeps the screen open!
+    tile_rect = inv.satchel_item_rects[0][1]
+    app._handle_left_click(tile_rect.center)
+    inv.handle_left_up(tile_rect.center, eng)
     app.render_frame()
     assert inv.is_open and inv.mode == "satchel"
     assert eng.floor_satchels_on_floor() == {}
@@ -232,14 +239,14 @@ def test_fieldenberg_iron_stash_side_by_side_transfer_and_tidy() -> None:
 
 
 def test_satchel_one_click_transfers_take_buttons_and_full_tray_drag() -> None:
-    """Satchel mode supports 1-click Left-Click Pack <-> Satchel, Take -> pills, full-tray drag, & full-pack safety."""
+    """Floor Loot mode supports 1-click Left-Click & R-Click Pack <-> Floor, Pack-sized tiles, full-tray drag, & full-pack safety."""
     app, eng = _make_app(seed=55)
     eng.enter_dungeon()
     eng.dismiss_cutscene()
     p = eng.player
     assert p is not None and eng.floor is not None
 
-    # Create a satchel on an adjacent tile (verify Pack -> Satchel ALWAYS lands in the open satchel tile!)
+    # Create a floor pile on an adjacent tile (verify Pack -> Floor ALWAYS lands in the open tile!)
     adj_tile = (p.x + 1, p.y)
     eng._floor_satchels.setdefault(eng.floor.floor_key, {})[adj_tile] = [
         Item.from_catalog(eng.data, "ShortSword"),
@@ -251,9 +258,9 @@ def test_satchel_one_click_transfers_take_buttons_and_full_tray_drag() -> None:
     assert inv.is_open and inv.mode == "satchel"
     assert inv.satchel_tile == adj_tile
     assert inv.satchel_tray_rect is not None
-    assert len(inv.satchel_take_rects) == 2
+    assert len(inv.satchel_item_rects) == 2
 
-    # 1. Single Left-Click (down + up, no drag) on FullPlate in Pack -> moves straight into adj_tile Satchel!
+    # 1. Single Left-Click (down + up, no drag) on FullPlate in Pack -> moves straight into adj_tile Floor Loot!
     fp = next(e for e in p.pack_grid.entries if e.item.id == "FullPlate")
     fp_pos = (
         inv.pack_grid_rect.x + fp.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
@@ -268,22 +275,21 @@ def test_satchel_one_click_transfers_take_buttons_and_full_tray_drag() -> None:
         "Buckler",
         "FullPlate",
     ]
-    assert len(eng.floor_satchels_on_floor()) == 1  # No duplicate satchel spawned!
+    assert len(eng.floor_satchels_on_floor()) == 1  # No duplicate pile spawned!
 
-    # 2. Click green "Take ->" pill on row 0 (ShortSword) -> moves straight into Pack!
+    # 2. Right-Click tile 0 (ShortSword) -> moves straight into Pack!
     app.render_frame()
-    take_idx, take_rect = inv.satchel_take_rects[0]
+    take_idx, take_rect = inv.satchel_item_rects[0]
     assert take_idx == 0
-    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=take_rect.center))
-    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=take_rect.center))
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=take_rect.center))
     assert inv.held is None
     assert any(e.item.id == "ShortSword" for e in p.pack_grid.entries)
     assert [it.id for it in eng._floor_satchels[eng.floor.floor_key][adj_tile]] == ["Buckler", "FullPlate"]
 
-    # 3. Single Left-Click on Satchel row 0 (Buckler, outside Take pill) -> moves straight into Pack!
+    # 3. Single Left-Click on Floor Loot tile 0 (Buckler) -> moves straight into Pack!
     app.render_frame()
     _, row0_rect = inv.satchel_item_rects[0]
-    row_click_pos = (row0_rect.x + 20, row0_rect.centery)
+    row_click_pos = row0_rect.center
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=row_click_pos))
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=row_click_pos))
     assert inv.held is None

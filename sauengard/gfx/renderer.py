@@ -3337,14 +3337,14 @@ class DungeonRenderer:
                 )
             elif kind == "peewee_patrol":
                 vis_pw = obj
-                psx, psy = self.tile_to_screen(viewport, ex, ey)
+                pwsx, pwsy = self.tile_to_screen(viewport, ex, ey)
                 d8 = str(vis_pw.get("dir8", "s")) if isinstance(vis_pw, dict) else "s"
                 ph = float(vis_pw.get("phase", 0.0)) if isinstance(vis_pw, dict) else 0.0
                 mv = bool(vis_pw.get("moving", False)) if isinstance(vis_pw, dict) else False
                 self._draw_peewee_w1(
                     surface,
-                    psx + ts // 2,
-                    psy + int(ts * 0.66),
+                    pwsx + ts // 2,
+                    pwsy + int(ts * 0.66),
                     d8,
                     ph,
                     is_moving=mv,
@@ -4637,22 +4637,26 @@ class DungeonRenderer:
                 fade = max(0.0, min(1.0, min((ry - 12.8) / 2.2, (32.8 - ry) / 2.8)))
                 if fade <= 0.05:
                     continue
-                # Cycle 3 billowing frames smoothly & orient head leading south-southwest / south-southeast as it weaves
-                f_idx = int((t * 5.2 + idx_w * 0.9)) % len(wisp_frames)
+                # Raiders of the Lost Ark Death Angel morph: serene veiled angel (0) -> morphing (1) -> screaming skull (2) -> back!
+                # Sprites are painted natively flying SOUTH (head leading down, ethereal wings/shroud streaming north).
+                morph_seq = (0, 0, 1, 2, 2, 1)
+                f_idx = morph_seq[int((t * 2.6 + idx_w * 1.7)) % len(morph_seq)] % len(wisp_frames)
                 raw_w = wisp_frames[f_idx]
-                sway_deg = math.cos(phase) * 14.0
-                # Source sprite faces right (head right, tail left) -> -90 deg points head South!
-                rot_w = pygame.transform.rotozoom(raw_w, -90.0 + sway_deg, 0.92 + 0.08 * math.sin(phase * 1.5))
-                w_alpha = int(round(205 * fade * (0.82 + 0.18 * math.sin(t * 4.5 + idx_w))))
+                sway_deg = math.cos(phase) * 9.0
+                scale_pulse = 1.06 + 0.08 * math.sin(phase * 1.4)
+                rot_w = pygame.transform.rotozoom(raw_w, sway_deg, scale_pulse)
+                w_alpha = int(round(224 * fade * (0.86 + 0.14 * math.sin(t * 4.2 + idx_w))))
                 if w_alpha < 255:
                     rot_w = rot_w.copy()
                     rot_w.fill((255, 255, 255, max(0, min(255, w_alpha))), special_flags=pygame.BLEND_RGBA_MULT)
-                # Subtle ethereal cyan aura halo behind the fleeing spirit
-                halo_r = max(14, int(round(ts * 0.42)))
+                # Soft feathered ethereal Ark-spirit glow (pre-scaled low-intensity concentric rings; zero hard circle!)
+                halo_r = max(20, int(round(ts * 0.56)))
                 halo_s = pygame.Surface((halo_r * 2, halo_r * 2), pygame.SRCALPHA)
-                pygame.draw.circle(halo_s, (118, 206, 242, int(36 * fade)), (halo_r, halo_r), halo_r)
-                surface.blit(halo_s, (wx - halo_r, wy - halo_r), special_flags=pygame.BLEND_RGB_ADD)
-                bob_y = int(round(math.sin(t * 3.8 + idx_w * 1.7) * 3.0))
+                for frac, a_val in ((1.0, 14), (0.72, 22), (0.46, 28)):
+                    rr = max(4, int(round(halo_r * frac)))
+                    pygame.draw.circle(halo_s, (132, 214, 244, int(round(a_val * fade))), (halo_r, halo_r), rr)
+                bob_y = int(round(math.sin(t * 3.6 + idx_w * 1.7) * 3.0))
+                surface.blit(halo_s, (wx - halo_r, wy - halo_r + bob_y))
                 surface.blit(rot_w, (wx - rot_w.get_width() // 2, wy - rot_w.get_height() // 2 + bob_y))
 
         elif lvl == 25:

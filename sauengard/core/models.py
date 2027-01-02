@@ -864,7 +864,8 @@ class PlayerState:
         default_factory=lambda: Item("DefaultRingOfProtection", "No Ring of Protection", "Rings of Protection")
     )
 
-    # Belt consumables
+    # 6-slot freeform Diablo Quick Belt ([1]-[6]); legacy per-type integer counts stay synced from belt_slots!
+    belt_slots: list[Item | None] = field(default_factory=lambda: [None] * 6)
     town_portals: int = 1
     elixirs: int = 1
     potions_of_healing: int = 1
@@ -1649,7 +1650,7 @@ class PlayerState:
         player.recalculate_max_qu(data)
         player.quantum_units = player.maximum_quantum_units
         if "CampKit" in data.items:
-            from sauengard.core.inventory import sync_legacy_views
+            from sauengard.core.inventory import populate_belt_from_legacy_counts, sync_legacy_views
 
             starter_kit = Item.from_catalog(data, "CampKit")
             corner_x = max(0, player.pack_grid.cols - 2)
@@ -1658,17 +1659,20 @@ class PlayerState:
                 player.pack_grid.place_at(starter_kit, corner_x, corner_y)
             else:
                 player.pack_grid.add_auto(starter_kit)
+            populate_belt_from_legacy_counts(player, data)
             sync_legacy_views(player)
         return player
 
     def __post_init__(self) -> None:
-        """Ensure 10x4 pack_grid and 10x8 stash_grid are always initialized and synced with legacy pack/stash."""
+        """Ensure 10x4 pack_grid, 10x8 stash_grid, and 6-slot belt_slots are initialized and synced."""
         from sauengard.core.inventory import (
             PACK_GRID_COLS,
             PACK_GRID_ROWS,
             STASH_GRID_COLS,
             STASH_GRID_ROWS,
             SpatialGrid,
+            ensure_belt_slots_len,
+            populate_belt_from_legacy_counts,
             reconcile_grids_from_legacy,
             sync_legacy_views,
         )
@@ -1683,12 +1687,18 @@ class PlayerState:
             sync_legacy_views(self)
         else:
             reconcile_grids_from_legacy(self)
+        ensure_belt_slots_len(self)
+        if not any(it is not None for it in self.belt_slots):
+            populate_belt_from_legacy_counts(self)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize entire player + campaign progress into pure JSON types."""
-        from sauengard.core.inventory import reconcile_grids_from_legacy
+        from sauengard.core.inventory import ensure_belt_slots_len, reconcile_grids_from_legacy, sync_belt_counts
 
         reconcile_grids_from_legacy(self)
+        slots = ensure_belt_slots_len(self)
+        if any(it is not None for it in slots):
+            sync_belt_counts(self)
         return {
             "save_version": 2,
             "name": self.name,
@@ -1718,6 +1728,7 @@ class PlayerState:
             "cloak": self.cloak.to_dict(),
             "ring_of_reg": self.ring_of_reg.to_dict(),
             "ring_of_prot": self.ring_of_prot.to_dict(),
+            "belt_slots": [it.to_dict() if it is not None else None for it in slots],
             "town_portals": self.town_portals,
             "elixirs": self.elixirs,
             "potions_of_healing": self.potions_of_healing,
@@ -1950,6 +1961,17 @@ class PlayerState:
             SpatialGrid,
         )
 
+        raw_belt = d.get("belt_slots")
+        if isinstance(raw_belt, list):
+            parsed_belt: list[Item | None] = [
+                Item.from_dict(it) if isinstance(it, dict) else None
+                for it in raw_belt[:6]
+            ]
+            while len(parsed_belt) < 6:
+                parsed_belt.append(None)
+            d["belt_slots"] = parsed_belt
+        else:
+            d["belt_slots"] = [None] * 6
         raw_pg = d.get("pack_grid")
         d["pack_grid"] = (
             SpatialGrid.from_dict(raw_pg, default_cols=PACK_GRID_COLS, default_rows=PACK_GRID_ROWS)

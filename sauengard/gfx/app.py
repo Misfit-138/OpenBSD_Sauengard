@@ -1107,7 +1107,7 @@ class SauengardApp:
             and self.engine.current_prompt.kind == "camp_diorama"
             and str(self.engine.current_prompt.context.get("phase", "")) != "ambush"
         )
-        self.audio.set_looping_sfx("camp_fire" if camp_fire_on else None, volume_scale=0.65)
+        self.audio.set_looping_sfx("camp_fire" if camp_fire_on else None, volume_scale=0.30)
         self.audio.set_music_duck(self.engine.mode == GameMode.COMBAT)
         self.hud.update(dt)
 
@@ -1442,6 +1442,24 @@ class SauengardApp:
         for act in actions:
             if act.startswith("sfx:"):
                 self.audio.play_sfx(act.split(":", 1)[1])
+            elif act.startswith("use_belt:"):
+                try:
+                    slot_idx = int(act.split(":", 1)[1])
+                except ValueError:
+                    slot_idx = -1
+                if slot_idx >= 0:
+                    reopen_gear = (
+                        self.engine.mode == GameMode.PROMPT
+                        and self.engine.current_prompt is not None
+                        and self.engine.current_prompt.kind == "equipment"
+                    )
+                    if reopen_gear:
+                        self._consume_result(self.engine.respond("exit"))
+                    res = self.engine.use_belt_slot(slot_idx)
+                    self._consume_result(res)
+                    if reopen_gear and self.engine.mode == GameMode.EXPLORING:
+                        self._consume_result(self.engine.open_equipment_manager())
+                        self._sync_inventory_overlay()
             elif act.startswith("use_consumable:"):
                 ck = act.split(":", 1)[1]
                 reopen_gear = (
@@ -3119,6 +3137,16 @@ class SauengardApp:
             else:
                 self._consume_result(self.engine.open_equipment_manager())
                 self._sync_inventory_overlay()
+        elif action_id.startswith("use_belt:"):
+            if self.engine.mode == GameMode.COMBAT and self.combat_anim.is_blocking_input():
+                return
+            try:
+                slot_idx = int(action_id.split(":", 1)[1])
+            except ValueError:
+                return
+            pre_m = self.engine.active_monster
+            pre_t = self.engine.last_combat_tile
+            self._consume_result(self.engine.use_belt_slot(slot_idx), pre_monster=pre_m, pre_tile=pre_t)
         elif action_id.startswith("use_"):
             if self.engine.mode == GameMode.COMBAT and self.combat_anim.is_blocking_input():
                 return
@@ -3132,7 +3160,7 @@ class SauengardApp:
 
     def _enabled_combat_actions(self) -> list[str]:
         """Return ordered list of currently enabled Combat action-bar button IDs."""
-        from sauengard.core.inventory import total_consumable_count
+        from sauengard.core.inventory import ensure_belt_slots_len
 
         p = self.engine.player
         if p is None:
@@ -3140,16 +3168,24 @@ class SauengardApp:
         can_evade = (not p.has_allies()) and (
             self.engine.active_monster is not None and not self.engine.active_monster.is_boss
         )
-        candidates = [
+        candidates: list[tuple[str, bool]] = [
             ("combat_attack", True),
             ("open_grimoire", p.quantum_units > 0),
             ("combat_evade", can_evade),
             ("swap_weapon", self.engine.can_quick_swap_weapon()),
-            ("use_h", total_consumable_count(p, "potions_of_healing") > 0),
-            ("use_g", total_consumable_count(p, "potions_of_strength") > 0),
-            ("use_v", total_consumable_count(p, "antidotes") > 0 and p.poisoned),
-            ("use_c", total_consumable_count(p, "elixirs") > 0 and p.necrotic),
         ]
+        for idx, it in enumerate(ensure_belt_slots_len(p)):
+            if it is None:
+                continue
+            iid = it.id
+            en = True
+            if iid == "TownPortalImplements":
+                en = False
+            elif iid == "Antidote":
+                en = bool(p.poisoned)
+            elif iid == "Elixir":
+                en = bool(p.necrotic)
+            candidates.append((f"use_belt:{idx}", en))
         return [aid for aid, en in candidates if en]
 
     def _valid_combat_focus_action(self) -> str:
@@ -3937,7 +3973,7 @@ class SauengardApp:
                 self._dispatch_button("open_equip")
             elif ev.key == pygame.K_x:
                 self._dispatch_button("swap_weapon")
-            elif ev.key == pygame.K_f:
+            elif ev.key == pygame.K_b:
                 self._dispatch_button("open_bestiary")
             elif ev.key == pygame.K_j:
                 self._dispatch_button("toggle_quest_log")
@@ -3978,8 +4014,10 @@ class SauengardApp:
                 self._dispatch_button("swap_weapon")
             elif ev.key == pygame.K_j:
                 self._dispatch_button("toggle_quest_log")
-            elif ev.unicode and ev.unicode.lower() in ("h", "g", "v", "c", "p"):
-                self._dispatch_button(f"use_{ev.unicode.lower()}")
+            elif ev.key == pygame.K_b:
+                self._dispatch_button("open_bestiary")
+            elif ev.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6):
+                self._dispatch_button(f"use_belt:{ev.key - pygame.K_1}")
             return
 
         if self.engine.mode == GameMode.COMBAT:
@@ -3992,12 +4030,14 @@ class SauengardApp:
                 self._dispatch_button("open_grimoire")
             elif ev.key == pygame.K_j:
                 self._dispatch_button("toggle_quest_log")
+            elif ev.key == pygame.K_b:
+                self._dispatch_button("open_bestiary")
             elif ev.key == pygame.K_e:
                 self._dispatch_button("combat_evade")
             elif ev.key in (pygame.K_x, pygame.K_w):
                 self._dispatch_button("swap_weapon")
-            elif ev.unicode and ev.unicode.lower() in ("h", "g", "v", "c"):
-                self._dispatch_button(f"use_{ev.unicode.lower()}")
+            elif ev.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6):
+                self._dispatch_button(f"use_belt:{ev.key - pygame.K_1}")
 
     def run(self) -> None:
         """Run the main 60 FPS graphical loop until the user closes the window."""

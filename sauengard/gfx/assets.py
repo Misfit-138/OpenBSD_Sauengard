@@ -1417,14 +1417,14 @@ class AssetManager:
                 frames.append(cached)
                 continue
 
-            surf = self._try_load_png(f"sprites/critters/hallway_wisp_{idx}.png")
+            surf = self._try_load_png(f"assets/sprites/critters/hallway_wisp_{idx}.png")
             if surf is None:
                 surf = pygame.Surface((48, 32), pygame.SRCALPHA)
                 pygame.draw.ellipse(surf, (175, 222, 248, 175), (8, 4, 32, 24))
             else:
-                # Target crisp ~56x38px at 56px tile size (scales cleanly with tile_size)
-                tw = max(16, int(round(58.0 * scale)))
-                th = max(12, int(round(surf.get_height() * (tw / float(max(1, surf.get_width()))))))
+                # Raiders Death Angel vertical sprite (112x144) -> target ~72px tall (~56x72) at 56px tile size
+                th = max(24, int(round(72.0 * scale)))
+                tw = max(18, int(round(surf.get_width() * (th / float(max(1, surf.get_height()))))))
                 surf = pygame.transform.smoothscale(surf, (tw, th))
             self._surface_cache[cache_key] = surf
             frames.append(surf)

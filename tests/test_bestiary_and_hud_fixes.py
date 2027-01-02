@@ -301,7 +301,7 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))
         assert app.modals.bestiary_open is False
 
-        # 2) Town of Fieldenberg Hub: [F] hotkey & button open Bestiary
+        # 2) Town of Fieldenberg Hub: [B] hotkey & button open Bestiary
         app.modals.name_input = "Kaelen"
         app._dispatch_button("start_default")
         app.engine.dismiss_cutscene()
@@ -312,7 +312,7 @@ def test_bestiary_accessible_from_title_town_and_esc_menu(monkeypatch: pytest.Mo
             for b in (app.hud.buttons + app.modals.buttons)
         )
 
-        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_f, unicode="f", mod=0))
+        app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_b, unicode="b", mod=0))
         assert app.modals.bestiary_open is True
         app.render_frame()
         app.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0))

@@ -609,7 +609,7 @@
     "Antidote": {
       "id": "Antidote",
       "base": "Antidote",
-      "name": "Venom-Purge Vial",
+      "name": "Antivenom",
       "item_type": "Antidotes",
       "uses": 0,
       "buy_price": 45,

@@ -87,9 +87,9 @@ def test_pygame_ce_full_headless_loop_and_artwork(tmp_path: Path) -> None:
         app.render_frame()
         assert app.viewport.x > 0, "Hero Sheet & Chronicle sidebar should sit on the left side"
         assert app.hud.log_rect.right <= app.viewport.x, "Chronicle log should remain cleanly inside the left sidebar"
-        portal_btns = [b for b in app.hud.buttons if b.action_id == "use_p"]
-        assert portal_btns, "Scroll of Town Portal button [P] Portal must always appear in the exploration bar!"
-        assert portal_btns[0].rect.right <= app.screen.get_width(), "Portal button must never clip off-screen!"
+        belt_btns = [b for b in app.hud.buttons if b.action_id.startswith("use_belt:")]
+        assert len(belt_btns) == 6, "All 6 Diablo Belt slots [1]-[6] must appear in the exploration bar!"
+        assert all(b.rect.right <= app.screen.get_width() for b in belt_btns), "Belt sockets must never clip off-screen!"
 
         # 5. WASD movement (all 4 cardinal directions inside procedural Level 1 start chamber)
         start_pos = (engine.player.x, engine.player.y)
@@ -891,17 +891,17 @@ def test_gear_menu_keeps_greyed_action_strip_and_toggles_closed_on_second_click(
         assert engine.current_prompt is not None and engine.current_prompt.kind == "equipment"
         app.render_frame()
 
-        # Full strip stays visible: Gear enabled; Quantum, Wait, Heal, Str, Anti, Elix, Portal all greyed out
+        # Full strip stays visible: Gear enabled; Quantum, Wait, and Belt [1]-[6] all greyed out
         strip_by_id = {b.action_id: b for b in app.hud.buttons}
-        for aid in ("open_grimoire", "open_equip", "wait_turn", "use_h", "use_g", "use_v", "use_c", "use_p"):
+        for aid in ("open_grimoire", "open_equip", "wait_turn", "use_belt:0", "use_belt:1", "use_belt:2", "use_belt:3", "use_belt:4", "use_belt:5"):
             assert aid in strip_by_id, f"Expected {aid} button to stay visible in Gear menu"
         assert strip_by_id["open_equip"].enabled is True
-        for aid in ("open_grimoire", "wait_turn", "use_h", "use_g", "use_v", "use_c", "use_p"):
+        for aid in ("open_grimoire", "wait_turn", "use_belt:0", "use_belt:1", "use_belt:2", "use_belt:3", "use_belt:4", "use_belt:5"):
             assert strip_by_id[aid].enabled is False, f"Expected {aid} to be greyed out in Gear menu"
 
-        # Clicking a greyed-out button (e.g. Wait or Heal) does nothing while in Gear menu
+        # Clicking a greyed-out belt socket does nothing while in Gear menu
         hp_before = engine.player.potions_of_healing
-        _click(strip_by_id["use_h"].rect.center)
+        _click(strip_by_id["use_belt:0"].rect.center)
         assert engine.player.potions_of_healing == hp_before
         assert engine.current_prompt is not None and engine.current_prompt.kind == "equipment"
 

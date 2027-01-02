@@ -61,20 +61,29 @@ from sauengard.core.inventory import (
     BELT_ITEM_ID_BY_ATTR,
     BELT_SLOTS,
     BELT_SLOT_CAP,
+    BELT_SLOT_COUNT,
     GridEntry,
     _stash_add_lossless,
     add_consumable_to_player,
     add_item_to_player_pack_or_overflow,
     backfill_belt_from_pack,
+    belt_consumable_count,
     consume_belt_slot,
+    consume_belt_slot_at,
+    ensure_belt_slots_len,
     equip_item_into_slot,
     is_consumable_item,
     is_placeholder_item,
     item_grid_size,
     migrate_legacy_consumables_to_pack,
+    move_belt_slot_to_pack,
+    move_pack_entry_to_belt,
+    place_item_in_belt_slot,
     quick_equip_pack_entry,
     reconcile_grids_from_legacy,
     remove_consumable_from_player,
+    remove_item_from_belt_slot,
+    sync_belt_counts,
     sync_legacy_views,
     total_consumable_count,
     unequip_slot_to_pack,
@@ -759,14 +768,14 @@ class GameEngine:
         more = f" (+{len(items) - 3} more)" if len(items) > 3 else ""
         return [
             LogEvent(
-                f"Dropped {names}{more} onto the dungeon floor. "
+                f"Your pack is full — {names}{more} remain on the flagstones. "
                 "(Click to pick up; floor drops vanish if you quit.)",
                 "warning",
             )
         ]
 
     def pickup_floor_drop(self, tile: tuple[int, int]) -> tuple[int, int, list[LogEvent | AudioEvent]]:
-        """Direct FATE/Diablo-style pickup from a dungeon floor tile straight into Bandolier/Pack (no modal)."""
+        """Direct FATE/Diablo-style pickup from a dungeon floor tile straight into Belt/Pack (no modal)."""
         if self.player is None or self.floor is None:
             return (0, 0, [])
         p = self.player
@@ -775,18 +784,17 @@ class GameEngine:
         if not items:
             return (0, 0, [])
 
+        slots = ensure_belt_slots_len(p)
         picked_names: list[str] = []
         remaining: list[Item] = []
         for it in items:
             if is_consumable_item(it):
-                attr = BELT_ATTR_BY_ITEM_ID.get(it.id)
-                if attr and int(getattr(p, attr, 0)) < BELT_SLOT_CAP:
-                    setattr(p, attr, int(getattr(p, attr, 0)) + 1)
+                open_idx = next((i for i, s in enumerate(slots) if s is None), None)
+                if open_idx is not None:
+                    slots[open_idx] = it
                     picked_names.append(it.name)
                     continue
             if p.pack_grid.add_auto(it) is not None:
-                if is_consumable_item(it):
-                    backfill_belt_from_pack(p)
                 picked_names.append(it.name)
             else:
                 remaining.append(it)
@@ -796,6 +804,7 @@ class GameEngine:
         else:
             self._floor_satchels[fkey].pop(tile, None)
             self.prune_empty_satchels()
+        sync_belt_counts(p)
         sync_legacy_views(p)
 
         events: list[LogEvent | AudioEvent] = []
@@ -1272,6 +1281,64 @@ class GameEngine:
         evs: list[LogEvent | AudioEvent] = [
             AudioEvent("sfx", "gold_coins", loop=False),
             LogEvent(f"Bought {it.name} from {who} for {cost} GP (placed in {where}).", "loot"),
+        ]
+        return (True, say, evs)
+
+    def inventory_place_belt(self, slot_idx: int, item: Item) -> tuple[bool, Item | None, str]:
+        """Place or swap a held consumable into freeform belt slot `slot_idx` (`0..5`)."""
+        if self.player is None:
+            return (False, None, "No active hero.")
+        ok, prev, msg = place_item_in_belt_slot(self.player, slot_idx, item)
+        return (ok, prev, msg)
+
+    def inventory_take_belt(self, slot_idx: int) -> tuple[bool, Item | None, str]:
+        """Pick up the consumable in freeform belt slot `slot_idx` (`0..5`) onto the drag cursor."""
+        if self.player is None:
+            return (False, None, "No active hero.")
+        it = remove_item_from_belt_slot(self.player, slot_idx)
+        if it is None:
+            return (False, None, "Belt slot is empty.")
+        return (True, it, f"Picked up {it.name} from Belt [{slot_idx + 1}].")
+
+    def inventory_move_pack_to_belt(
+        self,
+        entry: GridEntry,
+        target_slot: int | None = None,
+    ) -> tuple[bool, str]:
+        """Quick-move (Shift-click) or place a pack consumable into the 6-slot Diablo Belt."""
+        if self.player is None:
+            return (False, "No active hero.")
+        return move_pack_entry_to_belt(self.player, entry, target_slot=target_slot)
+
+    def inventory_move_belt_to_pack(
+        self,
+        slot_idx: int,
+        target_xy: tuple[int, int] | None = None,
+    ) -> tuple[bool, str]:
+        """Quick-move (Shift-click) a belt consumable back into the 10x4 Pack Grid."""
+        if self.player is None:
+            return (False, "No active hero.")
+        return move_belt_slot_to_pack(self.player, slot_idx, target_xy=target_xy)
+
+    def merchant_sell_belt_slot(self, slot_idx: int) -> tuple[bool, str, list[LogEvent | AudioEvent]]:
+        """Sell the exact consumable sitting in belt slot `slot_idx` (`0..5`) to Jahns."""
+        if self.player is None:
+            return (False, "No active hero.", [])
+        p = self.player
+        slots = ensure_belt_slots_len(p)
+        if not (0 <= slot_idx < BELT_SLOT_COUNT) or slots[slot_idx] is None:
+            return (False, "That belt slot is empty.", [])
+        it = slots[slot_idx]
+        assert it is not None
+        val = max(1, int(it.sell_price or (int(it.buy_price) // 2)))
+        slots[slot_idx] = None
+        sync_belt_counts(p)
+        sync_legacy_views(p)
+        p.gold += val
+        say = self._merchant_quip("jahns", "sell", "I'll take that back onto my shelf!")
+        evs: list[LogEvent | AudioEvent] = [
+            AudioEvent("sfx", "gold_coins", loop=False),
+            LogEvent(f"Sold {it.name} from Belt [{slot_idx + 1}] to Jahns for {val} GP.", "loot"),
         ]
         return (True, say, evs)
 
@@ -6158,7 +6225,7 @@ class GameEngine:
         stock_map = [
             ("buy:healingpotion", "HealingPotion", "potions_of_healing", "Buy Potion of Healing"),
             ("buy:strengthpotion", "StrengthPotion", "potions_of_strength", "Buy Potion of Strength"),
-            ("buy:antidote", "Antidote", "antidotes", "Buy Venom-Purge Vial"),
+            ("buy:antidote", "Antidote", "antidotes", "Buy Antivenom"),
             ("buy:elixir", "Elixir", "elixirs", "Buy Clarifying Elixir"),
             ("buy:townportalimplements", "TownPortalImplements", "town_portals", "Buy Scroll of Wyrd Reprieve"),
         ]
@@ -7770,7 +7837,7 @@ class GameEngine:
         belt_labels = {
             "Healing": "Potion of Healing",
             "Potions of Strength": "Potion of Strength",
-            "Antidotes": "Venom-Purge Vial",
+            "Antidotes": "Antivenom",
             "Elixirs": "Clarifying Elixir",
             "Town Portal Implements": "Scroll of Wyrd Reprieve",
         }
@@ -7830,7 +7897,8 @@ class GameEngine:
         singular_to_plural = {
             "Found a Potion of Healing!": "Potions of Healing",
             "Found a Potion of Strength!": "Potions of Strength",
-            "Found a Venom-Purge Vial!": "Venom-Purge Vials",
+            "Found an Antivenom!": "Antivenom",
+            "Found Antivenom!": "Antivenom",
             "Found a Clarifying Elixir!": "Clarifying Elixirs",
             "Found an Clarifying Elixir!": "Clarifying Elixirs",
             "Found a Scroll of Wyrd Reprieve!": "Scrolls of Wyrd Reprieve",
@@ -7859,7 +7927,7 @@ class GameEngine:
         plural_map = {
             "Potion of Healing": "Potions of Healing",
             "Potion of Strength": "Potions of Strength",
-            "Venom-Purge Vial": "Venom-Purge Vials",
+            "Antivenom": "Antivenom",
             "Clarifying Elixir": "Clarifying Elixirs",
             "Scroll of Wyrd Reprieve": "Scrolls of Wyrd Reprieve",
         }
@@ -9026,7 +9094,7 @@ class GameEngine:
             body=body,
             options=[
                 PromptOption("enter_mist", "Step into the Grey Misty Cube"),
-                PromptOption("probe", "Wave Your Torch Through the Mist", enabled=(probed is None)),
+                PromptOption("probe", "Pass Your Bare Hand Through the Mist", enabled=(probed is None)),
                 PromptOption("leave", "Walk around it"),
             ],
             allow_cancel=True,
@@ -9042,15 +9110,15 @@ class GameEngine:
                     self._clear_prompt(GameMode.EXPLORING)
                     if tag not in p.discovered_interactives:
                         p.discovered_interactives.append(tag)
-                    return [LogEvent("As your torch nears, the grey mist lunges outward and swallows you whole!", "warning")] + self._resolve_grey_misty_cube(nature)
+                    return [LogEvent("As your fingertips graze the border, the grey mist lunges outward and swallows you whole!", "warning")] + self._resolve_grey_misty_cube(nature)
                 hint_map = {
-                    "blessing": "Your torchlight turns cool silver inside the mist — a soothing stillness hums within.",
-                    "warp": "Your flame bends sideways toward an invisible draft — space itself pulls through this fog.",
-                    "peril": "Your torch sputters ice-blue as hollow whispers hiss from deep inside the vapor!",
+                    "blessing": "Your fingers tingle with cool silver warmth inside the mist — a soothing stillness hums within.",
+                    "warp": "An invisible draft tugs gently at your wrist — space itself pulls through this fog.",
+                    "peril": "Biting grave-cold numbs your palm as hollow whispers hiss from deep inside the vapor!",
                 }
                 hint = hint_map[nature]
                 self._cube_studied[probe_key] = hint
-                self._prompt_grey_misty_cube(tag, probe_note=f"TORCH PROBE:\n{hint}")
+                self._prompt_grey_misty_cube(tag, probe_note=f"MIST PROBE:\n{hint}")
                 return [LogEvent(hint, "info")]
 
             if choice == "enter_mist":
@@ -9400,7 +9468,7 @@ class GameEngine:
                         found_items.append("a Potion of Healing")
                     elif pick_c == "antidote":
                         _, _, ov_fa = add_consumable_to_player(self.data, p, "antidotes", 1)
-                        found_items.append("a Venom-Purge Vial")
+                        found_items.append("a vial of Antivenom")
                     elif pick_c == "elixir":
                         _, _, ov_fa = add_consumable_to_player(self.data, p, "elixirs", 1)
                         found_items.append("a Clarifying Elixir")
@@ -9843,8 +9911,8 @@ class GameEngine:
             title="Ancient Runic Forge",
             body=(
                 "A massive battle-scarred dwarven anvil glows with smoldering amber-cyan runes beside a banked coal hearth. "
-                "Its ancient enchantment demands a blood-and-wyrdness tithe, but will permanently temper one piece of equipped war-gear by +1.\n\n"
-                f"Required Tithe: {hp_cost} HP & {qu_cost} QU  (You have {p.hit_points}/{p.maximum_hit_points} HP, {p.quantum_units} QU)"
+                "Its ancient runes demand a toll of mortal vigor and Wyrdness, but will permanently temper one piece of equipped war-gear by +1.\n\n"
+                f"Required Toll: {hp_cost} HP & {qu_cost} QU  (You have {p.hit_points}/{p.maximum_hit_points} HP, {p.quantum_units} QU)"
             ),
             options=[
                 PromptOption("weapon", f"Temper {p.wielded_weapon.name} (+1 Weapon) — {cost_txt}", enabled=can_wpn),
@@ -9879,8 +9947,8 @@ class GameEngine:
                 return []
 
             msg = (
-                f"Dwarven runes flare white-hot as your blood and wyrdness (-{hp_cost} HP, -{qu_cost} QU) "
-                f"temper your gear permanently into {item_lbl}! (AC: {p.armor_class})"
+                f"Dwarven runes flare white-hot, drinking your vigor and Wyrdness (-{hp_cost} HP, -{qu_cost} QU) "
+                f"to temper your gear permanently into {item_lbl}! (AC: {p.armor_class})"
             )
             self._queue_outcome_prompt("Runic Tempering Complete!", [msg], kind="cube_outcome")
             return [AudioEvent("sfx", "armor_metal", loop=False), AudioEvent("sfx", "spell_buff", loop=False), LogEvent(msg, "loot")]
@@ -10382,7 +10450,7 @@ class GameEngine:
         belt = [
             ("potions_of_healing", "Potion of Healing"),
             ("potions_of_strength", "Potion of Strength"),
-            ("antidotes", "Venom-Purge Vial"),
+            ("antidotes", "Antivenom"),
             ("elixirs", "Clarifying Elixir"),
             ("town_portals", "Scroll of Wyrd Reprieve"),
         ]
@@ -10398,8 +10466,32 @@ class GameEngine:
     # Consumables & Anytime Spells (Both Exploration & Combat)
     # -----------------------------------------------------------------------
 
-    def use_consumable(self, kind: str) -> StepResult:
-        """Use a belt potion or Scroll of Wyrd Reprieve (automatically backfilling from 1x1 pack reserves)."""
+    def use_belt_slot(self, slot_idx: int) -> StepResult:
+        """Activate the exact consumable slotted in Diablo Belt slot `slot_idx` (`0..5`, keys 1-6)."""
+        if self.player is None or self.mode not in (GameMode.EXPLORING, GameMode.COMBAT):
+            return self._finish([])
+        p = self.player
+        slots = ensure_belt_slots_len(p)
+        if not (0 <= slot_idx < BELT_SLOT_COUNT):
+            return self._finish([])
+        it = slots[slot_idx]
+        if it is None:
+            return self._finish([LogEvent(f"Belt slot [{slot_idx + 1}] is empty. Open Gear [I] to slot potions.", "info")])
+        attr = BELT_ATTR_BY_ITEM_ID.get(it.id) or BELT_ATTR_BY_ITEM_TYPE.get(it.item_type)
+        kind_map = {
+            "potions_of_healing": "h",
+            "potions_of_strength": "g",
+            "antidotes": "v",
+            "elixirs": "c",
+            "town_portals": "p",
+        }
+        kind = kind_map.get(attr or "")
+        if not kind:
+            return self._finish([LogEvent(f"Cannot activate {it.name} from belt.", "warning")])
+        return self.use_consumable(kind, slot_idx=slot_idx)
+
+    def use_consumable(self, kind: str, *, slot_idx: int | None = None) -> StepResult:
+        """Use a ready belt potion or Scroll of Wyrd Reprieve (NO auto-backfill from pack reserves)."""
         if self.player is None or self.mode not in (GameMode.EXPLORING, GameMode.COMBAT):
             return self._finish([])
         p = self.player
@@ -10407,14 +10499,19 @@ class GameEngine:
         in_combat = (self.mode == GameMode.COMBAT)
         events: list[LogEvent | AudioEvent | CombatFxEvent] = []
 
+        def _consume(attr: str) -> bool:
+            if slot_idx is not None:
+                return consume_belt_slot_at(p, slot_idx) is not None
+            consumed, _ = consume_belt_slot(p, attr)
+            return consumed
+
         if k in ("p", "portal", "town_portal"):
             if in_combat:
                 return self._finish([LogEvent("You cannot open a Town Portal in the heat of battle!", "warning")])
-            if total_consumable_count(p, "town_portals") <= 0:
-                return self._finish([LogEvent("You have no Scrolls of Wyrd Reprieve.", "warning")])
-            consumed, _backfilled = consume_belt_slot(p, "town_portals")
-            if not consumed:
-                return self._finish([LogEvent("You have no Scrolls of Wyrd Reprieve.", "warning")])
+            if slot_idx is None and belt_consumable_count(p, "town_portals") <= 0:
+                return self._finish([LogEvent("You have no Scrolls of Wyrd Reprieve on your belt.", "warning")])
+            if not _consume("town_portals"):
+                return self._finish([LogEvent("You have no Scrolls of Wyrd Reprieve on your belt.", "warning")])
             p.in_town = True
             p.town_portal_exists = True
             self.mode = GameMode.TOWN
@@ -10435,11 +10532,12 @@ class GameEngine:
 
         used = False
         if k in ("h", "heal", "healing"):
-            if total_consumable_count(p, "potions_of_healing") <= 0:
-                return self._finish([LogEvent("You have no Potions of Healing.", "warning")])
+            if slot_idx is None and belt_consumable_count(p, "potions_of_healing") <= 0:
+                return self._finish([LogEvent("You have no Potions of Healing on your belt.", "warning")])
             if p.hit_points >= p.maximum_hit_points:
                 return self._finish([LogEvent("Your Hit Points are already full.", "info")])
-            consume_belt_slot(p, "potions_of_healing")
+            if not _consume("potions_of_healing"):
+                return self._finish([LogEvent("You have no Potions of Healing on your belt.", "warning")])
             heal = math.ceil(p.maximum_hit_points * 0.66)
             necrotic_cut = p.necrotic
             if necrotic_cut:
@@ -10454,9 +10552,10 @@ class GameEngine:
             self.pending_hero_aura_fx = {"kind": "potion_heal", "color": (232, 84, 96), "duration": 0.65}
             used = True
         elif k in ("g", "strength"):
-            if total_consumable_count(p, "potions_of_strength") <= 0:
-                return self._finish([LogEvent("You have no Potions of Strength.", "warning")])
-            consume_belt_slot(p, "potions_of_strength")
+            if slot_idx is None and belt_consumable_count(p, "potions_of_strength") <= 0:
+                return self._finish([LogEvent("You have no Potions of Strength on your belt.", "warning")])
+            if not _consume("potions_of_strength"):
+                return self._finish([LogEvent("You have no Potions of Strength on your belt.", "warning")])
             p.potion_of_strength_effect = True
             p.potion_of_strength_uses = -1
             necrotic_note = ""
@@ -10473,23 +10572,25 @@ class GameEngine:
             events.append(CombatFxEvent("spell", "player", 0, (240, 150, 70), "STR POTION"))
             self.pending_hero_aura_fx = {"kind": "potion_strength", "color": (246, 178, 64), "duration": 0.72}
             used = True
-        elif k in ("v", "antidote"):
-            if total_consumable_count(p, "antidotes") <= 0:
-                return self._finish([LogEvent("You have no Venom-Purge Vials.", "warning")])
+        elif k in ("v", "antidote", "antivenom"):
+            if slot_idx is None and belt_consumable_count(p, "antidotes") <= 0:
+                return self._finish([LogEvent("You have no Antivenom on your belt.", "warning")])
             if not p.poisoned:
                 return self._finish([LogEvent("You are not poisoned.", "info")])
-            consume_belt_slot(p, "antidotes")
+            if not _consume("antidotes"):
+                return self._finish([LogEvent("You have no Antivenom on your belt.", "warning")])
             p.clear_poison()
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
-            events.append(LogEvent("The Venom-Purge Vial neutralizes the poison in your veins!", "heal"))
+            events.append(LogEvent("The Antivenom neutralizes the poison in your veins!", "heal"))
             self.pending_hero_aura_fx = {"kind": "potion_antidote", "color": (86, 224, 134), "duration": 0.65}
             used = True
         elif k in ("c", "elixir"):
-            if total_consumable_count(p, "elixirs") <= 0:
-                return self._finish([LogEvent("You have no Clarifying Elixirs.", "warning")])
+            if slot_idx is None and belt_consumable_count(p, "elixirs") <= 0:
+                return self._finish([LogEvent("You have no Clarifying Elixirs on your belt.", "warning")])
             if not p.necrotic:
                 return self._finish([LogEvent("You are not afflicted by necrosis.", "info")])
-            consume_belt_slot(p, "elixirs")
+            if not _consume("elixirs"):
+                return self._finish([LogEvent("You have no Clarifying Elixirs on your belt.", "warning")])
             p.clear_necrosis()
             events.append(AudioEvent("sfx", "potion_drink", loop=False))
             events.append(LogEvent("The Clarifying Elixir banishes the necrotic rot!", "heal"))
@@ -11015,7 +11116,7 @@ class GameEngine:
                     state["ambush_caught_unawares"] = caught
                     state["ambush_watch_note"] = w_note
                     state["status_note"] = (
-                        f"OSR Watch I Check: rolled {roll} vs {thresh}% — AMBUSHED!\n"
+                        f"Watch I Check: rolled {roll} vs {thresh}% — AMBUSHED!\n"
                         f"A {m_name} lunges out of the dark archway, kicking sparks across the stone! "
                         f"Interrupted rest grants only +{hp_g} HP / +{qu_g} QU.\n{w_note}"
                     )
@@ -11032,7 +11133,7 @@ class GameEngine:
                 state["phase"] = "watch1_safe"
                 state["watch_num"] = 2
                 state["status_note"] = (
-                    f"OSR Watch I Check: rolled {roll} vs {thresh}% — SAFE! (+4 hours)\n"
+                    f"Watch I Check: rolled {roll} vs {thresh}% — SAFE! (+4 hours)\n"
                     f"Restored +{hp_g} HP and +{qu_g} QU{qu_note} (companions rallied to half-rest)."
                 )
                 _build_and_set_prompt()
@@ -11065,7 +11166,7 @@ class GameEngine:
                     state["ambush_caught_unawares"] = caught
                     state["ambush_watch_note"] = w_note
                     state["status_note"] = (
-                        f"OSR Watch II Check: rolled {roll} vs {thresh}% — AMBUSHED!\n"
+                        f"Watch II Check: rolled {roll} vs {thresh}% — AMBUSHED!\n"
                         f"Drawn by lingering woodsmoke, a {m_name} charges through the archway! "
                         f"Watch I recovery holds (+{hp_g} HP / +{qu_g} QU from Watch II).\n{w_note}"
                     )
@@ -11079,7 +11180,7 @@ class GameEngine:
                 hp_g, qu_g, _ah = self._apply_camp_recovery(1.0)
                 state["phase"] = "watch2_safe"
                 state["status_note"] = (
-                    f"OSR Watch II Check: rolled {roll} vs {thresh}% — SAFE! (+4 hours, 8h total)\n"
+                    f"Watch II Check: rolled {roll} vs {thresh}% — SAFE! (+4 hours, 8h total)\n"
                     f"Full rest complete: restored to 100% HP ({p.hit_points}/{p.maximum_hit_points}), "
                     f"100% QU ({p.quantum_units}/{p.maximum_quantum_units}), and all companions fully rallied!"
                 )
@@ -11515,7 +11616,7 @@ class GameEngine:
             elif has_poison:
                 title = "POISONED!"
                 is_danger_beat = True
-                lines.append("Drink a Venom-Purge Vial [V] or cast Quantum Purify to cleanse the venom.")
+                lines.append("Drink Antivenom from your belt [1-6] or cast Quantum Purify to cleanse the venom.")
             elif has_necrotic:
                 title = "NECROTIC!"
                 is_danger_beat = True

@@ -72,6 +72,7 @@ class GameHUD:
         self._venom_bead_surf: pygame.Surface | None = None
         self._venom_trail_surf: pygame.Surface | None = None
         self._necro_mist_surf: pygame.Surface | None = None
+        self.belt_slot_rects: dict[int, pygame.Rect] = {}
 
     def update(self, dt: float) -> None:
         """Advance the eerie smooth Chronicle crawl toward the target scroll position."""
@@ -790,7 +791,24 @@ class GameHUD:
         # Prominent Throbbing Affliction Alert Banner(s) directly beneath the HP bar!
         # Poison rides an urgent lub-dub heartbeat; Necrotic rides a deeper eerie spectral swell.
         if p.poisoned or p.necrotic:
-            from sauengard.core.inventory import total_consumable_count
+            from sauengard.core.inventory import (
+                BELT_ATTR_BY_ITEM_ID,
+                BELT_ATTR_BY_ITEM_TYPE,
+                belt_consumable_count,
+                ensure_belt_slots_len,
+                pack_consumable_count,
+            )
+
+            belt_slots = ensure_belt_slots_len(p)
+
+            def _first_belt_slot_for(target_attr: str) -> int | None:
+                for b_i, b_it in enumerate(belt_slots):
+                    if b_it is None:
+                        continue
+                    a = BELT_ATTR_BY_ITEM_ID.get(b_it.id) or BELT_ATTR_BY_ITEM_TYPE.get(b_it.item_type)
+                    if a == target_attr:
+                        return b_i
+                return None
 
             can_click_cure = engine.mode in (GameMode.EXPLORING, GameMode.COMBAT)
             affliction_rows: list[
@@ -799,14 +817,18 @@ class GameHUD:
             if p.poisoned:
                 p_dmg = p.effective_poison_dmg()
                 p_rem = max(1, p.effective_poison_remaining())
-                v_cnt = total_consumable_count(p, "antidotes")
+                v_slot = _first_belt_slot_for("antidotes")
+                v_cnt = belt_consumable_count(p, "antidotes")
+                v_pack = pack_consumable_count(p, "antidotes")
+                v_act = f"use_belt:{v_slot}" if v_slot is not None else ""
+                v_key = str(v_slot + 1) if v_slot is not None else ("Pack" if v_pack > 0 else "Belt")
                 affliction_rows.append(
                     (
                         "poison",
                         "POISONED",
                         f"-{p_dmg} HP/t ({p_rem}t) • -2 Hit",
-                        "use_v",
-                        "V",
+                        v_act,
+                        v_key,
                         v_cnt,
                         (16, 36, 20),
                         POISON_GREEN,
@@ -817,14 +839,18 @@ class GameHUD:
             if p.necrotic:
                 n_dmg = p.effective_necrotic_dmg()
                 n_rem = max(1, p.effective_necrotic_remaining())
-                c_cnt = total_consumable_count(p, "elixirs")
+                c_slot = _first_belt_slot_for("elixirs")
+                c_cnt = belt_consumable_count(p, "elixirs")
+                c_pack = pack_consumable_count(p, "elixirs")
+                c_act = f"use_belt:{c_slot}" if c_slot is not None else ""
+                c_key = str(c_slot + 1) if c_slot is not None else ("Pack" if c_pack > 0 else "Belt")
                 affliction_rows.append(
                     (
                         "necrotic",
                         "NECROTIC",
                         f"-{n_dmg} HP/t ({n_rem}t) • 1/2 Heal",
-                        "use_c",
-                        "C",
+                        c_act,
+                        c_key,
                         c_cnt,
                         (32, 14, 42),
                         NECRO_PURPLE,
@@ -887,8 +913,8 @@ class GameHUD:
                     pygame.draw.circle(surface, eye_col, (icx - 2, icy - 1), 1)
                     pygame.draw.circle(surface, eye_col, (icx + 2, icy - 1), 1)
 
-                # Right cure hotkey pill ([V] xN or [C] xN) — pulses warmly when you have a cure ready!
-                cure_lbl = f"[{hotkey}] x{cnt}" if cnt > 0 else f"[{hotkey}] 0"
+                # Right cure hotkey pill ([1]-[6] xN on belt, or In Pack / None) — pulses warmly when ready on belt!
+                cure_lbl = f"[{hotkey}] x{cnt}" if cnt > 0 else ("In Pack" if hotkey == "Pack" else "No Cure")
                 if cnt > 0:
                     cure_col = (
                         min(255, int(TEXT_GOLD[0] + (255 - TEXT_GOLD[0]) * 0.45 * b_pulse)),
@@ -922,8 +948,8 @@ class GameHUD:
                 d_surf = self.fonts.micro.render(d_txt, True, TEXT_BONE)
                 surface.blit(d_surf, (det_x, base_br.y + 5))
 
-                # Allow clicking the danger banner directly to drink the cure vial/elixir
-                if can_click_cure and cnt > 0:
+                # Allow clicking the danger banner directly to drink the belt cure vial/elixir
+                if can_click_cure and cnt > 0 and act_id:
                     self.buttons.append(UIButton(base_br, act_id, title_txt, enabled=True))
 
                 y += banner_h + 4
@@ -1427,10 +1453,11 @@ class GameHUD:
         inventory_open: bool = False,
         combat_focus_action: str | None = None,
     ) -> None:
-        """Render the bottom action strip (Melee/Run/Swap in combat, Quantum, Gear, Swap, Wait, and belt consumables)."""
-        from sauengard.core.inventory import pack_consumable_count, total_consumable_count
+        """Render the bottom action strip with the always-visible 6-slot freeform Diablo Belt [1]-[6]."""
+        from sauengard.core.inventory import BELT_SLOT_COUNT, ensure_belt_slots_len
 
         draw_stone_panel(surface, rect, bg=(16, 14, 20), border=BORDER_IRON)
+        self.belt_slot_rects.clear()
         p = engine.player
         if p is None:
             return
@@ -1444,73 +1471,182 @@ class GameHUD:
             and engine.current_prompt.kind == "equipment"
         )
 
-        def _belt_lbl(short: str, attr: str) -> str:
-            b = int(getattr(p, attr, 0))
-            pk = pack_consumable_count(p, attr)
-            return f"{short} ({b}+{pk})" if pk > 0 else f"{short} ({b})"
+        # Helper: draw the studded-leather 6-slot Diablo Belt [1]-[6] flush-right inside the 66px bottom bar
+        hovered_belt_tip: tuple[pygame.Rect, str, str] | None = None
+
+        def _draw_hud_belt(belt_right: int, *, allow_use: bool, in_combat_bar: bool) -> int:
+            nonlocal hovered_belt_tip
+            slots = ensure_belt_slots_len(p)
+            compact_belt = rect.width < 700
+            sw = 38 if compact_belt else 44
+            sh = 44 if compact_belt else 46
+            sgap = 4 if compact_belt else 5
+            pad_x = 6
+            plate_w = BELT_SLOT_COUNT * sw + (BELT_SLOT_COUNT - 1) * sgap + pad_x * 2
+            plate_h = sh + 8
+            plate_x = belt_right - plate_w
+            plate_y = rect.y + (rect.height - plate_h) // 2
+            plate_r = pygame.Rect(plate_x, plate_y, plate_w, plate_h)
+            pygame.draw.rect(surface, (24, 18, 16), plate_r, border_radius=5)
+            pygame.draw.rect(surface, (96, 76, 48), plate_r, 1, border_radius=5)
+
+            pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() * 0.008)
+            effect_desc = {
+                "HealingPotion": "Restores ~66% HP",
+                "StrengthPotion": "1.33x Melee DMG + Full Heal",
+                "Antidote": "Cures Poison",
+                "Elixir": "Cures Necrosis",
+                "TownPortalImplements": "Opens Town Portal to Fieldenberg",
+            }
+            for idx in range(BELT_SLOT_COUNT):
+                it = slots[idx]
+                sr = pygame.Rect(plate_x + pad_x + idx * (sw + sgap), plate_y + 4, sw, sh)
+                self.belt_slot_rects[idx] = sr
+                hov = sr.collidepoint(mouse_pos)
+                aid = f"use_belt:{idx}"
+
+                enabled = False
+                accent = BORDER_IRON
+                glow = False
+                if it is not None:
+                    iid = it.id
+                    if iid == "HealingPotion":
+                        accent = EMERALD_OK
+                        enabled = allow_use
+                        glow = (p.hit_points < int(p.maximum_hit_points * 0.60))
+                    elif iid == "StrengthPotion":
+                        accent = (224, 146, 72)
+                        enabled = allow_use
+                    elif iid == "Antidote":
+                        accent = POISON_GREEN
+                        enabled = allow_use and bool(p.poisoned)
+                        glow = bool(p.poisoned)
+                    elif iid == "Elixir":
+                        accent = NECRO_PURPLE
+                        enabled = allow_use and bool(p.necrotic)
+                        glow = bool(p.necrotic)
+                    elif iid == "TownPortalImplements":
+                        accent = (118, 206, 238)
+                        enabled = allow_use and (not in_combat_bar)
+                    else:
+                        accent = BORDER_GOLD
+                        enabled = allow_use
+
+                is_foc = (engine.mode == GameMode.COMBAT and combat_focus_action == aid and enabled)
+                bg_col = (34, 29, 38) if (hov and enabled) else ((20, 17, 24) if it is not None else (13, 11, 16))
+                pygame.draw.rect(surface, bg_col, sr, border_radius=4)
+
+                # Contextual urgency tint for low HP / Poisoned / Necrotic
+                if glow and enabled:
+                    tint = pygame.Surface((sr.width - 2, sr.height - 2), pygame.SRCALPHA)
+                    tint.fill((*accent, int(34 + 38 * pulse)))
+                    surface.blit(tint, (sr.x + 1, sr.y + 1))
+
+                if it is not None:
+                    icon = self.assets.get_item_icon(it, sw - 8, sh - 10)
+                    if icon is not None:
+                        ic_s = icon.copy()
+                        if not enabled:
+                            ic_s.set_alpha(120)
+                        surface.blit(ic_s, (sr.centerx - ic_s.get_width() // 2, sr.centery - ic_s.get_height() // 2 + 2))
+                else:
+                    # Subtle empty leather-pocket recessed bevel
+                    pygame.draw.rect(surface, (28, 23, 24), sr.inflate(-6, -6), 1, border_radius=2)
+
+                border_col = TEXT_GOLD if (is_foc or (hov and enabled)) else (accent if (it is not None and enabled) else (58, 52, 62))
+                pygame.draw.rect(surface, border_col, sr, 2 if (is_foc or glow or (hov and enabled)) else 1, border_radius=4)
+
+                # Crisp top-left gold hotkey pip [1]-[6]
+                pip = self.fonts.micro.render(str(idx + 1), True, TEXT_GOLD if (it is not None and enabled) else TEXT_MUTED)
+                pip_bg = pygame.Rect(sr.x + 2, sr.y + 2, pip.get_width() + 4, pip.get_height())
+                pygame.draw.rect(surface, (14, 12, 18), pip_bg, border_radius=2)
+                surface.blit(pip, (sr.x + 4, sr.y + 2))
+
+                self.buttons.append(
+                    UIButton(sr, aid, it.name if it is not None else f"Belt {idx + 1}", enabled=enabled, hotkey=str(idx + 1), accent=accent)
+                )
+
+                if hov:
+                    if it is not None:
+                        desc = effect_desc.get(it.id, it.item_type)
+                        if in_combat_bar and it.id == "TownPortalImplements":
+                            desc = "Cannot cast during combat"
+                        elif it.id == "Antidote" and not p.poisoned:
+                            desc = "Not poisoned"
+                        elif it.id == "Elixir" and not p.necrotic:
+                            desc = "Not necrotic"
+                        hovered_belt_tip = (sr, f"[{idx + 1}] {it.name}", desc)
+                    else:
+                        hovered_belt_tip = (sr, f"[{idx + 1}] Empty Belt Slot", "Open Gear [I] to slot potions")
+
+            return plate_x
+
+        def _draw_belt_tooltip() -> None:
+            if hovered_belt_tip is None:
+                return
+            sr, t_head, t_sub = hovered_belt_tip
+            hs = self.fonts.small_bold.render(t_head, True, TEXT_GOLD)
+            ss = self.fonts.micro.render(t_sub, True, TEXT_BONE)
+            tw = max(hs.get_width(), ss.get_width()) + 18
+            th = hs.get_height() + ss.get_height() + 14
+            tx = max(rect.x + 4, min(surface.get_width() - tw - 6, sr.centerx - tw // 2))
+            ty = max(4, sr.y - th - 6)
+            tr = pygame.Rect(tx, ty, tw, th)
+            pygame.draw.rect(surface, (18, 15, 24), tr, border_radius=5)
+            pygame.draw.rect(surface, BORDER_GOLD, tr, 1, border_radius=5)
+            surface.blit(hs, (tr.x + 9, tr.y + 5))
+            surface.blit(ss, (tr.x + 9, tr.y + 7 + hs.get_height()))
 
         if engine.mode == GameMode.COMBAT:
             can_evade = (not p.has_allies()) and (engine.active_monster is not None and not engine.active_monster.is_boss)
             specs = [
-                ("combat_attack", "Melee", "F", True, BLOOD_BRIGHT, 102),
-                ("open_grimoire", "Quantum", "Q", p.quantum_units > 0, QUANTUM_BRIGHT, 114),
-                ("combat_evade", "Evade", "E", can_evade, BORDER_IRON, 90),
-                ("swap_weapon", "Swap", "X", engine.can_quick_swap_weapon(), (198, 172, 118), 88),
-                ("use_h", _belt_lbl("Heal", "potions_of_healing"), "H", total_consumable_count(p, "potions_of_healing") > 0, EMERALD_OK, 110),
-                ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 98),
-                ("use_v", _belt_lbl("Anti", "antidotes"), "V", total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 98),
-                ("use_c", _belt_lbl("Elix", "elixirs"), "C", total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 96),
+                ("combat_attack", "Melee", "F", True, BLOOD_BRIGHT, 98),
+                ("open_grimoire", "Quantum", "Q", p.quantum_units > 0, QUANTUM_BRIGHT, 108),
+                ("combat_evade", "Evade", "E", can_evade, BORDER_IRON, 88),
+                ("swap_weapon", "Swap", "X", engine.can_quick_swap_weapon(), (198, 172, 118), 84),
             ]
+            belt_left = _draw_hud_belt(rect.right - 8, allow_use=True, in_combat_bar=True)
         elif engine.mode == GameMode.EXPLORING or (in_gear_menu and not p.in_town):
             from sauengard.core.inventory import camp_kit_count as _hud_camp_kits
 
             kits_n = _hud_camp_kits(p)
             can_camp, _camp_reason = engine.can_camp_here()
             specs = [
-                ("open_grimoire", "Quantum", "Q", (not in_gear_menu) and p.quantum_units > 0, QUANTUM_BRIGHT, 98),
-                ("open_equip", "Gear", "I", True, BORDER_GOLD, 76),
-                ("open_camp", f"Camp ({kits_n})", "R", (not in_gear_menu) and can_camp, (226, 146, 72), 98),
-                ("swap_weapon", "Swap", "X", (not in_gear_menu) and engine.can_quick_swap_weapon(), (198, 172, 118), 76),
-                ("wait_turn", "Wait", "Spc", not in_gear_menu, BORDER_IRON, 78),
-                ("use_h", _belt_lbl("Heal", "potions_of_healing"), "H", (not in_gear_menu) and total_consumable_count(p, "potions_of_healing") > 0, EMERALD_OK, 98),
-                ("use_g", _belt_lbl("Str", "potions_of_strength"), "G", (not in_gear_menu) and total_consumable_count(p, "potions_of_strength") > 0, (220, 138, 70), 86),
-                ("use_v", _belt_lbl("Anti", "antidotes"), "V", (not in_gear_menu) and total_consumable_count(p, "antidotes") > 0 and p.poisoned, POISON_GREEN, 86),
-                ("use_c", _belt_lbl("Elix", "elixirs"), "C", (not in_gear_menu) and total_consumable_count(p, "elixirs") > 0 and p.necrotic, NECRO_PURPLE, 84),
-                ("use_p", _belt_lbl("Reprieve", "town_portals"), "P", (not in_gear_menu) and total_consumable_count(p, "town_portals") > 0, (118, 206, 238), 108),
+                ("open_grimoire", "Quantum", "Q", (not in_gear_menu) and p.quantum_units > 0, QUANTUM_BRIGHT, 96),
+                ("open_equip", "Gear", "I", True, BORDER_GOLD, 74),
+                ("open_camp", f"Camp ({kits_n})", "R", (not in_gear_menu) and can_camp, (226, 146, 72), 96),
+                ("swap_weapon", "Swap", "X", (not in_gear_menu) and engine.can_quick_swap_weapon(), (198, 172, 118), 74),
+                ("wait_turn", "Wait", "Spc", not in_gear_menu, BORDER_IRON, 76),
             ]
+            belt_left = _draw_hud_belt(rect.right - 8, allow_use=(not in_gear_menu), in_combat_bar=False)
         elif engine.mode == GameMode.TOWN or (in_gear_menu and p.in_town):
+            belt_left = _draw_hud_belt(rect.right - 8, allow_use=False, in_combat_bar=False)
             specs = [
-                ("open_equip", "Gear", "I", True, BORDER_GOLD, 92),
-                ("swap_weapon", "Swap", "X", (not in_gear_menu) and engine.can_quick_swap_weapon(), (198, 172, 118), 92),
-                ("open_bestiary", "Bestiary", "F", not in_gear_menu, (186, 152, 92), 120),
+                ("open_equip", "Gear", "I", True, BORDER_GOLD, 88),
+                ("swap_weapon", "Swap", "X", (not in_gear_menu) and engine.can_quick_swap_weapon(), (198, 172, 118), 88),
+                ("open_bestiary", "Bestiary", "B", not in_gear_menu, (186, 152, 92), 116),
             ]
-            # Draw the global utility buttons then a clean walkable-town guidance note
             bx = rect.x + 10
             for aid, lbl, hk, en, acc, bw in specs:
                 btn = UIButton(pygame.Rect(bx, y, bw, 38), aid, lbl, enabled=en, hotkey=hk, accent=acc)
                 self.buttons.append(btn)
                 draw_button(surface, btn, self.fonts, mouse_pos)
-                bx += bw + 8
-            if in_gear_menu:
+                bx += bw + 6
+            avail_hint_w = belt_left - bx - 14
+            if avail_hint_w >= 110:
                 hint_candidates = (
-                    "Click Gear again or press Esc to return to Fieldenberg",
-                    "Press Esc or [I] to return to Fieldenberg",
+                    "WASD / Click Buildings • Tab: Map",
+                    "WASD / Click to walk",
                 )
-            else:
-                hint_candidates = (
-                    "WASD / Arrows or Click any Building, NPC, or Portal   •   Tab: Map",
-                    "WASD / Arrows or Click any Building, NPC, or Portal",
-                    "WASD / Arrows or Click to explore Fieldenberg",
-                    "WASD / Arrows or Click to walk",
-                )
-            avail_hint_w = max(80, rect.right - bx - 18)
-            hint_txt = hint_candidates[-1]
-            for cand in hint_candidates:
-                if self.fonts.small.size(cand)[0] <= avail_hint_w:
-                    hint_txt = cand
-                    break
-            hint = self.fonts.small.render(hint_txt, True, TEXT_MUTED)
-            surface.blit(hint, (bx + 10, rect.y + 23))
+                hint_txt = hint_candidates[-1]
+                for cand in hint_candidates:
+                    if self.fonts.micro.size(cand)[0] <= avail_hint_w:
+                        hint_txt = cand
+                        break
+                if self.fonts.micro.size(hint_txt)[0] <= avail_hint_w:
+                    hint = self.fonts.micro.render(hint_txt, True, TEXT_MUTED)
+                    surface.blit(hint, (bx + 6, rect.y + 25))
+            _draw_belt_tooltip()
             return
         else:
             if engine.mode == GameMode.PROMPT:
@@ -1520,6 +1656,9 @@ class GameHUD:
             hint = self.fonts.small.render(hint_txt, True, TEXT_MUTED)
             surface.blit(hint, (x, rect.y + 23))
             return
+
+        # Lay out left-side action buttons strictly inside [rect.x + pad_l, belt_left - 8] so they never overlap the belt
+        left_zone_w = max(180, belt_left - rect.x - 8)
 
         def _measure_button_bounds(lbl: str, hk: str, pref_w: int) -> tuple[int, int]:
             """Return (min_non_trunc_w, ideal_single_line_w) matching ui_theme.draw_button geometry."""
@@ -1531,10 +1670,8 @@ class GameHUD:
 
             micro_full = self.fonts.micro.size(lbl)[0]
             bold_full = self.fonts.small_bold.size(lbl)[0]
-            # Multi-word labels (e.g. "Heal (3)", "Reprieve (2)") can cleanly wrap onto 2 lines at h>=34
             words = lbl.split(" ")
             if len(words) >= 2:
-                # Best 2-line split width in micro font
                 best_2line = micro_full
                 for split_i in range(1, len(words)):
                     ln1 = " ".join(words[:split_i])
@@ -1544,16 +1681,14 @@ class GameHUD:
             else:
                 min_lbl_w = micro_full
 
-            min_w = max(48, compact_oh + min_lbl_w + 4)
-            # If ideal crosses the 120px compact->wide threshold in draw_button, account for wide padding
+            min_w = max(46, compact_oh + min_lbl_w + 4)
             ideal_c = max(pref_w, compact_oh + bold_full + 8)
             ideal_w = max(ideal_c, wide_oh + bold_full + 8) if ideal_c > 120 else ideal_c
             return min_w, max(min_w, ideal_w)
 
         def _layout_row(row_specs: list[tuple], row_y: int, row_h: int, row_gap: int, row_pad_l: int, row_pad_r: int) -> None:
-            row_avail = max(160, rect.width - row_pad_l - row_pad_r - row_gap * max(0, len(row_specs) - 1))
+            row_avail = max(140, left_zone_w - row_pad_l - row_pad_r - row_gap * max(0, len(row_specs) - 1))
             bounds = [_measure_button_bounds(s[1], s[2], s[5]) for s in row_specs]
-            # For compact 2-row buttons (row_h < 34), draw_button cannot 2-line wrap, so require full single-line micro
             if row_h < 34:
                 mins = []
                 for (aid, lbl, hk, en, acc, pref_w), (mw, iw) in zip(row_specs, bounds):
@@ -1607,16 +1742,18 @@ class GameHUD:
                 draw_button(surface, btn, self.fonts, mouse_pos, focused=is_foc)
                 bx += bw + row_gap
 
-        gap = 6 if rect.width >= 760 else 4
+        gap = 6 if left_zone_w >= 440 else 4
         pad_l = 10 if rect.width >= 760 else 6
-        pad_r = 8 if rect.width >= 760 else 6
-        single_avail = max(200, rect.width - pad_l - pad_r - gap * max(0, len(specs) - 1))
+        pad_r = 4
+        single_avail = max(140, left_zone_w - pad_l - pad_r - gap * max(0, len(specs) - 1))
         single_min_total = sum(_measure_button_bounds(s[1], s[2], s[5])[0] for s in specs)
 
-        if single_min_total > single_avail and len(specs) >= 6:
-            # Narrow viewport (e.g. 1024x700 exploration bar): split into 2 crisp rows so zero labels truncate
+        if single_min_total > single_avail and len(specs) >= 4:
+            # Narrow viewport (e.g. 1024x700): split left action buttons cleanly into 2 crisp rows beside the full-height Belt!
             mid = (len(specs) + 1) // 2
-            _layout_row(specs[:mid], rect.y + 5, 26, 4, 6, 6)
-            _layout_row(specs[mid:], rect.y + 35, 26, 4, 6, 6)
+            _layout_row(specs[:mid], rect.y + 5, 26, 4, pad_l, pad_r)
+            _layout_row(specs[mid:], rect.y + 35, 26, 4, pad_l, pad_r)
         else:
             _layout_row(specs, y, 38, gap, pad_l, pad_r)
+
+        _draw_belt_tooltip()

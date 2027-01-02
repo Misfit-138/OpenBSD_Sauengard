@@ -188,7 +188,7 @@ def spawn_monster_for_encounter(
         m.boss_kind = "crimson_ghost_duel1"
         m.introduction = (
             "A brass lantern swings up out of the obsidian gloom, casting stark crimson shadows across a grinning skull-mask. "
-            "\"Well, well... you survived the Queen AND the quiet fool on twenty-five. Step into the light, hero — let's see what you're really made of!\""
+            "\"Well, well... you survived the Queen and the silent fool upon twenty-five. Step into the light, hero — let us see of what mettle you are truly wrought!\""
         )
     elif kind == "crimson_ghost_duel2":
         # Shattered Depths Secret Duel #2: fiercer rematch (~12-15 tense solo rounds) testing grit before the 100% Full-Might Reveal
@@ -201,7 +201,7 @@ def spawn_monster_for_encounter(
         m.boss_kind = "crimson_ghost_duel2"
         m.introduction = (
             "Static crackles across the flagstones as the towering eleven-foot phantom steps out of the dark, Cyclotrode humming softly beneath his crimson robe. "
-            "\"Still walking, still breathing — and deeper than any mortal has a right to be! Let's settle whether that first bout was grit... or sheer dumb luck.\""
+            "\"Still walking, still breathing — and deeper than any mortal has right to tread. Let us settle whether that first bout was valor... or mere blind fortune.\""
         )
     elif kind == "elite":
         m.hit_points = m.max_hit_points = int(round(m.hit_points * 1.55))

@@ -1140,15 +1140,15 @@ class GameEngine:
         p = self.player
         it = Item.from_catalog(self.data, item_id)
         if p.has_duplicate_item(it.item_type, it.name):
-            return (False, "You're already carrying one of those.", [])
+            return (False, "You already carry one of these.", [])
         if p.level < it.minimum_level:
-            return (False, f"Not ready for that yet—come back at Level {it.minimum_level}.", [])
+            return (False, f"Not ready for that yet — return at Level {it.minimum_level}.", [])
         if p.gold < it.buy_price:
-            return (False, f"Short on coin—{it.name} costs {it.buy_price} GP.", [])
+            return (False, f"Short on coin — {it.name} costs {it.buy_price} GP.", [])
 
         if target_xy is not None:
             if not p.pack_grid.can_place(it, target_xy[0], target_xy[1]):
-                return (False, "That pack space is blocked—drop onto open cells.", [])
+                return (False, "That pack space is blocked — drop onto open cells.", [])
             p.pack_grid.place_at(it, target_xy[0], target_xy[1])
         else:
             if p.pack_grid.add_auto(it) is None:
@@ -1157,7 +1157,7 @@ class GameEngine:
 
         p.gold -= it.buy_price
         sync_legacy_views(p)
-        say = self._merchant_quip("lucino", "buy", "Pleasure doing business with ya'.")
+        say = self._merchant_quip("lucino", "buy", "Aye, well traded. Swing the right iron at the right throat.")
         evs: list[LogEvent | AudioEvent] = [
             AudioEvent("sfx", "gold_coins", loop=False),
             LogEvent(f"Purchased {it.name} from Lucino for {it.buy_price} GP.", "loot"),
@@ -1179,19 +1179,19 @@ class GameEngine:
         it = entry.item
         is_cons = is_consumable_item(it)
         if merchant == "lucino" and is_cons:
-            return (False, "I forge iron, friend—sell phials and scrolls to Jahns down the lane!", [])
+            return (False, "I forge iron, friend — sell phials and scrolls to Jahns down the lane!", [])
         if merchant == "jahns" and not is_cons:
-            return (False, "Keep the steel for Lucino's forge—I only reclaim alchemical phials and scrolls!", [])
+            return (False, "Keep the steel for Lucino's forge — I only reclaim alchemical phials and scrolls!", [])
 
         p.pack_grid.remove_entry(entry)
         sync_legacy_views(p)
         p.gold += it.sell_price
         self.record_merchant_buyback(merchant, it, it.sell_price)
         if merchant == "lucino":
-            say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
+            say = self._merchant_quip("lucino", "sell", "Aye, fair trade. Coin is yours, steel is mine.")
             log = LogEvent(f"Sold {it.name} to Lucino for {it.sell_price} GP.", "loot")
         else:
-            say = self._merchant_quip("jahns", "sell", "Always glad to reclaim a good corked phial!")
+            say = self._merchant_quip("jahns", "sell", "Ah, always glad to reclaim a good corked phial!")
             log = LogEvent(f"Sold {it.name} to Jahns for {it.sell_price} GP.", "loot")
         return (True, say, [AudioEvent("sfx", "gold_coins", loop=False), log])
 
@@ -1210,19 +1210,19 @@ class GameEngine:
         it = entry.item
         is_cons = is_consumable_item(it)
         if merchant == "lucino" and is_cons:
-            return (False, "I forge iron, friend—sell phials and scrolls to Jahns down the lane!", [])
+            return (False, "I forge iron, friend — sell phials and scrolls to Jahns down the lane!", [])
         if merchant == "jahns" and not is_cons:
-            return (False, "Keep the steel for Lucino's forge—I only reclaim alchemical phials and scrolls!", [])
+            return (False, "Keep the steel for Lucino's forge — I only reclaim alchemical phials and scrolls!", [])
 
         p.stash_grid.remove_entry(entry)
         sync_legacy_views(p)
         p.gold += it.sell_price
         self.record_merchant_buyback(merchant, it, it.sell_price)
         if merchant == "lucino":
-            say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
+            say = self._merchant_quip("lucino", "sell", "Aye, fair trade. Coin is yours, steel is mine.")
             log = LogEvent(f"Sold {it.name} from Iron Stash to Lucino for {it.sell_price} GP.", "loot")
         else:
-            say = self._merchant_quip("jahns", "sell", "Always glad to reclaim a good corked phial!")
+            say = self._merchant_quip("jahns", "sell", "Ah, always glad to reclaim a good corked phial!")
             log = LogEvent(f"Sold {it.name} from Iron Stash to Jahns for {it.sell_price} GP.", "loot")
         return (True, say, [AudioEvent("sfx", "gold_coins", loop=False), log])
 
@@ -1386,9 +1386,9 @@ class GameEngine:
         p.gold -= cost
         who = "Jenna" if merchant == "tavern" else "Oswin"
         say = (
-            "Dry split pine and waxed oilcloth—don't light it in an open hall if you want to wake up."
+            "Dry split pine and waxed oilcloth — mind ye do not kindle it in an open hall if ye wish to wake."
             if merchant == "tavern"
-            else "Seasoned birch and flint—burns low and quiet, long as the dark doesn't smell the smoke!"
+            else "Seasoned birch and flint, a grand bundle — burns low and quiet, so long as the dark does not scent the smoke!"
         )
         evs: list[LogEvent | AudioEvent] = [
             AudioEvent("sfx", "gold_coins", loop=False),
@@ -1411,16 +1411,16 @@ class GameEngine:
         stock_key = f"{'oswin' if merchant == 'oswin' else 'jahns'}:{attr}"
         if stock_key in self.MERCHANT_BATCH_CAPS and self.merchant_stock_left(stock_key) <= 0:
             sold_quip = (
-                "Sold my whole batch for today, friend—come back tomorrow or after a delve!"
+                "Sold my whole batch for today, friend — return tomorrow or after a delve!"
                 if merchant == "jahns"
-                else "Clean sold out of those until my next cart rolls in!"
+                else "Clean sold out of those until my next cart rolls up the pass!"
             )
             return (False, sold_quip, [])
         iid = BELT_ITEM_ID_BY_ATTR[attr]
         it = Item.from_catalog(self.data, iid)
         cost = int(price) if price is not None else int(it.buy_price)
         if p.gold < cost:
-            quip = "Ooh, bit light in the purse there, friend!" if merchant == "jahns" else "Short a few coins for that!"
+            quip = "Ah now, a touch light in the purse there, friend!" if merchant == "jahns" else "Short a few coins for that bargain!"
             return (False, quip, [])
 
         if target_xy is not None:
@@ -1440,10 +1440,10 @@ class GameEngine:
             self._consume_merchant_stock(stock_key)
         p.gold -= cost
         if merchant == "jahns":
-            say = self._merchant_quip("jahns", "buy", "Pleasure doing business with ya'!")
+            say = self._merchant_quip("jahns", "buy", "A grand choice, friend — mind you keep the cork seated tight!")
             who = "Jahns"
         else:
-            say = "Cheaper than Jahns's shop—just don't tell him I undercut his ink!" if attr == "town_portals" else "Tastes like crushed juniper and iron, works like a charm."
+            say = "A grand bargain — cheaper than Jahns's counter, only mind you do not tell him I undercut his ink!" if attr == "town_portals" else "Tastes of crushed juniper and mountain iron, and works a charm."
             who = "Oswin"
         evs: list[LogEvent | AudioEvent] = [
             AudioEvent("sfx", "gold_coins", loop=False),
@@ -1503,7 +1503,7 @@ class GameEngine:
         sync_legacy_views(p)
         p.gold += val
         self.record_merchant_buyback("jahns", it, val)
-        say = self._merchant_quip("jahns", "sell", "I'll take that back onto my shelf!")
+        say = self._merchant_quip("jahns", "sell", "Ah, grand! I shall restore that straight onto my shelf!")
         evs: list[LogEvent | AudioEvent] = [
             AudioEvent("sfx", "gold_coins", loop=False),
             LogEvent(f"Sold {it.name} from Belt [{slot_idx + 1}] to Jahns for {val} GP.", "loot"),
@@ -1516,7 +1516,7 @@ class GameEngine:
             return (False, "Unknown consumable.", [])
         p = self.player
         if total_consumable_count(p, attr) <= 0:
-            return (False, "You don't have any of those left to sell.", [])
+            return (False, "You have none of these remaining to sell.", [])
         iid = BELT_ITEM_ID_BY_ATTR[attr]
         it = Item.from_catalog(self.data, iid)
         removed = remove_consumable_from_player(p, attr, 1)
@@ -1524,7 +1524,7 @@ class GameEngine:
             return (False, "Nothing left to sell.", [])
         p.gold += it.sell_price
         self.record_merchant_buyback("jahns", it, it.sell_price)
-        say = self._merchant_quip("jahns", "sell", "Pleasure doing business with ya'!")
+        say = self._merchant_quip("jahns", "sell", "A fair trade, friend — uncracked glass is dear as silver!")
         evs: list[LogEvent | AudioEvent] = [
             AudioEvent("sfx", "gold_coins", loop=False),
             LogEvent(f"Sold {it.name} to Jahns for {it.sell_price} GP.", "loot"),
@@ -2308,7 +2308,7 @@ class GameEngine:
                 return res
             if st >= 4:
                 res = self.open_blacksmith(
-                    quip="Welcome to the new tempering hearth! Bring me honest mundane steel and I'll forge it Masterwork."
+                    quip="Aye, welcome to the new tempering hearth! Bring me honest mundane steel, and I shall forge it Masterwork."
                 )
                 res.events.extend(self._building_enter_sfx("forge_annex"))
                 return res
@@ -2376,51 +2376,51 @@ class GameEngine:
         elif hurt:
             body = (
                 "Bramwell lifts his flickering lantern-staff, squinting at the blood and soot on your gear.\n\n"
-                "\"Hah—you're still vertical, at least. Don't bleed out on my cobbles, friend. "
-                "Jenna's got a warm bed and clean bandages at the Slumbering Bear—don't go back down ragged.\""
+                "\"Aye — ye still stand upright, at least. Do not bleed upon my cobbles, friend. "
+                "Jenna keeps a warm bed and clean bandages at the Slumbering Bear — mind ye do not descend again in rags.\""
             )
         elif p.last_slain_boss:
             body = (
                 "Bramwell taps his iron lantern-staff on the cobbles and lets out a rare, approving bark of laughter.\n\n"
-                f"\"Word reached the gate before you did—you actually put {p.last_slain_boss} in the dirt! "
-                f"Folk in the square aren't bolting their shutters at dusk anymore. Forty winters on this watch, {p.name}, "
-                "and I never thought I'd see the mountain lose its grip.\""
+                f"\"Word reached the gate before ye did — ye truly laid {p.last_slain_boss} in the dirt! "
+                f"Folk in the square no longer bolt their shutters at dusk. Forty winters upon this watch, {p.name}, "
+                "and I never thought I should see the mountain lose its grip.\""
             )
         elif p.town_expansion_stage in (1, 3):
             body = (
                 "Bramwell tilts his head toward the rhythmic sawing and hammering ringing across the square.\n\n"
-                "\"Hear that racket? Timber going up in Fieldenberg instead of funeral cairns. "
-                f"People reckon the road's safe enough to build again—and we both know whose blade paid for it, {p.name}.\""
+                "\"Hear that din? Timber rising in Fieldenberg instead of funeral cairns. "
+                f"Folk reckon the road stands safe enough to build anew — and we both ken whose blade paid for it, {p.name}.\""
             )
         elif p.town_expansion_stage >= 4:
             body = (
                 "Bramwell looks south across the newly lit road lanterns and the bright blaze of Lucino's expanded forge.\n\n"
-                f"\"Look at this hamlet now, {p.name}. Trade wagons, warm iron, and folk laughing past sunset. "
-                f"Forty-seven went down before you—you're the one who brought Fieldenberg back to life.\""
+                f"\"Look upon this hamlet now, {p.name}. Trade wagons, warm iron, and folk laughing past sunset. "
+                f"Forty-seven went down before ye — 'tis ye who brought Fieldenberg back to life.\""
             )
         elif p.last_bounty_victim:
             body = (
                 "Bramwell nods slowly, resting his gauntleted hands on his lantern-staff.\n\n"
-                f"\"Saw {p.last_bounty_victim} crossed off the Notice Board. The draft off the stairs has been quieter ever since. "
-                f"Keep pressing into Depth {p.dungeon_level} ({biome_name}), and don't let your guard drop.\""
+                f"\"Aye, I saw {p.last_bounty_victim} struck from the Notice Board. The draft off the stairs has been quieter ever since. "
+                f"Keep pressing into Depth {p.dungeon_level} ({biome_name}), and do not let yer guard falter.\""
             )
         elif p.dungeon_level >= 10:
             body = (
                 "Bramwell lowers his hood as pale mist curls past the iron portcullis behind him.\n\n"
-                f"\"Depth {p.dungeon_level}—{biome_name}. Forty winters I've kept watch on this gate, {p.name}, "
-                "and never seen the stone sweat Wyrd frost like tonight. Whatever waits beneath, finish it.\""
+                f"\"Depth {p.dungeon_level} — {biome_name}. Forty winters I have kept watch upon this gate, {p.name}, "
+                "and never seen the stone sweat Wyrd frost like tonight. Whatever waits beneath, end it.\""
             )
         elif p.vanquished_foes >= 20:
             body = (
                 "Bramwell taps a notched slate hanging from his belt and lets out a dry chuckle.\n\n"
-                f"\"{p.vanquished_foes} beasts put down in the dark—and you still walk out under your own steam. "
-                f"Down at Depth {p.dungeon_level} ({biome_name}), eh? You're tougher iron than most.\""
+                f"\"Aye, {p.vanquished_foes} beasts laid low in the dark — and ye still walk out upon yer own two feet. "
+                f"Down at Depth {p.dungeon_level} ({biome_name}), is it? Ye are forged of sterner iron than most.\""
             )
         else:
             body = (
                 "The weathered watchman leans on his tall iron lantern-staff beside the Black Mountain Crypt.\n\n"
-                "\"Name's Bramwell. I count who goes beneath the portcullis, and I count who climbs back up. "
-                "Second column's always shorter. Keep your torch dry and your wits sharp.\""
+                "\"Bramwell is my name. I tally who passes beneath the portcullis, and I tally who climbs back up. "
+                "The second column is ever shorter. Keep yer blade keen and yer wits sharp.\""
             )
 
         prompt = PendingPrompt(
@@ -2441,23 +2441,23 @@ class GameEngine:
             if choice in ("depths", "d"):
                 if p.dungeon_level <= 3:
                     pool = [
-                        "\"The upper Catacombs look simple till a pack of goblins corners you or a pit drops out from under your boots. Check the corners—and watch for old stairs leading back up.\"",
-                        "\"Hear whispers in the mist on Level 1 or 2? Don't chase every shadow blind. Some hoards guard iron safes, and some shadows bite back.\"",
+                        "\"The upper Catacombs look plain enough until a pack of goblins corners ye or a pit gives way beneath yer boots. Mind the corners — and watch for old stairs leading back up.\"",
+                        "\"Hear whispers in the mist on Level 1 or 2? Do not pursue every shadow blindly. Some hoards guard iron safes, and some shadows bite back.\"",
                     ]
                 elif p.dungeon_level <= 6:
                     pool = [
-                        "\"The Dwarf Tunnels below Depth 4? Heavy stone, heavier brutes. Dark dwarves, trolls, and hobgoblin captains hit like cart-horses. Lucino's best steel pays for itself down there.\"",
-                        "\"Watch the old dwarven forges and shimmering cubes in those tunnels. Half the relics down there will bless your sword; the other half will chew your fingers off.\"",
+                        "\"The Dwarf Tunnels below Depth 4? Heavy stone, heavier brutes. Dark dwarves, trolls, and hobgoblin captains strike like cart-horses. Lucino's finest steel pays for itself down there.\"",
+                        "\"Mind the old dwarven forges and shimmering cubes in those tunnels. Half the relics below shall bless yer blade; the other half shall chew yer fingers off.\"",
                     ]
                 elif p.dungeon_level <= 10:
                     pool = [
-                        "\"Deep Realms—where the dark elves weave Quantum traps and giants shake the ceilings. Keep a Scroll of Wyrd Reprieve dry on your belt. Pride doesn't carry a corpse up ten flights.\"",
-                        "\"Folks say a Crimson Ghost haunts the lower halls now and then. If you see a grinning red skull floating out of the dark, hit it with everything you've got.\"",
+                        "\"Deep Realms — where the dark elves weave Quantum snares and giants shake the ceilings. Keep a Scroll of Wyrd Reprieve dry upon yer belt. Pride carries naught a corpse up ten flights.\"",
+                        "\"Folk say a Crimson Ghost haunts the lower halls from time to time. Should ye spy a grinning red skull floating from the dark, strike it with all the strength ye command.\"",
                     ]
                 else:
                     pool = [
-                        "\"Past Depth 10, the Granite Sanctums belong to Queen Jannbrielle's court. Bring every ally who'll stand beside you—and don't hesitate when the final door locks behind you.\"",
-                        "\"Ancient dragons, morbid kings, and Wyrdness thick enough to taste like copper. If anyone can break the Wicked Queen's hold on these hills, it's you.\"",
+                        "\"Past Depth 10, the Granite Sanctums belong to Queen Jannbrielle's court. Bring every ally who will stand beside ye — and do not hesitate when the final door locks behind ye.\"",
+                        "\"Ancient dragons, morbid kings, and Wyrdness thick enough to taste of copper. If any soul can break the Wicked Queen's hold upon these hills, 'tis ye.\"",
                     ]
                 line = self._pick_fresh_line(f"bramwell_depths_{min(4, (p.dungeon_level - 1) // 3)}", pool)
                 self._prompt_watchman_dialogue(reply_note=line)
@@ -2466,18 +2466,18 @@ class GameEngine:
                 if p.vanquished_foes == 0:
                     tally_line = (
                         "Bramwell holds up his chalk-slate. \"Forty-seven delvers went down since first frost. "
-                        "Nine came back up. You haven't bloodied your blade below yet—make sure you're number ten.\""
+                        "Nine climbed back up. Ye have not bloodied yer blade below yet — see that ye become the tenth.\""
                     )
                 else:
                     allies_n = len(p.active_allies())
                     ally_note = (
-                        f" Having {allies_n} loyal {'companion' if allies_n == 1 else 'companions'} at your back tilts the odds nicely."
+                        f" Having {allies_n} loyal {'companion' if allies_n == 1 else 'companions'} at yer back tilts the odds nicely."
                         if allies_n > 0
-                        else " If you haven't talked to the wanderers in the Slumbering Bear yet, do it—solo heroes fill the cairn fastest."
+                        else " If ye have not yet spoken with the wanderers in the Slumbering Bear, do so — lone heroes fill the cairn fastest."
                     )
                     tally_line = (
-                        f"Bramwell scratches a neat mark onto his slate. \"Level {p.level}, {p.vanquished_foes} monsters laid low, "
-                        f"and you're still breathing mountain air.{ally_note}\""
+                        f"Bramwell scratches a neat mark onto his slate. \"Level {p.level}, {p.vanquished_foes} beasts laid low, "
+                        f"and ye still breathe mountain air.{ally_note}\""
                     )
                 self._prompt_watchman_dialogue(reply_note=tally_line)
                 return [LogEvent(tally_line, "lore")]
@@ -2499,43 +2499,43 @@ class GameEngine:
         elif hurt:
             body = (
                 "Maren draws her patched blue shawl tighter and looks up from the glowing brazier in alarm.\n\n"
-                f"\"{p.name}! You're pale as birch-ash and bleeding through your armor. "
-                "Please—let Jenna tend your wounds at the Slumbering Bear before you go near that mountain again.\""
+                f"\"Ah, {p.name}! You are pale as birch-ash and bleeding through your armor. "
+                "Please — let Jenna tend your wounds at the Slumbering Bear before you go near that mountain again.\""
             )
         elif p.last_slain_boss:
             body = (
                 "Maren clasps her hands warmly as embers rise from the brazier, an unguarded smile brightening her face.\n\n"
-                f"\"Everyone in the square heard you felled {p.last_slain_boss}, {p.name}! "
+                f"\"Every soul in the square heard you felled {p.last_slain_boss}, {p.name}! "
                 "For the first night since we fled Tinbar, I slept straight through without waking to nightmares.\""
             )
         elif p.town_expansion_stage >= 4:
             body = (
                 "Maren gazes fondly across the lantern-lit square toward Oswin's wagon and Lucino's roaring tempering annex.\n\n"
-                f"\"Look at Fieldenberg tonight, {p.name}. Warm lanterns down the south road, honest trade, and folk talking of spring again. "
-                "You didn't just fight the dark below—you gave us back a home.\""
+                f"\"Look upon Fieldenberg tonight, {p.name}. Warm lanterns down the south road, honest trade, and folk speaking of spring again. "
+                "You did not merely fight the dark below — you restored to us a home.\""
             )
         elif p.town_expansion_stage in (1, 3):
             body = (
                 "Maren breathes in the scent of fresh-sawn pine drifting over the brazier smoke.\n\n"
-                f"\"That smell of sawed timber and hammering... my husband kept a carpenter's stall in Tinbar, {p.name}. "
-                "Hearing Fieldenberg build again makes my chest ache—in the very best way.\""
+                f"\"That scent of sawed timber and hammering... my husband kept a carpenter's stall in Tinbar, {p.name}. "
+                "Hearing Fieldenberg build anew makes my heart ache — in the very best way.\""
             )
         elif p.last_bounty_victim:
             body = (
                 "Maren smiles gently over the amber coals.\n\n"
                 f"\"Jenna told us you put an end to {p.last_bounty_victim}. "
-                "Folk in the Slumbering Bear actually laughed over their supper tonight—everyone knows you're watching over us.\""
+                "Folk in the Slumbering Bear truly laughed over their supper tonight — every soul here knows you watch over us.\""
             )
         elif p.dungeon_level >= 10 or hints_found >= 2:
             body = (
                 "Firelight dances across Maren's tired eyes as she warms her hands above the iron brazier.\n\n"
-                f"\"Word travels fast around Fieldenberg, {p.name} of Tinbar. Folk say you've uncovered the Wicked Queen's "
-                "trail deep beneath the Black Mountain. Even the widows are lighting candles in their windows tonight.\""
+                f"\"Word travels swiftly round Fieldenberg, {p.name} of Tinbar. Folk say you have uncovered the Wicked Queen's "
+                "trail deep beneath the Black Mountain. Even the widows light candles in their windows tonight.\""
             )
         else:
             body = (
                 "Maren stands beside the crackling iron brazier, holding her hands over the amber coals.\n\n"
-                f"\"Warm yourself a moment, {p.name}. There aren't many of us left who still remember the smell of "
+                f"\"Warm yourself a moment, {p.name}. There are few of us left who still remember the scent of "
                 "Tinbar's bakeries before the black smoke rolled down the ridge.\""
             )
 
@@ -2557,8 +2557,8 @@ class GameEngine:
             if choice in ("tinbar", "t"):
                 pool = [
                     "\"On autumn evenings in Tinbar, the bell-tower chimed at dusk and children raced past the stone fountain with lanterns. We never imagined Queen Jannbrielle's shadow could cross the river in a single night.\"",
-                    "\"My husband kept a carpenter's stall near Tinbar's north gate. All I managed to carry out through the ash was this wool shawl and a brass thimble. Still—we're alive, and someone finally walked up the Black Mountain to answer back.\"",
-                    "\"When the wind blows south off the pines, I almost think I hear Tinbar's old mill-wheel turning. Bring an end to the Wyrdness below, and maybe we'll rebuild along the river someday.\"",
+                    "\"My husband kept a carpenter's stall near Tinbar's north gate. All I managed to carry out through the ash was this wool shawl and a brass thimble. Still — we live yet, and someone has walked up the Black Mountain to answer back.\"",
+                    "\"When the wind blows south off the pines, I almost think I hear Tinbar's old mill-wheel turning. Bring an end to the Wyrdness below, and perhaps we shall rebuild along the river someday.\"",
                 ]
                 line = self._pick_fresh_line("maren_tinbar", pool)
                 self._prompt_refugee_dialogue(reply_note=line)
@@ -2566,13 +2566,13 @@ class GameEngine:
             if choice in ("village", "v"):
                 if p.dungeon_level >= 6:
                     pool = [
-                        "\"The nights have grown colder since the mist started spilling out of the Crypt. Even Shannon sleeps closer to the Inn door now—though Lucino's forge fire keeps everyone's spirits up.\"",
-                        "\"Jahns says the water in the square well still tastes pure, thank the stars. Everyone in Fieldenberg knows your name now—just promise you'll come back up those stairs.\"",
+                        "\"The nights have grown colder since the mist began spilling from the Crypt. Even Shannon sleeps closer to the Inn door now — though Lucino's forge fire keeps every heart warm.\"",
+                        "\"Jahns says the water in the square well still tastes pure, the stars be thanked. Every soul in Fieldenberg knows your name now — only promise you shall climb back up those stairs.\"",
                     ]
                 else:
                     pool = [
-                        "\"Fieldenberg's a rough little mountain hamlet, but it has a warm heart. Jenna shares extra stew with the folk who lost everything in Tinbar, and Lucino fixes broken hinges for free between forging blades.\"",
-                        "\"You've met Shannon by the Inn porch, haven't you? That old hound walked all the way up from the valley with the first refugees. Give him a scratch behind the ears—it brings good luck before a delve.\"",
+                        "\"Fieldenberg is a rough little mountain hamlet, yet it bears a warm heart. Jenna shares extra stew with the folk who lost everything in Tinbar, and Lucino mends broken hinges for naught between forging blades.\"",
+                        "\"Have you met Shannon by the Inn porch? That old hound walked all the way up from the valley with the first refugees. Give him a scratch behind the ears — it brings grand luck before a delve.\"",
                     ]
                 line = self._pick_fresh_line("maren_village", pool)
                 self._prompt_refugee_dialogue(reply_note=line)
@@ -2593,7 +2593,7 @@ class GameEngine:
             return self._finish([])
         spot = self.town.ally_spot(ally.id)
         pool = list(spot.chat_lines) if (spot and spot.chat_lines) else [
-            f"{ally.name} nods steadily. \"Whenever you're ready to descend, I'm right behind you.\""
+            f"{ally.name} nods steadily. \"Whenever you are ready to descend, I stand right behind you.\""
         ]
         if ally.id == "vozzbozz" and p.quantum_units >= p.maximum_quantum_units:
             pool = [ln for ln in pool if "replenish your quantum units" not in ln.lower()]
@@ -3755,7 +3755,7 @@ class GameEngine:
                     "1",
                     "Shake Him Down",
                     enabled=True,
-                    detail="Demand whatever he's hoarding inside that oversized trenchcoat.",
+                    detail="Demand whatever he conceals within that oversized trenchcoat.",
                 ),
                 PromptOption(
                     "2",
@@ -5001,7 +5001,7 @@ class GameEngine:
             armor_nm = p.armor.name.lower() if p.armor and p.armor.id != "NoArmor" else "leather tunic"
             sikira_beat = (
                 f"\n\nBoth you and Si'Kira turn to behold him. With a curt slap on the back, Si'Kira says, "
-                f"\"Good luck, {p.name}! From the looks of him, you'll need it!\" She leaves your side and makes for the bar."
+                f"\"Fortune favor you, {p.name}! By the look of him, you shall need it!\" She leaves your side and makes for the bar."
                 if p.sikira_ally
                 else ""
             )
@@ -5036,9 +5036,9 @@ class GameEngine:
                 f"your abilities!\"\n\n"
                 f"Still alert, he thinks about your words. His glowering slowly turns to what must be a smile. Then he laughs—a deep "
                 f"and hearty laugh—and fiercely slams the table with his fist so that the entire room shakes and falls silent. "
-                f"\"Good! Don't ever doubt them!\" Reaching his tree-trunk arm toward you, he slams you on the shoulder with a heavy hand. "
+                f"\"Good! Never doubt them!\" Reaching his tree-trunk arm toward you, he slams you on the shoulder with a heavy hand. "
                 f"You are thankful for the {armor_nm} you wear; without it, the blow would undoubtedly have been an injury! "
-                f"Instinctively rubbing your aching shoulder, you reply plainly, \"I certainly will not...\""
+                f"Instinctively rubbing your aching shoulder, you reply plainly, \"I certainly shall not...\""
             )
             return f"{opener}\n\n{base_body}" if base_body else opener
 
@@ -5052,7 +5052,7 @@ class GameEngine:
             )
             armor_line = (
                 f"The heavily-armored dwarf looks you over seemingly uninterested and rumbles, "
-                f"\"That be some decent {p.armor.name.lower()} ye got there, friend.\" He takes a sip of his ale.\n\n"
+                f"\"'Tis decent {p.armor.name.lower()} ye wear there, friend.\" He takes a sip of his ale.\n\n"
                 if (p.armor and p.armor.ac > 11)
                 else ""
             )
@@ -5076,18 +5076,18 @@ class GameEngine:
                     "\"The Dark She-Elf makes five...\" interjects the raven.\n"
                     "Magnus briefly glances at Lazarus, and you suddenly deduce it has been the raven eavesdropping in the "
                     "dungeon depths below and reporting on your victories all this time. Motioning toward Si'Kira, Magnus asks, "
-                    "\"Ye think yer friend there will lend her sword?\"\n"
+                    "\"Ye reckon yer friend yonder will lend her blade?\"\n"
                     "With a smirk, you respond immediately, \"Without a doubt.\""
                 )
             outro_parts.append(
-                "Magnus looks at you gravely. \"We will be meeting with Tor'Bron outside, and then joining you in the depths presently!\"\n"
+                "Magnus looks at you gravely. \"We shall meet Tor'Bron outside, and join ye in the depths presently!\"\n"
                 "\"Well then, until we meet again...\" you say, draining your mug.\n"
                 "\"Until then!\" your companions say in unison as they drink. You rise to your feet and approach the bar."
             )
             if p.sikira_ally:
                 outro_parts.append(
                     "With a tall mug in a smooth, slender hand, Si'Kira remarks, \"That was quick. I have not yet finished my ale!\"\n"
-                    "You set aside the pressing urgency weighing on you and reply, \"Please, take your time. In fact, I will join you.\"\n"
+                    "You set aside the pressing urgency weighing on you and reply, \"Please, take your time. In fact, I shall join you.\"\n"
                     "Jenna glides over and sets a mug on the oak bar. For a quiet moment, you share a drink and a smile beneath "
                     "the warm hearthlight, and forget the dark below for a little while..."
                 )
@@ -5213,8 +5213,8 @@ class GameEngine:
             )
         elif p.town_expansion_stage >= 4:
             lead = (
-                "The Slumbering Bear hums with merchants, warm stew, and laughter—Fieldenberg's hearth hasn't felt "
-                "this hopeful in years. Jenna waves warmly from behind the oak bar."
+                "The Slumbering Bear hums with merchants, warm stew, and laughter—Fieldenberg's hearth has not known "
+                "such warmth and hope in years. Jenna waves warmly from behind the oak bar."
             )
         elif p.town_expansion_stage in (1, 3):
             lead = (
@@ -5585,14 +5585,14 @@ class GameEngine:
         assert self.player is not None
         p = self.player
         if p.last_slain_boss:
-            return f"Word reached the anvil before you did—you dropped {p.last_slain_boss}! Let's check that edge."
+            return f"Word reached the anvil before you did — you felled {p.last_slain_boss}! Aye, let us inspect that edge."
         if p.town_expansion_stage >= 4:
-            return "The new tempering furnace is roaring white-hot! Repairs, honing, or Masterwork Tempering—name it."
+            return "The new tempering furnace roars white-hot! Repairs, honing, or Masterwork Tempering — name it."
         if p.town_expansion_stage in (1, 3):
-            return "Hear those saws and mallets outside? First honest building Fieldenberg's seen in ten winters!"
+            return "Hear those saws and mallets outside? First honest building Fieldenberg has seen in ten winters!"
         if p.last_bounty_victim:
-            return f"Saw {p.last_bounty_victim} crossed off the Notice Board. Honest steel pays off, friend."
-        return self._merchant_quip("lucino", "greet", "Steel keeps you breathing down there.")
+            return f"Saw {p.last_bounty_victim} struck from the Notice Board. Honest steel pays off, friend."
+        return self._merchant_quip("lucino", "greet", "Aye, sound steel keeps you breathing below.")
 
     @staticmethod
     def _item_is_temperable(item: Item) -> bool:
@@ -5736,7 +5736,7 @@ class GameEngine:
             if choice == "repair_all":
                 cost_now = p.total_equipped_repair_cost()
                 if cost_now <= 0:
-                    self._show_blacksmith_root(quip="Your steel's already true—keep your coin.")
+                    self._show_blacksmith_root(quip="Your steel is already true — keep your coin.")
                     return []
                 if p.gold < cost_now:
                     self._show_blacksmith_root(quip="Short on coin, friend. Bring back a little more gold.")
@@ -5747,7 +5747,7 @@ class GameEngine:
                     if it.durability < it.max_durability:
                         it.repair_full()
                         repaired_names.append(it.name)
-                say = "Good as the day it left the quench-barrel! Swing true down there."
+                say = "Sound as the day it left the quench-barrel! Swing true below."
                 self._show_blacksmith_root(quip=say)
                 return [
                     AudioEvent("sfx", "forge_repair", loop=False),
@@ -5788,7 +5788,7 @@ class GameEngine:
                 p.pack_grid.entries = kept_entries
                 sync_legacy_views(p)
                 p.gold += earned
-                say = self._merchant_quip("lucino", "liquidate", "Pleasure doing business with ya'.")
+                say = self._merchant_quip("lucino", "liquidate", "Aye, well traded. I shall smelt this heap into something honest.")
                 self._show_blacksmith_root(quip=say)
                 return [
                     AudioEvent("sfx", "gold_coins", loop=False),
@@ -5825,7 +5825,7 @@ class GameEngine:
                 )
             )
         options.append(PromptOption("back", "Back to Blacksmith Menu"))
-        line = quip or "Lay the notched piece on the anvil and I'll hammer it straight."
+        line = quip or "Lay the notched steel upon the anvil, and I shall hammer it true."
         prompt = PendingPrompt(
             kind="blacksmith_repair",
             title="Lucino's Anvil — Repair Item",
@@ -5846,11 +5846,11 @@ class GameEngine:
                     _, it = worn[idx]
                     cost = it.repair_cost()
                     if p.gold < cost:
-                        self._show_blacksmith_repair(quip="You're a bit short for that mending job.")
+                        self._show_blacksmith_repair(quip="Your purse falls short for that mending.")
                         return [LogEvent(f"You need {cost} GP to repair {it.name}.", "warning")]
                     p.gold -= cost
                     it.repair_full()
-                    self._show_blacksmith_repair(quip=f"There—{it.name} rings true again.")
+                    self._show_blacksmith_repair(quip=f"There — {it.name} rings true once more.")
                     return [
                         AudioEvent("sfx", "forge_repair", loop=False),
                         LogEvent(f"Lucino repairs {it.name} to Pristine condition for {cost} GP.", "loot"),
@@ -5869,7 +5869,7 @@ class GameEngine:
         has_weapon = p.wielded_weapon.is_repairable
         has_armor = p.armor.is_repairable or p.shield.is_repairable or p.boots.is_repairable
         line = quip or (
-            "Five minutes on the oilstone or a fresh leather buckle can mean the difference between climbing back up or staying below."
+            "Five minutes upon the oilstone or a fresh leather buckle can mean the difference between climbing back up or remaining below."
         )
         prompt = PendingPrompt(
             kind="blacksmith_hone",
@@ -5910,7 +5910,7 @@ class GameEngine:
                     "ac": 0,
                     "summary": "+1 Hit / +1 Dmg",
                 }
-                self._show_blacksmith_root(quip=f"Razor keen! {p.wielded_weapon.name} will bite deep this delve.")
+                self._show_blacksmith_root(quip=f"Razor keen! {p.wielded_weapon.name} shall bite deep this delve.")
                 return [
                     AudioEvent("sfx", "forge_hone", loop=False),
                     LogEvent(
@@ -5931,7 +5931,7 @@ class GameEngine:
                     "ac": 1,
                     "summary": "+1 AC",
                 }
-                self._show_blacksmith_root(quip="Snug plates, fresh oil, zero rattle. That'll turn a wicked blow.")
+                self._show_blacksmith_root(quip="Aye, snug plates, fresh oil, and zero rattle. That shall turn a wicked blow.")
                 return [
                     AudioEvent("sfx", "forge_hone", loop=False),
                     LogEvent(
@@ -5955,7 +5955,7 @@ class GameEngine:
         ]
         if not eligible:
             self._show_blacksmith_root(
-                quip="Everything you're wearing is already enchanted or masterwork. Bring me a mundane piece when you want it forged anew."
+                quip="Every piece you wear is already enchanted or masterwork. Bring me a mundane piece when you desire it forged anew."
             )
             return
         options: list[PromptOption] = []
@@ -5993,7 +5993,7 @@ class GameEngine:
                     _, it = eligible[idx]
                     cost = self._temper_cost(it)
                     if p.gold < cost:
-                        self._show_blacksmith_temper(quip="White-hot coal and Tinbar alloy aren't cheap, friend.")
+                        self._show_blacksmith_temper(quip="White-hot coal and Tinbar alloy are not cheap, friend.")
                         return [LogEvent(f"You need {cost} GP to temper {it.name}.", "warning")]
                     p.gold -= cost
                     old_name = it.name
@@ -6010,7 +6010,7 @@ class GameEngine:
                     it.repair_full()
                     it.sell_price = max(it.sell_price + 30, int(round(it.sell_price * 1.4)))
                     self._show_blacksmith_root(
-                        quip=f"Finest work I've hammered all year! Wield {it.name} with pride."
+                        quip=f"Aye, the finest work I have hammered all year! Wield {it.name} with pride."
                     )
                     return [
                         AudioEvent("sfx", "forge_repair", loop=False),
@@ -6035,16 +6035,16 @@ class GameEngine:
                 "Carpenters haul seasoned pine beams and firebrick beside Lucino's smithy, filling the crisp air "
                 "with hand-saws, mallet blows, and pine shavings.\n\n"
                 "A mason wipes soot from his brow and grins: \"With the road safer and trade rolling back into Fieldenberg, "
-                "Lucino's raising a proper Masterwork Tempering Forge. Take one more delve beneath the Black Mountain "
-                "and it'll be lit and roaring when you climb back up!\""
+                "Lucino is raising a proper Masterwork Tempering Forge. Take one more delve beneath the Black Mountain, "
+                "and it shall be lit and roaring when you climb back up!\""
             )
         else:
             body = (
                 "Two village carpenters saw pine timbers and drive iron pegs along the south-east edge of the plaza, "
                 "framing out a sturdy covered merchant stand.\n\n"
-                "One of them calls down from the ladder: \"Word of your delving made it down the valley! A curio peddler "
-                "named Oswin paid us to ready his pitch before nightfall. Make one more delve into the mountain and his "
-                "wagon will be open for trade when you return.\""
+                "One of them calls down from the ladder: \"Word of your delving reached down the valley! A curio peddler "
+                "named Oswin paid us to ready his pitch before nightfall. Make one more delve into the mountain, and his "
+                "wagon shall stand open for trade when you return.\""
             )
         prompt = PendingPrompt(
             kind="construction_site",
@@ -6169,13 +6169,13 @@ class GameEngine:
         if quip:
             line = quip
         elif p.last_slain_boss:
-            line = f"They're singing in the taproom about how you felled {p.last_slain_boss}! Let me pull something choice from the bottom crate."
+            line = f"They are singing in the taproom of how you felled {p.last_slain_boss}! Let me draw something grand from the bottom crate."
         elif p.town_expansion_stage >= 4:
-            line = "Warm road lanterns, Lucino's forge booming—Fieldenberg's the best trade post north of old Tinbar!"
+            line = "Warm road lanterns, Lucino's forge booming — Fieldenberg is the grandest trade post north of old Tinbar!"
         elif p.last_bounty_victim:
-            line = f"My mule didn't shy once on the mountain switchbacks since you dealt with {p.last_bounty_victim}!"
+            line = f"My mule has not shied once upon the mountain switchbacks since you dealt with {p.last_bounty_victim}!"
         else:
-            line = "Keep your coin purse close and your lockpicks closer, friend. Care to test your luck on today's wrapped curio?"
+            line = "Keep your coin purse close and your lockpicks closer, friend. Care to try your fortune on today's wrapped curio?"
 
         curio_bought = bool(offer.get("purchased", False))
         curio_price = int(offer.get("price", 120))
@@ -6229,15 +6229,15 @@ class GameEngine:
         def _handle(choice: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
             if choice == "buy:lockpick":
                 if p.lockpicks >= max_lockpicks:
-                    self._show_curio_cart_menu(quip="Your belt's already bristling with five picks—save room for loot!")
+                    self._show_curio_cart_menu(quip="Your belt is already bristling with five picks — leave room for spoil!")
                     return []
                 if p.gold < lockpick_price:
-                    self._show_curio_cart_menu(quip="Good spring-steel costs 35 GP—no credit on the mountain road!")
+                    self._show_curio_cart_menu(quip="Good spring-steel costs 35 GP — no credit upon the mountain road!")
                     return [LogEvent("Not enough gold for a Thieves' Lockpick.", "warning")]
                 p.gold -= lockpick_price
                 p.lockpicks += 1
                 self._show_curio_cart_menu(
-                    quip="Fine tempered brass and steel. Slip one into an iron safe dial or chest latch for +4!"
+                    quip="Fine tempered brass and steel — a grand tool for an iron safe dial or chest latch (+4)!"
                 )
                 return [
                     AudioEvent("sfx", "gold_coins", loop=False),
@@ -6245,7 +6245,7 @@ class GameEngine:
                 ]
             if choice == "buy:curio":
                 if offer.get("purchased"):
-                    self._show_curio_cart_menu(quip="Already sold today's parcel—I'll dig up another after your next delve.")
+                    self._show_curio_cart_menu(quip="Today's parcel is already claimed — I shall unearth another after your next delve.")
                     return []
                 if p.gold < curio_price:
                     self._show_curio_cart_menu(quip="A mystery relic takes real coin, friend.")
@@ -6272,7 +6272,7 @@ class GameEngine:
                     return [LogEvent("No space left on belt or in pack for a Scroll of Wyrd Reprieve.", "warning")]
                 p.gold -= portal_price
                 where = "belt" if to_belt else "pack"
-                self._show_curio_cart_menu(quip="Cheaper than Jahns's shop—just don't tell him I undercut his ink!")
+                self._show_curio_cart_menu(quip="A grand bargain — cheaper than Jahns's counter, only mind you do not tell him I undercut his ink!")
                 return [
                     AudioEvent("sfx", "gold_coins", loop=False),
                     LogEvent(f"Bought a Scroll of Wyrd Reprieve from Oswin for {portal_price} GP (placed in {where}).", "loot"),
@@ -6283,11 +6283,11 @@ class GameEngine:
                     return [LogEvent("Not enough gold.", "warning")]
                 to_belt, to_pack, overflow = add_consumable_to_player(self.data, p, "potions_of_healing", 1)
                 if overflow:
-                    self._show_curio_cart_menu(quip="Nowhere to tuck that phial—your belt and pack are packed solid!")
+                    self._show_curio_cart_menu(quip="Nowhere to tuck that phial — your belt and pack are packed solid!")
                     return [LogEvent("No space left on belt or in pack for a Potion of Healing.", "warning")]
                 p.gold -= potion_price
                 where = "belt" if to_belt else "pack"
-                self._show_curio_cart_menu(quip="Tastes like crushed juniper and iron, works like a charm.")
+                self._show_curio_cart_menu(quip="Tastes of crushed juniper and mountain iron, and works a charm.")
                 return [
                     AudioEvent("sfx", "gold_coins", loop=False),
                     LogEvent(f"Bought a Potion of Healing from Oswin for {potion_price} GP (placed in {where}).", "loot"),
@@ -6295,19 +6295,19 @@ class GameEngine:
             if choice == "gossip":
                 if p.town_expansion_stage >= 4:
                     g = (
-                        "\"When I first wheeled up this pass, half the shutters in Fieldenberg were nailed shut. "
-                        "Now look—Lucino's tempering forge glows half the night, road lanterns guide wagons in, "
-                        "and folk actually sleep soundly. All on the back of your delves.\""
+                        "\"When first I wheeled up this pass, half the shutters in Fieldenberg stood nailed shut. "
+                        "Now look — Lucino's tempering forge glows half the night, road lanterns guide wagons in, "
+                        "and folk sleep soundly once more. All upon the back of your delves.\""
                     )
                 elif p.town_expansion_stage == 3:
                     g = (
                         "\"Hear Lucino's carpenters hammering away? Once that tempering annex fires up, "
-                        "he'll be able to reforge mundane blades and mail into genuine Masterwork gear!\""
+                        "he shall be able to reforge mundane blades and mail into genuine Masterwork gear!\""
                     )
                 else:
                     g = (
-                        "\"I trade between the valley river-towns and whatever mountain hamlets are still standing. "
-                        "Word reached the tollhouse that someone was clearing the Black Mountain—so I hitched the mule "
+                        "\"I trade between the valley river-towns and whatever mountain hamlets still stand. "
+                        "Word reached the tollhouse that someone was clearing the Black Mountain — so I hitched the mule "
                         "and brought lockpicks and curios straight to your square.\""
                     )
                 self._show_curio_cart_menu(quip=g.strip('"'))
@@ -6373,7 +6373,7 @@ class GameEngine:
                         p.pack_grid.remove_item_ref(sold)
                         sync_legacy_views(p)
                         p.gold += sold.sell_price
-                        say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
+                        say = self._merchant_quip("lucino", "sell", "Aye, fair trade. Coin is yours, steel is mine.")
                         self._show_blacksmith_sell(quip=say)
                         return [
                             AudioEvent("sfx", "gold_coins", loop=False),
@@ -6434,13 +6434,13 @@ class GameEngine:
                 it = by_id.get(iid)
                 if it is not None:
                     if p.has_duplicate_item(it.item_type, it.name):
-                        self._show_blacksmith_buy(category, quip="You're already carrying one of those.")
+                        self._show_blacksmith_buy(category, quip="You already carry one of these.")
                         return [LogEvent(f"You already own {it.name}.", "warning")]
                     if p.level < it.minimum_level:
-                        self._show_blacksmith_buy(category, quip=f"Not ready for that yet—come back at Level {it.minimum_level}.")
+                        self._show_blacksmith_buy(category, quip=f"Not ready for that yet — return at Level {it.minimum_level}.")
                         return [LogEvent(f"{it.name} requires Level {it.minimum_level}.", "warning")]
                     if p.gold < it.buy_price:
-                        self._show_blacksmith_buy(category, quip="Short on coin. Bring back more loot from the crypts.")
+                        self._show_blacksmith_buy(category, quip="Short on coin. Bring back more spoil from the crypts.")
                         return [LogEvent(f"Not enough gold for {it.name} ({it.buy_price} GP).", "warning")]
                     if p.pack_grid.add_auto(it) is None:
                         gw, gh = item_grid_size(it)
@@ -6451,7 +6451,7 @@ class GameEngine:
                         return [LogEvent(f"Not enough space ({gw}×{gh}) in your 10×4 pack for {it.name}.", "warning")]
                     sync_legacy_views(p)
                     p.gold -= it.buy_price
-                    say = self._merchant_quip("lucino", "buy", "Pleasure doing business with ya'.")
+                    say = self._merchant_quip("lucino", "buy", "Aye, well traded. Swing the right iron at the right throat.")
                     self._show_blacksmith_buy(category, quip=say)
                     return [
                         AudioEvent("sfx", "gold_coins", loop=False),
@@ -6501,13 +6501,13 @@ class GameEngine:
         elif p.last_slain_boss:
             line = f"My barometers steadied the very hour you felled {p.last_slain_boss}! Remarkable work!"
         elif p.town_expansion_stage >= 4:
-            line = "Fieldenberg hasn't hummed with this much trade and lanternlight since before Tinbar fell!"
+            line = "Fieldenberg has not hummed with such trade and lanternlight since before Tinbar fell!"
         elif p.town_expansion_stage in (1, 3):
-            line = "Sawdust drifting into my reagent trays—yet I can't even be cross! The town is rebuilding!"
+            line = "Sawdust drifting into my reagent trays — yet I cannot find it in myself to be cross! The town is rebuilding!"
         elif p.last_bounty_victim:
             line = f"With {p.last_bounty_victim} cleared from the dark, my herb-runners can cross the south ridge safely again!"
         else:
-            line = self._merchant_quip("jahns", "greet", "Welcome, welcome! Try not to inhale near the blue alembic.")
+            line = self._merchant_quip("jahns", "greet", "Welcome, welcome! Pray do not inhale beside the blue alembic.")
         prompt = PendingPrompt(
             kind="chemist",
             title="Jahns — Quantum Chemist",
@@ -6523,7 +6523,7 @@ class GameEngine:
                 if choice == key:
                     it = Item.from_catalog(self.data, iid)
                     if p.gold < it.buy_price:
-                        self._show_chemist_menu(quip="Ooh, bit light in the purse there, friend!")
+                        self._show_chemist_menu(quip="Ah now, a touch light in the purse there, friend!")
                         return [LogEvent("Not enough gold.", "warning")]
                     to_belt, to_pack, overflow = add_consumable_to_player(self.data, p, attr, 1)
                     if overflow:
@@ -6533,7 +6533,7 @@ class GameEngine:
                         return [LogEvent(f"No room left on belt or in pack for {it.name}.", "warning")]
                     p.gold -= it.buy_price
                     where = "belt" if to_belt else "pack reserve"
-                    say = self._merchant_quip("jahns", "buy", "Pleasure doing business with ya'!")
+                    say = self._merchant_quip("jahns", "buy", "A grand choice, friend — mind you keep the cork seated tight!")
                     self._show_chemist_menu(quip=say)
                     return [
                         AudioEvent("sfx", "gold_coins", loop=False),
@@ -6565,7 +6565,7 @@ class GameEngine:
             options.append(PromptOption(key, f"Sell 1 {it.name} (+{it.sell_price} GP) [Have: {cnt}]", enabled=(cnt > 0)))
         options.append(PromptOption("back", "Back to Chemist"))
 
-        line = quip or self._merchant_quip("jahns", "browse_sell", "Always glad to reclaim a good corked phial!")
+        line = quip or self._merchant_quip("jahns", "browse_sell", "Ah, always glad to reclaim a good corked phial!")
         prompt = PendingPrompt(
             kind="chemist_sell",
             title="Sell to Jahns",
@@ -6584,7 +6584,7 @@ class GameEngine:
                     if removed <= 0:
                         continue
                     p.gold += it.sell_price
-                    say = self._merchant_quip("jahns", "sell", "Pleasure doing business with ya'!")
+                    say = self._merchant_quip("jahns", "sell", "A fair trade, friend — uncracked glass is dear as silver!")
                     self._show_chemist_sell(quip=say)
                     return [
                         AudioEvent("sfx", "gold_coins", loop=False),
@@ -7968,78 +7968,78 @@ class GameEngine:
         if aspect == "might":
             if stat_value <= 9:
                 pool = (
-                    "The stone looks thick and solid — trying to smash it could end badly.",
-                    "This slab is heavy obsidian; breaking it will take more strength than you have.",
-                    "Trying to shatter this stonework looks like a hard, risky fight.",
+                    "The stone appears thick and unyielding; to strike it risks grave misfortune.",
+                    "This slab is heavy obsidian; breaking it will demand more strength than you possess.",
+                    "Attempting to shatter this stonework looks to be a hard and perilous trial.",
                 )
             elif stat_value <= 13:
                 pool = (
-                    "The stone is heavy, but a solid swing might crack it — though the noise could draw trouble.",
-                    "You might be able to break it apart if you hit it right.",
-                    "Cracking this slab looks doable, though it's still a gamble.",
+                    "The stone is heavy, yet a solid blow might crack it — though the din could draw trouble.",
+                    "You may yet cleave it apart if your strike lands true.",
+                    "Cleaving this slab appears possible, though it remains a perilous gamble.",
                 )
             elif stat_value <= 16:
                 pool = (
-                    "You're strong enough to smash this stone apart, though it won't be quiet.",
-                    "With your strength, a heavy blow should split this slab wide open.",
-                    "The stonework looks thick, but you feel confident you can break it.",
+                    "Your strength suffices to shatter this stone, though the din shall surely echo.",
+                    "With your might, a heavy blow should split this slab wide open.",
+                    "The stonework appears thick, yet you feel confident you can break it.",
                 )
             else:
                 pool = (
-                    "With your strength, you could smash this slab to rubble in one blow.",
-                    "Heavy stone or not, this altar won't hold up against your strength.",
+                    "With your strength, you could shatter this slab to rubble in a single blow.",
+                    "Heavy stone or no, this altar shall not withstand your might.",
                 )
         elif aspect == "climb":
             if stat_value <= 9:
                 pool = (
-                    "The wet stone looks steep and unforgiving — climbing out will be very risky.",
-                    "Your grip feels shaky on the damp hemp; this climb looks treacherous.",
+                    "The wet stone looks steep and unforgiving — climbing out will be perilous indeed.",
+                    "Your grip feels unsteady upon the damp hemp; this ascent looks treacherous.",
                 )
             elif stat_value <= 13:
                 pool = (
-                    "It's a rough, slick climb, though you think you have a fair shot at making the top.",
-                    "The shaft is steep and damp, but with steady footing you might pull yourself clear.",
+                    "The ascent is rough and slick, yet you judge you have a fair chance of reaching the rim.",
+                    "The shaft is steep and damp, yet with steady footing you might pull yourself clear.",
                 )
             elif stat_value <= 16:
                 pool = (
-                    "Your grip is solid — steep as it is, you feel confident you can haul yourself up.",
-                    "You size up the ledges and the rope; tough climb, but well within your reach.",
+                    "Your grip is sure — steep as it is, you feel confident you can haul yourself up.",
+                    "You weigh the ledges and the rope; a grueling ascent, yet well within your grasp.",
                 )
             else:
                 pool = (
-                    "With your strength and balance, you feel ready to haul yourself straight out of this pit.",
-                    "Slick rock or not, you have the muscle and nerve to make this climb.",
+                    "With your strength and balance, you stand ready to haul yourself straight out of this pit.",
+                    "Slick rock or no, you have the muscle and nerve to make this ascent.",
                 )
         elif aspect == "luck":
             pool = (
-                "The gems sit in tight iron settings — prying them loose looks risky.",
-                "The loose jewels are tempting, though disturbing this throne could trigger trouble.",
-                "Something feels off about the throne's gems; prying them out is a gamble.",
-                "The jewels gleam in the dark, but the hairline cracks around them look like a trap.",
+                "The gems sit fast in tight iron settings — prying them loose looks perilous.",
+                "The loose jewels beckon, though disturbing this throne could invite calamity.",
+                "An ill aura clings to the throne's jewels; prying them loose is a dangerous wager.",
+                "The jewels gleam in the dark, yet the hairline cracks around them bespeak a snare.",
             )
         else:  # "mind" — INT / WIS arcane & ward intuition
             if stat_value <= 9:
                 pool = (
-                    "The markings make little sense to you — tampering with them looks very risky.",
-                    "You can't make out these runes; one wrong move could set something off.",
-                    "Your gut says leave the markings alone — they look dangerous and unfamiliar.",
+                    "The markings make little sense to you — tampering with them appears gravely perilous.",
+                    "These runes elude your comprehension; a single misstep may loose a ward.",
+                    "Instinct bids you leave the markings undisturbed — they appear perilous and arcane.",
                 )
             elif stat_value <= 13:
                 pool = (
-                    "You recognize a few of the markings, but tampering with them is still a gamble.",
-                    "The runes are tricky and dangerous, though a careful hand might work them out.",
-                    "You can follow parts of the pattern, but one slip could end badly.",
+                    "You discern a few of the markings, yet tampering with them remains a gamble.",
+                    "The runes are intricate and hazardous, though a steady hand may decipher them.",
+                    "You can trace part of the pattern, yet a single slip could end ill.",
                 )
             elif stat_value <= 16:
                 pool = (
-                    "You can follow the pattern of the runes — risky, but well within your reach.",
-                    "The markings make sense to you; you feel confident you can handle them.",
-                    "You spot how the trap is wired, though it still pays to be careful.",
+                    "You follow the pattern of the runes — hazardous, yet well within your grasp.",
+                    "The markings hold clear meaning to you; you feel confident you can master them.",
+                    "You discern how the ward is bound, though caution remains wise.",
                 )
             else:
                 pool = (
                     "You read the markings effortlessly — these wards hold few surprises for you.",
-                    "You see right through the mechanism; handling it should be straightforward.",
+                    "You see clear through the mechanism; disarming it should prove straightforward.",
                 )
         return self.rng.choice(pool)
 
@@ -10999,14 +10999,14 @@ class GameEngine:
             "Si'Kira tightens her cloak-clasp and checks your boot-laces before taking the arch. \"My kin fled these black passes. I did not.\"",
         ),
         "magnus": (
-            "\"Keep your hand near the hilt, lad. Stone echoes funny this deep,\" Magnus grunts, axe resting ready at the archway.",
+            "\"Keep yer hand near the hilt, friend. Stone echoes strangely this deep,\" Magnus grunts, axe resting ready at the archway.",
             "By low firelight, Magnus scores another fine tally-notch along his inner shield-rim. \"One mark for every dwarven hall the dark took. Sleep easy.\"",
-            "\"Never ask a greybeard how he knows the lock-wards of Sauengard so well,\" Magnus mutters toward the dark. \"Folk do not learn a fortress's hinges from the outside.\"",
+            "\"Never ask a greybeard how he kens the lock-wards of Sauengard so well,\" Magnus mutters toward the dark. \"Folk do not learn a fortress's hinges from the outside.\"",
         ),
         "torbron": (
             "\"Let something step out of that dark,\" Tor'Bron growls, greatsword lifted at the archway threshold. \"I welcome the warmth.\"",
-            "\"Rest while the embers last. I hate quiet stone rooms—give me wind, pine smoke, and clear steel,\" Tor'Bron mutters, eyes never leaving the dark.",
-            "Tor'Bron tests his blade edge with a scarred thumb. \"Anya used to say I laughed loudest when the winter got worst. Sleep—I'll keep the dark back.\"",
+            "\"Rest while the embers last. I hate quiet stone rooms — give me wind, pine smoke, and clear steel,\" Tor'Bron mutters, eyes never leaving the dark.",
+            "Tor'Bron tests his blade edge with a scarred thumb. \"Anya used to say I laughed loudest when the winter grew worst. Sleep — I shall keep the dark back.\"",
         ),
         "vozzbozz": (
             "\"I have drawn a salt-and-ash sigil across the threshold,\" VozzBozz murmurs. \"If wyrd-things cross it, the sparks will hiss.\"",
@@ -12150,7 +12150,7 @@ class GameEngine:
                 "The towering eleven-foot figure slowly lifts its brass lantern, revealing wide human eyes gleaming "
                 "behind a stark, grinning skull-mask.\n\n"
                 "\"Not yet, hero... Enjoy the Queen's little theater while it lasts. "
-                "When you've outgrown her shadows — and the quiet fool beneath her — come find me where the abyss truly begins.\"\n\n"
+                "When you have outgrown her shadows — and the silent fool beneath her — seek me where the abyss truly begins.\"\n\n"
                 "With a dry, theatrical chuckle, his crimson cloak dissolves into blinding red static and vanishes into thin air — "
                 "leaving only the tang of ozone in the dark."
             )
@@ -12186,7 +12186,7 @@ class GameEngine:
             salute = (
                 "A familiar brass lantern flares out of the abyssal gloom. The Crimson Ghost tips his hooded skull-mask in a slow, mocking salute.\n\n"
                 "\"Still carving your name into the bottom of the world, old friend? That Cyclotrode Shard suits you. "
-                "Take a breath on my account — the dark ahead doesn't fight fair.\"\n\n"
+                "Draw breath by my leave — the dark ahead knows no mercy.\"\n\n"
                 "Warm crimson static washes over you and your companions, restoring full Hit Points and Quantum Units before he dissolves into mist."
             )
             prompt = PendingPrompt(
@@ -12468,8 +12468,8 @@ class GameEngine:
             body_lines = [
                 "Your steel bites deep — yet The Crimson Ghost does not stagger. He merely lowers his brass lantern and chuckles behind that grinning skull-mask.",
                 "",
-                "\"Splendid form! Truly splendid — a sharper edge than I've tasted in half a century. "
-                "Let's call this intermission before you spoil my cloak, eh? Dig a couple floors deeper and we'll see what you're really made of...\"",
+                "\"Splendid form! Truly splendid — a keener edge than I have tasted in half a century. "
+                "Let us call an intermission before you spoil my cloak. Delve a few depths further, and we shall see of what mettle you are truly made...\"",
                 "",
                 "Red static tears across his eleven-foot frame and he snaps out of existence, leaving only warm ozone in the dark.",
                 "",
@@ -12514,7 +12514,7 @@ class GameEngine:
             "Slowly, deliberately, he raises one gloved hand and snaps his fingers.\n\n"
             "A blinding column of crimson Cyclotrode fire engulfs his towering silhouette. Every slash across his cloak knits shut in a single heartbeat — "
             "his vitality surges effortlessly back to 100% FULL MIGHT.\n\n"
-            "\"You thought you were winning? Charming. If I wanted your bones on these flagstones, hero, you wouldn't have lasted three seconds...\""
+            "\"You believed yourself victorious? Charming. Had I desired your bones upon these flagstones, hero, you would not have endured three heartbeats...\""
         )
         beat1_prompt = PendingPrompt(
             kind="crimson_ghost_surge",
@@ -12569,7 +12569,7 @@ class GameEngine:
                 "Yet instead of striking you down, The Crimson Ghost dips his brass lantern in an unmistakably theatrical bow.",
                 "",
                 "\"...And yet you never blinked. Not once. Nerve like that is rarer than gold down here. "
-                "Take this little souvenir of mine — the deeper dark ahead plays dirty, and I'd hate to lose my favorite audience.\"",
+                "Take this small keepsake of mine — the deeper dark ahead fights without honor, and I would be loath to lose my finest audience.\"",
                 "",
                 "He flicks a humming ruby-glass prism into your palm before dissolving into red static and vanishing into the abyss.",
                 "",

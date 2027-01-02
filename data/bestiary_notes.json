@@ -196,17 +196,17 @@
     "HillGiant": {
       "habitat": "Cavernous Halls & Ruined Bridges",
       "ecology": "Gargantuan, dim-witted brutes who uproot gnarled ironwood trunks to serve as clubs. Their heavy tread shakes loose dust from the ceiling two corridors away.",
-      "tactics": "Enormous Strength turns every connect into a potential crisis. Lean on high AC, Protection buffs, and steady damage."
+      "tactics": "Enormous Strength turns every landed blow into a potential crisis. Lean on high AC, Protection buffs, and steady damage."
     },
     "Cyclops": {
       "habitat": "Sunken Galleries & Ancient Vaults",
       "ecology": "Lonely, one-eyed colossi drifting sluggishly through the subterranean dark, muttering in a dead tongue older than Fieldenberg. Their single baleful eye fixes on movement with terrifying intensity.",
-      "tactics": "Huge durability and earth-shaking blows. Keep your distance only if casting; in melee, strike cleanly and heal proactively."
+      "tactics": "Immense durability and earth-shaking blows. Keep your distance only if casting; in melee, strike cleanly and heal proactively."
     },
     "WrathfulAvenger": {
       "habitat": "Execution Chambers & Haunted Corridors",
       "ecology": "The seething, wyrd-saturated remains of a soul betrayed and butchered in the dark. Driven by blind vengeance, it hunts living and dead alike with cold, unblinking fury.",
-      "tactics": "Undead resilience combined with relentless vengeance strikes. Watch for chilling blows and stay ready to drink healing drafts."
+      "tactics": "Undead resilience combined with relentless vengeance strikes. Watch for chilling blows and keep healing draughts ready."
     },
     "HobgoblinWarlord": {
       "habitat": "Command Vaults of the Mid-Dungeon",
@@ -216,7 +216,7 @@
     "Wyvern": {
       "habitat": "Abyssal Bridges & Deep Vaults",
       "ecology": "Fierce, two-legged draconic predators with jagged hides and barbed whip-tails dripping paralytic venom. Less clever than true dragons, they make up for it in savage territorial fury.",
-      "tactics": "Beware the poisoned tail stinger above all else. Carry antidotes and strike before it can coil for a full-force lunge."
+      "tactics": "Beware the poisoned tail stinger above all else. Carry antivenom and strike before it can coil for a full-force lunge."
     },
     "DarkElfManipulator": {
       "habitat": "Wyrd-Warped Sanctums & Deep Halls",

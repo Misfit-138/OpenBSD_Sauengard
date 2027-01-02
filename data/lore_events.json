@@ -53,7 +53,7 @@
     "deaf_one_1": {
       "title": "The Deaf One",
       "text_file": "deafone.txt",
-      "dialogue": "From the {orientation}, a seemingly autonomous, marshy, and knee-deep fog stretches toward you from out of the mire as a dark humanoid silhouette begins to emerge. You behold his elongated, troll-like nose and ears, and deep-set eyes shrouded in black, the whites of which shine with a luminescence as brilliant as any moon you have ever beheld. His garb is a mere patchwork of cloth strip wrappings, as though he were once mummified. His exposed portions of flesh appear gray and lifeless, with arms covered in tattoo markings, and his long, dark hair drapes down past his shoulders.\n\nDrawing your {weapon_name}, you attack!\n\nYour weapon strikes his left arm and splinters into shards of white-hot steel! Unaffected and dismissive, he opens his palm, and your {weapon_name} re-appears, completely restored! He hands it to you with a nod.\n\n'Be at ease, {player_name},' he says in a smooth, even tone. 'I am not yet your enemy—nor am I your friend, and I cannot be harmed by such weapons.'\n'Who are you?' you insist.\nHe regards your question for a brief moment before saying, 'You may call me Deaf One.'\n'Deaf One?' you blurt out, almost involuntarily.\nWith a nod, he answers in a subdued, faraway voice, 'Though hearing, I hear in vain..'\n\nStill on your guard, yet feeling powerless in contrast to his obvious invulnerability, you begin to explain your quest.\n'Yes, I know why *you* are here,' he interrupts, plainly. '*I* am here,' he pauses, 'to measure you. Queen Jannbrielle's petty clamor grows tiresome; sharpen your Wyrdness, break her crown, and we shall see whether you are worth the quiet that lies beneath. The exit of this dungeon is guarded by an enemy whom you are not yet prepared to face.'\n\nThinking back to your training, you recall Gorndam's words and warnings about physical power and its limitations in the face of mighty foes.\n'Your teacher was correct,' Deaf One states with inexplicable context and knowledge, 'you must pursue and hone your innate understanding of the Quantum nature of our world.'\n\n'Is it not too late for training, now that I am here?' you ask.\nPatiently, he responds, 'I will ask you to simply ponder this question. Ask yourself, is Uncertainty essentially ontological, or epistemological?'\n'Ontological..?' you begin.\n'Yes—is Quantum Uncertainty simply a feature of our reality, rather than a reflection of the limitations of our knowledge, or is it epistemological; fundamentally due to our own Uncertainty of Quantum Nature?'\n\n'That is quite a concept to ponder..' you respond, rather incredulously.\n'Indeed,' he says, 'This question is at the heart of your advancement. It is the concept which will either facilitate or prevent your comprehension of Wyrdness. It is the principle which must be embraced, and never understood,' he concludes.\n\nBefore you can respond with the myriad of questions in your mind, the marshy fog envelopes Deaf One, and his form becomes obscured with its whisperings until he is simply gone. All that remains is the cold, creeping mist.",
+      "dialogue": "From the {orientation}, a seemingly autonomous, marshy, and knee-deep fog stretches toward you from out of the mire as a dark humanoid silhouette begins to emerge. You behold his elongated, troll-like nose and ears, and deep-set eyes shrouded in black, the whites of which shine with a luminescence as brilliant as any moon you have ever beheld. His garb is a mere patchwork of cloth strip wrappings, as though he were once mummified. His exposed portions of flesh appear gray and lifeless, with arms covered in tattoo markings, and his long, dark hair drapes down past his shoulders.\n\nDrawing your {weapon_name}, you attack!\n\nYour weapon strikes his left arm and splinters into shards of white-hot steel! Unaffected and dismissive, he opens his palm, and your {weapon_name} re-appears, completely restored! He hands it to you with a nod.\n\n'Be at ease, {player_name},' he says in a smooth, even tone. 'I am not yet your enemy—nor am I your friend, and I cannot be harmed by such weapons.'\n'Who are you?' you insist.\nHe regards your question for a brief moment before saying, 'You may call me Deaf One.'\n'Deaf One?' you blurt out, almost involuntarily.\nWith a nod, he answers in a subdued, faraway voice, 'Though hearing, I hear in vain...'\n\nStill on your guard, yet feeling powerless in contrast to his obvious invulnerability, you begin to explain your quest.\n'Yes, I know why *you* are here,' he interrupts, plainly. '*I* am here,' he pauses, 'to measure you. Queen Jannbrielle's petty clamor grows tiresome; sharpen your Wyrdness, break her crown, and we shall see whether you are worth the quiet that lies beneath. The exit of this dungeon is guarded by an enemy whom you are not yet prepared to face.'\n\nThinking back to your training, you recall Gorndam's words and warnings about physical power and its limitations in the face of mighty foes.\n'Your teacher was correct,' Deaf One states with inexplicable context and knowledge, 'you must pursue and hone your innate understanding of the Quantum nature of our world.'\n\n'Is it not too late for training, now that I am here?' you ask.\nPatiently, he responds, 'I will ask you to simply ponder this question. Ask yourself, is Uncertainty essentially ontological, or epistemological?'\n'Ontological...?' you begin.\n'Yes—is Quantum Uncertainty simply a feature of our reality, rather than a reflection of the limitations of our knowledge, or is it epistemological; fundamentally due to our own Uncertainty of Quantum Nature?'\n\n'That is quite a concept to ponder...' you respond, rather incredulously.\n'Indeed,' he says, 'This question is at the heart of your advancement. It is the concept which will either facilitate or prevent your comprehension of Wyrdness. It is the principle which must be embraced, and never understood,' he concludes.\n\nBefore you can respond with the myriad of questions in your mind, the marshy fog envelops Deaf One, and his form becomes obscured with its whisperings until he is simply gone. All that remains is the cold, creeping mist.",
       "portrait": "portrait.deaf_one",
       "music": "pit",
       "voice_id": "npc_deaf_one_1"
@@ -61,7 +61,7 @@
     "deaf_one_2": {
       "title": "The Deaf One Returns",
       "text_file": "deafone.txt",
-      "dialogue": "From the {orientation}, a seemingly autonomous, marshy, and knee-deep fog stretches toward you. From out of the mire, Deaf One emerges and approaches you!\n\n{ally_reaction}'Quite a journey it has been for you, {player_name},' he begins in his smooth, even tone, his voice filling your mind and the space around you.\n'Your adversary awaits at the end of this artery, to the north,' he says.\nThen, with genuine curiosity, he adds, 'I have watched your progress with satisfaction. Have you pondered my question?'\n'I have,' you say plainly.\n'And?' he queries.\n'And, the answer is: Yes. Quantum Uncertainty is either a feature of our reality, or a reflection of the limitations of our knowledge.'\n\nA wide, toothy grin grows over his undying face. 'That is a good answer..' he says with sincerity.\nThen, his smile fades and is replaced with solemnity. '..but not the only answer!'\nHe smiles again and turns to leave.\n'Wait!' you call out impulsively. 'Will we ever meet again?' you ask.\n'Yes,' he says, pausing to turn over his shoulder. '*That* I can say with certainty,' he adds, with a cryptic narrowing of his eyes.\n\nThe marshy fog begins to envelope Deaf One, until his form becomes obscured and he is simply gone, along with the cold, creeping mist.",
+      "dialogue": "From the {orientation}, a seemingly autonomous, marshy, and knee-deep fog stretches toward you. From out of the mire, Deaf One emerges and approaches you!\n\n{ally_reaction}'Quite a journey it has been for you, {player_name},' he begins in his smooth, even tone, his voice filling your mind and the space around you.\n'Your adversary awaits at the end of this artery, to the north,' he says.\nThen, with genuine curiosity, he adds, 'I have watched your progress with satisfaction. Have you pondered my question?'\n'I have,' you say plainly.\n'And?' he queries.\n'And, the answer is: Yes. Quantum Uncertainty is either a feature of our reality, or a reflection of the limitations of our knowledge.'\n\nA wide, toothy grin grows over his undying face. 'That is a good answer...' he says with sincerity.\nThen, his smile fades and is replaced with solemnity. '...but not the only answer!'\nHe smiles again and turns to leave.\n'Wait!' you call out impulsively. 'Will we ever meet again?' you ask.\n'Yes,' he says, pausing to turn over his shoulder. '*That* I can say with certainty,' he adds, with a cryptic narrowing of his eyes.\n\nThe marshy fog begins to envelop Deaf One, until his form becomes obscured and he is simply gone, along with the cold, creeping mist.",
       "portrait": "portrait.deaf_one",
       "music": "pit",
       "voice_id": "npc_deaf_one_2"
@@ -69,7 +69,7 @@
     "sikira_join": {
       "title": "Si'Kira, Child of the Waning Moon",
       "text_file": "sikira.txt",
-      "dialogue": "You see a beautiful Elven warrior here, battling an especially fierce {monster_name}. Instinctively, you ready your {weapon_name} and rush to help. The {monster_name} strikes at her wickedly, but she nimbly springs back, just out of reach. Noticing you, she motions to its {flank} with a subtle twitch of her head, as she strikes back with her glorious, finely crafted sword.\n\nMoving to the {monster_name}'s {flank} as directed, the distraction serves as a perfect opportunity—she swings her great blade from a blind angle, felling her enemy with a single, precise cut.\n\nPlacing your {weapon_name} on your back, you extend a hand. Remembering a greeting that elves who visited Tinbar appreciated, you say, 'Well met, illuminated one!'\n\nYou immediately sense a shift in the air. The petite warrior's alabaster countenance falls to a twisted grimace and her crimson eyes burn with hate. Her blade is at your throat before you can even react. 'What did ye call me?' she queries in a beautifully perfect voice, smoother than oil.\n\n'Forgive me, friend!' you manage to respond. 'It was meant with deep respect!'\n'I AM NOT OF-THE-LIGHT!' she asserts, directly into your face. 'And I have no need of your assistance, nor of your life!'\n\nAgain you plead: 'Please forgive my ignorance. My name is {player_name} of Tinbar! My people and the Northern Library have all been destroyed by a terrible evil... she bears the mark of a crowned woman surrounded by skulls!'\n\nHer mood shifts and she removes her blade, beginning to smile—revealing tiny fangs, deep red eyes, and pale alabaster skin.\n'Well, {player_name} of Tinbar, well met!' she says with an evil chuckle. 'I am Si'Kira, Child of the Waning Moon. My people too have all been slain. I also seek to destroy the wicked Queen Jannbrielle.'\n\n'I shall be accompanying you, {player_name} of Tinbar! For good or ill, we are bound in purpose and outcome.'\n'I suppose.. that settles it..?' you say somewhat ironically.\n'Aye. It does,' says Si'Kira, plainly.",
+      "dialogue": "You see a beautiful Elven warrior here, battling an especially fierce {monster_name}. Instinctively, you ready your {weapon_name} and rush to help. The {monster_name} strikes at her wickedly, but she nimbly springs back, just out of reach. Noticing you, she motions to its {flank} with a subtle twitch of her head, as she strikes back with her glorious, finely crafted sword.\n\nMoving to the {monster_name}'s {flank} as directed, the distraction serves as a perfect opportunity—she swings her great blade from a blind angle, felling her enemy with a single, precise cut.\n\nPlacing your {weapon_name} on your back, you extend a hand. Remembering a greeting that elves who visited Tinbar appreciated, you say, 'Well met, illuminated one!'\n\nYou immediately sense a shift in the air. The petite warrior's alabaster countenance falls to a twisted grimace and her crimson eyes burn with hate. Her blade is at your throat before you can even react. 'What did you call me?' she queries in a beautifully perfect voice, smoother than oil.\n\n'Forgive me, friend!' you manage to respond. 'It was meant with deep respect!'\n'I AM NOT OF-THE-LIGHT!' she asserts, directly into your face. 'And I have no need of your assistance, nor of your life!'\n\nAgain you plead: 'Please forgive my ignorance. My name is {player_name} of Tinbar! My people and the Northern Library have all been destroyed by a terrible evil... she bears the mark of a crowned woman surrounded by skulls!'\n\nHer mood shifts and she removes her blade, beginning to smile—revealing tiny fangs, deep red eyes, and pale alabaster skin.\n'Well, {player_name} of Tinbar, well met!' she says with an evil chuckle. 'I am Si'Kira, Child of the Waning Moon. My people too have all been slain. I also seek to destroy the wicked Queen Jannbrielle.'\n\n'I shall be accompanying you, {player_name} of Tinbar! For good or ill, we are bound in purpose and outcome.'\n'I suppose... that settles it...?' you say somewhat ironically.\n'Indeed. It does,' says Si'Kira, plainly.",
       "portrait": "portrait.sikira",
       "music": "dungeon",
       "voice_id": "npc_sikira_join"
@@ -172,145 +172,145 @@
     "Pale-teal Runic Scrying Obelisks can map half a floor, pierce distant shadows, and reveal hidden teleporters before you step on them.",
     "Those chained black wishing wells despise a miser—toss generous gold or a spare blade from your pack if you want the dark water to answer kindly.",
     "Deep in the Dwarf Tunnels and beyond, beware tall Obsidian Black Mirrors: gaze too long and your own reflection may step straight out of the glass.",
-    "Ancient dwarven Runic Forges still smolder five levels down. They'll permanently temper your steel or armor—if you've enough blood and Quantum energy to pay the anvil's tithe."
+    "Ancient dwarven Runic Forges still smolder five levels down. They shall permanently temper your steel or armor, provided you possess the fortitude and Quantum energy to pay the anvil's tithe."
   ],
   "merchant_banter": {
     "lucino": {
       "greet": [
-        "Steel keeps you breathing down there. Right tool for the right beast—what'll it be?",
-        "Another soul headed beneath the Black Mountain. Bring the right iron for what's waiting.",
-        "Fire's hot and the iron's honest. Swords for flesh, maces for bone, axes for scales.",
-        "You've got the look of someone who's seen the catacombs. Need a blade, an axe, or a bone-breaker?",
-        "Step clear of the anvil. Never take a sword to a skeleton's ribs when a mace'll shatter 'em.",
-        "Keep a backup slung on your hip—a quick [X] swap beats bleeding out with the wrong steel."
+        "Aye, sound steel keeps you breathing below. The right tool for the right beast — what shall it be?",
+        "Another soul bound beneath the Black Mountain. Bring sound iron for what awaits below.",
+        "The hearth burns hot and the iron rings honest. Swords for flesh, maces for bone, axes for scales.",
+        "You bear the look of one who has walked the catacombs. Need a blade, an axe, or a bone-breaker?",
+        "Step clear of the anvil. Never carry a sword against a skeleton's ribs when a mace shall shatter them.",
+        "Keep a spare weapon slung at your hip — a swift [X] swap beats bleeding out with the wrong iron."
       ],
       "browse": [
-        "Take your time. Right tool for the right job—cheap steel gets good folk buried.",
+        "Take your time. The right tool for the right quarry — poor steel puts good folk in the ground.",
         "Heft the balance before you buy. Pretty blades glance right off bone and plate.",
-        "Maces, flails, and war-mauls shatter skeletons and dent chitin where swords just spark.",
-        "Wyrms and drakes? Blades skid off scales like rain off slate—bring a heavy axe to cleave 'em.",
-        "Two-handed greatswords, greataxes, and mauls hit like a falling roof—just know your shield stays slung.",
-        "Shades and wraiths laugh at plain iron. Only tempered, Elven, or wyrd-touched steel truly bites 'em.",
-        "Sling a second weapon in your Swap slot! One flick of [X] puts the right tool in your fist mid-fight.",
-        "Every piece on that wall's been quenched in cold mountain water.",
-        "Don't skimp on iron when the dark starts clawing back.",
-        "Heavy? Good. Means it'll smash a gargoyle's jaw clean off."
+        "Maces, flails, and war-mauls shatter skeletons and dent chitin where swords merely throw sparks.",
+        "Wyrms and drakes? Blades skid off scales like rain off slate — bring a heavy axe to cleave them.",
+        "Two-handed greatswords, greataxes, and mauls strike like a falling roof — only know your shield stays slung.",
+        "Shades and wraiths laugh at plain iron. Only tempered, Elven, or wyrd-touched steel truly bites them.",
+        "Sling a second weapon in your Swap slot! One flick of [X] puts the right iron in your fist mid-battle.",
+        "Every piece upon that wall has been quenched in cold mountain water.",
+        "Do not skimp on iron when the dark begins clawing back.",
+        "Heavy? Aye, good. Means it shall cleave a gargoyle's jaw clean off."
       ],
       "buy": [
-        "Pleasure doing business with ya'. Swing the right iron at the right throat.",
-        "Good choice. Keep a backup in your Swap slot and you'll never get caught short-handed.",
-        "Coin's good. Steel's better. Remember: crush bone, cleave scales, slice flesh.",
-        "That'll bite deep into anything crawling under Fieldenberg.",
-        "Pleasure doing business with ya'. Don't let the ghouls take it off your corpse.",
-        "Fine pick. You'll thank me when a skeleton or plate knight steps out of the dark.",
-        "Solid iron for solid gold. Drop the shield if you're swinging two-handed—make every blow count.",
-        "Put it to work—my steel hates sitting idle."
+        "Aye, well traded. Swing the right iron at the right throat.",
+        "A wise choice. Keep a spare in your Swap slot, and you shall never be caught short-handed.",
+        "Fair coin. Finer steel. Remember: crush bone, cleave scales, slice flesh.",
+        "That shall bite deep into whatever crawls beneath Fieldenberg.",
+        "Aye, well traded. See that the ghouls do not pry it from your corpse.",
+        "Sound pick. You shall thank me when a skeleton or plate knight steps from the dark.",
+        "Honest iron for honest gold. Lay aside the shield when wielding two-handed steel — make every blow count.",
+        "Put it to work — my steel hates sitting idle."
       ],
       "sell": [
-        "Pleasure doing business with ya'. I can work this iron back into shape.",
-        "Fair trade. Coin's yours, steel's mine.",
-        "Battered, blood-stained, still worth good coin. Hand it over.",
-        "Not bad salvage from the dark. Here's your gold.",
-        "I'll re-temper that on the hearth tonight. Fair price.",
-        "Decent metal underneath the grime. Pleasure doing business with ya'."
+        "Aye, fair trade. I shall hammer this iron back into shape.",
+        "Well traded. Coin is yours, steel is mine.",
+        "Battered and blood-stained, yet still worth fair coin. Hand it across.",
+        "Honest salvage from the dark. Here is your gold.",
+        "I shall re-temper that upon the hearth tonight. A fair price.",
+        "Decent metal beneath the grime. Aye, well traded."
       ],
       "liquidate": [
-        "Pleasure doing business with ya'. I'll melt this heap into somethin' honest.",
-        "Cleared out half the catacombs into your pack, did ya'? Here's your coin.",
-        "Pile of notched steel and torn leather—still good for the smelter. Fair gold.",
-        "Lighter pack means faster feet down there. Pleasure doing business with ya'.",
-        "You haul it up from the pit, I'll pay fair coin for the lot.",
-        "Good haul. Come back with more when your pack groans again."
+        "Aye, well traded. I shall smelt this heap into something honest.",
+        "You have emptied half the catacombs into your pack. Here is your coin.",
+        "A heap of notched steel and torn leather — still sound for the smelter. Fair gold.",
+        "A lighter pack means swifter feet below. Well traded, friend.",
+        "Haul it up from the depths, and I shall pay fair coin for the lot.",
+        "A stout haul. Return with more when your pack groans again."
       ]
     },
     "jahns": {
       "greet": [
-        "Ah! A live customer! Careful where you step—that puddle wasn't green five minutes ago.",
-        "Welcome, welcome! Try not to inhale near the blue alembic, eh?",
-        "Step right in! Everything's corked tight... mostly. What can I mix for you?",
-        "Well now, look who walked back out of the gloom! Need something to keep the blood inside?",
-        "Good to see a familiar face—with both eyebrows intact! Browse away."
+        "Ah, a living customer! Mind where you tread — that puddle was not green five minutes past.",
+        "Welcome, welcome! Pray do not inhale beside the blue alembic.",
+        "Step right in! Every flask is corked fast... mostly. What may I compound for you?",
+        "Ah now, look who climbed back from the gloom! In need of a draught to keep the blood within?",
+        "Grand to see a familiar face — with both eyebrows intact! Browse at your leisure."
       ],
       "browse_sell": [
-        "Bringing bottles back? Wonderful—do you know how hard it is to find uncracked glass around here?",
-        "Let's see what you've fished out of the crypts. Just don't hand me anything hissing.",
-        "Ah, surplus stock! Set it down gently—very gently, please.",
-        "Always happy to buy back good phials. Saves me half a day at the kiln.",
-        "Empty your belt on the counter—just keep the stoppers facing away from my beard."
+        "Returning phials? Splendid — do you know how scarce uncracked glass is in these hills?",
+        "Let us inspect what you have salvaged from the crypts. Only do not hand me anything that hisses.",
+        "Ah, surplus stock! Set it down gently — very gently, if you please.",
+        "Always glad to reclaim sound phials. Saves me half a day beside the kiln.",
+        "Empty your belt upon the counter — only keep the stoppers turned away from my beard."
       ],
       "buy": [
-        "Pleasure doing business with ya'—just don't shake it near an open flame, all right?",
-        "Fresh batch! Well... Tuesday's batch. Practically the same thing!",
-        "Pleasure doing business with ya'! Keep that cork tight—last fellow who didn't grew a third eyebrow.",
-        "A very sensible purchase. Tastes like boiled hemlock, works like a miracle!",
-        "Top shelf stuff, my friend. Hold your nose when you drink it.",
-        "Pleasure doing business with ya'. If it starts humming in your pocket, that just means it's ripe!",
-        "Smart buy. You'll be glad you packed that when something venomous takes a nibble.",
-        "There you go—bottled survival, corked and ready!"
+        "A grand trade, friend — only take care not to shake it near an open flame.",
+        "Fresh batch! Well... Tuesday's batch. Practically the very same thing!",
+        "Well traded! Keep that cork seated tight — the last fellow who neglected to do so grew a third eyebrow.",
+        "A most prudent purchase. Tastes of boiled hemlock, yet works a miracle!",
+        "My finest distillation, friend. Hold your breath when you drink it.",
+        "Well traded. Should it begin humming in your pocket, that merely signifies it is ripe!",
+        "A prudent buy. You shall be grateful for it when some venomous horror sinks its fangs in.",
+        "There you have it — bottled survival, corked and ready!"
       ],
       "sell": [
-        "Pleasure doing business with ya'! Uncracked glass is worth its weight in silver in this town.",
-        "Ah, gently used! I'll check the seal and pop it right back on the shelf.",
-        "Fair coin for fair brew! Pleasure doing business with ya'.",
-        "Hmm, still faintly glowing—good vintage! Here's your gold.",
-        "Always glad to reclaim a decent vial before it breaks in a dungeon.",
-        "Done and done! Pleasure doing business with ya', my friend."
+        "A fair trade! Uncracked glass is worth its weight in silver in Fieldenberg.",
+        "Ah, scarcely touched! I shall test the seal and return it straight to the shelf.",
+        "Fair coin for fair brew! Well traded, friend.",
+        "Still faintly luminous — a grand vintage! Here is your gold.",
+        "Always glad to reclaim a sound vial before it shatters upon dungeon stone.",
+        "Settled and sealed! A pleasure doing business with you, friend."
       ]
     }
   },
   "bar_banter": {
     "jenna": [
-      "Jenna slides a foaming tankard across the scarred oak and leans close. 'Still breathing, hero? Better let me pour you something strong before you head back down.'",
-      "Jenna smiles warmly in the hearthlight, tucking a golden curl behind her ear. 'Half the fools who march beneath the Black Mountain never return for a second ale. Don't make me worry.'",
-      "Jenna rests her elbows on the bar, eyes glinting by candlelight. 'A warm bed upstairs is ten gold—cheaper than a coffin, and far better company than the ghouls.'"
+      "Jenna slides a foaming tankard across the scarred oak and leans close. 'Still breathing, hero? Ah now, let me pour ye something strong before ye descend again.'",
+      "Jenna smiles warmly in the hearthlight, tucking a golden curl behind her ear. 'Half the fools who march beneath the Black Mountain never return for a second ale. Do not give me cause to fret.'",
+      "Jenna rests her elbows on the bar, eyes glinting by candlelight. ''Tis a warm bed upstairs for ten gold — cheaper than a coffin, and far grander company than the ghouls.'"
     ],
     "jenna_chat": [
-      "Jenna polishes a pewter tankard and laughs softly. 'Jahns blew the hinges off his shutter again Tuesday. Whole street smelled like scorched juniper for three days.'",
-      "Jenna pours you another dark stout, foam cresting the rim. 'Lucino acts all granite and thunder, but he stayed up till dawn hammering rivets for the last kid who survived the Catacombs.'",
-      "Jenna lowers her voice as a draft rattles the shutters. 'Strange folk pass through Fieldenberg lately. Hooded men buying salt and lamp oil by the crate, never touching a drop of ale.'",
-      "Jenna leans over the counter with a sultry smirk. 'You wear iron better than most of the braggarts who sit on that stool. Just try not to bleed on my oak floorboards.'",
-      "Jenna glances toward the corner hearth and shakes her head. 'That strange wizard Vozzbozz left his raven perched in the rafters again—and tried to pay his tab with a levitating copper coin.'",
-      "Jenna wipes a stray spill from the oak bar. 'Miners used to haul silver out of the upper shafts before the dark rolled in. Now all anyone hauls back is nightmares and dented shields.'",
-      "Jenna rests her chin on her hand, studying you in the amber candlelight. 'Most warriors talk loud before they descend and whisper if they come back. You've got steadier eyes than most.'",
-      "Jenna refills your mug with a practiced tilt of the pitcher. 'If you ever find a clean bottle of Tinbar red down in those crypts, save it for me—I'll knock a night off your room rate.'",
-      "Jenna lowers her voice over your mug. 'An old trapper swore he saw a Grey Misty Cube floating in a quiet chamber down below—and a multicolored glass one too. Study those things before you stick your hand inside!'",
-      "Jenna taps the scarred oak bar with a knowing look. 'If you spot an iron safe bolted into the crypt stones, use your head on the dial before your shoulder—bashing iron wakes everything in earshot.'",
-      "Jenna glances darkly toward the mountain road outside. 'Some of the boys who never came back still lie down there with their packs and journals. Read their notes if you find them—and salvage their spare bandages and field kit if you're running ragged.'",
-      "Jenna leans close, candlelight catching her eyes. 'Heard tell of cyan-carved obelisks down in the deeper shafts. Feed one a bit of Quantum spark—or match its runes—and it'll lay bare hidden teleporters and shadows across the whole floor.'",
-      "Jenna shakes her head with a wry laugh. 'Drunk merc tried tossing three copper bits into one of those chained black wells below and came back up greener than Jahns's spilled potions. Never skimp on a wishing well.'",
-      "Jenna shivers slightly as she wipes down the tap. 'Magnus says the deep Dwarf Tunnels hide old runic anvils that still glow—and tall obsidian mirrors that don't always reflect just your face. Stay sharp down there.'",
-      "Jenna drops her voice to a hush over your tankard. 'Those yawning pits are rare, luckily enough—but if the floor gives way beneath you, the fall alone can break ribs. Still, the few madmen who crawled back out of a Sunken Ossuary or Collapsed Vault came up hauling real treasure.'",
-      "Jenna polishes a pewter tankard and lowers her voice toward the corner hearth. 'Odd soul, that old greybeard. Orders two cups of Tinbar red of a night and sets the second across the table. Never touches it. Just watches the candle burn down till the wax runs cold.'",
-      "Jenna glances at the coil of hemp rope hanging by the hearth. 'Remember this if you ever rope down into a pit: a frayed line only holds for one climb back up. If it snaps halfway, you'll have to fight blind till you find the rusted iron cage hoist!'"
+      "Jenna polishes a pewter tankard and laughs softly. 'Jahns blew the hinges off his shutter again Tuesday. The whole lane reeked of scorched juniper for three days.'",
+      "Jenna pours you another dark stout, foam cresting the rim. 'Lucino puts on all granite and thunder, yet he stayed up till dawn hammering rivets for the last lad who made it out of the Catacombs.'",
+      "Jenna lowers her voice as a draft rattles the shutters. 'Strange folk pass through Fieldenberg of late. Hooded men buying salt and lamp oil by the crate, never touching a drop of ale.'",
+      "Jenna leans over the counter with a playful smile. 'Ye wear iron far better than most of the braggarts who warm that stool. Only mind ye do not bleed upon my oak floorboards.'",
+      "Jenna glances toward the corner hearth and shakes her head. 'That strange wizard Vozzbozz left his raven perched in the rafters again — and tried to settle his reckoning with a levitating copper coin.'",
+      "Jenna wipes a stray spill from the oak bar. 'Miners used to haul silver from the upper shafts before the dark rolled in. Now all folk bring back are nightmares and dented shields.'",
+      "Jenna rests her chin on her hand, studying you in the amber candlelight. 'Most warriors talk loud before they descend and whisper if they return. Ye bear steadier eyes than most, hero.'",
+      "Jenna refills your mug with a practiced tilt of the pitcher. 'Should ye ever turn up a sound bottle of Tinbar red in those crypts, save it for me — I shall strike a night from yer lodging fee.'",
+      "Jenna lowers her voice over your mug. 'An old trapper swore he beheld a Grey Misty Cube floating in a silent chamber below — and a multicolored glass one besides. Study such things well before ye thrust yer hand within!'",
+      "Jenna taps the scarred oak bar with a knowing look. 'Should ye spy an iron safe bolted into the crypt stones, use yer wits upon the dial before yer shoulder — bashing iron wakes every beast in earshot.'",
+      "Jenna glances darkly toward the mountain road outside. 'Some of the poor souls who never came back still lie below with their packs and journals. Read their notes should ye find them — and claim their spare bandages and field kit should yer strength run thin.'",
+      "Jenna leans close, candlelight catching her eyes. 'Heard tell of cyan-carved obelisks down in the deeper shafts. Feed one a touch of Quantum spark — or match its runes — and it shall lay bare hidden teleporters and shadows across the whole floor.'",
+      "Jenna shakes her head with a wry laugh. 'A drunken sellsword tried tossing three copper bits into one of those chained black wells below and crawled back up greener than Jahns's spilled potions. Never skimp upon a wishing well.'",
+      "Jenna shivers slightly as she wipes down the tap. 'Magnus says the deep Dwarf Tunnels hide old runic anvils that still glow — and tall obsidian mirrors that do not always reflect yer face alone. Mind yerself down there.'",
+      "Jenna drops her voice to a hush over your tankard. ''Tis a mercy those yawning pits are rare — if the floor gives way beneath ye, the drop alone may crack ribs. Still, the few madmen who climbed out of a Sunken Ossuary or Collapsed Vault came up bearing grand treasure.'",
+      "Jenna polishes a pewter tankard and lowers her voice toward the corner hearth. 'A sorrowful soul, that old greybeard. Orders two cups of Tinbar red of an evening and sets the second across the table. Never touches it. Merely watches the candle burn down until the wax runs cold.'",
+      "Jenna glances at the coil of hemp rope hanging by the hearth. 'Mind this should ye ever rope down into a pit: a frayed line holds for one climb back up and no more. Should it snap midway, ye shall have to fight blind until ye find the rusted iron cage hoist!'"
     ],
     "jenna_busy": [
-      "Jenna flashes an apologetic smile as a table of miners bangs empty mugs. 'Hold that thought, hero—table three's about to riot over dry throats. Sip your stout and I'll swing right back.'",
-      "Jenna grabs two foaming pitchers from the tap. 'I'd love to linger by the bar with you, handsome, but Lucino's apprentices just stumbled in thirsty from the forge. Give me a moment.'",
-      "Jenna winks over her shoulder as she hurries down the oak counter. 'Busy night at the Slumbering Bear—don't go wandering off before I get back!'",
-      "Jenna sets a fresh mug beside your elbow and darts toward the kitchen hatch. 'Stew's boiling over in the back and three merchants are shouting for ale. Sit tight, warrior!'"
+      "Jenna flashes an apologetic smile as a table of miners bangs empty mugs. 'Hold that thought, hero — the far table is near to mutiny over dry throats. Sip yer stout, and I shall return presently.'",
+      "Jenna grabs two foaming pitchers from the tap. 'Ah now, I would gladly bide beside the hearth with ye, friend, yet Lucino's apprentices have just stumbled in parched from the forge. Grant me a moment.'",
+      "Jenna winks over her shoulder as she hurries down the oak counter. ''Tis a lively night at the Slumbering Bear — mind ye do not wander off before I return!'",
+      "Jenna sets a fresh mug beside your elbow and darts toward the kitchen hatch. 'The stew boils over in the back and three merchants clamor for ale. Bide a moment, warrior!'"
     ],
     "torbron": [
-      "Tor'Bron slams a heavy tankard onto the oak bar, his fiery eyes cutting through the tavern haze. 'Drink while you can, warrior. Down beneath that mountain, hesitation gets you butchered!'",
-      "Tor'Bron's jaw tightens as he grips the scarred hilt at his belt. 'This is no quest for the weak. Sharpen your steel, focus your rage, and strike like a pit viper.'",
-      "Tor'Bron lets out a booming laugh that rattles the pewter—yet his eyes stay fixed on the hearth fire, restless in the close room. 'Give me an open road, cold iron, and a clear swing. Quiet rooms are for the dead!'",
-      "Tor'Bron leans his hulking shoulders across the counter, lowering his voice to a grim growl. 'Anya and my whole northern clan were taken in blood. Keep your edge—our reckoning waits below.'"
+      "Tor'Bron slams a heavy tankard onto the oak bar, his fiery eyes cutting through the tavern haze. 'Drink while you may, warrior. Beneath that mountain, hesitation gets you butchered!'",
+      "Tor'Bron's jaw tightens as he grips the scarred hilt at his belt. 'This is no quest for the faint of heart. Hone your steel, master your fury, and strike like a pit viper.'",
+      "Tor'Bron lets out a booming laugh that rattles the pewter—yet his eyes stay fixed on the hearth fire, restless in the close room. 'Give me a highland pass, cold iron, and room to swing. Quiet chambers are for the dead!'",
+      "Tor'Bron leans his hulking shoulders across the counter, lowering his voice to a grim growl. 'Anya and my whole northern clan were taken in blood. Keep your edge keen — our reckoning awaits below.'"
     ],
     "magnus": [
-      "Magnus lifts a heavy iron-banded mug of dark ale with a solemn nod. 'Aye, keep yer guard up down in those tunnels. My kin carved deep stone—and the dark beneath remembers every step.'",
-      "Magnus runs a calloused thumb along the fine tally-notches carved inside the rim of his iron shield—one for every fallen dwarven hall. 'Good steel and a thick shield outlast a hundred boasts at the bar.'",
-      "Magnus glances dryly toward Tor'Bron's end of the room before clinking his mug against yours. 'Don't mind the barbarian's bellowing. The noise keeps the ghosts out of his head—and when the walls close in, ye'll want his great blade at yer side.'",
-      "Magnus speaks low over his stout, eyes flicking briefly toward Vozzbozz's corner table. 'Never ask a greybeard how he knows the lock-wards of Sauengard so well. Folk do not learn the hinges of a fortress from the outside.'"
+      "Magnus lifts a heavy iron-banded mug of dark ale with a solemn nod. 'Aye, keep yer guard high in those tunnels. My kin carved deep stone — and the dark beneath remembers every footstep.'",
+      "Magnus runs a calloused thumb along the fine tally-notches carved inside the rim of his iron shield—one for every fallen dwarven hall. 'Sound steel and a stout shield outlast a hundred boasts at the hearth, ken?'",
+      "Magnus glances dryly toward Tor'Bron's end of the room before clinking his mug against yours. 'Pay naught heed to the barbarian's bellowing. The din keeps the ghosts from his mind — and when the walls close in, ye shall be glad of his great blade at yer side.'",
+      "Magnus speaks low over his stout, eyes flicking briefly toward Vozzbozz's corner table. 'Never ask a greybeard how he kens the lock-wards of Sauengard so well. Folk do not learn the hinges of a fortress from the outside.'"
     ],
     "vozzbozz": [
       "Vozzbozz studies you with wide, unblinking brown eyes and a knowing half-smile as his raven Lazarus watches from the rafters. 'The Wyrdness hums beneath Fieldenberg. Learn to bend it—or be broken by it.'",
       "Vozzbozz turns the worn bronze-and-onyx medallion at his throat between thumb and forefinger—cracked cleanly down its center—before tucking it back beneath his purple mantle. 'Twenty winters I have kept watch over Fieldenberg, friend. Some debts a man pays in years, and never wholly clears.'",
       "Vozzbozz taps the scarred oak with one slender finger. 'Should you cross paths with a gray-skinned figure wrapped in mist, weigh every word he utters. He has watched empires turn to dust.'",
-      "Vozzbozz's half-smile fades as he glances at the untouched cup of Tinbar red resting across his table. 'Steel alone will carry you far, my friend—but Wisdom and Quantum craft decide who walks back out of the Long Hallway.'"
+      "Vozzbozz's half-smile fades as he glances at the untouched cup of Tinbar red resting across his table. 'Steel alone shall carry you far, my friend—yet Wisdom and Quantum craft decide who walks back out of the Long Hallway.'"
     ],
     "sikira_early": [
-      "From a shadowed corner booth beside the bar, a pale, crimson-eyed Shadow Elf studies you over a goblet of dark wine. 'You smell of surface rain and iron, mortal. Survive to the Deep Realms, and perhaps our blades will cross.'",
-      "The sharp-featured Elven exile checks the silver clasp of her mantle, the faintest glint of fangs behind her cool smirk. 'My kin fled the Black Mountain passes when the dark rose. I stayed. Many boast at this bar—few live past the Dwarf Tunnels.'",
-      "Si'Kira swirls dark crimson wine in her glass, her gaze cool and amused. 'Drink your tavern ale while you can, surface-dweller. Beneath the black stone, only steel and Wyrdness matter.'"
+      "From a shadowed corner booth beside the bar, a pale, crimson-eyed Shadow Elf studies you over a goblet of dark wine. 'You smell of surface rain and iron, mortal. Survive to the Deep Realms, and perhaps our blades shall cross.'",
+      "The sharp-featured Elven exile checks the silver clasp of her mantle, the faintest glint of fangs behind her cool smirk. 'My kin fled the Black Mountain passes when the dark rose. I remained. Many boast at this bar—few live past the Dwarf Tunnels.'",
+      "Si'Kira swirls dark crimson wine in her glass, her gaze cool and amused. 'Drink your tavern ale while you may, surface-dweller. Beneath the black stone, only steel and Wyrdness matter.'"
     ],
     "sikira_ally": [
       "Si'Kira leans gracefully against the oak bar beside you, crimson eyes gleaming in the candlelight. 'A brief truce with ale and firelight, {player_name}. Check your boot-laces and cloak-clasp—when you are ready, my blade still answers for Jannbrielle's debt.'",

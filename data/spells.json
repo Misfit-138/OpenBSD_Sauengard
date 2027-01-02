@@ -329,7 +329,7 @@
       "tag": "Gravity Well",
       "target": "STR",
       "vfx_color": [110, 65, 210],
-      "description": "Incapacitates the enemy in a Quantum Gravity Singularity for initial crushing damage and repeated free crits until the enemy breaks free on a Strength roll or is crushed out of existence (XP only, no gold or loot)."
+      "description": "Traps the foe within a Quantum Gravity Singularity, inflicting initial crushing damage and repeated critical strikes until the victim breaks free on a Strength roll or is annihilated utterly (grants XP only; yields no gold or loot)."
     },
     {
       "id": "quantum_spoken_word",

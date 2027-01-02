@@ -1107,7 +1107,7 @@ class MerchantOverlay:
                 return fp
         return mouse_pos
 
-    def handle_ui_action(self, action: Any, engine: GameEngine) -> tuple[bool, list[str]]:
+    def handle_ui_action(self, action: Any, engine: GameEngine, *, shift: bool = False) -> tuple[bool, list[str]]:
         """Handle unified keyboard & Steam Deck / gamepad `UIAction` commands inside MerchantOverlay."""
         from sauengard.gfx.focus import UIAction, step_2d_focus, step_focus_id, step_focus_index
 
@@ -1216,7 +1216,7 @@ class MerchantOverlay:
             pos = self._focused_target_pos(engine)
             if pos is not None:
                 was_holding = (self.held is not None)
-                consumed, acts = self.handle_left_down(pos, engine)
+                consumed, acts = self.handle_left_down(pos, engine, shift=(True if shift else None))
                 # Lifting a ware onto cursor hops smoothly into the 10x4 Pack so user can pick its exact cell!
                 if not was_holding and self.held is not None:
                     if self.held.source in ("ware_gear", "ware_consumable"):
@@ -1262,7 +1262,8 @@ class MerchantOverlay:
             return (True, ["sfx:weapon_swap"])
         ui_act = translate_key_event(ev, allow_wasd=False, space_is_quick=True)
         if ui_act is not None:
-            return self.handle_ui_action(ui_act, engine)
+            shift_mod = bool(getattr(ev, "mod", 0) & pygame.KMOD_SHIFT)
+            return self.handle_ui_action(ui_act, engine, shift=shift_mod)
         return (True, [])
 
     def handle_mouse_motion(self, pos: tuple[int, int]) -> None:
@@ -1278,7 +1279,13 @@ class MerchantOverlay:
             if dx * dx + dy * dy >= 36:
                 self.held.dragged = True
 
-    def handle_left_down(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
+    def handle_left_down(
+        self,
+        pos: tuple[int, int],
+        engine: GameEngine,
+        *,
+        shift: bool | None = None,
+    ) -> tuple[bool, list[str]]:
         """Process left-click interactions: tabs, wares, Iron Stash, Wargear strip, Pack drags, and services."""
         if not self.is_open or engine.player is None:
             return (False, [])
@@ -1308,7 +1315,7 @@ class MerchantOverlay:
             return self._attempt_drop_held(pos, engine)
 
         # Option 1 Shift+Left-Click shortcut: Quick-Buy (wares/buyback), Quick-Transfer (Iron Stash tab), Quick-Sell (Pack/Belt), or Unequip (Paperdoll)
-        shift_held = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+        shift_held = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT) if shift is None else bool(shift)
         if shift_held and self.held is None:
             for skey, rect in self.equip_slot_rects.items():
                 if rect.collidepoint(pos):
@@ -1791,7 +1798,7 @@ class MerchantOverlay:
                 p.gold += held.item.sell_price
                 engine.record_merchant_buyback("lucino", held.item, held.item.sell_price)
                 sync_legacy_views(p)
-                say = engine._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
+                say = engine._merchant_quip("lucino", "sell", "Aye, fair trade. Coin is yours, steel is mine.")
                 self.quip = say
                 self.set_status(
                     f"Sold {held.item.name} to Lucino (+{held.item.sell_price} GP) — Buyback tab to undo.",
@@ -1805,7 +1812,7 @@ class MerchantOverlay:
                 p.gold += held.item.sell_price
                 engine.record_merchant_buyback("jahns", held.item, held.item.sell_price)
                 sync_legacy_views(p)
-                say = engine._merchant_quip("jahns", "sell", "Pleasure doing business with ya'!")
+                say = engine._merchant_quip("jahns", "sell", "A fair trade, friend — uncracked glass is dear as silver!")
                 self.quip = say
                 self.set_status(
                     f"Sold {held.item.name} to Jahns (+{held.item.sell_price} GP) — Buyback tab to undo.",
@@ -1819,7 +1826,7 @@ class MerchantOverlay:
             msg = (
                 "Sell phials and scrolls to Jahns down the lane!"
                 if self.merchant == "blacksmith"
-                else ("Sell steel & armor to Lucino at the Forge!" if self.merchant == "chemist" else "Oswin only trades road wares—sell gear to Lucino or Jahns.")
+                else ("Sell steel & armor to Lucino at the Forge!" if self.merchant == "chemist" else "Oswin only trades road wares — sell gear to Lucino or Jahns.")
             )
             self.quip = msg
             self.set_status(msg, TEXT_GOLD)
@@ -1939,17 +1946,17 @@ class MerchantOverlay:
             "blacksmith": (
                 "portrait.lucino",
                 "LUCINO'S EXPANDED FORGE" if p.town_expansion_stage >= 4 else "LUCINO'S BLACKSMITH",
-                "Bring me good iron and I'll keep you breathing down there.",
+                "Aye, bring me sound iron, and I shall keep you breathing below.",
             ),
             "chemist": (
                 "portrait.jahns",
                 "JAHNS — QUANTUM CHEMIST",
-                "Welcome, welcome! Try not to inhale near the blue alembic.",
+                "Welcome, welcome! Pray do not inhale beside the blue alembic.",
             ),
             "curio_cart": (
                 "portrait.oswin",
                 "OSWIN'S CURIO CART",
-                "Fresh mountain-road curios, spring-steel picks, and cut-rate scrolls!",
+                "Grand mountain-road curios, spring-steel picks, and fair-priced scrolls!",
             ),
         }[self.merchant]
         portrait_key, title_txt, fallback_quip = meta

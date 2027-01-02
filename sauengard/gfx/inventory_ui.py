@@ -1028,7 +1028,7 @@ class InventoryOverlay:
                 return fp
         return mouse_pos
 
-    def handle_ui_action(self, action: Any, engine: GameEngine) -> tuple[bool, list[str]]:
+    def handle_ui_action(self, action: Any, engine: GameEngine, *, shift: bool = False) -> tuple[bool, list[str]]:
         """Handle semantic keyboard & Steam Deck / gamepad `UIAction` commands inside InventoryOverlay."""
         from sauengard.gfx.focus import UIAction, step_2d_focus, step_focus_id, step_focus_index
 
@@ -1133,7 +1133,7 @@ class InventoryOverlay:
             pos = self._focused_target_pos(engine)
             if pos is not None:
                 was_holding = (self.held is not None)
-                consumed, acts = self.handle_left_down(pos, engine)
+                consumed, acts = self.handle_left_down(pos, engine, shift=(True if shift else None))
                 # Anchor grid cursor to top-left origin when picking up a multi-cell item
                 if not was_holding and self.held is not None:
                     if self.held.origin_kind == "pack":
@@ -1174,7 +1174,8 @@ class InventoryOverlay:
             return (True, ["sfx:scroll_read"])
         ui_act = translate_key_event(ev, allow_wasd=False, space_is_quick=True)
         if ui_act is not None:
-            return self.handle_ui_action(ui_act, engine)
+            shift_mod = bool(getattr(ev, "mod", 0) & pygame.KMOD_SHIFT)
+            return self.handle_ui_action(ui_act, engine, shift=shift_mod)
         return (True, [])
 
     def handle_mouse_motion(self, pos: tuple[int, int]) -> None:
@@ -1190,7 +1191,13 @@ class InventoryOverlay:
             if dx * dx + dy * dy >= 36:  # 6px threshold distinguishes drag from click-pickup
                 self.held.dragged = True
 
-    def handle_left_down(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
+    def handle_left_down(
+        self,
+        pos: tuple[int, int],
+        engine: GameEngine,
+        *,
+        shift: bool | None = None,
+    ) -> tuple[bool, list[str]]:
         """Handle LMB press: button clicks, hero turntable spin, item pickup, or click-to-place/swap."""
         if not self.is_open or engine.player is None:
             return (False, [])
@@ -1215,7 +1222,7 @@ class InventoryOverlay:
             return self._attempt_drop_held(pos, engine)
 
         # 3. Otherwise, attempt to pick up (or Shift+Click quick-move/drop) an item under `pos`!
-        shift_held = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+        shift_held = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT) if shift is None else bool(shift)
 
         # 3a. From 10x4 Pack Grid
         if self.pack_grid_rect.collidepoint(pos):
@@ -2753,7 +2760,7 @@ class InventoryOverlay:
             ("Items dropped directly onto the dungeon flagstones at your feet.", TEXT_BONE, self.fonts.small),
             ("• Drop gear: Drag any item outside the Pack panel to drop it on the floor.", TEXT_SOFT, self.fonts.micro),
             ("• Overflow: Loot found while your Pack is full drops straight onto the floor.", TEXT_SOFT, self.fonts.micro),
-            ("• Pick up: Click any floor item to collect it (walking over it won't interrupt).", TEXT_SOFT, self.fonts.micro),
+            ("• Pick up: Click any floor item to collect it (walking across it will not interrupt movement).", TEXT_SOFT, self.fonts.micro),
             ("• Temporary: Vanishes if you quit — use Fieldenberg's Iron Stash to keep gear.", (218, 138, 96), self.fonts.micro),
         ]
         sw, sh = surface.get_size()

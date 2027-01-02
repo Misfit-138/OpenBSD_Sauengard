@@ -782,55 +782,55 @@
       ],
       "barks": {
         "idle": [
-          "Right tool for the right beast\u2014swords for flesh, maces for bone, axes for scales!",
-          "Steel's still warm if ye need an edge, a flail, or a repair.",
-          "Don't hack skeletons with a short sword\u2014come grab a mace or war-maul!",
-          "Two-handed steel hits like thunder, though your shield stays slung on your back.",
-          "A thick shield's cheaper than a headstone, friend\u2014unless your maul ends 'em first."
+          "The right tool for the right beast — swords for flesh, maces for bone, axes for scales!",
+          "Aye, the steel is still warm if you need an edge, a flail, or a mending.",
+          "Do not hack skeletons with a short sword — come take a mace or war-maul!",
+          "Two-handed steel strikes like thunder, though your shield stays slung upon your back.",
+          "A stout shield is cheaper than a headstone, friend — unless your maul ends them first."
         ],
         "low_hp": [
-          "You're bleeding badly\u2014get over to Jenna's hearth at the Slumbering Bear!",
-          "Rough crawl down there? Patch yourself up and let me mend that mail."
+          "You bleed sorely — get across to Jenna's hearth at the Slumbering Bear!",
+          "A rough crawl below? Bind your wounds and let me mend that mail."
         ],
         "portal": [
-          "Don't leave that blue rift gaping too long\u2014things listen below.",
-          "Portal's humming loud today. Need a quick whetstone before diving back?"
+          "Do not leave that blue rift gaping too long — things listen below.",
+          "That portal hums loud today. Need a quick whetstone before descending anew?"
         ],
         "deep": [
-          "Dragons and plate knights below? Bring a cleaving axe and a crushing flail\u2014swap with [X]!",
-          "Wraiths laugh at dull iron\u2014carry tempered, Elven, or wyrd-forged steel into the deep."
+          "Dragons and plate knights below? Bring a cleaving axe and a crushing flail — swap with [X]!",
+          "Wraiths laugh at dull iron — carry tempered, Elven, or wyrd-forged steel into the deep."
         ],
         "boss_slain": [
-          "Word's all over the square\u2014you brought down {boss}! Drinks are on me tonight.",
-          "Let me inspect that edge after tangling with {boss}. Fine work, friend."
+          "Word is all round the square — you brought down {boss}! Aye, drinks are upon me tonight.",
+          "Let me inspect that edge after clashing with {boss}. Sound work, friend."
         ],
         "bounty_slain": [
-          "{bounty} won't be raiding the pass anymore. Honest steel pays off.",
-          "Saw the bounty mark crossed off for {bounty}. The caravans will breathe easier."
+          "{bounty} shall trouble the pass no more. Honest steel pays off.",
+          "Saw the bounty mark struck off for {bounty}. The caravans shall breathe easier."
         ],
         "construction": [
-          "Hear those saws and mallets? First real building Fieldenberg's seen in ten winters!",
-          "Timber's going up fast\u2014folks finally reckon the mountain might let us live."
+          "Hear those saws and mallets? First honest building Fieldenberg has seen in ten winters!",
+          "Timber rises fast — folk finally reckon the mountain might let us live."
         ],
         "hopeful": [
-          "Oswin's cart drew two trade wagons up the lane already. Good for business.",
-          "Folk are walking with their heads up again since you started clearing those halls."
+          "Oswin's cart drew two trade wagons up the lane already. Sound for business.",
+          "Folk walk with their heads held high again since you began clearing those halls."
         ],
         "thriving": [
-          "New tempering hearth's burning white-hot! Bring me mundane steel and I'll forge it Masterwork.",
-          "Fieldenberg's got a pulse again\u2014iron, trade, and real lanternlight down the road."
+          "The new tempering hearth burns white-hot! Bring me mundane steel, and I shall forge it Masterwork.",
+          "Fieldenberg has a pulse once more — iron, trade, and warm lanternlight down the road."
         ],
         "queen_slain": [
-          "By the forge! You slew Queen Jannbrielle! Fieldenberg will sing your name for a hundred winters!",
+          "By the forge! You slew Queen Jannbrielle! Fieldenberg shall sing your name for a hundred winters!",
           "The Wyrd Sword gleams at your hip... yet Bramwell says a deeper silence still stirs below."
         ],
         "deaf_one_slain": [
-          "The Deaf One is dust! Even the iron on my anvil rings true again\u2014Hail the Savior of Sauengard!",
+          "The Deaf One is dust! Even the iron upon my anvil rings true again — Hail the Savior of Sauengard!",
           "Nothing in the Shattered Depths can match a blade forged in triumph like yours."
         ],
         "crimson_cairn": [
-          "Swear on my anvil, no mason in Fieldenberg chiseled that grinning skull into the cairn overnight...",
-          "Touched that skull-etching on the cairn at dawn\u2014cold stone, yet it smelled faintly of red lightning."
+          "Swear upon my anvil, no mason in Fieldenberg chiseled that grinning skull into the cairn overnight...",
+          "Touched that skull-etching upon the cairn at dawn — cold stone, yet it smelled faintly of red lightning."
         ]
       }
     },
@@ -868,50 +868,50 @@
       ],
       "barks": {
         "idle": [
-          "Careful\u2014that violet flask's humming again.",
-          "A Scroll of Wyrd Reprieve's worth ten times its weight in gold.",
+          "Careful now — that violet flask is humming again.",
+          "A Scroll of Wyrd Reprieve is worth ten times its weight in gold.",
           "Never drink anything glowing green without asking me first.",
-          "Fresh healing draughts\u2014still warm from the alembic!"
+          "Fresh healing draughts — still warm from the alembic!"
         ],
         "low_hp": [
-          "You look half-dissolved! Step inside\u2014I've fresh healing draughts.",
-          "Venom or steel? Either way, let's get a vial into you."
+          "Ah, you look half-dissolved! Step inside — I keep fresh healing draughts ready.",
+          "Venom or steel? Either way, let us get a proper phial into you."
         ],
         "portal": [
-          "That blue rift in the square makes my fillings hum...",
-          "Fascinating Wyrd resonance off your Town Portal!"
+          "That blue rift in the square sets my fillings humming...",
+          "Fascinating Wyrd resonance rising off your Town Portal!"
         ],
         "deep": [
-          "Wyrd mist is seeping up the well-shafts. Queen Jannbrielle stirs.",
-          "My glassware's been rattling since dusk\u2014something ancient's awake down there."
+          "Wyrd mist seeps up the well-shafts. Queen Jannbrielle stirs.",
+          "My glassware has rattled since dusk — something ancient wakes below."
         ],
         "boss_slain": [
           "My barometers steadied the very hour you felled {boss}! Remarkable!",
           "You truly bested {boss}? The Wyrd pressure beneath the plaza dropped at once!"
         ],
         "bounty_slain": [
-          "With {bounty} gone, my herb-runners can actually cross the south ridge again.",
-          "Splendid work on {bounty}! Half the village is talking about you."
+          "With {bounty} gone, my herb-runners may cross the south ridge safely once more.",
+          "Splendid work upon {bounty}! Half the village speaks of your name."
         ],
         "construction": [
-          "Sawdust in my reagent trays\u2014yet I can't even be cross! The town is growing again.",
-          "Carpenters hammering in Fieldenberg! Who would have believed it a month ago?"
+          "Sawdust in my reagent trays — yet I cannot find it in myself to be cross! The town grows anew.",
+          "Carpenters hammering in Fieldenberg! Who would have believed it a month past?"
         ],
         "hopeful": [
-          "That peddler Oswin brought proper brass lockpicks and curious relics up the road.",
+          "That peddler Oswin brought sound brass lockpicks and curious relics up the road.",
           "Even the mist feels less sour since you pushed back the upper halls."
         ],
         "thriving": [
-          "Lucino's new forge glow warms half the square\u2014and merchants are trading safely again!",
-          "Fieldenberg hasn't felt this alive since before Tinbar's smoke darkened the pass."
+          "Lucino's new forge glow warms half the square — and merchants trade safely once more!",
+          "Fieldenberg has not felt this alive since before Tinbar's smoke darkened the pass."
         ],
         "queen_slain": [
-          "The Queen is vanquished! My barometers finally ceased their shrieking\u2014yet a deeper void hums past Depth 20!",
-          "Splendid triumph over Jannbrielle! If you pursue the Deaf One below, stock twice the elixirs!"
+          "The Queen is vanquished! My barometers finally ceased their shrieking — yet a deeper void hums past Depth 20!",
+          "Splendid triumph over Jannbrielle! Should you pursue the Deaf One below, stock twice the elixirs!"
         ],
         "deaf_one_slain": [
           "The Architect of Silence is undone! The Quantum ley-lines beneath Fieldenberg sing pure gold!",
-          "Unbelievable! You shattered the Deaf One's Sanctum\u2014the Shattered Depths beyond belong to legends alone."
+          "Unbelievable! You shattered the Deaf One's Sanctum — the Shattered Depths beyond belong to legends alone."
         ]
       }
     },
@@ -945,54 +945,54 @@
       ],
       "barks": {
         "idle": [
-          "Forty-seven went down since frost. Nine walked back up.",
-          "Check your lantern oil and your bootlaces before that gate.",
-          "Hear the draft? Means the lower doors aren't shut.",
-          "Still got all ten fingers? You're ahead of most."
+          "Forty-seven went down since first frost. Nine climbed back up.",
+          "Check yer blade and yer bootlaces before that gate.",
+          "Hear the draft? Means the lower doors stand unshut.",
+          "Aye, still bear all ten fingers? Ye stand ahead of most."
         ],
         "low_hp": [
-          "Hah\u2014you crawled back out in one piece. Go drink at the well.",
-          "Look at that blood on your mail. Don't die on my doorstep."
+          "Aye — ye climbed back out in one piece. Go drink at the well.",
+          "Look at that blood upon yer mail. Do not die upon my cobbles."
         ],
         "portal": [
-          "Fancy blue doorway in the square. Saves wear on my iron steps.",
-          "Keep an eye on that portal\u2014cold wind's blowing out of it."
+          "A grand blue doorway in the square. Saves wear upon my iron steps.",
+          "Keep an eye upon that portal — cold wind blows out of it."
         ],
         "deep": [
-          "Never seen Wyrd mist climb this high before. Keep your steel sharp down there.",
-          "The iron portcullis was vibrating at midnight. Something big's awake."
+          "Never seen Wyrd mist climb this high before. Keep yer steel keen down there.",
+          "The iron portcullis trembled at midnight. Something mighty wakes below."
         ],
         "boss_slain": [
-          "Hah! You actually put {boss} in the dirt! Had to wipe my chalk-slate twice.",
-          "Been watching this gate twenty years\u2014never thought I'd see {boss} felled."
+          "Aye! Ye truly laid {boss} in the dirt! Had to wipe my chalk-slate twice.",
+          "Forty winters watching this gate — never thought I should see {boss} felled."
         ],
         "bounty_slain": [
-          "Crossed {bounty} off the board, eh? The gate's been quieter since.",
-          "Good riddance to {bounty}. That's one less terror creeping up the stairs."
+          "Struck {bounty} from the board, did ye? The gate has stood quieter since.",
+          "Good riddance to {bounty}. One terror fewer creeping up the stairs."
         ],
         "construction": [
           "Hammers ringing in the square instead of alarm bells. Almost forgot that sound.",
-          "Carving new beams in Fieldenberg\u2014means folk believe we'll see spring."
+          "Carving new beams in Fieldenberg — means folk trust we shall see spring."
         ],
         "hopeful": [
-          "Even the ravens aren't screaming like they used to. You're turning the tide.",
-          "A peddler cart in the square! First merchant brave enough to stay overnight."
+          "Even the ravens no longer shriek as they once did. Ye are turning the tide.",
+          "A peddler cart in the square! First merchant bold enough to bide the night."
         ],
         "thriving": [
-          "Look at those new road lanterns glowing south\u2014Fieldenberg's standing tall again.",
-          "Forty-seven went down before you. You're the one who broke the mountain's grip."
+          "Look upon those new road lanterns glowing south — Fieldenberg stands tall again.",
+          "Forty-seven went down before ye. 'Tis ye who broke the mountain's grip."
         ],
         "queen_slain": [
-          "Hah! Queen Jannbrielle's crown lies in the ash! Yet the Deaf One fled deeper\u2014Depth 21 awaits beneath the gate.",
-          "Never thought these old eyes would see the Wicked Queen fall. Walk proud, hero!"
+          "Aye! Queen Jannbrielle's crown lies in the ash! Yet the Deaf One fled deeper — Depth 21 awaits beneath the gate.",
+          "Never thought these old eyes would behold the Wicked Queen fall. Walk proud, hero!"
         ],
         "deaf_one_slain": [
-          "Both the Queen and the Deaf One laid low! You've conquered the Black Mountain itself.",
-          "The Shattered Depths past Depth 25 still echo\u2014only a legend dares walk them now."
+          "Both the Queen and the Deaf One laid low! Ye have conquered the Black Mountain itself.",
+          "The Shattered Depths past Depth 25 still echo — only a legend dares walk them now."
         ],
         "crimson_cairn": [
-          "Was smooth granite at dusk, I swear it! Come dawn, that grinning skull was carved deep into the cairn.",
-          "None of our stonecutters touched that cairn... and the ravens won't perch near that skull."
+          "'Twas smooth granite at dusk, I swear it! Come dawn, that grinning skull stood carved deep into the cairn.",
+          "None of our stonecutters touched that cairn... and the ravens will not perch near that skull."
         ]
       }
     },
@@ -1027,48 +1027,48 @@
       "barks": {
         "idle": [
           "Before the smoke took Tinbar, the evening bells rang across the valley...",
-          "Stay warm by the coals a moment, friend.",
-          "Jenna slipped me a loaf this morning. Good folk here in Fieldenberg.",
+          "Stay warm beside the coals a moment, friend.",
+          "Jenna slipped me a fresh loaf this morning. Kind folk here in Fieldenberg.",
           "Do you ever dream of Tinbar's old market square?"
         ],
         "low_hp": [
-          "Mercy\u2014you're hurt! Rest at the Slumbering Bear or drink from the well.",
-          "Please don't go back down there bleeding like that..."
+          "Mercy — you are wounded! Rest at the Slumbering Bear or drink from the well.",
+          "Please do not descend again bleeding so sorely..."
         ],
         "portal": [
-          "That blue light in the square... it looks like winter lightning.",
-          "Every time that portal opens, I pray someone comes back through."
+          "That blue light in the square... it shines like winter lightning.",
+          "Every time that portal opens, I pray you step safely back through."
         ],
         "deep": [
-          "They whisper you're hunting the Wicked Queen herself. Bring peace to Tinbar.",
-          "The chill off the mountain's sharper tonight, but you give us hope."
+          "They whisper you hunt the Wicked Queen herself. Bring peace to Tinbar.",
+          "The chill off the mountain bites sharper tonight, yet you give us hope."
         ],
         "boss_slain": [
-          "The whole village heard you slew {boss}... I slept without nightmares for once.",
-          "May Tinbar's ghosts rest easier knowing {boss} is gone. Thank you."
+          "The whole village heard you slew {boss}... I slept without nightmares at last.",
+          "May Tinbar's dead rest easier knowing {boss} is gone. Bless you."
         ],
         "bounty_slain": [
-          "I heard {bounty} is dead! Folk in the inn actually laughed tonight.",
-          "You cleared {bounty} from the dark\u2014people are starting to look up again."
+          "I heard {bounty} is slain! Folk in the inn truly laughed tonight.",
+          "You cleared {bounty} from the dark — folk begin to lift their heads again."
         ],
         "construction": [
-          "Fresh-cut pine and hammering... it smells like a real town rebuilding.",
+          "Fresh-cut pine and hammering... it smells of a true town rebuilding.",
           "Seeing new timbers rise in the square warms me more than these coals."
         ],
         "hopeful": [
-          "Oswin brought cloth and salted fish from the south road\u2014we're not cut off anymore!",
-          "Even Jenna's singing behind the bar again. You've changed this place."
+          "Oswin brought cloth and salted fish from the south road — we are cut off no longer!",
+          "Even Jenna sings behind the bar again. You have changed this place."
         ],
         "thriving": [
           "Lanterns down the south road, Lucino's forge roaring... Fieldenberg feels like home.",
-          "For the first time since Tinbar fell, I believe tomorrow will be brighter."
+          "For the first time since Tinbar fell, I believe tomorrow shall dawn brighter."
         ],
         "queen_slain": [
           "Tinbar is avenged! The Wicked Queen is dead... thank you from the bottom of my heart.",
-          "People are weeping with relief in the inn\u2014you freed the whole valley!"
+          "Folk weep with relief in the inn — you freed the whole valley!"
         ],
         "deaf_one_slain": [
-          "The Deaf One is gone... I swear I heard Tinbar's old valley bells ringing in the wind tonight.",
+          "The Deaf One is gone... I swear I heard Tinbar's old valley bells ringing upon the wind tonight.",
           "Peace has returned to the Black Mountain. May your name never fade from memory."
         ]
       }
@@ -1104,42 +1104,42 @@
       "min_town_stage": 2,
       "barks": {
         "idle": [
-          "Fine lockpicks, honest prybars\u2014and one mystery curio fresh from the coast!",
-          "Heard the Black Mountain was getting quieter. Where heroes tread, coin follows!",
-          "Never touch an iron safe bare-handed\u2014buy a pick from Oswin first.",
-          "Care to try your luck on today's wrapped relic? One per delve!"
+          "Fine lockpicks, honest prybars — and one mystery curio fresh from the coast!",
+          "Heard the Black Mountain grew quieter. Where heroes tread, coin follows!",
+          "Never touch an iron safe bare-handed — buy a pick from Oswin first.",
+          "Care to try your fortune on today's wrapped relic? One per delve!"
         ],
         "low_hp": [
-          "Oof\u2014you look like you argued with an ogre! Grab a draught before you browse.",
-          "Tough delve? Patch up first\u2014dead customers never settle tabs."
+          "Ah now — you look as though you argued with an ogre! Take a draught before you browse.",
+          "A rough delve? Mend yourself first — fallen customers never settle accounts."
         ],
         "portal": [
-          "Ooh, a live Town Portal! Mind if I sketch the runes? No? Fair enough.",
-          "Step right out of the blue light and straight to Oswin's bargain counter!"
+          "Ah, a live Town Portal! Mind if I sketch the runes? No? Fair enough.",
+          "Step straight from the blue light to Oswin's bargain counter!"
         ],
         "boss_slain": [
-          "They say you dropped {boss}! Let me pull something choice from the bottom crate.",
+          "They say you felled {boss}! Let me draw something grand from the bottom crate.",
           "A hero who felled {boss} deserves first look at today's mystery curio!"
         ],
         "bounty_slain": [
-          "With {bounty} out of the way, my mule didn't bolt once on the mountain road!",
-          "Word of {bounty}'s end reached the valley tollhouse\u2014business is booming!"
+          "With {bounty} out of the way, my mule did not bolt once upon the mountain road!",
+          "Word of {bounty}'s end reached the valley tollhouse — trade is thriving!"
         ],
         "construction": [
-          "Lucino's raising a whole tempering annex! Soon we'll be a proper market town!",
-          "Love the sound of saws and hammers\u2014smells like fresh gold to me."
+          "Lucino is raising a whole tempering annex! Soon we shall be a grand market town!",
+          "Ah, the sweet ring of saws and hammers — smells of fresh gold to me."
         ],
         "thriving": [
-          "Look at this square now\u2014warm lanterns, roaring forge, full tavern! Glad I stayed.",
-          "Best trade post north of old Tinbar\u2014and all thanks to your blade."
+          "Look upon this square now — warm lanterns, roaring forge, full tavern! Glad I stayed.",
+          "The grandest trade post north of old Tinbar — and all thanks to your blade."
         ],
         "queen_slain": [
-          "The Wicked Queen is dead! Caravans will pour up this mountain road by midsummer!",
-          "Wait\u2014you're chasing the Deaf One past Depth 20?! Take every lockpick and relic I've got!"
+          "The Wicked Queen is dead! Caravans shall pour up this mountain road by midsummer!",
+          "Hold now — you pursue the Deaf One past Depth 20?! Take every lockpick and relic I carry!"
         ],
         "deaf_one_slain": [
-          "Queen Jannbrielle AND the Deaf One! I'm hanging a gilded lantern on my cart in your honor!",
-          "Heading down into the Shattered Depths? Bring back a +5 relic and I'll buy you the whole inn!"
+          "Queen Jannbrielle and the Deaf One both! I shall hang a gilded lantern upon my cart in your honor!",
+          "Bound for the Shattered Depths? Bring back a +5 relic and I shall buy you the whole inn!"
         ]
       }
     }
@@ -1163,9 +1163,9 @@
         "I watch the alleys while you rest. Old habit."
       ],
       "chat_lines": [
-        "Si'Kira leans effortlessly against the damp timber shadows beside the Inn. \"Fieldenberg smells of pine resin and mutton stew\u2014better than the rot below. When you step back through the gate, I'll be right at your flank.\"",
+        "Si'Kira leans effortlessly against the damp timber shadows beside the Inn. \"Fieldenberg smells of pine resin and mutton stew\u2014better than the rot below. When you step back through the gate, I shall be right at your flank.\"",
         "\"That old chocolate lab Shannon knows every footstep in the square,\" Si'Kira murmurs with a rare, faint smile. \"Good instincts. We could use more of those down in the Catacombs.\"",
-        "Si'Kira tests the balance of her dark steel blade. \"Stock your potions with Jahns and check your cloak. The deeper halls don't forgive loud footsteps.\""
+        "Si'Kira tests the balance of her dark steel blade. \"Stock your potions with Jahns and check your cloak. The deeper halls do not forgive loud footsteps.\""
       ]
     },
     {
@@ -1186,9 +1186,9 @@
         "My axe grows restless waiting on cobbles."
       ],
       "chat_lines": [
-        "Tor'Bron rests one broad hand on his massive weapon and grins toward the Black Mountain Crypt. \"Let the townsfolk huddle by the hearth! I'll stand watch right here until you're ready to crack more skulls.\"",
-        "\"Bramwell tried to scare me with his tally of dead delvers,\" Tor'Bron chuckles deeply. \"Told him he'll need a bigger chalk-slate for the monsters we've felled!\"",
-        "\"Heal up, sharpen up, and grab a flagon from Jenna if you want one,\" Tor'Bron says, rolling his shoulders. \"The moment you step down those stairs, I'm right behind you.\""
+        "Tor'Bron rests one broad hand on his massive weapon and grins toward the Black Mountain Crypt. \"Let the townsfolk huddle by the hearth! I shall stand watch right here until you are ready to cleave more skulls.\"",
+        "\"Bramwell tried to scare me with his tally of fallen delvers,\" Tor'Bron chuckles deeply. \"I told him he shall need a larger chalk-slate for the beasts we have felled!\"",
+        "\"Heal up, hone your edge, and take a flagon from Jenna if you wish it,\" Tor'Bron says, rolling his shoulders. \"The moment you step down those stairs, I stand right behind you.\""
       ]
     },
     {
@@ -1204,13 +1204,13 @@
         96
       ],
       "barks": [
-        "Not bad temper on Lucino's steel\u2014for surface work!",
+        "Aye, sound temper on Lucino's steel\u2014for surface work!",
         "Smell that coal-smoke? Almost feels like home.",
-        "Ready whenever your pack is sorted, friend."
+        "Ready whenever yer pack is sorted, friend."
       ],
       "chat_lines": [
-        "Magnus strokes his braided beard while eyeing Lucino's blazing hearth. \"Good bellows, honest iron, and a smith who doesn't water down his quench-oil. I could listen to that anvil all evening!\"",
-        "\"Don't skimp on armor or a sturdy shield down in the tunnels,\" Magnus rumbles, tapping his thick breastplate. \"Stone hits hard, and giants hit harder.\"",
+        "Magnus strokes his braided beard while eyeing Lucino's blazing hearth. \"Aye, sound bellows, honest iron, and a smith who does not water down his quench-oil. I could listen to that anvil all evening!\"",
+        "\"Mind ye do not skimp on armor or a sturdy shield down in the tunnels,\" Magnus rumbles, tapping his thick breastplate. \"Stone strikes hard, and giants strike harder.\"",
         "Magnus lifts his battle-axe cleanly across one shoulder. \"Say the word and we march back into the mountain\u2014my boots are itching for proper granite.\""
       ]
     },

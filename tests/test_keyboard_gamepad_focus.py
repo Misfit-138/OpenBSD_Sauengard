@@ -384,7 +384,7 @@ def test_wave2_stash_and_satchel_keyboard_gamepad_transfer() -> None:
 
     app.handle_event(_key(pygame.K_TAB))  # -> pack
     assert inv.focus_zone == "pack"
-    app.handle_event(_key(pygame.K_SPACE))  # quick-transfer to stash
+    app.handle_event(_key(pygame.K_RETURN, shift=True))  # Option 1: Shift+Enter quick-transfers to stash!
     assert any(e.item.id == wpn_id for e in p.stash_grid.entries)
     assert not any(e.item.id == wpn_id for e in p.pack_grid.entries)
 
@@ -432,7 +432,7 @@ def test_wave2_merchants_keyboard_gamepad_buy_place_sell_and_tabs() -> None:
     p.level = 6
     p.town_expansion_stage = 2  # Unlocks Oswin's Curio Cart in Fieldenberg
 
-    # 1. Lucino's Blacksmith: Up -> Tabs -> Right to Armor -> Down to Wares -> Enter picks up & jumps to Pack -> place at (3,0) -> Space instant-sells!
+    # 1. Lucino's Blacksmith: Up -> Tabs -> Right to Armor -> Down to Wares -> Enter picks up & jumps to Pack -> place at (3,0) -> Shift+Enter instant-sells!
     app._consume_result(app.engine.open_blacksmith())
     app.render_frame()
     m_ui = app.merchant_ui
@@ -457,9 +457,9 @@ def test_wave2_merchants_keyboard_gamepad_buy_place_sell_and_tabs() -> None:
     bought = p.pack_grid.item_at(3, 0)
     assert bought is not None
 
-    # Space (Quick-Action) on the bought armor in Pack instant-sells it to Lucino!
+    # Option 1: Shift+Enter on the bought armor in Pack instant-sells it to Lucino (Space equips safely without selling!)
     gold_mid = p.gold
-    app.handle_event(_key(pygame.K_SPACE))
+    app.handle_event(_key(pygame.K_RETURN, shift=True))
     assert p.gold > gold_mid
     assert p.pack_grid.item_at(3, 0) is None
 
@@ -467,7 +467,7 @@ def test_wave2_merchants_keyboard_gamepad_buy_place_sell_and_tabs() -> None:
     app.handle_event(_pad_btn(1))
     assert not m_ui.is_open
 
-    # 2. Jahns' Quantum Chemist: Gamepad X instant-buys Healing Potion; Tab -> Pack -> Tab -> Belt -> Gamepad X sells 1 back!
+    # 2. Jahns' Quantum Chemist: Gamepad X instant-buys Healing Potion; Tab -> Pack -> Tab -> Belt -> Shift+Enter sells 1 back!
     app._consume_result(app.engine.town_action("chemist"))
     app.render_frame()
     assert m_ui.is_open and m_ui.merchant == "chemist"
@@ -478,7 +478,7 @@ def test_wave2_merchants_keyboard_gamepad_buy_place_sell_and_tabs() -> None:
     app.handle_event(_pad_btn(5))  # RB -> pack
     app.handle_event(_pad_btn(5))  # RB -> belt
     assert m_ui.focus_zone == "belt"
-    app.handle_event(_pad_btn(2))  # Gamepad X sells 1 Healing Potion from Belt/Pack!
+    app.handle_event(_key(pygame.K_RETURN, shift=True))  # Option 1: Shift+Enter sells 1 Healing Potion from Belt!
     assert total_consumable_count(p, "potions_of_healing") == heals_0
     app.handle_event(_pad_btn(1))  # B leaves Chemist
     assert not m_ui.is_open

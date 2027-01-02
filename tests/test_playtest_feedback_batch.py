@@ -1611,16 +1611,21 @@ def test_inventory_and_shops_mouse_clickable_zero_numbering_and_controller_focus
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
     assert eng.current_prompt is None and not app.inventory_ui.is_open
 
-    # 2. Lucino's Blacksmith: Diablo MerchantOverlay (zero numbering, live 10x4 pack R-click sell works directly)
+    # 2. Lucino's Blacksmith: Diablo MerchantOverlay (Option 1: R-click on Pack equips/swaps safely; Shift+L-click sells!)
     app._consume_result(eng.open_blacksmith())
     app.render_frame()
     assert app.merchant_ui.is_open and app.merchant_ui.merchant == "blacksmith"
     assert all(b.hotkey == "" for b in app.merchant_ui.buttons)
     gold_before = p.gold
+    w_before = p.wielded_weapon.name
     pe = next(e for e in p.pack_grid.entries if e.item.item_type == "Weapons")
     px = app.merchant_ui.pack_grid_rect.x + pe.gx * app.merchant_ui.pack_cell_px + app.merchant_ui.pack_cell_px // 2
     py = app.merchant_ui.pack_grid_rect.y + pe.gy * app.merchant_ui.pack_cell_px + app.merchant_ui.pack_cell_px // 2
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=(px, py)))
+    assert p.gold == gold_before  # Option 1 guardrail: R-click never accidentally sells!
+    assert p.wielded_weapon.name != w_before
+    # Shift+Left-Click sells the swapped weapon in Pack cleanly
+    app.merchant_ui.handle_left_down((px, py), eng, shift=True)
     assert p.gold > gold_before
 
     # 3. Jahns' Quantum Chemist: Diablo MerchantOverlay (zero numbering, direct click buys potion, portrait loads cleanly)

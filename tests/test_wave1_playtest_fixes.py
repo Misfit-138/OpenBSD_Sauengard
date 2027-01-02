@@ -376,3 +376,93 @@ def test_phantasm_horror_vfx_and_climax_automap_hidden(monkeypatch) -> None:
         pygame.quit()
 
 
+def test_all_29_quantum_spell_vfx_and_painted_sprites(monkeypatch) -> None:
+    """Verify all 11 bespoke painted VFX sprites load cleanly and all 29 Quantum Spells render smoothly across early/peak/late beats."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.core.combat import spawn_monster_for_encounter
+    from sauengard.gfx.app import SauengardApp
+    from sauengard.gfx.combat_anim import CombatAnimBeat, SPELL_VFX_SPECS
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app._consume_result(app.engine.new_game("Champion", world_seed=42))
+        app.splash_active = False
+        app._consume_result(app.engine.enter_dungeon())
+        while app.engine.mode == GameMode.CUTSCENE:
+            app.engine.dismiss_cutscene()
+
+        # 1. All 11 bespoke painted VFX sprites registered in manifest load cleanly
+        for key in (
+            "phantasm_loom",
+            "phantasm_shriek",
+            "moon_crusher",
+            "skeletal_remains",
+            "fear_dread",
+            "petrify_stone",
+            "quantum_web",
+            "celestial_sigil",
+            "inferno_flame",
+            "water_vortex",
+            "ice_blizzard",
+            "death_soul_rend",
+            "void_singularity",
+        ):
+            s = app.assets.get_vfx_sprite(key)
+            assert s is not None and s.get_width() >= 48 and s.get_height() >= 48, f"Missing/tiny VFX sprite: {key}"
+
+        # 2. Vortex is properly Water-colored (blue-dominant, matching data/spells.json)
+        v_fam, v_c1, v_c2, _, _ = SPELL_VFX_SPECS["vortex"]
+        assert v_fam == "vortex" and v_c1[2] > v_c1[0] and v_c2[2] >= v_c2[0]
+
+        # 3. Render every single one of the 29 Quantum Spells cleanly across early, peak, & late beats
+        assert len(SPELL_VFX_SPECS) == 29
+        p = app.engine.player
+        assert p is not None
+        ogre = spawn_monster_for_encounter(app.engine.data, p, "regular", app.engine.rng, monster_id="Ogre")
+        ogre.x, ogre.y = p.x + 1, p.y
+        app.engine.active_monster = ogre
+        app.engine.last_combat_tile = (ogre.x, ogre.y)
+        app.engine.mode = GameMode.COMBAT
+
+        for sid, (_fam, c1, _c2, dur, self_tgt) in SPELL_VFX_SPECS.items():
+            dst = (p.x, p.y) if self_tgt else (ogre.x, ogre.y)
+            for frac in (0.18, 0.50, 0.84):
+                app.combat_anim.clear()
+                app.combat_anim.beats.append(
+                    CombatAnimBeat(
+                        kind="player_spell",
+                        effect_id=sid,
+                        outcome="hit",
+                        src_tile=(p.x, p.y),
+                        dst_tile=dst,
+                        delay=0.0,
+                        duration=dur,
+                        color=c1,
+                        age=dur * frac,
+                    )
+                )
+                app.render_frame()
+
+        # 4. Heavyweight cataclysms (Moon Crusher, Spoken Word) trigger crisp camera shake at peak
+        app.combat_anim.clear()
+        app.combat_anim.beats.append(
+            CombatAnimBeat(
+                kind="player_spell",
+                effect_id="moon_crusher",
+                outcome="hit",
+                src_tile=(p.x, p.y),
+                dst_tile=(ogre.x, ogre.y),
+                delay=0.0,
+                duration=SPELL_VFX_SPECS["moon_crusher"][3],
+                color=SPELL_VFX_SPECS["moon_crusher"][1],
+                age=SPELL_VFX_SPECS["moon_crusher"][3] * 0.65,
+            )
+        )
+        assert app.combat_anim.blast_shake_offset() != (0, 0)
+    finally:
+        pygame.quit()
+
+
+

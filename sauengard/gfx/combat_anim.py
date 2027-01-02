@@ -77,40 +77,40 @@ def weapon_anim_spec(weapon_id: str) -> WeaponAnimSpec:
 
 SPELL_VFX_SPECS: dict[str, tuple[str, tuple[int, int, int], tuple[int, int, int], float, bool]] = {
     # Tier 1
-    "quantum_missile": ("bolt", (165, 130, 255), (120, 235, 255), 0.44, False),
-    "quantum_sleep": ("sleep", (160, 175, 245), (210, 220, 255), 0.48, False),
-    "quantum_medicine": ("heal_motes", (95, 235, 145), (225, 245, 165), 0.46, True),
-    "protection_from_evil": ("ward_ring", (245, 218, 135), (255, 245, 200), 0.50, True),
-    "turn_undead": ("holy_wave", (250, 226, 145), (255, 250, 215), 0.52, False),
+    "quantum_missile": ("bolt", (165, 130, 255), (120, 235, 255), 0.50, False),
+    "quantum_sleep": ("sleep", (152, 168, 245), (218, 228, 255), 0.60, False),
+    "quantum_medicine": ("heal_motes", (95, 235, 145), (225, 245, 165), 0.56, True),
+    "protection_from_evil": ("ward_ring", (245, 218, 135), (255, 245, 200), 0.62, True),
+    "turn_undead": ("holy_wave", (250, 226, 145), (255, 250, 215), 0.64, False),
     # Tier 2
-    "quantum_web": ("web", (220, 228, 240), (165, 185, 215), 0.50, False),
-    "quantum_purify": ("purify", (125, 242, 245), (225, 255, 255), 0.46, True),
-    "quantum_strength": ("power_aura", (248, 125, 72), (255, 210, 110), 0.50, True),
-    "quantum_blaze": ("fire_lance", (255, 128, 46), (255, 222, 110), 0.46, False),
-    "quantum_charm": ("charm", (235, 115, 215), (255, 185, 245), 0.50, False),
+    "quantum_web": ("web", (220, 228, 244), (165, 180, 235), 0.66, False),
+    "quantum_purify": ("purify", (125, 242, 245), (225, 255, 255), 0.58, True),
+    "quantum_strength": ("power_aura", (248, 125, 72), (255, 215, 118), 0.62, True),
+    "quantum_blaze": ("fire_lance", (255, 122, 42), (255, 222, 110), 0.56, False),
+    "quantum_charm": ("charm", (235, 108, 210), (255, 192, 245), 0.62, False),
     # Tier 3
-    "quantum_lightning": ("lightning", (145, 225, 255), (245, 252, 255), 0.46, False),
-    "hold_monster": ("hold", (235, 185, 95), (180, 120, 255), 0.50, False),
+    "quantum_lightning": ("lightning", (135, 222, 255), (245, 252, 255), 0.54, False),
+    "hold_monster": ("hold", (242, 196, 102), (175, 116, 255), 0.66, False),
     "phantasm": ("phantasm", (162, 78, 232), (155, 238, 255), 1.08, False),
-    "immolation": ("fire_pillar", (255, 88, 36), (255, 205, 88), 0.54, False),
-    "vortex": ("vortex", (158, 72, 245), (215, 165, 255), 0.54, False),
-    "quantum_medicine_enhanced": ("heal_motes_big", (95, 250, 168), (245, 250, 175), 0.52, True),
+    "immolation": ("fire_pillar", (255, 88, 36), (255, 208, 92), 0.68, False),
+    "vortex": ("vortex", (55, 162, 238), (195, 240, 255), 0.68, False),
+    "quantum_medicine_enhanced": ("heal_motes_big", (95, 250, 168), (245, 250, 175), 0.64, True),
     # Tier 4
-    "firewall": ("fire_wall", (255, 102, 34), (255, 216, 102), 0.54, False),
-    "quantum_petrifaction": ("petrify", (165, 168, 178), (210, 215, 225), 0.54, False),
-    "fear": ("fear_wave", (215, 42, 62), (120, 20, 48), 0.50, False),
-    "finger_of_death": ("death_beam", (105, 232, 95), (42, 18, 56), 0.54, False),
-    "banish": ("banish", (190, 130, 255), (255, 245, 255), 0.56, False),
+    "firewall": ("fire_wall", (255, 102, 34), (255, 216, 102), 0.70, False),
+    "quantum_petrifaction": ("petrify", (165, 168, 178), (214, 218, 228), 0.74, False),
+    "fear": ("fear_wave", (215, 42, 62), (120, 20, 48), 0.78, False),
+    "finger_of_death": ("death_beam", (105, 232, 95), (42, 18, 56), 0.72, False),
+    "banish": ("banish", (190, 130, 255), (142, 235, 255), 0.68, False),
     # Tier 5
-    "quantum_disentangle": ("disentangle", (175, 125, 255), (110, 245, 245), 0.56, False),
-    "ice_storm": ("ice_storm", (135, 225, 255), (235, 250, 255), 0.56, False),
-    "fire_storm": ("fire_storm", (255, 95, 32), (255, 225, 115), 0.58, False),
-    "gravity_well": ("gravity", (142, 68, 240), (205, 155, 255), 0.56, False),
+    "quantum_disentangle": ("disentangle", (175, 125, 255), (110, 245, 245), 0.72, False),
+    "ice_storm": ("ice_storm", (135, 225, 255), (235, 250, 255), 0.72, False),
+    "fire_storm": ("fire_storm", (255, 95, 32), (255, 225, 115), 0.76, False),
+    "gravity_well": ("gravity", (142, 68, 240), (205, 155, 255), 0.74, False),
     # Tier 6
-    "quantum_spoken_word": ("spoken_word", (255, 228, 140), (195, 130, 255), 0.62, False),
-    "moon_crusher": ("moon_crusher", (215, 220, 248), (162, 118, 255), 0.64, False),
-    "skeletal_remains": ("bone_shards", (232, 224, 202), (115, 215, 110), 0.56, False),
-    "negative_energy_plague": ("plague", (136, 62, 196), (214, 206, 228), 0.78, False),
+    "quantum_spoken_word": ("spoken_word", (255, 228, 140), (195, 130, 255), 0.86, False),
+    "moon_crusher": ("moon_crusher", (215, 220, 248), (162, 118, 255), 0.88, False),
+    "skeletal_remains": ("bone_shards", (232, 224, 202), (115, 215, 110), 0.78, False),
+    "negative_energy_plague": ("plague", (136, 62, 196), (214, 206, 228), 0.82, False),
 }
 
 
@@ -798,7 +798,7 @@ class CombatAnimManager:
         return (0, 0, False)
 
     def blast_shake_offset(self) -> tuple[int, int]:
-        """Return a crisp, damped camera jolt during explosions or the Phantasm nightmare shriek."""
+        """Return a crisp, damped camera jolt during explosions or heavyweight Quantum spells."""
         for b in self.beats:
             if not b.active:
                 continue
@@ -810,15 +810,32 @@ class CombatAnimManager:
                     sx = int(round(math.sin(u * 95.0) * amp))
                     sy = int(round(math.cos(u * 118.0) * amp * 0.85))
                     return (sx, sy)
-            elif b.kind in ("player_spell", "ally_spell") and b.effect_id == "phantasm" and b.outcome != "miss":
+            elif b.kind in ("player_spell", "ally_spell") and b.outcome != "miss":
                 u = b.progress
-                if 0.37 <= u <= 0.64:
+                eff = b.effect_id
+                if eff == "phantasm" and 0.37 <= u <= 0.64:
                     su = (u - 0.37) / 0.27
                     decay = (1.0 - su) ** 1.45
                     amp = (5.0 if b.outcome == "crit" else 3.8) * decay
-                    sx = int(round(math.sin(u * 168.0) * amp))
-                    sy = int(round(math.cos(u * 142.0) * amp * 0.72))
-                    return (sx, sy)
+                    return (int(round(math.sin(u * 168.0) * amp)), int(round(math.cos(u * 142.0) * amp * 0.72)))
+                if eff == "moon_crusher" and 0.56 <= u <= 0.86:
+                    su = (u - 0.56) / 0.30
+                    decay = (1.0 - su) ** 1.4
+                    amp = (7.2 if b.outcome == "crit" else 5.8) * decay
+                    return (int(round(math.sin(u * 112.0) * amp)), int(round(math.cos(u * 136.0) * amp * 0.90)))
+                if eff == "quantum_spoken_word" and 0.16 <= u <= 0.56:
+                    su = (u - 0.16) / 0.40
+                    decay = math.sin(su * math.pi)
+                    amp = (4.6 if b.outcome == "crit" else 3.4) * decay
+                    return (int(round(math.sin(u * 148.0) * amp)), int(round(math.cos(u * 124.0) * amp * 0.75)))
+                if eff == "fire_storm" and 0.34 <= u <= 0.72:
+                    su = (u - 0.34) / 0.38
+                    amp = 3.2 * math.sin(su * math.pi)
+                    return (int(round(math.sin(u * 125.0) * amp)), int(round(math.cos(u * 105.0) * amp * 0.75)))
+                if eff in ("fear", "skeletal_remains") and 0.18 <= u <= 0.48:
+                    su = (u - 0.18) / 0.30
+                    amp = 3.0 * ((1.0 - su) ** 1.4)
+                    return (int(round(math.sin(u * 150.0) * amp)), int(round(math.cos(u * 128.0) * amp * 0.7)))
         return (0, 0)
 
     def draw_world_vfx(
@@ -2203,372 +2220,28 @@ class CombatAnimManager:
         *,
         ts: int = 56,
     ) -> None:
-        """Render world-space VFX for all Quantum spell families (bolts, arcs, blasts, webs, wards, singularities)."""
-        spec = SPELL_VFX_SPECS.get(b.effect_id, ("bolt", (165, 130, 255), (120, 235, 255), 0.45, False))
+        """Render high-craft world-space VFX for all 29 Quantum Spells."""
+        spec = SPELL_VFX_SPECS.get(b.effect_id, ("bolt", (165, 130, 255), (120, 235, 255), 0.50, False))
         family, c1, c2, _, _ = spec
         if family == "phantasm":
             self._draw_phantasm_vfx(surface, b, p0, p1, c1=c1, c2=c2, ts=ts)
             return
-        u = b.progress
-        fade = math.sin(u * math.pi)
-        ang = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
+        from sauengard.gfx.spell_vfx import draw_enhanced_spell_vfx
 
-        # Helper local surface centered on target tile (or hero tile for self-buffs)
-        ov = pygame.Surface((160, 160), pygame.SRCALPHA)
-        cx, cy = 80, 80
-
-        if family in ("bolt", "fire_lance"):
-            # Traveling glowing projectile from hero -> foe, exploding into impact sparks at u >= 0.58
-            if u < 0.62:
-                t = u / 0.62
-                bx = int(round(p0[0] + (p1[0] - p0[0]) * t))
-                by = int(round(p0[1] + (p1[1] - p0[1]) * t))
-                for step in range(4, -1, -1):
-                    tt = max(0.0, t - step * 0.06)
-                    tx = int(round(p0[0] + (p1[0] - p0[0]) * tt))
-                    ty = int(round(p0[1] + (p1[1] - p0[1]) * tt))
-                    rr = max(3, 10 - step * 2)
-                    pygame.draw.circle(surface, c1 if step > 0 else c2, (tx, ty), rr)
-                pygame.draw.circle(surface, (255, 255, 255), (bx, by), 4)
-            else:
-                eu = (u - 0.62) / 0.38
-                r = int(10 + eu * 36)
-                pygame.draw.circle(ov, (*c1, int(210 * (1.0 - eu))), (cx, cy), r, 4)
-                pygame.draw.circle(ov, (*c2, int(235 * (1.0 - eu))), (cx, cy), max(4, int(18 * (1.0 - eu))))
-                for k in range(8):
-                    a = k * (math.tau / 8.0) + eu * 0.7
-                    pygame.draw.line(
-                        ov,
-                        (*c2, int(220 * (1.0 - eu))),
-                        (cx + int(math.cos(a) * (8 + eu * 12)), cy + int(math.sin(a) * (8 + eu * 12))),
-                        (cx + int(math.cos(a) * (18 + eu * 32)), cy + int(math.sin(a) * (18 + eu * 32))),
-                        2,
-                    )
-                surface.blit(ov, (p1[0] - cx, p1[1] - cy))
-
-        elif family == "lightning":
-            # Jagged multi-segment forked lightning leaping directly from hero to monster!
-            segs = 7
-            pts = [p0]
-            px_perp, py_perp = -math.sin(ang), math.cos(ang)
-            for i in range(1, segs):
-                t = i / segs
-                jitter = math.sin(i * 4.7 + u * 24.0) * 14.0
-                pts.append(
-                    (
-                        int(round(p0[0] + (p1[0] - p0[0]) * t + px_perp * jitter)),
-                        int(round(p0[1] + (p1[1] - p0[1]) * t + py_perp * jitter)),
-                    )
-                )
-            pts.append(p1)
-            pygame.draw.lines(surface, c1, False, pts, 5)
-            pygame.draw.lines(surface, c2, False, pts, 2)
-            # Target electric flash
-            pygame.draw.circle(ov, (*c1, int(190 * fade)), (cx, cy), int(16 + u * 24), 3)
-            pygame.draw.circle(ov, (*c2, int(220 * fade)), (cx, cy), int(12 * fade))
-            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
-
-        elif family in ("death_beam", "disentangle"):
-            # Crisp focused beam(s) from hero to foe
-            beams = 3 if family == "disentangle" else 1
-            for bi in range(beams):
-                off = (bi - 1) * 10
-                px_perp, py_perp = -math.sin(ang) * off, math.cos(ang) * off
-                a0 = (int(p0[0] + px_perp), int(p0[1] + py_perp))
-                a1 = (int(p1[0] + px_perp * (1.0 - u)), int(p1[1] + py_perp * (1.0 - u)))
-                pygame.draw.line(surface, c1 if bi % 2 == 0 else c2, a0, a1, 5 if beams == 1 else 3)
-                pygame.draw.line(surface, (240, 255, 240), a0, a1, 1)
-            pygame.draw.circle(ov, (*c1, int(200 * fade)), (cx, cy), int(14 + u * 26), 3)
-            pygame.draw.circle(ov, (*c2, int(185 * fade)), (cx, cy), int(22 * fade))
-            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
-
-        elif family in ("fire_pillar", "fire_wall", "fire_storm"):
-            if family == "fire_pillar":
-                h_col = int(20 + fade * 68)
-                w_col = int(24 + fade * 16)
-                pygame.draw.ellipse(ov, (*c1, int(175 * fade)), (cx - w_col // 2, cy - h_col + 24, w_col, h_col))
-                pygame.draw.ellipse(ov, (*c2, int(220 * fade)), (cx - w_col // 3, cy - int(h_col * 0.7) + 24, (w_col * 2) // 3, int(h_col * 0.7)))
-            elif family == "fire_wall":
-                for k in range(-3, 4):
-                    fx = cx + k * 14
-                    fh = int(20 + (26 + 10 * math.sin(u * 14.0 + k)) * fade)
-                    pygame.draw.ellipse(ov, (*c1, int(185 * fade)), (fx - 8, cy + 20 - fh, 16, fh))
-                    pygame.draw.ellipse(ov, (*c2, int(215 * fade)), (fx - 4, cy + 20 - int(fh * 0.65), 8, int(fh * 0.65)))
-            else:  # fire_storm raining fireballs
-                for k in range(5):
-                    ku = (u * 1.45 - k * 0.12)
-                    if 0.0 <= ku <= 1.0:
-                        fx = cx + (k - 2) * 18 - int((1.0 - ku) * 24)
-                        fy = cy - int((1.0 - ku) * 64) + 12
-                        pygame.draw.circle(ov, (*c1, int(220 * math.sin(ku * math.pi))), (fx, fy), 11)
-                        pygame.draw.circle(ov, (*c2, int(245 * math.sin(ku * math.pi))), (fx, fy), 5)
-                pygame.draw.circle(ov, (*c1, int(160 * fade)), (cx, cy + 6), int(18 + u * 34), 3)
-            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
-
-        elif family == "ice_storm":
-            # Whirling crystalline frost shards & freezing ring
-            pygame.draw.circle(ov, (*c1, int(170 * fade)), (cx, cy), int(14 + u * 38), 3)
-            for k in range(8):
-                a = k * (math.tau / 8.0) + u * 4.5
-                dist = 10 + u * 32
-                sx = cx + int(math.cos(a) * dist)
-                sy = cy + int(math.sin(a) * dist)
-                tip = (sx + int(math.cos(a) * 11), sy + int(math.sin(a) * 11))
-                lpt = (sx + int(math.cos(a + 2.2) * 5), sy + int(math.sin(a + 2.2) * 5))
-                rpt = (sx + int(math.cos(a - 2.2) * 5), sy + int(math.sin(a - 2.2) * 5))
-                pygame.draw.polygon(ov, (*c2, int(230 * fade)), [tip, lpt, rpt])
-            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
-
-        elif family == "banish":
-            # Crisp violet-cyan Quantum lance tearing open a vertical spatial seam at the target
-            beam_env = math.sin(min(1.0, u / 0.72) * math.pi) if u < 0.72 else 0.0
-            if beam_env > 0.05:
-                head_x = p0[0] + (p1[0] - p0[0]) * min(1.0, u * 2.4)
-                head_y = p0[1] + (p1[1] - p0[1]) * min(1.0, u * 2.4)
-                pygame.draw.line(surface, (148, 86, 245), (int(p0[0]), int(p0[1])), (int(head_x), int(head_y)), 4)
-                pygame.draw.line(surface, (190, 242, 255), (int(p0[0]), int(p0[1])), (int(head_x), int(head_y)), 1)
-            tear_h = int(12 + min(1.0, u * 1.65) * 44)
-            tear_w = max(2, int(6 * fade))
-            pygame.draw.ellipse(ov, (142, 76, 248, int(155 * fade)), (cx - tear_w - 4, cy - tear_h, (tear_w + 4) * 2, tear_h * 2))
-            pygame.draw.ellipse(ov, (128, 232, 255, int(185 * fade)), (cx - tear_w, cy - tear_h + 4, tear_w * 2, max(4, tear_h * 2 - 8)), 2)
-            pygame.draw.line(ov, (245, 248, 255, int(230 * fade)), (cx, cy - tear_h + 6), (cx, cy + tear_h - 6), 2)
-            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
-
-        elif family in ("vortex", "gravity"):
-            # Swirling imploding dark-violet rings
-            rings = 3
-            for r_i in range(rings):
-                ru = (u + r_i * 0.22) % 1.0
-                rad = int(46 * (1.0 - ru)) + 5
-                pygame.draw.circle(ov, (*c1, int(215 * (1.0 - abs(ru - 0.5) * 1.6))), (cx, cy), rad, 3)
-                # Spiral arms
-                a = ru * math.tau * 1.5 + r_i * 2.1
-                px = cx + int(math.cos(a) * rad)
-                py = cy + int(math.sin(a) * rad)
-                pygame.draw.circle(ov, (*c2, int(235 * fade)), (px, py), 4)
-            pygame.draw.circle(ov, (18, 8, 30, int(190 * fade)), (cx, cy), int(12 * fade))
-            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
-
-        elif family == "moon_crusher":
-            # Dramatic falling spectral moon slamming down from above + shockwave!
-            if u < 0.55:
-                tu = u / 0.55
-                my = cy - int((1.0 - tu * tu) * 72)
-                pygame.draw.circle(ov, (*c2, int(170 * tu)), (cx, my), 24)
-                pygame.draw.circle(ov, (*c1, 240), (cx, my), 18)
-                pygame.draw.circle(ov, (140, 145, 175, 180), (cx - 5, my - 4), 5)
-                pygame.draw.circle(ov, (130, 135, 165, 170), (cx + 6, my + 5), 4)
-            else:
-                eu = (u - 0.55) / 0.45
-                r = int(16 + eu * 56)
-                pygame.draw.circle(ov, (*c2, int(235 * (1.0 - eu))), (cx, cy), r, 5)
-                pygame.draw.circle(ov, (*c1, int(210 * (1.0 - eu))), (cx, cy), max(6, int(r * 0.68)), 3)
-                pygame.draw.circle(ov, (255, 255, 255, int(220 * (1.0 - eu))), (cx, cy), max(4, int(22 * (1.0 - eu))))
-            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
-
-        elif family in ("plague", "bone_shards", "petrify"):
-            if family == "plague":
-                # Option 1 — Charnel Eclipse (Tier 6 Dark-Energy Siphon + Psychic Torment):
-                # Beat 1 (0.00-0.36): ragged pitch-black Void Bloom sucking torchlight out of the tile
-                # Beat 2 (0.18-0.76): obsidian shadow tendrils lashing inward + pale bone-ash mental agony arcs
-                # Beat 3 (0.64-1.00): violent inward eclipse implosion + drifting soot & ash cinders
-                ty_c = cy - 6  # Center on upper torso / head where mental agony strikes
-
-                # 1. Ragged Void Bloom (expands 0.0 -> 0.42, holds taut, snaps inward 0.64 -> 0.90)
-                if u < 0.92:
-                    if u < 0.36:
-                        b_env = math.sin((u / 0.36) * (math.pi * 0.5))
-                        b_scale = 0.35 + 0.65 * b_env
-                    elif u < 0.64:
-                        b_env = 1.0
-                        b_scale = 1.0 + 0.05 * math.sin((u - 0.36) * 26.0)
-                    else:
-                        cu = (u - 0.64) / 0.28
-                        b_env = max(0.0, 1.0 - cu * cu)
-                        b_scale = max(0.18, 1.0 - cu * 0.82)
-
-                    # Soft multi-lobe dark shadow clouds (absorbs torchlight cleanly without hard circles)
-                    lobes = (
-                        (0, 0, 34, 158),
-                        (-11, -7, 24, 118),
-                        (12, -5, 23, 112),
-                        (-8, 10, 22, 108),
-                        (10, 9, 21, 104),
-                    )
-                    for lx, ly, lrad, la in lobes:
-                        sx = cx + int(round(lx * b_scale))
-                        sy = ty_c + int(round(ly * b_scale))
-                        sr = max(4, int(round(lrad * b_scale)))
-                        pygame.draw.circle(ov, (8, 5, 14, int(la * b_env)), (sx, sy), sr)
-                    # Deep bruised-violet outer corona hugging the void rim
-                    corona_r = max(6, int(round(40 * b_scale)))
-                    pygame.draw.circle(ov, (88, 36, 138, int(92 * b_env)), (cx, ty_c), corona_r, 3)
-                    pygame.draw.circle(ov, (*c1, int(68 * b_env)), (cx, ty_c), max(5, corona_r - 5), 1)
-
-                    # Subtle dark siphon wisps pulling INWARD from outer gloom into the foe
-                    if u < 0.68:
-                        for wi in range(6):
-                            wu = (u * 1.9 + wi * 0.17) % 1.0
-                            wa = wi * (math.tau / 6.0) + 0.35 + u * 0.45
-                            r_out = 58.0 * (1.0 - wu * 0.72)
-                            r_in = max(8.0, r_out - 15.0)
-                            w_alpha = int(125 * math.sin(wu * math.pi) * b_env)
-                            if w_alpha > 8:
-                                p_a = (cx + int(math.cos(wa) * r_out), ty_c + int(math.sin(wa) * r_out))
-                                p_b = (cx + int(math.cos(wa + 0.14) * r_in), ty_c + int(math.sin(wa + 0.14) * r_in))
-                                pygame.draw.line(ov, (18, 10, 28, w_alpha), p_a, p_b, 3)
-                                pygame.draw.line(ov, (*c1, int(w_alpha * 0.85)), p_a, p_b, 1)
-
-                # 2. Jagged Obsidian Shadow Tendrils + Pale Bone-Ash Mental Agony Arcs (Beat 2)
-                if 0.14 <= u <= 0.82:
-                    t_env = math.sin(((u - 0.14) / 0.68) * math.pi)
-                    snap_in = 1.0 if u < 0.62 else max(0.15, 1.0 - ((u - 0.62) / 0.20) * 0.85)
-                    # 6 asymmetrical jagged dark tendrils coiling inward toward the enemy's head/chest
-                    base_angles = (-2.65, -1.85, -0.95, -0.25, 0.72, 2.15)
-                    for ti, ba in enumerate(base_angles):
-                        pts: list[tuple[int, int]] = []
-                        segs = 6
-                        r_start = (44.0 + (ti % 3) * 7.0) * snap_in
-                        for si in range(segs + 1):
-                            frac = si / float(segs)
-                            rad = r_start * (1.0 - frac * 0.78)
-                            curl = ba + frac * (0.52 if ti % 2 == 0 else -0.52) + math.sin(frac * 5.2 + u * 11.0 + ti * 1.7) * 0.18
-                            px = cx + int(round(math.cos(curl) * rad))
-                            py = ty_c - int(round(frac * 8.0)) + int(round(math.sin(curl) * rad * 0.85))
-                            pts.append((px, py))
-                        # Thick obsidian ink core + bruised ultraviolet edge highlight
-                        pygame.draw.lines(ov, (10, 6, 16, int(220 * t_env)), False, pts, 4)
-                        pygame.draw.lines(ov, (*c1, int(175 * t_env)), False, pts, 2)
-                        pygame.draw.lines(ov, (*c2, int(110 * t_env)), False, pts[-3:], 1)
-
-                    # Hairline pale-bone / ultraviolet psychic agony crackle around the foe's head
-                    head_y = cy - 14
-                    j_tick = int(u * 24.0)
-                    for pi in range(5):
-                        pa = pi * (math.tau / 5.0) + (j_tick * 0.63 + pi * 1.1)
-                        r1 = 7.0 * snap_in
-                        r2 = (16.0 + ((pi + j_tick) % 3) * 4.0) * snap_in
-                        r3 = (25.0 + ((pi * 2 + j_tick) % 4) * 3.0) * snap_in
-                        p_a = (cx + int(math.cos(pa) * r1), head_y + int(math.sin(pa) * r1 * 0.72))
-                        p_b = (cx + int(math.cos(pa + 0.24) * r2), head_y + int(math.sin(pa + 0.24) * r2 * 0.72))
-                        p_c = (cx + int(math.cos(pa - 0.14) * r3), head_y + int(math.sin(pa - 0.14) * r3 * 0.72))
-                        p_col = c2 if pi % 2 == 0 else (164, 112, 232)
-                        pygame.draw.lines(ov, (*p_col, int(215 * t_env)), False, [p_a, p_b, p_c], 1)
-
-                # 3. Charnel Implosion & Drifting Soot / Ash Motes (Beat 3: 0.64 -> 1.00)
-                if u >= 0.64:
-                    iu = (u - 0.64) / 0.36
-                    inv_fade = max(0.0, 1.0 - iu)
-                    # Crisp eclipse implosion ring (dark violet outer, razor bone-ash inner)
-                    ring_r = int(round(8 + iu * 44))
-                    pygame.draw.circle(ov, (20, 10, 32, int(205 * inv_fade)), (cx, ty_c), max(4, int(24 * inv_fade)))
-                    pygame.draw.circle(ov, (*c1, int(210 * inv_fade)), (cx, ty_c), ring_r, 3)
-                    pygame.draw.circle(ov, (*c2, int(195 * inv_fade)), (cx, ty_c), max(4, int(ring_r * 0.74)), 1)
-                    # Drifting soot, bone-ash & faint corpse-verdigris cinders rising out of the eclipse
-                    ash_pal = ((20, 14, 28), (188, 180, 202), (132, 92, 176), (118, 142, 118))
-                    for mi in range(16):
-                        ma = mi * (math.tau / 16.0) + (mi % 3) * 0.21
-                        md = (6.0 + (mi % 4) * 5.0) + iu * (24.0 + (mi % 3) * 11.0)
-                        mx = cx + int(round(math.cos(ma) * md))
-                        my = ty_c + int(round(math.sin(ma) * md * 0.78 - iu * (14.0 + (mi % 3) * 5.0)))
-                        mcol = ash_pal[mi % len(ash_pal)]
-                        mrad = 3 if (mi % 4 == 0) else (2 if mi % 2 == 0 else 1)
-                        pygame.draw.circle(ov, (*mcol, int(215 * inv_fade)), (mx, my), mrad)
-            elif family == "bone_shards":
-                for k in range(9):
-                    a = k * (math.tau / 9.0) + 0.2
-                    d1 = 6 + u * 12
-                    d2 = 16 + u * 34
-                    pygame.draw.line(
-                        ov,
-                        (*c1, int(235 * fade)),
-                        (cx + int(math.cos(a) * d1), cy + int(math.sin(a) * d1)),
-                        (cx + int(math.cos(a) * d2), cy + int(math.sin(a) * d2)),
-                        3,
-                    )
-                pygame.draw.circle(ov, (*c2, int(145 * fade)), (cx, cy), int(12 + u * 24), 2)
-            else:  # petrify creeping stone shards
-                for k in range(6):
-                    a = k * (math.tau / 6.0)
-                    r = int(10 + u * 20)
-                    pts = [
-                        (cx + int(math.cos(a) * r), cy + int(math.sin(a) * r)),
-                        (cx + int(math.cos(a + 0.5) * (r + 12)), cy + int(math.sin(a + 0.5) * (r + 12))),
-                        (cx + int(math.cos(a + 1.0) * r), cy + int(math.sin(a + 1.0) * r)),
-                    ]
-                    pygame.draw.polygon(ov, (*c1, int(215 * fade)), pts)
-                    pygame.draw.polygon(ov, (*c2, int(230 * fade)), pts, 1)
-            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
-
-        elif family in ("web", "hold", "sleep", "charm"):
-            if family == "web":
-                r = int(10 + u * 30)
-                for k in range(8):
-                    a = k * (math.tau / 8.0)
-                    pygame.draw.line(ov, (*c1, int(220 * fade)), (cx, cy), (cx + int(math.cos(a) * r), cy + int(math.sin(a) * r)), 2)
-                for rr in (int(r * 0.45), int(r * 0.85)):
-                    if rr > 3:
-                        pygame.draw.circle(ov, (*c2, int(200 * fade)), (cx, cy), rr, 1)
-            elif family == "hold":
-                r = int(34 - u * 10)
-                pygame.draw.circle(ov, (*c1, int(235 * fade)), (cx, cy), r, 3)
-                pygame.draw.circle(ov, (*c2, int(210 * fade)), (cx, cy), max(6, r - 8), 2)
-                for k in range(4):
-                    a = k * (math.pi / 2.0) + u * 1.4
-                    pygame.draw.line(
-                        ov, (*c1, int(230 * fade)),
-                        (cx + int(math.cos(a) * (r - 6)), cy + int(math.sin(a) * (r - 6))),
-                        (cx + int(math.cos(a) * (r + 8)), cy + int(math.sin(a) * (r + 8))),
-                        3,
-                    )
-            elif family == "sleep":
-                for k in range(7):
-                    px = cx + int(math.sin(u * 5.0 + k * 1.3) * 24)
-                    py = cy + 16 - int(((u + k * 0.14) % 1.0) * 52)
-                    pygame.draw.circle(ov, (*c1, int(215 * fade)), (px, py), 5)
-                    pygame.draw.circle(ov, (*c2, int(235 * fade)), (px, py), 2)
-            else:  # charm
-                for k in range(3):
-                    ru = (u + k * 0.25) % 1.0
-                    pygame.draw.circle(ov, (*(c1 if k % 2 == 0 else c2), int(215 * (1.0 - ru))), (cx, cy), int(8 + ru * 34), 2)
-            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
-
-        elif family in ("holy_wave", "fear_wave", "spoken_word"):
-            # Expanding shockwave ring from hero or across target
-            origin = p0 if family == "holy_wave" else p1
-            max_r = 74 if family == "spoken_word" else 56
-            r = int(12 + u * max_r)
-            pygame.draw.circle(ov, (*c1, int(235 * (1.0 - u))), (cx, cy), r, 4 if family == "spoken_word" else 3)
-            pygame.draw.circle(ov, (*c2, int(210 * (1.0 - u))), (cx, cy), max(4, int(r * 0.65)), 2)
-            if family == "spoken_word":
-                pygame.draw.rect(ov, (*c1, int(170 * fade)), (cx - 12, 0, 24, 160))
-                pygame.draw.rect(ov, (255, 255, 245, int(210 * fade)), (cx - 4, 0, 8, 160))
-            surface.blit(ov, (origin[0] - cx, origin[1] - cy))
-
-        else:
-            # Self-buff & healing families: heal_motes, heal_motes_big, purify, ward_ring, power_aura
-            cnt = 11 if family == "heal_motes_big" else 7
-            if family == "ward_ring":
-                r = int(26 + math.sin(u * math.pi) * 6)
-                pygame.draw.circle(ov, (*c1, int(225 * fade)), (cx, cy + 4), r, 3)
-                for k in range(6):
-                    a = k * (math.tau / 6.0) + u * 2.4
-                    pygame.draw.circle(ov, (*c2, int(240 * fade)), (cx + int(math.cos(a) * r), cy + 4 + int(math.sin(a) * r)), 3)
-            elif family == "purify":
-                ry = cy + 28 - int(u * 56)
-                pygame.draw.ellipse(ov, (*c1, int(225 * fade)), (cx - 28, ry - 8, 56, 16), 3)
-                pygame.draw.ellipse(ov, (*c2, int(240 * fade)), (cx - 22, ry - 5, 44, 10), 2)
-            else:
-                # Rising emerald healing motes or surging crimson-amber power flames
-                for k in range(cnt):
-                    a = k * (math.tau / cnt) + u * 2.2
-                    rad = 18 + (k % 3) * 6
-                    px = cx + int(math.cos(a) * rad)
-                    py = cy + 24 - int(((u + k * 0.13) % 1.0) * 58)
-                    pygame.draw.circle(ov, (*c1, int(220 * fade)), (px, py), 5 if family == "power_aura" else 4)
-                    pygame.draw.circle(ov, (*c2, int(245 * fade)), (px, py), 2)
-                pygame.draw.circle(ov, (*c1, int(145 * fade)), (cx, cy), int(18 + u * 18), 2)
-            surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+        draw_enhanced_spell_vfx(
+            surface,
+            family=family,
+            outcome=b.outcome,
+            u=b.progress,
+            p0=p0,
+            p1=p1,
+            c1=c1,
+            c2=c2,
+            ts=ts,
+            monster_sprite_box=getattr(self, "_active_monster_sprite_box", None),
+            assets=getattr(self, "_active_assets", None),
+            viewport=getattr(self, "_active_viewport", None),
+        )
 
     def _draw_phantasm_vfx(
         self,

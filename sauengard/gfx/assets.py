@@ -1501,6 +1501,18 @@ class AssetManager:
         self._surface_cache[cache_key] = pair  # type: ignore[assignment]
         return pair
 
+    def get_vfx_sprite(self, vfx_key: str) -> pygame.Surface | None:
+        """Return a cached bespoke painted VFX sprite registered under manifest['vfx']."""
+        cache_key = f"vfx:{vfx_key}"
+        if cache_key in self._surface_cache:
+            return self._surface_cache[cache_key]
+        vfx_map = self.manifest.get("vfx", {})
+        rel = vfx_map.get(vfx_key, f"assets/sprites/vfx/vfx_{vfx_key}.png")
+        surf = self._try_load_png(rel)
+        if surf is not None:
+            self._surface_cache[cache_key] = surf
+        return surf
+
 
 def pick_monster_sprite_key(
     monster_id: str,

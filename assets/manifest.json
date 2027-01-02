@@ -352,6 +352,17 @@
   },
   "vfx": {
     "phantasm_loom": "assets/sprites/vfx/vfx_phantasm_loom.png",
-    "phantasm_shriek": "assets/sprites/vfx/vfx_phantasm_shriek.png"
+    "phantasm_shriek": "assets/sprites/vfx/vfx_phantasm_shriek.png",
+    "moon_crusher": "assets/sprites/vfx/vfx_moon_crusher.png",
+    "skeletal_remains": "assets/sprites/vfx/vfx_skeletal_remains.png",
+    "fear_dread": "assets/sprites/vfx/vfx_fear_dread.png",
+    "petrify_stone": "assets/sprites/vfx/vfx_petrify_stone.png",
+    "quantum_web": "assets/sprites/vfx/vfx_quantum_web.png",
+    "celestial_sigil": "assets/sprites/vfx/vfx_celestial_sigil.png",
+    "inferno_flame": "assets/sprites/vfx/vfx_inferno_flame.png",
+    "water_vortex": "assets/sprites/vfx/vfx_water_vortex.png",
+    "ice_blizzard": "assets/sprites/vfx/vfx_ice_blizzard.png",
+    "death_soul_rend": "assets/sprites/vfx/vfx_death_soul_rend.png",
+    "void_singularity": "assets/sprites/vfx/vfx_void_singularity.png"
   }
 }

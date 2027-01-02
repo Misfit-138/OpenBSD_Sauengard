@@ -349,5 +349,9 @@
     "peewee_n_body": "assets/sprites/critters/peewee_n_body.png",
     "peewee_n_shoes": "assets/sprites/critters/peewee_n_shoes.png",
     "peewee_swing": "assets/sprites/critters/peewee_swing.png"
+  },
+  "vfx": {
+    "phantasm_loom": "assets/sprites/vfx/vfx_phantasm_loom.png",
+    "phantasm_shriek": "assets/sprites/vfx/vfx_phantasm_shriek.png"
   }
 }

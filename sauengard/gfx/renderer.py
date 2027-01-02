@@ -3424,6 +3424,8 @@ class DungeonRenderer:
                 lambda tx, ty: self.tile_to_screen(viewport, tx, ty),
                 ts,
                 monster_sprite_box=getattr(self, "_last_combat_monster_box", None),
+                assets=self.assets,
+                viewport=viewport,
             )
 
         # 6. Floating Combat VFX (anchored to each event's snapshotted world tile — works even on killing blows!)
@@ -3475,8 +3477,11 @@ class DungeonRenderer:
             )
 
         # 8. Optional Tab Automap Overlay + Telengard-Style Crimson Pursuit Ring!
+        # Suppress the automap completely in handcrafted climax boss lairs (D20/D24/D25/D26) and climax FX scenes
+        # so the 2.5D arenas stay unobstructed.
+        is_climax_lair = (not floor.is_pit) and (floor.level in (20, 24, 25, 26))
         hud_top_y = viewport.top + 14
-        if show_automap:
+        if show_automap and not is_climax_lair and queen_demise_fx is None and crimson_vanish_fx is None:
             hud_top_y = self._draw_automap(surface, viewport, engine) + 10
         if engine.pursuer is not None:
             self._draw_pursuit_indicator(surface, viewport, engine, hud_top_y)

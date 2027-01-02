@@ -1638,13 +1638,25 @@ class SauengardApp:
         loc_override: str | None = None
         if self._queen_demise_fx is not None and self.engine.floor is not None and self.engine.player is not None:
             loc_override = f"{self.engine.floor.name}  ({self.engine.player.x}, {self.engine.player.y})"
+        in_climax_lair = bool(
+            self.engine.floor is not None
+            and not self.engine.floor.is_pit
+            and self.engine.floor.level in (20, 24, 25, 26)
+            and (self.engine.player is None or not self.engine.player.in_town)
+        )
+        in_climax_scene = (
+            in_climax_lair
+            or self._boss_march is not None
+            or self._queen_demise_fx is not None
+            or self._crimson_vanish_fx is not None
+        )
         self.viewport = self.hud.draw(
             self.screen,
             w,
             h,
             self.engine,
             muted=self.audio.muted,
-            show_automap=self.show_automap,
+            show_automap=(self.show_automap and not in_climax_scene and not self.town_renderer.is_celebrating),
             fullscreen=self.fullscreen,
             menu_open=self.modals.system_menu_open,
             quest_log_open=self.modals.quest_log_open,
@@ -1700,6 +1712,7 @@ class SauengardApp:
                     self.show_automap
                     and not town_overlay_open
                     and not self.town_renderer.is_celebrating
+                    and self._town_portal_fx is None
                 ),
                 suppress_live_portal=(self._town_portal_fx is not None),
             )
@@ -1726,7 +1739,7 @@ class SauengardApp:
                 path_queue=self.path_queue,
                 hover_tile=hover_tile,
                 hover_is_monster=hover_is_monster,
-                show_automap=self.show_automap,
+                show_automap=(self.show_automap and not in_climax_scene),
                 floating_fx=self.floating_fx,
                 combat_anim=self.combat_anim,
                 dying_monster=self._dying_monster_ghost,

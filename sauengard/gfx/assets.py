@@ -1487,6 +1487,20 @@ class AssetManager:
         self._surface_cache[cache_key] = surf
         return surf
 
+    def get_phantasm_vfx_frames(self) -> tuple[pygame.Surface | None, pygame.Surface | None]:
+        """Return cached (looming_dread, screaming_lunge) painted nightmare apparition sprites for Phantasm."""
+        cache_key = "vfx:phantasm_pair"
+        cached = self._surface_cache.get(cache_key)
+        if cached is not None:
+            return cached  # type: ignore[return-value]
+
+        vfx_map = self.manifest.get("vfx", {})
+        loom_rel = vfx_map.get("phantasm_loom", "assets/sprites/vfx/vfx_phantasm_loom.png")
+        shriek_rel = vfx_map.get("phantasm_shriek", "assets/sprites/vfx/vfx_phantasm_shriek.png")
+        pair = (self._try_load_png(loom_rel), self._try_load_png(shriek_rel))
+        self._surface_cache[cache_key] = pair  # type: ignore[assignment]
+        return pair
+
 
 def pick_monster_sprite_key(
     monster_id: str,

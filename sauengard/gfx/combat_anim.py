@@ -91,7 +91,7 @@ SPELL_VFX_SPECS: dict[str, tuple[str, tuple[int, int, int], tuple[int, int, int]
     # Tier 3
     "quantum_lightning": ("lightning", (145, 225, 255), (245, 252, 255), 0.46, False),
     "hold_monster": ("hold", (235, 185, 95), (180, 120, 255), 0.50, False),
-    "phantasm": ("phantasm", (195, 130, 255), (125, 225, 255), 0.50, False),
+    "phantasm": ("phantasm", (162, 78, 232), (155, 238, 255), 1.08, False),
     "immolation": ("fire_pillar", (255, 88, 36), (255, 205, 88), 0.54, False),
     "vortex": ("vortex", (158, 72, 245), (215, 165, 255), 0.54, False),
     "quantum_medicine_enhanced": ("heal_motes_big", (95, 250, 168), (245, 250, 175), 0.52, True),
@@ -261,7 +261,8 @@ class CombatAnimManager:
                     player_beat_dur = dur
                     saw_player_action = True
                     ally_delay = dur * 0.72
-                    self._lock_timer = max(self._lock_timer, min(0.48, dur * 0.85))
+                    lock_cap = 0.88 if eff == "phantasm" else 0.48
+                    self._lock_timer = max(self._lock_timer, min(lock_cap, dur * 0.85))
                 elif ev.target == "monster":
                     spec = weapon_anim_spec(eff)
                     self.beats.append(
@@ -773,6 +774,17 @@ class CombatAnimManager:
                 continue
             if b.kind in ("player_melee", "player_spell", "ally_melee", "ally_spell") and b.dst_tile != b.src_tile:
                 p = b.progress
+                if b.effect_id == "phantasm":
+                    # Terrified psychic convulsion & violent recoil as the nightmare shrieks into the foe's mind
+                    if 0.36 <= p <= 0.82:
+                        u = (p - 0.36) / 0.46
+                        env = math.sin(u * math.pi)
+                        amp = (7.2 if b.outcome == "crit" else 5.4) * env
+                        tx = int(round(math.sin(p * 155.0) * amp))
+                        ty = int(round(math.cos(p * 118.0) * (amp * 0.55) - env * 2.0))
+                        flash = (0.37 <= p <= 0.48) or (0.56 <= p <= 0.63)
+                        return (tx, ty, flash)
+                    continue
                 hit_start = 0.34 if b.kind in ("player_melee", "ally_melee") else 0.44
                 hit_end = hit_start + 0.34
                 if hit_start <= p <= hit_end:
@@ -786,15 +798,26 @@ class CombatAnimManager:
         return (0, 0, False)
 
     def blast_shake_offset(self) -> tuple[int, int]:
-        """Return a crisp, damped camera jolt during the concussive impact of a black-powder explosion."""
+        """Return a crisp, damped camera jolt during explosions or the Phantasm nightmare shriek."""
         for b in self.beats:
-            if b.active and b.kind == "powder_explosion":
+            if not b.active:
+                continue
+            if b.kind == "powder_explosion":
                 u = b.progress
                 if u < 0.36:
                     decay = (1.0 - (u / 0.36)) ** 1.6
                     amp = 8.5 * decay
                     sx = int(round(math.sin(u * 95.0) * amp))
                     sy = int(round(math.cos(u * 118.0) * amp * 0.85))
+                    return (sx, sy)
+            elif b.kind in ("player_spell", "ally_spell") and b.effect_id == "phantasm" and b.outcome != "miss":
+                u = b.progress
+                if 0.37 <= u <= 0.64:
+                    su = (u - 0.37) / 0.27
+                    decay = (1.0 - su) ** 1.45
+                    amp = (5.0 if b.outcome == "crit" else 3.8) * decay
+                    sx = int(round(math.sin(u * 168.0) * amp))
+                    sy = int(round(math.cos(u * 142.0) * amp * 0.72))
                     return (sx, sy)
         return (0, 0)
 
@@ -805,9 +828,13 @@ class CombatAnimManager:
         ts: int,
         *,
         monster_sprite_box: tuple[int, int, int, int, bool] | None = None,
+        assets: Any = None,
+        viewport: pygame.Rect | None = None,
     ) -> None:
         """Render active weapon slash arcs, monster physical/arcane/breath attacks, shield sparks, & Quantum Spells."""
         self._active_monster_sprite_box = monster_sprite_box
+        self._active_assets = assets
+        self._active_viewport = viewport
         for b in self.beats:
             if not b.active:
                 continue
@@ -831,7 +858,7 @@ class CombatAnimManager:
             elif b.kind == "powder_explosion":
                 self._draw_powder_explosion_vfx(surface, b, p0, ts=ts)
             elif b.kind in ("player_spell", "ally_spell"):
-                self._draw_spell_vfx(surface, b, p0, p1)
+                self._draw_spell_vfx(surface, b, p0, p1, ts=ts)
             elif b.kind == "player_block":
                 self._draw_block_sparks(surface, b, p1)
             elif b.kind in ("player_hit", "ally_hit"):
@@ -2173,10 +2200,15 @@ class CombatAnimManager:
         b: CombatAnimBeat,
         p0: tuple[int, int],
         p1: tuple[int, int],
+        *,
+        ts: int = 56,
     ) -> None:
         """Render world-space VFX for all Quantum spell families (bolts, arcs, blasts, webs, wards, singularities)."""
         spec = SPELL_VFX_SPECS.get(b.effect_id, ("bolt", (165, 130, 255), (120, 235, 255), 0.45, False))
         family, c1, c2, _, _ = spec
+        if family == "phantasm":
+            self._draw_phantasm_vfx(surface, b, p0, p1, c1=c1, c2=c2, ts=ts)
+            return
         u = b.progress
         fade = math.sin(u * math.pi)
         ang = math.atan2(p1[1] - p0[1], p1[0] - p0[0])
@@ -2468,7 +2500,7 @@ class CombatAnimManager:
                     pygame.draw.polygon(ov, (*c2, int(230 * fade)), pts, 1)
             surface.blit(ov, (p1[0] - cx, p1[1] - cy))
 
-        elif family in ("web", "hold", "sleep", "charm", "phantasm"):
+        elif family in ("web", "hold", "sleep", "charm"):
             if family == "web":
                 r = int(10 + u * 30)
                 for k in range(8):
@@ -2495,16 +2527,10 @@ class CombatAnimManager:
                     py = cy + 16 - int(((u + k * 0.14) % 1.0) * 52)
                     pygame.draw.circle(ov, (*c1, int(215 * fade)), (px, py), 5)
                     pygame.draw.circle(ov, (*c2, int(235 * fade)), (px, py), 2)
-            elif family == "charm":
+            else:  # charm
                 for k in range(3):
                     ru = (u + k * 0.25) % 1.0
                     pygame.draw.circle(ov, (*(c1 if k % 2 == 0 else c2), int(215 * (1.0 - ru))), (cx, cy), int(8 + ru * 34), 2)
-            else:  # phantasm twin spectral slashes
-                for sgn in (-1, 1):
-                    px = cx + int(sgn * (26 - u * 52))
-                    py = cy + int(math.sin(u * math.pi) * sgn * 14)
-                    pygame.draw.ellipse(ov, (*c1, int(190 * fade)), (px - 14, py - 24, 28, 48))
-                    pygame.draw.ellipse(ov, (*c2, int(215 * fade)), (px - 6, py - 14, 12, 28))
             surface.blit(ov, (p1[0] - cx, p1[1] - cy))
 
         elif family in ("holy_wave", "fear_wave", "spoken_word"):
@@ -2543,3 +2569,331 @@ class CombatAnimManager:
                     pygame.draw.circle(ov, (*c2, int(245 * fade)), (px, py), 2)
                 pygame.draw.circle(ov, (*c1, int(145 * fade)), (cx, cy), int(18 + u * 18), 2)
             surface.blit(ov, (p1[0] - cx, p1[1] - cy))
+
+    def _draw_phantasm_vfx(
+        self,
+        surface: pygame.Surface,
+        b: CombatAnimBeat,
+        p0: tuple[int, int],
+        p1: tuple[int, int],
+        *,
+        c1: tuple[int, int, int],
+        c2: tuple[int, int, int],
+        ts: int = 56,
+    ) -> None:
+        """Render the terrifying 3-beat Phantasm nightmare sequence:
+        Beat 1 (0.00-0.38): Quantum-tunneling neural filaments, torchlight-draining eclipse, reality-fracture cracks,
+                            and the hooded spectral apparition rising behind the enemy.
+        Beat 2 (0.38-0.78): Hard horror snap-cut to the jaw-unhinged screaming lunge with chromatic ghost-split echoes,
+                            psychic scream shockwaves, eye-flame flares, and cold viewport dread vignette.
+        Beat 3 (0.72-1.00): Mind-shatter singularity implosion & dissolving abyssal smoke/bone-cyan sanity shards.
+        """
+        u = max(0.0, min(1.0, b.progress))
+        resisted = b.outcome == "miss"
+        scale_t = max(0.75, float(ts) / 56.0)
+
+        # Anchor directly on the monster's upper torso / head if available so tall bosses & small foes both frame well
+        mbox = getattr(self, "_active_monster_sprite_box", None)
+        if mbox is not None:
+            mx, my, mw, mh, _ = mbox
+            ax = mx + mw // 2
+            ay = my + int(mh * 0.34)
+        else:
+            ax, ay = p1[0], p1[1] - int(14 * scale_t)
+
+        # 1. Cold Viewport Dread Vignette + Subliminal Shriek Horror Strobe
+        vp: pygame.Rect | None = getattr(self, "_active_viewport", None)
+        if vp is not None and vp.width > 60 and vp.height > 60 and 0.04 <= u <= 0.94:
+            if u < 0.22:
+                v_env = (u - 0.04) / 0.18
+            elif u < 0.74:
+                v_env = 1.0
+            else:
+                v_env = max(0.0, 1.0 - (u - 0.74) / 0.20)
+            if resisted:
+                v_env *= 0.48
+
+            vig = pygame.Surface((vp.width, vp.height), pygame.SRCALPHA)
+            # Soft multi-band abyssal-indigo border shadow choking torchlight at the viewport perimeter
+            band_w = max(24, int(min(vp.width, vp.height) * 0.16))
+            for bi in range(4):
+                frac = 1.0 - (bi / 4.0)
+                thick = max(6, int(band_w * (0.28 + 0.18 * bi)))
+                alpha = int(round((28.0 * frac * frac) * v_env))
+                if alpha > 2:
+                    pygame.draw.rect(
+                        vig,
+                        (10, 4, 22, alpha),
+                        pygame.Rect(0, 0, vp.width, vp.height),
+                        width=thick,
+                    )
+            # Two crisp subliminal horror strobe pulses right as the apparition snaps into its shriek
+            if not resisted and (0.375 <= u <= 0.405 or 0.435 <= u <= 0.460):
+                st_col = (145, 228, 255, 26) if u < 0.41 else (28, 8, 52, 42)
+                vig.fill(st_col)
+            surface.blit(vig, vp.topleft)
+
+        # 2. Quantum-Tunneling Neural Filaments from Caster -> Enemy's Skull (Beat 1)
+        if u < 0.46:
+            f_env = math.sin(min(1.0, u / 0.46) * math.pi)
+            reach = min(1.0, u / 0.22)
+            dx_t = ax - p0[0]
+            dy_t = ay - p0[1]
+            dist_t = max(1.0, math.hypot(dx_t, dy_t))
+            px_perp, py_perp = -dy_t / dist_t, dx_t / dist_t
+            segs = 10
+            for fi in range(3):
+                pts: list[tuple[int, int]] = []
+                phase = fi * 2.15 + u * 28.0
+                spread = (fi - 1) * 14.0 * scale_t
+                for si in range(segs + 1):
+                    t = (si / float(segs)) * reach
+                    envelope = math.sin(t * math.pi)
+                    wiggle = math.sin(si * 1.65 + phase) * (9.5 * scale_t) * envelope + spread * envelope
+                    pts.append(
+                        (
+                            int(round(p0[0] + dx_t * t + px_perp * wiggle)),
+                            int(round(p0[1] + dy_t * t + py_perp * wiggle)),
+                        )
+                    )
+                if len(pts) >= 2:
+                    col_f = c2 if fi == 1 else c1
+                    # Outer bruised-violet filament + razor ice-cyan neural core
+                    pygame.draw.lines(surface, (42, 16, 78), False, pts, 4 if fi == 1 else 3)
+                    pygame.draw.lines(surface, col_f, False, pts, 2 if fi == 1 else 1)
+                    if f_env > 0.35 and fi == 1:
+                        pygame.draw.lines(surface, (225, 248, 255), False, pts[-4:], 1)
+
+        # Generous local canvas centered on the enemy's upper torso/head
+        dim = int(round(320 * scale_t))
+        ov = pygame.Surface((dim, dim), pygame.SRCALPHA)
+        cx, cy = dim // 2, dim // 2
+
+        # 3. Torchlight-Draining Abyssal Eclipse & Curling Shadow Shroud Tendrils
+        if u < 0.94:
+            if u < 0.24:
+                e_env = math.sin((u / 0.24) * (math.pi * 0.5))
+                e_rad = 0.42 + 0.58 * e_env
+            elif u < 0.74:
+                e_env = 1.0
+                e_rad = 1.0 + (0.14 if u >= 0.38 else 0.0) + 0.04 * math.sin(u * 38.0)
+            else:
+                cu = (u - 0.74) / 0.20
+                e_env = max(0.0, 1.0 - cu * cu)
+                e_rad = max(0.16, 1.12 - cu * 0.96)
+            if resisted:
+                e_env *= 0.62
+
+            # Multi-lobe obsidian shadow void swallowing torchlight behind the monster & apparition
+            lobes = (
+                (0, -10, 62, 175),
+                (-28, -18, 42, 132),
+                (28, -16, 42, 132),
+                (-22, 16, 38, 120),
+                (22, 18, 38, 118),
+                (0, -34, 44, 128),
+            )
+            for lx, ly, lr, la in lobes:
+                sx = cx + int(round(lx * scale_t * e_rad))
+                sy = cy + int(round(ly * scale_t * e_rad))
+                sr = max(6, int(round(lr * scale_t * e_rad)))
+                pygame.draw.circle(ov, (6, 3, 14, int(la * e_env)), (sx, sy), sr)
+
+            # Soft feathered dark-violet & corpse-cyan inner aura behind the wraith (zero hard wireframe circles!)
+            aura_cy = cy - int(14 * scale_t)
+            for ar_m, acol, aa in (
+                (68.0, (78, 26, 148), 36),
+                (48.0, (116, 48, 198), 44),
+                (30.0, c2, 34),
+            ):
+                ar = max(6, int(round(ar_m * scale_t * e_rad)))
+                pygame.draw.circle(ov, (*acol, int(aa * e_env)), (cx, aura_cy), ar)
+
+            # 8 organic smoky obsidian shroud tendrils curling around the victim's shoulders/head
+            if 0.08 <= u <= 0.84:
+                t_env = math.sin(((u - 0.08) / 0.76) * math.pi) * (0.6 if resisted else 1.0)
+                for ti in range(8):
+                    ba = ti * (math.tau / 8.0) + 0.25 + (0.35 if u >= 0.38 else 0.0)
+                    tpts: list[tuple[int, int]] = []
+                    r_max = (66.0 + (ti % 3) * 12.0) * scale_t * e_rad
+                    for si in range(6):
+                        frac = si / 5.0
+                        rad = (16.0 * scale_t) + frac * r_max
+                        curl = ba + frac * (0.48 if ti % 2 == 0 else -0.48) + math.sin(frac * 5.0 + u * 14.0 + ti) * 0.18
+                        tx = cx + int(round(math.cos(curl) * rad))
+                        ty = cy - int(round(10 * scale_t)) + int(round(math.sin(curl) * rad * 0.78))
+                        tpts.append((tx, ty))
+                    pygame.draw.lines(ov, (8, 4, 16, int(180 * t_env)), False, tpts, 4)
+                    pygame.draw.lines(ov, (*c1, int(92 * t_env)), False, tpts, 1)
+
+        # 4. Shattered Reality Cracks & Expanding Psychic Scream Ripples (BEHIND the apparition!)
+        if 0.06 <= u <= 0.84:
+            if u < 0.38:
+                cr_grow = min(1.0, (u - 0.06) / 0.24)
+                cr_alpha = cr_grow * 0.72
+            elif u < 0.68:
+                cr_grow = 1.0 + 0.18 * math.sin(((u - 0.38) / 0.30) * math.pi)
+                cr_alpha = 0.88
+            else:
+                cr_grow = 1.0
+                cr_alpha = max(0.0, 0.88 * (1.0 - (u - 0.68) / 0.16))
+            if resisted:
+                cr_alpha *= 0.60
+
+            crack_angles = (-2.75, -2.02, -1.24, -0.42, 0.36, 1.18, 2.32)
+            for ci, ca in enumerate(crack_angles):
+                c_len = (58.0 + (ci % 3) * 18.0) * scale_t * cr_grow
+                cpts: list[tuple[int, int]] = [(cx, cy - int(12 * scale_t))]
+                for si in range(1, 5):
+                    frac = si / 4.0
+                    bend = math.sin(ci * 3.7 + si * 2.9) * 0.22
+                    r_cur = c_len * frac
+                    cpts.append(
+                        (
+                            cx + int(round(math.cos(ca + bend) * r_cur)),
+                            cy - int(round(12 * scale_t)) + int(round(math.sin(ca + bend) * r_cur * 0.84)),
+                        )
+                    )
+                pygame.draw.lines(ov, (10, 4, 20, int(195 * cr_alpha)), False, cpts, 3)
+                col_cr = c2 if (u >= 0.38 and ci % 2 == 0) else c1
+                pygame.draw.lines(ov, (*col_cr, int(155 * cr_alpha)), False, cpts, 1)
+
+        # Subtle expanding ghostly scream shockwaves radiating OUTWARD FROM BEHIND the shrieking wraith
+        if 0.38 <= u <= 0.82:
+            su = (u - 0.38) / 0.44
+            w_mult = 0.45 if resisted else 1.0
+            for ri in range(3):
+                ru = su * 1.42 - ri * 0.20
+                if 0.0 < ru < 1.0:
+                    rx = int(round((34.0 + ru * 92.0) * scale_t))
+                    ry = int(round((28.0 + ru * 76.0) * scale_t))
+                    ra = int(round(115 * (1.0 - ru) * (1.0 - ru) * w_mult))
+                    rcol = c2 if ri == 0 else c1
+                    if ra > 5:
+                        pygame.draw.ellipse(
+                            ov,
+                            (*rcol, ra),
+                            (cx - rx, cy - int(16 * scale_t) - ry, rx * 2, ry * 2),
+                            2,
+                        )
+            # Erratic pale-bone & spectral-cyan psychic agony bolts arcing outward behind the wraith's claws
+            j_tick = int(u * 28.0)
+            s_env = math.sin(su * math.pi) * w_mult
+            for bi in range(6):
+                ba = bi * (math.tau / 6.0) + j_tick * 0.71
+                r1 = 22.0 * scale_t
+                r2 = (44.0 + ((bi + j_tick) % 3) * 10.0) * scale_t
+                r3 = (70.0 + ((bi * 2 + j_tick) % 4) * 9.0) * scale_t
+                pa = (cx + int(math.cos(ba) * r1), cy - int(16 * scale_t) + int(math.sin(ba) * r1 * 0.75))
+                pb = (cx + int(math.cos(ba + 0.24) * r2), cy - int(16 * scale_t) + int(math.sin(ba + 0.24) * r2 * 0.75))
+                pc = (cx + int(math.cos(ba - 0.16) * r3), cy - int(16 * scale_t) + int(math.sin(ba - 0.16) * r3 * 0.75))
+                bcol = (218, 244, 255) if bi % 2 == 0 else c1
+                pygame.draw.lines(ov, (*bcol, int(175 * s_env)), False, [pa, pb, pc], 1)
+
+        # 5. Bespoke Hand-Painted Nightmare Apparition (Unobstructed Centerpiece: Looming Dread -> Unhinged Shriek!)
+        assets = getattr(self, "_active_assets", None)
+        loom_s: pygame.Surface | None = None
+        shriek_s: pygame.Surface | None = None
+        if assets is not None and hasattr(assets, "get_phantasm_vfx_frames"):
+            loom_s, shriek_s = assets.get_phantasm_vfx_frames()
+
+        show_end = 0.60 if resisted else 0.90
+        if 0.10 <= u <= show_end:
+            is_shriek = u >= 0.38
+            active_spr = (shriek_s if is_shriek else loom_s) or loom_s or shriek_s
+
+            if not is_shriek:
+                # Phase 2a: Rising spectral menace emerging out of the shadow rift behind the enemy
+                lu = (u - 0.10) / 0.28
+                ease = 1.0 - (1.0 - lu) * (1.0 - lu)
+                spr_scale = (0.48 + 0.36 * ease) * scale_t
+                spr_alpha = int(round(238 * min(1.0, lu * 1.45) * (0.68 if resisted else 1.0)))
+                lift_y = int(round((-8.0 - 18.0 * ease) * scale_t))
+                split_px = int(round((14.0 * (1.0 - ease) + 3.0) * scale_t))
+                jitter_x = int(round(math.sin(u * 54.0) * 1.5))
+                jitter_y = 0
+            else:
+                # Phase 2b: HARD HORROR SNAP-CUT! Jaw unhinged, claws lunging straight out at the victim!
+                su = (u - 0.38) / max(0.01, show_end - 0.38)
+                # Explosive overshoot lunge in first 18% of shriek, then taut trembling dread before dissolving
+                if su < 0.18:
+                    lunge = math.sin((su / 0.18) * (math.pi * 0.5))
+                    spr_scale = (0.88 + 0.36 * lunge) * scale_t
+                elif su < 0.72:
+                    spr_scale = (1.18 + 0.04 * math.sin(su * 42.0)) * scale_t
+                else:
+                    du = (su - 0.72) / 0.28
+                    spr_scale = (1.18 + 0.14 * du) * scale_t
+                fade_out = 1.0 if su < 0.68 else max(0.0, 1.0 - (su - 0.68) / 0.32)
+                spr_alpha = int(round(252 * fade_out * (0.58 if resisted else 1.0)))
+                lift_y = int(round((-24.0 + (6.0 if su < 0.24 else 2.0) - (14.0 * max(0.0, su - 0.68))) * scale_t))
+                split_px = int(round((8.0 + 6.0 * abs(math.sin(u * 62.0))) * scale_t))
+                jitter_x = int(round(math.sin(u * 135.0) * (4.0 if su < 0.55 else 2.0) * scale_t))
+                jitter_y = int(round(math.cos(u * 112.0) * (2.4 if su < 0.55 else 1.2) * scale_t))
+
+            if active_spr is not None and spr_alpha > 8:
+                base_h = 138.0 * spr_scale
+                sc_ratio = base_h / max(1.0, float(active_spr.get_height()))
+                tw = max(12, int(round(active_spr.get_width() * sc_ratio)))
+                th = max(12, int(round(active_spr.get_height() * sc_ratio)))
+                if is_shriek and u > 0.74:
+                    th = int(round(th * (1.0 + (u - 0.74) * 1.15)))
+                scaled = pygame.transform.smoothscale(active_spr, (tw, th))
+
+                # Chromatic horror ghost-echo splits (cold ice-cyan left, bruised ultraviolet right)
+                echo_alpha = int(spr_alpha * (0.54 if is_shriek else 0.38))
+                if echo_alpha > 10:
+                    left_echo = scaled.copy()
+                    left_echo.fill((120, 235, 255, echo_alpha), special_flags=pygame.BLEND_RGBA_MULT)
+                    right_echo = scaled.copy()
+                    right_echo.fill((185, 82, 255, echo_alpha), special_flags=pygame.BLEND_RGBA_MULT)
+                    ov.blit(left_echo, (cx - tw // 2 - split_px + jitter_x, cy - th // 2 + lift_y + jitter_y))
+                    ov.blit(right_echo, (cx - tw // 2 + split_px - jitter_x, cy - th // 2 + lift_y - jitter_y))
+
+                # Primary haunting apparition drawn crisp & unobstructed on top
+                main_spr = scaled.copy()
+                if spr_alpha < 252:
+                    main_spr.fill((255, 255, 255, spr_alpha), special_flags=pygame.BLEND_RGBA_MULT)
+                ov.blit(main_spr, (cx - tw // 2 + jitter_x, cy - th // 2 + lift_y + jitter_y))
+            else:
+                r_fb = int(28 * scale_t)
+                pygame.draw.circle(ov, (215, 208, 228, spr_alpha), (cx, cy - int(16 * scale_t)), r_fb)
+                pygame.draw.circle(ov, (12, 8, 20, spr_alpha), (cx - 10, cy - int(18 * scale_t)), 6)
+                pygame.draw.circle(ov, (12, 8, 20, spr_alpha), (cx + 10, cy - int(18 * scale_t)), 6)
+                pygame.draw.circle(ov, (*c2, spr_alpha), (cx - 10, cy - int(18 * scale_t)), 3)
+                pygame.draw.circle(ov, (*c2, spr_alpha), (cx + 10, cy - int(18 * scale_t)), 3)
+
+        # 6. Beat 3 — Mind-Shatter Abyssal Dissolve & Drifting Sanity-Glass Shards (0.72 -> 1.00)
+        shatter_start = 0.56 if resisted else 0.72
+        if u >= shatter_start:
+            iu = (u - shatter_start) / max(0.01, 1.0 - shatter_start)
+            inv = max(0.0, 1.0 - iu)
+            # Soft feathered collapsing abyssal smoke core (no hard circular outline)
+            for cr_m, ccol, ca in (
+                (38.0 * inv, (12, 5, 24), 135),
+                (22.0 * inv, (94, 38, 158), 90),
+                (10.0 * inv, c2, 85),
+            ):
+                if cr_m >= 3.0:
+                    pygame.draw.circle(ov, (*ccol, int(ca * inv)), (cx, cy - int(14 * scale_t)), int(round(cr_m * scale_t)))
+            # Flying razor-thin sanity-glass shards & rising abyssal smoke cinders
+            shard_pal = (c2, c1, (226, 220, 238), (22, 12, 34))
+            for mi in range(22):
+                ma = mi * (math.tau / 22.0) + (mi % 3) * 0.19
+                md = (14.0 + (mi % 4) * 9.0 + iu * (46.0 + (mi % 3) * 18.0)) * scale_t
+                sx = cx + int(round(math.cos(ma) * md))
+                sy = cy - int(round(14 * scale_t)) + int(round(math.sin(ma) * md * 0.78 - iu * (22.0 + (mi % 3) * 8.0) * scale_t))
+                mcol = shard_pal[mi % len(shard_pal)]
+                if mi % 2 == 0:
+                    s_sz = (5.5 if mi % 6 == 0 else 3.5) * scale_t
+                    tri = [
+                        (sx + int(math.cos(ma) * s_sz * 1.5), sy + int(math.sin(ma) * s_sz * 1.5)),
+                        (sx + int(math.cos(ma + 2.35) * s_sz), sy + int(math.sin(ma + 2.35) * s_sz)),
+                        (sx + int(math.cos(ma - 2.35) * s_sz), sy + int(math.sin(ma - 2.35) * s_sz)),
+                    ]
+                    pygame.draw.polygon(ov, (*mcol, int(215 * inv)), tri)
+                else:
+                    pygame.draw.circle(ov, (*mcol, int(190 * inv)), (sx, sy), 3 if mi % 4 == 1 else 2)
+
+        surface.blit(ov, (ax - cx, ay - cy))
+

@@ -268,3 +268,111 @@ def test_ash_crucible_deaf_cathedral_and_animated_climax_march(monkeypatch) -> N
     finally:
         pygame.quit()
 
+
+def test_phantasm_horror_vfx_and_climax_automap_hidden(monkeypatch) -> None:
+    """Verify bespoke painted Phantasm horror VFX (tremor, camera shiver, hit/miss beats) and hidden automap in all 4 climax lairs."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.core.combat import spawn_monster_for_encounter
+    from sauengard.gfx.app import SauengardApp
+    from sauengard.gfx.combat_anim import CombatAnimBeat, SPELL_VFX_SPECS
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app._consume_result(app.engine.new_game("Champion", world_seed=42))
+        app.splash_active = False
+        p = app.engine.player
+        assert p is not None
+        p.is_playtest = True
+        app._consume_result(app.engine.enter_dungeon())
+        while app.engine.mode == GameMode.CUTSCENE:
+            app.engine.dismiss_cutscene()
+
+        # 1. Bespoke painted looming + shrieking apparition sprites load cleanly
+        loom_s, shriek_s = app.assets.get_phantasm_vfx_frames()
+        assert loom_s is not None and loom_s.get_width() >= 100 and loom_s.get_height() >= 100
+        assert shriek_s is not None and shriek_s.get_width() >= 100 and shriek_s.get_height() >= 100
+
+        # 2. Phantasm spec duration, monster terror tremor, camera shiver, and multi-beat live rendering
+        spec = SPELL_VFX_SPECS["phantasm"]
+        assert spec[0] == "phantasm" and spec[3] >= 1.0
+        dur = spec[3]
+        floor = app.engine.floor
+        assert floor is not None
+        ogre = spawn_monster_for_encounter(app.engine.data, p, "regular", app.engine.rng, monster_id="Ogre")
+        ogre.x, ogre.y = p.x + 1, p.y
+        app.engine.active_monster = ogre
+        app.engine.last_combat_tile = (ogre.x, ogre.y)
+        app.engine.mode = GameMode.COMBAT
+
+        # Peak shriek hit: triggers terrified tremor AND camera micro-shiver
+        app.combat_anim.clear()
+        app.combat_anim.beats.append(
+            CombatAnimBeat(
+                kind="player_spell",
+                effect_id="phantasm",
+                outcome="hit",
+                src_tile=(p.x, p.y),
+                dst_tile=(ogre.x, ogre.y),
+                delay=0.0,
+                duration=dur,
+                color=spec[1],
+                age=dur * 0.46,
+            )
+        )
+        tx, ty, flash = app.combat_anim.monster_impact_offset()
+        sx, sy = app.combat_anim.blast_shake_offset()
+        assert (tx, ty) != (0, 0) and flash is True
+        assert (sx, sy) != (0, 0)
+        for frac in (0.18, 0.35, 0.46, 0.84):
+            app.combat_anim.beats[0].age = dur * frac
+            app.render_frame()
+
+        # Resisted (miss) Phantasm still renders cleanly without camera shake or hit recoil
+        app.combat_anim.beats[0].outcome = "miss"
+        app.combat_anim.beats[0].age = dur * 0.46
+        assert app.combat_anim.monster_impact_offset() == (0, 0, False)
+        assert app.combat_anim.blast_shake_offset() == (0, 0)
+        app.render_frame()
+
+        # 3. Automap renders on normal Depth 1 floor, but is COMPLETELY suppressed on all 4 climax boss lairs!
+        app.combat_anim.clear()
+        app.engine.active_monster = None
+        app.engine.mode = GameMode.EXPLORING
+        app.show_automap = True
+
+        automap_calls: list[int] = []
+        orig_draw_automap = app.renderer._draw_automap
+
+        def _spy_draw_automap(surface, viewport, engine):
+            automap_calls.append(engine.floor.level if engine.floor else -1)
+            return orig_draw_automap(surface, viewport, engine)
+
+        monkeypatch.setattr(app.renderer, "_draw_automap", _spy_draw_automap)
+
+        # Normal floor (Depth 1): automap MUST render when show_automap=True
+        app.render_frame()
+        assert 1 in automap_calls, "Automap should still render on standard dungeon floors!"
+
+        # All 4 climax boss lairs (D20 Queen, D24 Ash Crucible, D25 Deaf One, D26 Crimson Ghost): ZERO automap!
+        automap_calls.clear()
+        for lair_id, expected_lvl in (
+            ("queen_hallway", 20),
+            ("ash_crucible", 24),
+            ("deaf_sanctum", 25),
+            ("crimson_sanctum", 26),
+        ):
+            app._consume_result(app.engine.playtest_action("warp_lair", lair_id))
+            assert app.engine.floor is not None and app.engine.floor.level == expected_lvl
+            app._boss_march = None
+            app.engine.pending_boss_march = None
+            app.render_frame()
+            assert expected_lvl not in automap_calls, f"Automap must be hidden in climax lair {lair_id} (D{expected_lvl})!"
+            # Also confirm direct renderer.draw(..., show_automap=True) enforces suppression
+            app.renderer.draw(app.screen, app.viewport, app.engine, show_automap=True)
+            assert expected_lvl not in automap_calls, f"Direct renderer.draw must hide automap on D{expected_lvl}!"
+    finally:
+        pygame.quit()
+
+

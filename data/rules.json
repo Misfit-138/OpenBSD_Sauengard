@@ -479,6 +479,8 @@
     "rat_scurry": "assets/sfx/rat_scurry.ogg",
     "bat_flap": "assets/sfx/bat_flap.ogg",
     "peewee_shuffle": "assets/sfx/peewee_shuffle.ogg",
+    "peewee_step_l": "assets/sfx/peewee_step_l.ogg",
+    "peewee_step_r": "assets/sfx/peewee_step_r.ogg",
     "peewee_yardstick_crack": "assets/sfx/peewee_yardstick_crack.ogg"
   }
 }

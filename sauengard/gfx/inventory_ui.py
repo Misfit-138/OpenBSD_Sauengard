@@ -768,7 +768,8 @@ class InventoryOverlay:
             if rect.collidepoint(mouse_pos):
                 b_it = slots[b_idx] if 0 <= b_idx < len(slots) else None
                 if b_it is not None:
-                    hint = f"Belt [{b_idx + 1}]  •  L-Drag: Move  •  Shift+Click: Pack  •  R-Click: Use"
+                    r_lbl = "Move to Pack" if p.in_town else "Use"
+                    hint = f"Belt [{b_idx + 1}]  •  L-Drag: Move  •  Shift+Click: Pack  •  R-Click: {r_lbl}"
                     return (b_it, "belt", hint)
                 return (None, "", "")
 
@@ -785,21 +786,18 @@ class InventoryOverlay:
                 entry = p.pack_grid.item_at(cell[0], cell[1])
                 if entry is not None:
                     in_dungeon_now = (not p.in_town) and (engine.floor is not None)
+                    r_act = "Load to Belt" if is_consumable_item(entry.item) else "Equip / Swap"
                     if self.mode == "stash":
-                        hint = "L-Drag: Move / Equip  •  Shift/R-Click: Store in Iron Coffer"
+                        hint = f"R-Click: {r_act}  •  Shift+Click: Store in Iron Stash  •  L-Drag: Move"
                     elif self.mode == "satchel":
+                        hint = f"R-Click: {r_act}  •  Shift+Click: Drop on Floor  •  L-Drag: Move"
+                    elif in_dungeon_now:
                         if is_consumable_item(entry.item):
-                            hint = "L-Click: Drop on Floor  •  R-Click: Load to Belt"
+                            hint = "R-Click: Load to Belt  •  Shift+Click: Drop on Floor  •  L-Drag: Move"
                         else:
-                            hint = "L-Click / Shift+Click: Drop on Floor  •  R-Click: Equip"
-                    elif is_consumable_item(entry.item):
-                        hint = "L-Drag: Belt [1]-[6] or Pack  •  Shift/R-Click: Load to Belt"
+                            hint = "R-Click: Equip / Swap  •  Shift+Click: Drop on Floor  •  L-Drag: Move"
                     else:
-                        hint = (
-                            "L-Drag: Move  •  Shift+Click: Drop on Floor  •  R-Click: Quick-Equip"
-                            if in_dungeon_now
-                            else "L-Click: Move  •  R-Click: Quick-Equip"
-                        )
+                        hint = f"R-Click: {r_act}  •  L-Click / Drag: Move"
                     return (entry.item, "pack", hint)
 
         # 4. 10x8 Fieldenberg Iron Stash Grid
@@ -814,7 +812,7 @@ class InventoryOverlay:
             if cell is not None:
                 entry = p.stash_grid.item_at(cell[0], cell[1])
                 if entry is not None:
-                    return (entry.item, "stash", "L-Drag: Move / Equip  •  Shift/R-Click: Withdraw to Pack")
+                    return (entry.item, "stash", "L-Drag: Move / Equip  •  Shift+Click / R-Click: Withdraw to Pack")
 
         # 5. Floor Loot Grid
         if self.mode == "satchel":
@@ -1232,10 +1230,6 @@ class InventoryOverlay:
                             ok, msg = engine.inventory_transfer_entry("pack", entry)
                             self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
                             return (True, ["sfx:equip_gear"] if ok else [])
-                        if self.mode == "gear" and is_consumable_item(entry.item):
-                            ok, msg = engine.inventory_move_pack_to_belt(entry)
-                            self.set_status(msg, EMERALD_OK if ok else TEXT_GOLD)
-                            return (True, ["sfx:equip_gear"] if ok else [])
                         in_dungeon = (not p.in_town) and (engine.floor is not None)
                         if in_dungeon:
                             item_to_drop = entry.item
@@ -1386,28 +1380,16 @@ class InventoryOverlay:
         return (self.panel_rect.collidepoint(pos), [])
 
     def handle_left_up(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
-        """Complete a drag-and-drop release — or in Satchel mode, 1-click move Pack <-> Floor Loot!"""
+        """Complete a drag-and-drop release — or in Satchel mode, 1-click Take from Floor Loot."""
         if not self.is_open or self.held is None:
             return (False, [])
         if self.held.dragged:
             return self._attempt_drop_held(pos, engine)
-        # Dead-simple Floor Loot UX: a normal single Left-Click (without dragging) instantly moves the item across!
+        # Option 1 Safe-By-Default: single Left-Click on a Floor Loot item takes it into Pack;
+        # Pack items stay lifted on cursor to arrange/drag safely (Shift+Click or Drag drops to floor!).
         if self.mode == "satchel" and self.satchel_tile is not None and engine.player is not None:
             p = engine.player
             held = self.held
-            if held.origin_kind == "pack":
-                ok, msg, _logs = engine.inventory_drop_item_to_floor(
-                    held.item,
-                    open_tray=False,
-                    target_tile=self.satchel_tile,
-                )
-                if ok:
-                    self.held = None
-                    self.set_status(msg, TEXT_GOLD, 2.2)
-                    return (True, ["sfx:weapon_swap"])
-                self._restore_held_item(engine)
-                self.set_status(msg, BLOOD_BRIGHT)
-                return (True, [])
             if held.origin_kind == "satchel":
                 placed, _ov = add_item_to_player_pack_or_overflow(engine.data, p, held.item)
                 if placed:
@@ -1430,7 +1412,7 @@ class InventoryOverlay:
         return (True, [])
 
     def handle_right_click(self, pos: tuple[int, int], engine: GameEngine) -> tuple[bool, list[str]]:
-        """Right-click quick actions: equip / unequip / drink / load belt / stash-transfer / take-from-floor."""
+        """Right-click unified actions: ALWAYS equip/swap or load belt (Pack), unequip (Wargear), use/pack (Belt), withdraw (Stash), take (Floor)."""
         if not self.is_open or engine.player is None:
             return (False, [])
         p = engine.player
@@ -1451,7 +1433,7 @@ class InventoryOverlay:
                 self.set_status(msg, EMERALD_OK if ok else TEXT_GOLD)
                 return (True, ["sfx:equip_gear"] if ok else [])
 
-        # 2. Right-click 6-slot Quick Belt socket -> use consumable in that exact slot (or warn in town)
+        # 2. Right-click 6-slot Quick Belt socket -> use in dungeon, or return cleanly to Pack in town
         slots = ensure_belt_slots_len(p)
         for b_idx, rect in self.belt_slot_rects.items():
             if rect.collidepoint(pos):
@@ -1459,11 +1441,12 @@ class InventoryOverlay:
                     self.set_status(f"Belt [{b_idx + 1}] is empty — drag a potion or scroll here.", TEXT_MUTED)
                     return (True, [])
                 if p.in_town:
-                    self.set_status("Rest at The Slumbering Bear Inn — save potions for the depths!", TEXT_GOLD)
-                    return (True, [])
+                    ok, msg = engine.inventory_move_belt_to_pack(b_idx)
+                    self.set_status(msg, EMERALD_OK if ok else TEXT_GOLD)
+                    return (True, ["sfx:equip_gear"] if ok else [])
                 return (True, [f"use_belt:{b_idx}"])
 
-        # 3. Right-click 10x4 Pack Grid entry
+        # 3. Right-click 10x4 Pack Grid entry -> ALWAYS Equip/Swap gear or Load Belt (every screen, incl. Iron Stash & Floor Loot!)
         if self.pack_grid_rect.collidepoint(pos):
             cell = self._grid_cell_for_pos(
                 self.pack_grid_rect, self.pack_cell_px, p.pack_grid.cols, p.pack_grid.rows, pos
@@ -1471,21 +1454,6 @@ class InventoryOverlay:
             if cell is not None:
                 entry = p.pack_grid.item_at(cell[0], cell[1])
                 if entry is not None:
-                    if self.mode == "stash":
-                        ok, msg = engine.inventory_transfer_entry("pack", entry)
-                        self.set_status(msg, EMERALD_OK if ok else BLOOD_BRIGHT)
-                        return (True, ["sfx:equip_gear"] if ok else [])
-                    if self.mode == "satchel" and self.satchel_tile is not None:
-                        mods = pygame.key.get_mods()
-                        if mods & pygame.KMOD_SHIFT:
-                            engine.inventory_remove_entry("pack", entry)
-                            ok, msg, _logs = engine.inventory_drop_item_to_floor(
-                                entry.item,
-                                open_tray=False,
-                                target_tile=self.satchel_tile,
-                            )
-                            self.set_status(msg, TEXT_GOLD if ok else BLOOD_BRIGHT)
-                            return (True, ["sfx:weapon_swap"] if ok else [])
                     if is_consumable_item(entry.item):
                         ok, msg = engine.inventory_move_pack_to_belt(entry)
                         self.set_status(msg, EMERALD_OK if ok else TEXT_GOLD)
@@ -1892,11 +1860,11 @@ class InventoryOverlay:
             banner_r = pygame.Rect(pr.x + 18, pr.y + 50, pr.width - 36, 22)
             pygame.draw.rect(surface, (30, 24, 18), banner_r, border_radius=4)
             pygame.draw.rect(surface, (112, 88, 48), banner_r, 1, border_radius=4)
-            b_txt = "L-Click / Drag: Floor <-> Pack <-> Wargear   •   R-Click Pack: Equip/Drink   •   R-Click Floor: Take"
+            b_txt = "L-Drag: Move • Shift+Click Pack: Drop • R-Click Pack: Equip/Belt • R-Click Floor: Take"
             if self.fonts.micro.size(b_txt)[0] > banner_r.width - 12:
-                b_txt = "Click/Drag: Floor <-> Pack <-> Wargear • R-Click Pack: Equip • R-Click Floor: Take"
+                b_txt = "Drag: Move • Shift+Click: Drop • R-Click Pack: Equip • R-Click Floor: Take"
             if self.fonts.micro.size(b_txt)[0] > banner_r.width - 12:
-                b_txt = "Click/Drag: Move • R-Click Pack: Equip • R-Click Floor: Take"
+                b_txt = "Drag: Move • Shift+Click: Drop • R-Click: Equip / Take"
             b_surf = self.fonts.micro.render(b_txt, True, (246, 218, 146))
             surface.blit(b_surf, (banner_r.centerx - b_surf.get_width() // 2, banner_r.centery - b_surf.get_height() // 2))
 
@@ -1938,22 +1906,22 @@ class InventoryOverlay:
             in_dungeon_now = bool(engine.player is not None and not engine.player.in_town and engine.floor is not None)
             default_hint = {
                 "gear": (
-                    "Drag outside / Shift+Click: Drop on Floor • R-Click: Equip/Drink • [X]: Swap • Esc/I: Close"
+                    "R-Click Pack: Equip/Belt • Shift+Click / Drag outside: Drop • [X]: Swap • Esc/I: Close"
                     if in_dungeon_now
-                    else "Arrows/Tab + Enter (Move/Swap) • Space/R-Click (Equip/Drink) • [X]: Swap Weapon • Esc/I: Close"
+                    else "R-Click Pack: Equip/Belt • L-Click/Drag: Move • [X]: Swap Weapon • Esc/I: Close"
                 ),
-                "stash": "Drag: Coffer <-> Wargear <-> Pack • Shift/R-Click: Quick Transfer • [X]: Swap • Esc: Close",
-                "satchel": "Drag: Floor <-> Wargear <-> Pack • Shift+Click Pack: Drop • [X]: Swap • Floor drops vanish on quit",
+                "stash": "R-Click Pack: Equip/Belt • Shift+Click / Drag: Stash <-> Pack • [X]: Swap • Esc: Close",
+                "satchel": "R-Click Pack: Equip/Belt • Shift+Click / Drag: Drop • Floor drops vanish on quit • Esc: Close",
             }.get(self.mode or "gear", "")
             if self.fonts.micro.size(default_hint)[0] > max_foot_w:
                 default_hint = {
                     "gear": (
-                        "Drag outside / Shift+Click: Drop • R-Click: Equip • [X] Swap • Esc/I: Close"
+                        "R-Click: Equip/Belt • Shift+Click: Drop • [X] Swap • Esc/I: Close"
                         if in_dungeon_now
-                        else "Click/Drag: Move • R-Click: Equip/Drink • [X] Swap • Esc/I: Close"
+                        else "R-Click: Equip/Belt • Click/Drag: Move • [X] Swap • Esc/I: Close"
                     ),
-                    "stash": "Drag: Coffer/Wargear/Pack • Shift/R-Click: Transfer • [X] Swap • Esc: Close",
-                    "satchel": "Drag: Floor/Wargear/Pack • Shift+Click: Drop • [X] Swap • Lost on quit",
+                    "stash": "R-Click: Equip/Belt • Shift+Click: Stash <-> Pack • [X] Swap • Esc: Close",
+                    "satchel": "R-Click: Equip/Belt • Shift+Click: Drop • [X] Swap • Lost on quit",
                 }.get(self.mode or "gear", default_hint)
             hint_s = self.fonts.micro.render(default_hint, True, TEXT_MUTED)
             surface.blit(hint_s, (pr.x + 20, foot_y + 2))

@@ -246,14 +246,25 @@ def test_peewee_headless_app_cutscene_locks_input_and_loads_all_assets() -> None
         assert (app.engine.player.x, app.engine.player.y) == hero_pos_before
         assert app._peewee_cutscene is not None
 
-        # Advance into Beat 3 (brisk shadow waddle-exit -> triggers SH1 shuffle)
-        app.update(0.55)
-        app.render_frame()
-        assert app._peewee_cutscene is not None
-        assert app._peewee_cutscene["shuffle_played"] is True
+        # Advance into Beat 3 (brisk waddle into real darkness -> triggers phase-locked L/R footfall steps!)
+        played_steps: list[str] = []
+        orig_play = app.audio.play_sfx
 
-        # Advance past duration -> cutscene finishes cleanly and unlocks controls!
-        app.update(1.30)
+        def _spy_sfx(sfx_id: str, *args, **kwargs):
+            if sfx_id in ("peewee_step_l", "peewee_step_r"):
+                played_steps.append(sfx_id)
+            return orig_play(sfx_id, *args, **kwargs)
+
+        app.audio.play_sfx = _spy_sfx  # type: ignore[method-assign]
+        for _ in range(12):
+            app.update(0.10)
+            app.render_frame()
+        assert len(played_steps) >= 4, f"Expected multiple 1:1 phase-locked footfall steps, got {played_steps}"
+        assert "peewee_step_l" in played_steps and "peewee_step_r" in played_steps
+        assert len(app._peewee_cutscene["escape_path"]) >= 1 if app._peewee_cutscene is not None else True
+
+        # Advance cleanly past dynamic BFS darkness exit duration -> unlocks controls reliably!
+        app.update(4.0)
         assert app._peewee_cutscene is None
     finally:
         pygame.quit()

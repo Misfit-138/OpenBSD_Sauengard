@@ -53,21 +53,31 @@ def test_blacksmith_drag_buy_drag_sell_repair_paperdoll_and_liquidate() -> None:
     app._handle_left_click(rep_btn.rect.center)
     assert p.wielded_weapon.durability == p.wielded_weapon.max_durability
 
-    # 2. Switch to Armor tab and drag LeatherArmor into open cell (8, 0) of 10x4 pack
+    # 2. Switch to Armor tab: Right-clicking ElvenCloak in Pack equips/swaps it (NEVER sells!)
     app.render_frame()
     arm_tab = next(t for t in m_ui.tab_buttons if t.action_id == "bs_tab:Armor")
     app._handle_left_click(arm_tab.rect.center)
     app.render_frame()
-    # Clear right-side columns by right-clicking ElvenCloak to sell it first!
     clk = next(e for e in p.pack_grid.entries if e.item.id == "ElvenCloak")
     clk_pos = (
         m_ui.pack_grid_rect.x + clk.gx * m_ui.pack_cell_px + m_ui.pack_cell_px // 2,
         m_ui.pack_grid_rect.y + clk.gy * m_ui.pack_cell_px + m_ui.pack_cell_px // 2,
     )
-    gold_before_sell = p.gold
+    gold_before_rclick = p.gold
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=clk_pos))
-    assert p.gold == gold_before_sell + clk.item.sell_price
-    assert not any(e.item.id == "ElvenCloak" for e in p.pack_grid.entries)
+    assert p.gold == gold_before_rclick, "Right-Click on Pack at Blacksmith must NEVER accidentally sell!"
+    assert p.cloak.id == "ElvenCloak", "Right-Click on Pack at Blacksmith must equip/swap gear!"
+    # Now Shift+Left-Click the swapped-in cloak sitting in pack to free columns 8-9 (verifying intentional Shift+Click sell!)
+    app.render_frame()
+    old_clk = p.pack_grid.item_at(clk.gx, clk.gy)
+    if old_clk is not None:
+        orig_mods = pygame.key.get_mods
+        pygame.key.get_mods = lambda: pygame.KMOD_SHIFT  # type: ignore[method-assign]
+        try:
+            app._handle_left_click(clk_pos)
+        finally:
+            pygame.key.get_mods = orig_mods  # type: ignore[method-assign]
+        assert p.gold > gold_before_rclick
 
     # Drag LeatherArmor (2x3) from Lucino's shelf directly into freed cells (8, 0)
     app.render_frame()
@@ -85,7 +95,7 @@ def test_blacksmith_drag_buy_drag_sell_repair_paperdoll_and_liquidate() -> None:
     assert p.gold == gold_before_buy - lth_slot[3]
     assert p.pack_grid.item_at(8, 0) is not None and p.pack_grid.item_at(8, 0).item.id == "LeatherArmor"
 
-    # 3. Drag LeatherArmor back left onto Lucino's counter -> sells immediately!
+    # 3. Drag LeatherArmor back left onto Lucino's counter -> sells AND adds to Lucino's Buyback tab!
     app.render_frame()
     lth_pos = (
         m_ui.pack_grid_rect.x + 8 * m_ui.pack_cell_px + m_ui.pack_cell_px // 2,
@@ -99,8 +109,20 @@ def test_blacksmith_drag_buy_drag_sell_repair_paperdoll_and_liquidate() -> None:
     assert m_ui.held is None
     assert p.gold > gold_before_drag_sell
     assert not any(e.item.id == "LeatherArmor" for e in p.pack_grid.entries)
+    assert any(it.id == "LeatherArmor" for it, _pr in eng.merchant_buyback_items("lucino"))
 
-    # 4. Right-clicking a 1x1 Healing Potion in pack at Lucino's Forge refuses politely & keeps the potion!
+    # 3b. Open Lucino's Buyback tab and reclaim LeatherArmor at the exact gold received!
+    app.render_frame()
+    bb_tab = next(t for t in m_ui.tab_buttons if t.action_id == "bs_tab:Buyback")
+    app._handle_left_click(bb_tab.rect.center)
+    app.render_frame()
+    bb_slot = next(s for s in m_ui.ware_slots if s[0] == "ware_buyback" and s[2] is not None and s[2].id == "LeatherArmor")
+    app._handle_left_click(bb_slot[5].center)
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=bb_slot[5].center))
+    assert p.gold == gold_before_drag_sell, "Buyback must cost the exact GP received on sale!"
+    assert any(e.item.id == "LeatherArmor" for e in p.pack_grid.entries)
+
+    # 4. Right-clicking a 1x1 Healing Potion in pack at Lucino's Forge loads it into Belt (NEVER sells!)
     from sauengard.core.models import Item
     if not any(e.item.id == "HealingPotion" for e in p.pack_grid.entries):
         p.pack_grid.add_auto(Item.from_catalog(eng.data, "HealingPotion"))
@@ -110,8 +132,11 @@ def test_blacksmith_drag_buy_drag_sell_repair_paperdoll_and_liquidate() -> None:
         m_ui.pack_grid_rect.x + pot_e.gx * m_ui.pack_cell_px + m_ui.pack_cell_px // 2,
         m_ui.pack_grid_rect.y + pot_e.gy * m_ui.pack_cell_px + m_ui.pack_cell_px // 2,
     )
+    gold_pre_pot = p.gold
+    heals_pre_pot = total_consumable_count(p, "potions_of_healing")
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=pot_pos))
-    assert any(e.item.id == "HealingPotion" for e in p.pack_grid.entries)
+    assert p.gold == gold_pre_pot
+    assert total_consumable_count(p, "potions_of_healing") == heals_pre_pot
 
     # 5. Open Paper-Doll from Forge -> jumps to Gear Paper-Doll, Escape returns seamlessly to Lucino's Forge!
     app.render_frame()
@@ -131,8 +156,8 @@ def test_blacksmith_drag_buy_drag_sell_repair_paperdoll_and_liquidate() -> None:
     assert pack_consumable_count(p, "potions_of_healing") == pots_before
 
 
-def test_chemist_buy_sell_pack_belt_and_refusal_snapback() -> None:
-    """Jahns' Chemist buys into Belt/1x1 Pack, sells exact 6-slot belt items on R-click, and snaps back steel safely."""
+def test_chemist_buy_sell_pack_belt_and_refusal_snapback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Jahns' Chemist buys into Belt/1x1 Pack, moves Belt->Pack on R-click (safe!), sells on Shift+Click/Drag + Buyback."""
     app, eng = _make_town_app(seed=202)
     p = eng.player
     assert p is not None
@@ -149,13 +174,41 @@ def test_chemist_buy_sell_pack_belt_and_refusal_snapback() -> None:
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=heal_slot[5].center))
     assert total_consumable_count(p, "potions_of_healing") == heals_before + 1
 
-    # 2. Right-click a Healing Potion socket on the 6-slot Diablo Belt sells that exact socket to Jahns!
+    # 2. Right-click a Healing Potion socket on Quick Belt moves it safely to Pack (NEVER sells!); Shift+Left-Click sells + Buyback!
     app.render_frame()
     heal_bidx = next(i for i, it in enumerate(p.belt_slots) if it is not None and it.id == "HealingPotion")
     belt_r = m_ui.belt_slot_rects[heal_bidx]
+    gold_pre_r = p.gold
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=belt_r.center))
+    assert p.gold == gold_pre_r, "Right-Click on Belt at Jahns must NEVER accidentally sell!"
     assert p.belt_slots[heal_bidx] is None
+    assert total_consumable_count(p, "potions_of_healing") == heals_before + 1
+
+    # Shift+Left-Click a remaining Healing Potion in Pack -> sells to Jahns & appears in Jahns' Buyback tab!
+    app.render_frame()
+    pot_e = next(e for e in p.pack_grid.entries if e.item.id == "HealingPotion")
+    pot_pt = (
+        m_ui.pack_grid_rect.x + pot_e.gx * m_ui.pack_cell_px + m_ui.pack_cell_px // 2,
+        m_ui.pack_grid_rect.y + pot_e.gy * m_ui.pack_cell_px + m_ui.pack_cell_px // 2,
+    )
+    gold_pre_s = p.gold
+    monkeypatch.setattr(pygame.key, "get_mods", lambda: pygame.KMOD_SHIFT)
+    app._handle_left_click(pot_pt)
+    monkeypatch.setattr(pygame.key, "get_mods", lambda: 0)
+    assert p.gold == gold_pre_s + pot_e.item.sell_price
     assert total_consumable_count(p, "potions_of_healing") == heals_before
+    assert any(it.id == "HealingPotion" for it, _pr in eng.merchant_buyback_items("jahns"))
+
+    # Buyback from Jahns' Buyback tab restores the exact potion & exact GP!
+    app.render_frame()
+    j_bb_tab = next(t for t in m_ui.tab_buttons if t.action_id == "chem_tab:Buyback")
+    app._handle_left_click(j_bb_tab.rect.center)
+    app.render_frame()
+    j_bb_slot = next(s for s in m_ui.ware_slots if s[0] == "ware_buyback")
+    app._handle_left_click(j_bb_slot[5].center)
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=j_bb_slot[5].center))
+    assert p.gold == gold_pre_s
+    assert total_consumable_count(p, "potions_of_healing") == heals_before + 1
 
     # 3. Dragging WeirdSword onto Jahns' counter refuses politely and snaps WeirdSword safely back to pack!
     app.render_frame()
@@ -328,25 +381,26 @@ def test_fate_paperdoll_shift_trade_and_poe_boon_sfx(monkeypatch: pytest.MonkeyP
     app.render_frame()
     assert m_ui.stash_sell_drop_rect.width >= 150 and not m_ui.stash_sell_drop_rect.colliderect(m_ui.stash_grid_rect)
 
-    # Shift+Left-Click ShortAxe in Iron Stash -> instant direct sell to Lucino!
+    # Shift+Left-Click ShortAxe in Iron Stash tab -> withdraws cleanly to Pack (consistent with Town Iron Stash!)
     e_axe = next(e for e in p.stash_grid.entries if e.item.id == "ShortAxe")
     gold_pre = p.gold
     sx_a = m_ui.stash_grid_rect.x + e_axe.gx * m_ui.stash_cell_px + m_ui.stash_cell_px // 2
     sy_a = m_ui.stash_grid_rect.y + e_axe.gy * m_ui.stash_cell_px + m_ui.stash_cell_px // 2
     monkeypatch.setattr(pygame.key, "get_mods", lambda: pygame.KMOD_SHIFT)
     handled, _ = m_ui.handle_left_down((sx_a, sy_a), eng)
-    assert handled and p.gold == gold_pre + st_axe.sell_price
+    assert handled and p.gold == gold_pre
     assert all(e.item.id != "ShortAxe" for e in p.stash_grid.entries)
+    assert any(e.item.id == "ShortAxe" for e in p.pack_grid.entries)
 
-    # Shift+Left-Click Potion in Iron Stash -> politely refused by Lucino, stays safely in Stash
-    e_pot = next(e for e in p.stash_grid.entries if e.item.id == "HealingPotion")
-    gold_pre_pot = p.gold
-    sx_p = m_ui.stash_grid_rect.x + e_pot.gx * m_ui.stash_cell_px + m_ui.stash_cell_px // 2
-    sy_p = m_ui.stash_grid_rect.y + e_pot.gy * m_ui.stash_cell_px + m_ui.stash_cell_px // 2
-    m_ui.handle_left_down((sx_p, sy_p), eng)
-    assert p.gold == gold_pre_pot and any(e.item.id == "HealingPotion" for e in p.stash_grid.entries)
+    # Shift+Left-Click ShortAxe in Pack while on Iron Stash tab -> stores back into Iron Stash (zero accidental selling!)
+    app.render_frame()
+    pe_axe = next(e for e in p.pack_grid.entries if e.item.id == "ShortAxe")
+    px_a = m_ui.pack_grid_rect.x + pe_axe.gx * m_ui.pack_cell_px + m_ui.pack_cell_px // 2
+    py_a = m_ui.pack_grid_rect.y + pe_axe.gy * m_ui.pack_cell_px + m_ui.pack_cell_px // 2
+    m_ui.handle_left_down((px_a, py_a), eng)
+    assert p.gold == gold_pre and any(e.item.id == "ShortAxe" for e in p.stash_grid.entries)
 
-    # Drag ShortSword from Iron Stash onto the Sell Drop Bar -> instant sell!
+    # Drag ShortSword from Iron Stash onto the Sell Drop Bar -> sells & records in Buyback!
     monkeypatch.setattr(pygame.key, "get_mods", lambda: 0)
     e_swd = next(e for e in p.stash_grid.entries if e.item.id == "ShortSword")
     gold_pre_drag = p.gold
@@ -358,6 +412,7 @@ def test_fate_paperdoll_shift_trade_and_poe_boon_sfx(monkeypatch: pytest.MonkeyP
     m_ui.handle_left_up(m_ui.stash_sell_drop_rect.center, eng)
     assert m_ui.held is None and p.gold == gold_pre_drag + st_swd.sell_price
     assert all(e.item.id != "ShortSword" for e in p.stash_grid.entries)
+    assert any(it.id == "ShortSword" for it, _pr in eng.merchant_buyback_items("lucino"))
 
 
 

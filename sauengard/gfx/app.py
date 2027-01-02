@@ -998,10 +998,33 @@ class SauengardApp:
         if self._peewee_cutscene is not None:
             pw = self._peewee_cutscene
             pw["age"] = float(pw.get("age", 0.0)) + dt
-            if pw["age"] >= 0.54 and not pw.get("shuffle_played"):
-                pw["shuffle_played"] = True
-                self.audio.play_sfx("peewee_shuffle", volume_scale=0.68)
-            if pw["age"] >= float(pw.get("duration", 1.85)):
+            swing_end = float(pw.get("swing_end", 0.54))
+            walk_dur = float(pw.get("walk_dur", max(0.8, float(pw.get("duration", 1.85)) - swing_end)))
+            dur = float(pw.get("duration", swing_end + walk_dur + 0.30))
+            if swing_end <= pw["age"] <= swing_end + walk_dur + 0.22:
+                # 1:1 phase-locked footfall on EVERY left/right waddle peak!
+                phase = (pw["age"] - swing_end) * 5.3 * math.pi
+                step_idx = int((phase + math.pi * 0.5) / math.pi)
+                if step_idx > int(pw.get("last_step_idx", -1)):
+                    pw["last_step_idx"] = step_idx
+                    pw["shuffle_played"] = True
+                    st_x, st_y = tuple(pw.get("start_tile", (0, 0)))
+                    hx, hy = tuple(pw.get("hero_tile", (st_x, st_y)))
+                    ep = pw.get("escape_path") or []
+                    pts = [(float(st_x), float(st_y))] + [(float(tx), float(ty)) for tx, ty in ep]
+                    wt = max(0.0, min(1.0, (pw["age"] - swing_end) / max(0.25, walk_dur)))
+                    segs = max(1, len(pts) - 1)
+                    pf = wt * segs
+                    si = min(segs - 1, int(pf))
+                    sf = pf - si
+                    cur_x = pts[si][0] + (pts[si + 1][0] - pts[si][0]) * sf
+                    cur_y = pts[si][1] + (pts[si + 1][1] - pts[si][1]) * sf
+                    dist = math.hypot(cur_x - hx, cur_y - hy)
+                    dark_r = max(5.5, float(pw.get("dark_radius", 6.5)))
+                    vol = max(0.10, min(0.76, 0.76 * (1.0 - dist / (dark_r + 2.8))))
+                    sfx_id = "peewee_step_l" if (step_idx % 2 == 0) else "peewee_step_r"
+                    self.audio.play_sfx(sfx_id, volume_scale=vol)
+            if pw["age"] >= dur:
                 self._peewee_cutscene = None
 
         if self._boss_march is not None:

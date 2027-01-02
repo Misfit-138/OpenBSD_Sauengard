@@ -175,13 +175,17 @@ def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() 
     assert inv.is_open and inv.mode == "satchel", "Floor Loot overlay must stay open after emptying so player can keep managing inventory!"
     assert eng.floor_satchels_on_floor() == {}
     bs_entry = next(e for e in p.pack_grid.entries if e.item.id == "BroadSword")
-    # While still open with an empty floor pile, 1-clicking BroadSword in Pack drops it cleanly back into the same floor tile!
+    # While still open with an empty floor pile, Shift+Left-Click drops BroadSword cleanly back into the same floor tile!
     bs_pt = (
         inv.pack_grid_rect.x + bs_entry.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
         inv.pack_grid_rect.y + bs_entry.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
     )
-    app._handle_left_click(bs_pt)
-    inv.handle_left_up(bs_pt, eng)
+    orig_mods = pygame.key.get_mods
+    pygame.key.get_mods = lambda: pygame.KMOD_SHIFT  # type: ignore[method-assign]
+    try:
+        app._handle_left_click(bs_pt)
+    finally:
+        pygame.key.get_mods = orig_mods  # type: ignore[method-assign]
     app.render_frame()
     assert inv.is_open and inv.mode == "satchel"
     assert [it.id for it in eng.floor_satchels_on_floor().get(sat_tile, [])] == ["BroadSword"]
@@ -200,7 +204,7 @@ def test_quick_belt_right_click_drink_backfills_and_floor_satchel_drop_reopen() 
 
 
 def test_fieldenberg_iron_stash_side_by_side_transfer_and_tidy() -> None:
-    """Fieldenberg Iron Stash opens side-by-side 10x8 Stash <-> 10x4 Pack with R-click transfer and Tidy."""
+    """Fieldenberg Iron Stash keeps R-Click on Pack = Equip/Swap and uses Shift+L-Click / Drag for Pack <-> Stash."""
     app, eng = _make_app(seed=44)
     p = eng.player
     assert p is not None
@@ -212,15 +216,36 @@ def test_fieldenberg_iron_stash_side_by_side_transfer_and_tidy() -> None:
     stash_before = len(p.stash_grid.entries)
     pack_before = len(p.pack_grid.entries)
 
-    # Right-click an item in 10x4 Pack -> stores directly into 10x8 Iron Stash!
+    # 1. Right-click a Pack gear item in Iron Stash -> equips/swaps on hero (consistent everywhere!)
+    pe_eq = next(e for e in p.pack_grid.entries if e.item.item_type in ("Weapons", "Armor", "Shields", "Boots", "Cloaks"))
+    pe_eq_id = pe_eq.item.id
+    p_eq_pos = (
+        inv.pack_grid_rect.x + pe_eq.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
+        inv.pack_grid_rect.y + pe_eq.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
+    )
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=p_eq_pos))
+    assert len(p.stash_grid.entries) == stash_before, "Right-Click on Pack in Iron Stash must equip/swap, not stash!"
+    assert any(
+        getattr(p, attr, None) is not None and getattr(p, attr).id == pe_eq_id
+        for attr in ("wielded_weapon", "armor", "shield", "boots", "cloak")
+    )
+
+    # 2. Shift+Left-Click an item in 10x4 Pack -> stores directly into 10x8 Iron Stash!
+    app.render_frame()
+    pack_before_sh = len(p.pack_grid.entries)
     pe = p.pack_grid.entries[0]
     p_pos = (
         inv.pack_grid_rect.x + pe.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
         inv.pack_grid_rect.y + pe.gy * inv.pack_cell_px + inv.pack_cell_px // 2,
     )
-    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=p_pos))
+    orig_mods = pygame.key.get_mods
+    pygame.key.get_mods = lambda: pygame.KMOD_SHIFT  # type: ignore[method-assign]
+    try:
+        app._handle_left_click(p_pos)
+    finally:
+        pygame.key.get_mods = orig_mods  # type: ignore[method-assign]
     assert len(p.stash_grid.entries) == stash_before + 1
-    assert len(p.pack_grid.entries) == pack_before - 1
+    assert len(p.pack_grid.entries) == pack_before_sh - 1
 
     # Click Tidy Stash & Tidy Pack cleanly without losing any items
     app.render_frame()
@@ -229,7 +254,7 @@ def test_fieldenberg_iron_stash_side_by_side_transfer_and_tidy() -> None:
     app._handle_left_click(sort_stash.rect.center)
     app._handle_left_click(sort_pack.rect.center)
     assert len(p.stash_grid.entries) == stash_before + 1
-    assert len(p.pack_grid.entries) == pack_before - 1
+    assert len(p.pack_grid.entries) == pack_before_sh - 1
 
     # Escape closes Iron Stash cleanly back to Fieldenberg
     app._handle_key(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode=""))
@@ -239,7 +264,7 @@ def test_fieldenberg_iron_stash_side_by_side_transfer_and_tidy() -> None:
 
 
 def test_satchel_one_click_transfers_take_buttons_and_full_tray_drag() -> None:
-    """Floor Loot mode supports 1-click Left-Click & R-Click Pack <-> Floor, Pack-sized tiles, full-tray drag, & full-pack safety."""
+    """Floor Loot mode uses Shift+L-Click / Drag to drop Pack->Floor (safe plain L-Click!), 1-click Take, & full-tray drag."""
     app, eng = _make_app(seed=55)
     eng.enter_dungeon()
     eng.dismiss_cutscene()
@@ -260,7 +285,7 @@ def test_satchel_one_click_transfers_take_buttons_and_full_tray_drag() -> None:
     assert inv.satchel_tray_rect is not None
     assert len(inv.satchel_item_rects) == 2
 
-    # 1. Single Left-Click (down + up, no drag) on FullPlate in Pack -> moves straight into adj_tile Floor Loot!
+    # 1. Plain single Left-Click on FullPlate in Pack lifts safely (never drops accidentally!), while Shift+Left-Click drops to Floor!
     fp = next(e for e in p.pack_grid.entries if e.item.id == "FullPlate")
     fp_pos = (
         inv.pack_grid_rect.x + fp.gx * inv.pack_cell_px + inv.pack_cell_px // 2,
@@ -268,6 +293,15 @@ def test_satchel_one_click_transfers_take_buttons_and_full_tray_drag() -> None:
     )
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=fp_pos))
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=fp_pos))
+    assert inv.held is not None and inv.held.item.id == "FullPlate"
+    app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=fp_pos))  # R-click returns cleanly
+    assert inv.held is None
+    orig_mods = pygame.key.get_mods
+    pygame.key.get_mods = lambda: pygame.KMOD_SHIFT  # type: ignore[method-assign]
+    try:
+        app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=fp_pos))
+    finally:
+        pygame.key.get_mods = orig_mods  # type: ignore[method-assign]
     assert inv.held is None
     assert not any(e.item.id == "FullPlate" for e in p.pack_grid.entries)
     assert [it.id for it in eng._floor_satchels[eng.floor.floor_key][adj_tile]] == [
@@ -499,7 +533,7 @@ def test_lucino_forge_compact_wargear_buy_and_equip_iron_stash_tab_and_sell() ->
     assert merch.held is None
     assert any(e.item.id == old_armor_id for e in p.stash_grid.entries)
 
-    # Right-click a Pack gear item while on Iron Stash tab -> stores it straight into Iron Stash!
+    # Right-click a Pack gear item while on Iron Stash tab -> equips/swaps on hero (Option 1 consistent!); Shift+Left-Click stores in Stash!
     app.render_frame()
     pack_gear = next(e for e in p.pack_grid.entries if e.item.item_type in ("Weapons", "Armor", "Shields", "Boots", "Cloaks"))
     pack_gear_id = pack_gear.item.id
@@ -508,7 +542,21 @@ def test_lucino_forge_compact_wargear_buy_and_equip_iron_stash_tab_and_sell() ->
         merch.pack_grid_rect.y + pack_gear.gy * merch.pack_cell_px + merch.pack_cell_px // 2,
     )
     app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3, pos=pk_pt))
-    assert any(e.item.id == pack_gear_id for e in p.stash_grid.entries)
+    assert not any(e.item.id == pack_gear_id for e in p.stash_grid.entries), "R-Click on Pack must equip/swap, not stash!"
+    app.render_frame()
+    st_pack_item = next(e for e in p.pack_grid.entries if e.item.item_type in ("Weapons", "Armor", "Shields", "Boots", "Cloaks"))
+    st_pack_id = st_pack_item.item.id
+    pk_pt2 = (
+        merch.pack_grid_rect.x + st_pack_item.gx * merch.pack_cell_px + merch.pack_cell_px // 2,
+        merch.pack_grid_rect.y + st_pack_item.gy * merch.pack_cell_px + merch.pack_cell_px // 2,
+    )
+    orig_mods = pygame.key.get_mods
+    pygame.key.get_mods = lambda: pygame.KMOD_SHIFT  # type: ignore[method-assign]
+    try:
+        app.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pk_pt2))
+    finally:
+        pygame.key.get_mods = orig_mods  # type: ignore[method-assign]
+    assert any(e.item.id == st_pack_id for e in p.stash_grid.entries)
 
     # 3. Switch back to Weapons tab -> drag an equipped piece straight onto Lucino's counter to sell!
     wpn_tab_btn = next(tb for tb in merch.tab_buttons if tb.action_id == "bs_tab:Weapons")

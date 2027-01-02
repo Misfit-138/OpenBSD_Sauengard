@@ -169,6 +169,8 @@ class GameEngine:
         self._floor_satchels: dict[str, dict[tuple[int, int], list[Item]]] = {}
         # Signal for graphical UI to open the side-by-side Spoils / Satchel tray for a dungeon tile
         self.pending_spoils_tray: dict[str, Any] | None = None
+        # Per-merchant Buyback buffer (last 8 sold items per town visit; exact GP refund, cleared on delve)
+        self._merchant_buyback: dict[str, list[tuple[Item, int]]] = {"lucino": [], "jahns": []}
         self._combat_start_hp: int = 0
         self._swapped_weapon_this_turn: bool = False
 
@@ -1184,6 +1186,7 @@ class GameEngine:
         p.pack_grid.remove_entry(entry)
         sync_legacy_views(p)
         p.gold += it.sell_price
+        self.record_merchant_buyback(merchant, it, it.sell_price)
         if merchant == "lucino":
             say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
             log = LogEvent(f"Sold {it.name} to Lucino for {it.sell_price} GP.", "loot")
@@ -1214,6 +1217,7 @@ class GameEngine:
         p.stash_grid.remove_entry(entry)
         sync_legacy_views(p)
         p.gold += it.sell_price
+        self.record_merchant_buyback(merchant, it, it.sell_price)
         if merchant == "lucino":
             say = self._merchant_quip("lucino", "sell", "Pleasure doing business with ya'.")
             log = LogEvent(f"Sold {it.name} from Iron Stash to Lucino for {it.sell_price} GP.", "loot")
@@ -1221,6 +1225,74 @@ class GameEngine:
             say = self._merchant_quip("jahns", "sell", "Always glad to reclaim a good corked phial!")
             log = LogEvent(f"Sold {it.name} from Iron Stash to Jahns for {it.sell_price} GP.", "loot")
         return (True, say, [AudioEvent("sfx", "gold_coins", loop=False), log])
+
+    MERCHANT_BUYBACK_CAP: int = 8
+
+    def record_merchant_buyback(self, merchant: str, item: Item, price_paid: int) -> None:
+        """Push a recently sold item onto the merchant's Buyback stack (exact GP refund, up to 8 items)."""
+        mkey = "jahns" if merchant in ("jahns", "chemist") else "lucino"
+        bucket = self._merchant_buyback.setdefault(mkey, [])
+        bucket.insert(0, (item, max(0, int(price_paid))))
+        if len(bucket) > self.MERCHANT_BUYBACK_CAP:
+            del bucket[self.MERCHANT_BUYBACK_CAP :]
+
+    def merchant_buyback_items(self, merchant: str) -> list[tuple[Item, int]]:
+        """Return list of `(Item, exact_price_gp)` currently available for Buyback from `merchant` (newest first)."""
+        mkey = "jahns" if merchant in ("jahns", "chemist") else "lucino"
+        return list(self._merchant_buyback.get(mkey, []))
+
+    def merchant_buyback(
+        self,
+        merchant: str,
+        idx: int = 0,
+        *,
+        target_xy: tuple[int, int] | None = None,
+    ) -> tuple[bool, str, list[LogEvent | AudioEvent]]:
+        """Reclaim a recently sold item from `merchant` at index `idx` for the exact GP received."""
+        if self.player is None:
+            return (False, "No active hero.", [])
+        p = self.player
+        mkey = "jahns" if merchant in ("jahns", "chemist") else "lucino"
+        bucket = self._merchant_buyback.get(mkey, [])
+        if not (0 <= idx < len(bucket)):
+            return (False, "Nothing left to buy back.", [])
+        it, price = bucket[idx]
+        if p.gold < price:
+            return (False, f"Need {price} GP to buy back {it.name}.", [])
+
+        if target_xy is not None:
+            if not p.pack_grid.can_place(it, target_xy[0], target_xy[1]):
+                return (False, "That pack space is blocked—drop onto open cells.", [])
+            p.pack_grid.place_at(it, target_xy[0], target_xy[1])
+        else:
+            if is_consumable_item(it):
+                # Prefer an open Quick Belt slot if available, otherwise auto-place into 10x4 Pack!
+                slots = ensure_belt_slots_len(p)
+                open_b = next((bi for bi, s in enumerate(slots) if s is None), None)
+                if open_b is not None:
+                    slots[open_b] = it
+                    sync_belt_counts(p)
+                elif p.pack_grid.add_auto(it) is None:
+                    return (False, "Belt and pack are both full—free a 1×1 slot first.", [])
+            else:
+                if p.pack_grid.add_auto(it) is None:
+                    gw, gh = item_grid_size(it)
+                    return (False, f"No {gw}×{gh} room left in your pack to buy back {it.name}!", [])
+
+        bucket.pop(idx)
+        p.gold -= price
+        sync_legacy_views(p)
+        who = "Jahns" if mkey == "jahns" else "Lucino"
+        say = (
+            "There you go—cork still tight and untouched!"
+            if mkey == "jahns"
+            else "No harm done, friend—kept it warm right behind the counter."
+        )
+        evs: list[LogEvent | AudioEvent] = [
+            AudioEvent("sfx", "gold_coins", loop=False),
+            LogEvent(f"Bought back {it.name} from {who} for {price} GP.", "loot"),
+        ]
+        return (True, say, evs)
 
     # Small-batch Fieldenberg merchant stock caps (restocks on a new in-game day or after >= 12 delve turns).
     # Prevents 30-potion / 15-scroll hoarding so Potions, Dungeon Camp, and Fieldenberg Town remain a real triad!
@@ -1430,6 +1502,7 @@ class GameEngine:
         sync_belt_counts(p)
         sync_legacy_views(p)
         p.gold += val
+        self.record_merchant_buyback("jahns", it, val)
         say = self._merchant_quip("jahns", "sell", "I'll take that back onto my shelf!")
         evs: list[LogEvent | AudioEvent] = [
             AudioEvent("sfx", "gold_coins", loop=False),
@@ -1450,6 +1523,7 @@ class GameEngine:
         if removed <= 0:
             return (False, "Nothing left to sell.", [])
         p.gold += it.sell_price
+        self.record_merchant_buyback("jahns", it, it.sell_price)
         say = self._merchant_quip("jahns", "sell", "Pleasure doing business with ya'!")
         evs: list[LogEvent | AudioEvent] = [
             AudioEvent("sfx", "gold_coins", loop=False),
@@ -1884,6 +1958,7 @@ class GameEngine:
         self.last_combat_tile = None
         self._floor_dropped_chests.clear()
         self._floor_satchels.clear()
+        self._merchant_buyback = {"lucino": [], "jahns": []}
         self.pending_spoils_tray = None
         self.current_prompt = None
         self.current_cutscene = None
@@ -3484,42 +3559,115 @@ class GameEngine:
             "sandbox": False,
         }
 
+    @staticmethod
+    def _tile_has_los(floor: DungeonFloor, a: tuple[int, int], b: tuple[int, int]) -> bool:
+        """Return True iff no solid wall blocks straight line-of-sight between tile centers `a` and `b`."""
+        ax, ay = a
+        bx, by = b
+        dx = bx - ax
+        dy = by - ay
+        steps = max(abs(dx), abs(dy)) * 2
+        if steps <= 0:
+            return True
+        for i in range(1, steps):
+            t = i / float(steps)
+            tx = int(round(ax + dx * t))
+            ty = int(round(ay + dy * t))
+            if (tx, ty) == a or (tx, ty) == b:
+                continue
+            if not floor.is_walkable(tx, ty):
+                return False
+        return True
+
     def _pick_peewee_escape_path(
         self,
         floor: DungeonFloor,
         start_tile: tuple[int, int],
         hero_tile: tuple[int, int],
-        steps: int = 4,
+        steps: int | None = None,
     ) -> list[tuple[int, int]]:
-        """Choose 3-4 unobstructed walkable tiles leading away from the hero into the dungeon shadows."""
+        """BFS escape path to the nearest walkable tile hidden in darkness (wall-occluded OR beyond Wyrd Sight).
+
+        Appends 1-2 deeper darkness continuation tiles so Pee-wee disappears organically into pitch blackness
+        under the real lightmap instead of fading out in mid-air.
+        """
         hx, hy = hero_tile
-        path: list[tuple[int, int]] = []
-        cx, cy = start_tile
-        visited: set[tuple[int, int]] = {start_tile, hero_tile}
+        dark_r = max(5.6, float(self.effective_torch_radius(floor)) * 1.58 + 0.85)
+        max_depth = 15 if steps is None else max(4, int(steps))
         blocked = set(floor.guardians.keys())
-        for _ in range(steps):
-            best: tuple[float, tuple[int, int]] | None = None
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)):
-                nx, ny = cx + dx, cy + dy
-                if (nx, ny) in visited:
+
+        def _is_in_darkness(tile: tuple[int, int]) -> bool:
+            dist = math.hypot(tile[0] - hx, tile[1] - hy)
+            if dist >= dark_r:
+                return True
+            if dist >= 2.2 and not self._tile_has_los(floor, hero_tile, tile):
+                return True
+            return False
+
+        def _bfs(avoid_hero: bool) -> list[tuple[int, int]] | None:
+            q: deque[tuple[tuple[int, int], list[tuple[int, int]]]] = deque([(start_tile, [])])
+            seen: set[tuple[int, int]] = {start_tile}
+            if avoid_hero:
+                seen.add(hero_tile)
+            best_far: tuple[float, list[tuple[int, int]]] = (math.hypot(start_tile[0] - hx, start_tile[1] - hy), [])
+
+            while q:
+                (cx, cy), cur_path = q.popleft()
+                if cur_path and _is_in_darkness((cx, cy)):
+                    return cur_path
+                if len(cur_path) >= max_depth:
                     continue
-                if not can_step_diagonal(floor, cx, cy, dx, dy):
-                    continue
-                if (nx, ny) in blocked:
-                    continue
-                dist_hero = math.hypot(nx - hx, ny - hy)
-                # Prefer open corridor continuity and strong distance away from hero
-                score = dist_hero
-                if best is None or score > best[0]:
-                    best = (score, (nx, ny))
-            if best is None:
-                break
-            nxt = best[1]
-            path.append(nxt)
-            visited.add(nxt)
-            cx, cy = nxt
+                # Order neighbors to prefer stepping away from the hero first
+                nbrs: list[tuple[float, tuple[int, int]]] = []
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)):
+                    nx, ny = cx + dx, cy + dy
+                    if (nx, ny) in seen or (nx, ny) in blocked:
+                        continue
+                    if not can_step_diagonal(floor, cx, cy, dx, dy):
+                        continue
+                    if "pit" in floor.landmark_at(nx, ny):
+                        continue
+                    nbrs.append((math.hypot(nx - hx, ny - hy), (nx, ny)))
+                nbrs.sort(key=lambda pair: pair[0], reverse=True)
+                for dist_h, nxt in nbrs:
+                    seen.add(nxt)
+                    npath = cur_path + [nxt]
+                    if dist_h > best_far[0]:
+                        best_far = (dist_h, npath)
+                    q.append((nxt, npath))
+            return best_far[1] if best_far[1] else None
+
+        path = _bfs(avoid_hero=True)
+        # Dead-end guardrail: if cornered with no dark exit behind him, allow slipping past hero toward doorway
+        if not path or not _is_in_darkness(path[-1]):
+            alt = _bfs(avoid_hero=False)
+            if alt and (not path or _is_in_darkness(alt[-1]) or len(alt) > len(path)):
+                path = alt
+
+        path = list(path or [])
+        # Step 1-2 tiles deeper into blackness so he clears the dim rim completely
+        if path and _is_in_darkness(path[-1]):
+            used = {start_tile, hero_tile, *path}
+            for _ in range(2):
+                cx, cy = path[-1]
+                best_ext: tuple[float, tuple[int, int]] | None = None
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)):
+                    nx, ny = cx + dx, cy + dy
+                    if (nx, ny) in used or (nx, ny) in blocked:
+                        continue
+                    if not can_step_diagonal(floor, cx, cy, dx, dy):
+                        continue
+                    if not _is_in_darkness((nx, ny)):
+                        continue
+                    d_h = math.hypot(nx - hx, ny - hy)
+                    if best_ext is None or d_h > best_ext[0]:
+                        best_ext = (d_h, (nx, ny))
+                if best_ext is None:
+                    break
+                path.append(best_ext[1])
+                used.add(best_ext[1])
+
         if not path:
-            # Fallback vector away from hero even in a tight 1-tile pocket
             vx = 1 if start_tile[0] >= hx else -1
             vy = 1 if start_tile[1] >= hy else -1
             path.append((start_tile[0] + vx, start_tile[1] + vy))
@@ -3725,7 +3873,11 @@ class GameEngine:
             )
             choice_tag = "pass"
 
-        escape_path = self._pick_peewee_escape_path(floor, start_tile, (p.x, p.y), steps=4)
+        escape_path = self._pick_peewee_escape_path(floor, start_tile, (p.x, p.y))
+        dark_r = max(5.6, float(self.effective_torch_radius(floor)) * 1.58 + 0.85)
+        swing_end = 0.54
+        walk_dur = max(0.85, min(3.10, len(escape_path) / 3.15))
+        total_dur = min(4.0, swing_end + walk_dur + 0.30)
         self.pending_peewee_cutscene = {
             "floor_key": floor.floor_key,
             "start_tile": start_tile,
@@ -3736,7 +3888,11 @@ class GameEngine:
             "dropped_labels": dropped_labels,
             "choice": choice_tag,
             "age": 0.0,
-            "duration": 1.85,
+            "swing_end": swing_end,
+            "walk_dur": walk_dur,
+            "dark_radius": dark_r,
+            "duration": total_dur,
+            "last_step_idx": -1,
             "crack_fx_spawned": False,
             "shuffle_played": False,
         }
@@ -4753,6 +4909,7 @@ class GameEngine:
         assert self.player is not None
         p = self.player
         farewell_events = self._maybe_retire_act1_companions_for_act2()
+        self._merchant_buyback = {"lucino": [], "jahns": []}
         p.in_town = False
         reentering = p.town_portal_exists
         p.town_portal_exists = False
@@ -5626,6 +5783,7 @@ class GameEngine:
                         kept_entries.append(entry)
                     else:
                         earned += entry.item.sell_price
+                        self.record_merchant_buyback("lucino", entry.item, entry.item.sell_price)
                         count += 1
                 p.pack_grid.entries = kept_entries
                 sync_legacy_views(p)

@@ -1018,10 +1018,15 @@ class DungeonRenderer:
             vis["moving"] = True
             vis["phase"] = float(vis.get("phase", 0.0)) + dt * 3.1 * math.pi
             actor["tile"] = cand_t
-            # Soft ambient SH1 pavement-shoe shuffle when waddling within 5 tiles of hero
-            if vis["sfx_cd"] <= 0.0 and math.hypot(vis["wx"] - p.x, vis["wy"] - p.y) <= 5.0:
-                self._pending_ambient_sfx.append(("peewee_shuffle", 0.34))
-                vis["sfx_cd"] = 2.6
+            # 1:1 phase-locked left/right wingtip footfall on EVERY waddle lean when within 5.5 tiles of hero
+            step_idx = int((vis["phase"] + math.pi * 0.5) / math.pi)
+            if step_idx > int(vis.get("last_step_idx", -1)):
+                vis["last_step_idx"] = step_idx
+                dist_h = math.hypot(vis["wx"] - p.x, vis["wy"] - p.y)
+                if dist_h <= 5.5:
+                    vol = max(0.08, min(0.46, 0.46 * (1.0 - dist_h / 6.2)))
+                    sfx_id = "peewee_step_l" if (step_idx % 2 == 0) else "peewee_step_r"
+                    self._pending_ambient_sfx.append((sfx_id, vol))
 
     def _draw_peewee_w1(
         self,
@@ -1088,7 +1093,7 @@ class DungeonRenderer:
         viewport: pygame.Rect,
         cutscene: dict[str, Any],
     ) -> None:
-        """Render Pee-wee's ~1.85s mini-cutscene: wind-up -> one-handed yardstick crack -> brisk shadow waddle-exit."""
+        """Render Pee-wee's mini-cutscene: wind-up -> yardstick crack -> brisk waddle into real Wyrd Sight darkness."""
         age = float(cutscene.get("age", 0.0))
         dur = max(1.2, float(cutscene.get("duration", 1.85)))
         st_x, st_y = tuple(cutscene.get("start_tile", (0, 0)))
@@ -1099,7 +1104,8 @@ class DungeonRenderer:
         dir_sign = 1 if face_right else -1
 
         swing_start = 0.11
-        swing_end = 0.54
+        swing_end = float(cutscene.get("swing_end", 0.54))
+        walk_dur = float(cutscene.get("walk_dur", max(0.55, dur - swing_end)))
 
         # Subtle trailing floor dust drawn strictly UNDERNEATH heels
         for d in self._peewee_dust:
@@ -1172,8 +1178,11 @@ class DungeonRenderer:
                     pygame.draw.line(surface, col, p0, p1, 2)
             return
 
-        # Beat 3: Brisk W1 scurry waddle along escape_path, smoothly fading into dungeon shadows!
-        walk_t = max(0.0, min(1.0, (age - swing_end) / max(0.25, dur - swing_end)))
+        # Beat 3: Brisk W1 scurry waddle along BFS escape_path into genuine shadow-casting darkness!
+        # Once walk_dur completes, Pee-wee is fully swallowed by darkness (only brief fading audio tail remains).
+        if age > swing_end + walk_dur:
+            return
+        walk_t = max(0.0, min(1.0, (age - swing_end) / max(0.25, walk_dur)))
         pts = [(float(st_x), float(st_y))] + [(float(px), float(py)) for px, py in escape_path]
         segs = max(1, len(pts) - 1)
         pos_f = walk_t * segs
@@ -1199,18 +1208,12 @@ class DungeonRenderer:
                 }
             )
 
-        # Smooth fade into the shadows over the final 45% of his exit
-        if walk_t <= 0.55:
-            alpha = 255
-        else:
-            fade_u = (walk_t - 0.55) / 0.45
-            alpha = max(0, int(round(255.0 * (1.0 - fade_u * fade_u))))
-
+        # ZERO fake mid-air alpha fade! Real 2D shadow-casting lightmap swallows him organically in the dark.
         sx, sy = self.tile_to_screen(viewport, wx, wy)
         cx = sx + self.ts // 2
         foot_y = sy + int(self.ts * 0.66)
         phase = (age - swing_end) * 5.3 * math.pi
-        self._draw_peewee_w1(surface, cx, foot_y, d8, phase, is_moving=True, is_scurry=True, alpha=alpha)
+        self._draw_peewee_w1(surface, cx, foot_y, d8, phase, is_moving=True, is_scurry=True, alpha=255)
 
     @staticmethod
     def _rat_pos_walkable(floor: Any, x: float, y: float) -> bool:
@@ -2875,9 +2878,11 @@ class DungeonRenderer:
             # Compute current visual Y for accurate depth sorting behind/in front of hero & walls!
             pw_age = float(peewee_cutscene.get("age", 0.0))
             pw_dur = max(1.2, float(peewee_cutscene.get("duration", 1.85)))
+            pw_sw = float(peewee_cutscene.get("swing_end", 0.54))
+            pw_wd = float(peewee_cutscene.get("walk_dur", max(0.55, pw_dur - pw_sw)))
             pw_sort_y = float(st_y)
-            if pw_age >= 0.54:
-                walk_t = max(0.0, min(1.0, (pw_age - 0.54) / max(0.25, pw_dur - 0.54)))
+            if pw_age >= pw_sw:
+                walk_t = max(0.0, min(1.0, (pw_age - pw_sw) / max(0.25, pw_wd)))
                 pts = [(float(st_x), float(st_y))] + [(float(tx), float(ty)) for tx, ty in peewee_cutscene.get("escape_path", [])]
                 segs = max(1, len(pts) - 1)
                 idx = min(segs - 1, int(walk_t * segs))

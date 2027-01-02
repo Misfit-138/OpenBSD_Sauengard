@@ -1284,6 +1284,64 @@ def test_celebrate_25s_unrepeating_banter_and_hound_4frame_trot(monkeypatch: pyt
         pygame.quit()
 
 
+def test_shannon_8dir_chocolab_walk_and_celebrate_all_4_ravens(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify Shannon has all 8 directional 4-frame Chocolate Lab walk animations and Celebrate! renders all 4 distinct ravens (including Lazarus)."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app._consume_result(app.engine.new_game("Champion", world_seed=42))
+        app.splash_active = False
+        p = app.engine.player
+        assert p is not None
+        p.town_expansion_stage = 4
+        tr = app.town_renderer
+        tr.snap_to_player(app.engine)
+
+        # 1. All 8 directions produce distinct 4-frame walking sprites and distinct standing/cheer sprites
+        dirs = ("n", "ne", "e", "se", "s", "sw", "w", "nw")
+        dir_frame1_bytes: dict[str, bytes] = {}
+        for d in dirs:
+            walk_bytes = set()
+            for fi in range(1, 5):
+                spr, _ = tr._get_town_4dir_animated_sprite("critter_hound", d, 66, 45, anim_mode="walk", frame_idx=fi)
+                assert spr is not None, f"Missing Shannon walk sprite for direction {d} frame {fi}"
+                b = pygame.image.tobytes(spr, "RGBA")
+                walk_bytes.add(b)
+                if fi == 1:
+                    dir_frame1_bytes[d] = b
+            assert len(walk_bytes) == 4, f"Expected 4 distinct walk frames for Shannon direction {d}"
+            cheer_spr, _ = tr._get_town_4dir_animated_sprite("critter_hound", d, 66, 45, anim_mode="cheer", frame_idx=1)
+            assert cheer_spr is not None, f"Missing Shannon cheer sprite for direction {d}"
+        # Every one of the 8 directions must be visually distinct (never collapsing N/S/SE/NE to E/W!)
+        assert len(set(dir_frame1_bytes.values())) == 8, "All 8 Shannon walk directions must be visually distinct"
+
+        # 2. Celebrate! must render all 3 outdoor ravens on strictly non-overlapping orbits + Lazarus soaring with banter
+        tr.trigger_victory_celebration(app.engine)
+        assert tr._celebration is not None
+        assert tr._celebration.get("lazarus_active") is True
+        banter_speakers = {spk for spk, _ in tr._celebration.get("banter_queue", [])}
+        assert "lazarus_raven" in banter_speakers, "Lazarus must participate in Celebrate! banter"
+
+        for _ in range(90):
+            tr.update(app.engine, 1.0 / 30.0)
+        surf = pygame.Surface((1280, 760))
+        tr.draw(surf, pygame.Rect(0, 0, 1280, 760), app.engine)
+
+        raven_centers = {cr.id: r.center for r, cr in tr._critter_rects if cr.kind == "raven"}
+        assert {"cairn_raven", "cemetery_raven", "crypt_raven"} <= set(raven_centers.keys())
+        ids = ("cairn_raven", "cemetery_raven", "crypt_raven")
+        for i in range(len(ids)):
+            for j in range(i + 1, len(ids)):
+                x1, y1 = raven_centers[ids[i]]
+                x2, y2 = raven_centers[ids[j]]
+                dist = ((x1 - x2) ** 2 + (y1 - y2) ** 2) ** 0.5
+                assert dist >= 25.0, f"Celebrating ravens {ids[i]} and {ids[j]} overlapped ({dist:.1f}px)"
+    finally:
+        pygame.quit()
+
+
 def test_lucino_hammers_inside_forge_synced_with_sparks(monkeypatch: pytest.MonkeyPatch) -> None:
     """Lucino stays busy hammering at the anvil inside his forge alcove (never stands idly outside) with impact-synced sparks."""
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")

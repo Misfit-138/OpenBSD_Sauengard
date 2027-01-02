@@ -478,11 +478,38 @@ class TownRenderer:
         """Return cached `(animated_surface, foot_pad_px)` for articulated walking, cheering, or planted idle breathing."""
         from sauengard.gfx.town_npc_anim import render_hound_trot_frame, render_town_npc_frame
 
-        if base_sprite == "critter_hound" and anim_mode == "walk":
-            sheet = self.assets.get_town_sprite_raw("critter_hound_trot_4f")
-            if sheet is not None:
-                flip_left = facing_dir in ("w", "nw", "sw") or (facing_dir in ("n", "s") and bool(fallback_flip_x))
-                return render_hound_trot_frame(sheet, max_w, max_h, frame_idx, flip_x=flip_left)
+        if base_sprite == "critter_hound":
+            d8 = str(facing_dir or "s").lower()
+            if anim_mode == "walk":
+                hound_walk_map: dict[str, tuple[str, str, bool]] = {
+                    "e": ("critter_hound_trot_4f", "e", False),
+                    "w": ("critter_hound_trot_4f", "e", True),
+                    "se": ("critter_hound_trot_se_4f", "se", False),
+                    "sw": ("critter_hound_trot_se_4f", "se", True),
+                    "ne": ("critter_hound_trot_ne_4f", "ne", False),
+                    "nw": ("critter_hound_trot_ne_4f", "ne", True),
+                    "s": ("critter_hound_trot_s_4f", "s", False),
+                    "n": ("critter_hound_trot_n_4f", "n", False),
+                }
+                sheet_key, sheet_dir, flip_left = hound_walk_map.get(
+                    d8, ("critter_hound_trot_4f", "e", bool(fallback_flip_x))
+                )
+                sheet = self.assets.get_town_sprite_raw(sheet_key) or self.assets.get_town_sprite_raw("critter_hound_trot_4f")
+                if sheet is not None:
+                    return render_hound_trot_frame(sheet, max_w, max_h, frame_idx, flip_x=flip_left, dir_key=sheet_dir)
+            else:
+                raw_8 = self.assets.get_town_sprite_raw(f"{base_sprite}_{d8}")
+                if raw_8 is not None:
+                    return render_town_npc_frame(
+                        raw_8,
+                        base_sprite,
+                        d8,
+                        max_w,
+                        max_h,
+                        anim_mode=anim_mode,
+                        frame_idx=frame_idx,
+                        flip_x=False,
+                    )
 
         card = self._dir8_to_cardinal(facing_dir)
         raw = self.assets.get_town_sprite_raw(f"{base_sprite}_{card}")
@@ -694,6 +721,7 @@ class TownRenderer:
                 ("patron_3", "Easy, Jenna! A victory like this comes once in ten lifetimes!"),
                 # Act III: Grand Finale & Lasting Legend (18s - 26s)
                 ("ally:vozzbozz", "The Wyrd harmonics ring pure and whole at last! Magnificent triumph!"),
+                ("lazarus_raven", "Caw! The mountain silence snaps—even the high crags ring with song!"),
                 ("patron_4", "We won't wake to dread the crypt bells ever again! Bless you!"),
                 (hound_id or "", "*ARF! Happy victory trot right around your boots!*"),
                 ("crypt_watchman", "Wipe my watch-slate clean... tonight I'm finally buying the whole square a round!"),
@@ -707,6 +735,7 @@ class TownRenderer:
                 (hound_id or "", "*WOOF! WOOF! Joyful tail-thumping!*"),
                 ("celebrate_jenna", f"ON THE HOUSE FOR EVERYONE! {hero_name} SLEW THE QUEEN!"),
                 ("lucino", f"BY MY HAMMER! {hero_name} felled the Wicked Queen! HAIL!"),
+                ("lazarus_raven", "Caw! To the Slumbering Bear—first saucer of spiced wine for the Wizard's bird!"),
                 ("ally:torbron", "THE WICKED QUEEN FALLS! HAIL THE CONQUEROR OF SAUENGARD!"),
                 ("crypt_watchman", "SHE'S DEAD?! Wipe my slate clean—Fieldenberg is FREE!"),
                 ("patron_1", "HUZZAH! Raise your mugs to the Savior of Fieldenberg!"),
@@ -722,6 +751,7 @@ class TownRenderer:
                 ("patron_3", "TO THE HERO AND COMPANIONS! Best night this village has ever known!"),
                 # Act III: Grand Finale & Lasting Legend (18s - 26s)
                 ("ally:vozzbozz", "Jannbrielle's dark weave is broken! The Wyrd breathes free over Fieldenberg!"),
+                ("lazarus_raven", "Caw—let the rafters shake tonight! Fieldenberg remembers its deliverers!"),
                 ("patron_4", "We heard the mountain shudder from the square—you truly did it! Bless you!"),
                 (hound_id or "", "*ARF! Happy victory trot right around your boots!*"),
                 ("crypt_watchman", "Twenty years I stood guard at that archway... tonight I'm drinking with you all!"),
@@ -731,7 +761,7 @@ class TownRenderer:
             ])
 
         actor_ids = {str(a["id"]) for a in actors}
-        valid_speakers = actor_ids | {f"ally:{aid}" for aid in active_ally_ids}
+        valid_speakers = actor_ids | {f"ally:{aid}" for aid in active_ally_ids} | {"lazarus_raven"}
         banter_queue: list[tuple[str, str]] = []
         seen_lines: set[str] = set()
         for spk, line in raw_banter:
@@ -742,7 +772,7 @@ class TownRenderer:
             seen_lines.add(line)
             banter_queue.append((spk, line))
 
-        # 6. Launch ALL ravens into soaring celebratory circles overhead for the full 26s+ party!
+        # 6. Launch ALL outdoor ravens (Notice Board, Crypt, Necropolis) + Lazarus into soaring celebratory orbits!
         for cr in town.active_critters(max(p.dungeon_level, 10)):
             if cr.kind == "raven":
                 self._critter_react_timers[cr.id] = 27.5
@@ -758,6 +788,7 @@ class TownRenderer:
             "hero_anchor": (hx, hy),
             "actors": actors,
             "ally_slots": ally_slots,
+            "lazarus_active": True,
             "banter_queue": banter_queue,
             "banter_cursor": 0,
             "used_lines": set(),
@@ -876,6 +907,16 @@ class TownRenderer:
                             "world_x": float(apos[0]),
                             "world_y": float(apos[1]),
                             "y_offset_px": -84,
+                        }
+                    elif spk == "lazarus_raven":
+                        self._active_barks[spk] = {
+                            "text": line,
+                            "age": 0.05,
+                            "ttl": 2.85,
+                            "accent": (198, 174, 246),
+                            "world_x": float(hx),
+                            "world_y": float(hy) - 1.5,
+                            "y_offset_px": -62,
                         }
                     elif spk in actor_by_id:
                         act = actor_by_id[spk]
@@ -2688,6 +2729,8 @@ class TownRenderer:
             default_pos = [float(spot.x), float(spot.y)] if spot is not None else [float(p.town_x), float(p.town_y)]
             apos = self._ally_visual_pos.get(ally.id, default_pos)
             draw_queue.append((apos[1] + 0.20, 9 + idx, "ally", (ally, apos[0], apos[1])))
+        if cel is not None and cel.get("lazarus_active"):
+            draw_queue.append((self.visual_y + 1.6, 25, "lazarus_raven", cel))
         if self._poe_toaster is not None:
             draw_queue.append((float(self._poe_toaster["y"]) + 0.21, 16, "poe_toaster", self._poe_toaster))
         draw_queue.append((self.visual_y + 0.22, 20, "player", None))
@@ -3516,23 +3559,32 @@ class TownRenderer:
                             flip_cr = (cur_perch == "morrison")
                 if cr.kind == "raven" and cemetery_perch_px is None and cemetery_shuttle_px is None:
                     if cel is not None:
-                        # Joyous high-altitude celebratory orbits sweeping above the hero and cheering square!
+                        # Joyous high-altitude celebratory orbits: every outdoor raven gets its own distinct sky track!
                         raven_flying = True
                         hero_sx, hero_sy = self.tile_to_screen(viewport, town, self.visual_x, self.visual_y)
-                        orbit_phase = self._time * 2.15 + (0.0 if cr.id == "cairn_raven" else math.pi)
-                        rad_x = ts * (2.6 if cr.id == "cairn_raven" else 3.3)
-                        rad_y = ts * (1.45 if cr.id == "cairn_raven" else 1.85)
+                        raven_tracks: dict[str, tuple[float, float, float, float, float, int]] = {
+                            # (ang_speed, phase0, rad_x_tiles, rad_y_tiles, alt_tiles, flap_off)
+                            "cairn_raven": (2.15, 0.0, 2.55, 1.40, 1.40, 0),
+                            "cemetery_raven": (-1.85, 2.10, 3.10, 1.68, 1.68, 1),
+                            "crypt_raven": (1.65, 4.20, 3.75, 2.02, 1.95, 2),
+                        }
+                        r_spd, r_ph0, r_rx, r_ry, r_alt, r_foff = raven_tracks.get(
+                            cr.id, (1.90, 3.14, 3.30, 1.85, 1.55, 3)
+                        )
+                        orbit_phase = self._time * r_spd + r_ph0
+                        rad_x = ts * r_rx
+                        rad_y = ts * r_ry
                         orbit_x = hero_sx + ts // 2 + int(round(math.cos(orbit_phase) * rad_x))
-                        orbit_y = hero_sy - int(ts * 1.45) + int(round(math.sin(orbit_phase) * rad_y))
+                        orbit_y = hero_sy - int(round(ts * r_alt)) + int(round(math.sin(orbit_phase) * rad_y))
                         # Re-anchor csx/csy relative to the hero's celebration orbit
                         csx = orbit_x - ts // 2 - ox
                         csy = orbit_y - ts - oy + int(round(ts * 0.42 * cr.scale))
                         wing_cycle = ("critter_raven_fly_up", "critter_raven_fly_mid", "critter_raven_fly_down", "critter_raven_fly_mid")
-                        flap_step = int(self._time * 10.5 + (0 if cr.id == "cairn_raven" else 2)) % 4
+                        flap_step = int(self._time * 10.5 + r_foff) % 4
                         sprite_key = wing_cycle[flap_step]
                         anim_dy = -int(round(math.sin(self._time * 4.2 + orbit_phase) * 6.0))
-                        # Velocity in x is -sin(orbit_phase); native sprite faces LEFT -> flip_x=True when moving RIGHT
-                        flip_cr = (-math.sin(orbit_phase) > 0.0)
+                        # Velocity in x is -sin(orbit_phase) * r_spd; native sprite faces LEFT -> flip_x=True when moving RIGHT
+                        flip_cr = ((-math.sin(orbit_phase) * r_spd) > 0.0)
                     elif self._bell_ring_timer > 0.0 and reacting:
                         # Startled wheeling flight off the perch with real 4-step wingbeats (up -> mid -> down -> mid)!
                         raven_flying = True
@@ -3578,8 +3630,8 @@ class TownRenderer:
                     tail_spr_check = (
                         self.assets.get_town_sprite(
                             "critter_hound_tail",
-                            max(8, int(round(56.0 * ((body_spr.get_width() if body_spr else tw) / 110.0)))),
-                            max(8, int(round(56.0 * ((body_spr.get_width() if body_spr else tw) / 110.0)))),
+                            max(8, int(round(56.0 * ((body_spr.get_width() if body_spr else tw) / 118.0)))),
+                            max(8, int(round(56.0 * ((body_spr.get_width() if body_spr else tw) / 118.0)))),
                             flip_x=flip_cr,
                         )
                         if body_spr is not None
@@ -3623,7 +3675,8 @@ class TownRenderer:
                         sh_a = int(round(92 * (1.0 - 0.55 * lift_norm)))
                         if sh_a > 8:
                             rsh = self._get_contact_shadow(sh_w, sh_h, peak_alpha=sh_a)
-                            surface.blit(rsh, (base_cx + anim_dx - sh_w // 2, csy + ts - sh_h // 2))
+                            sh_gy = (base_cy + int(ts * 1.45)) if cel is not None else (csy + ts)
+                            surface.blit(rsh, (base_cx + anim_dx - sh_w // 2, sh_gy - sh_h // 2))
                     else:
                         dx = csx + (ts - spr.get_width()) // 2 + ox + anim_dx
                         dy = csy + ts - spr.get_height() + oy + anim_dy
@@ -3664,6 +3717,45 @@ class TownRenderer:
                         True,
                         f"critter:{cr.id}",
                     ))
+
+            elif kind == "lazarus_raven":
+                # Vozzbozz's talking raven Lazarus soaring proudly in an inner celebratory loop over the hero & party!
+                hero_sx, hero_sy = self.tile_to_screen(viewport, town, self.visual_x, self.visual_y)
+                laz_spd = 2.45
+                laz_phase = self._time * laz_spd + 1.15
+                laz_rx = ts * 1.92
+                laz_ry = ts * 1.06
+                laz_cx = hero_sx + ts // 2 + int(round(math.cos(laz_phase) * laz_rx))
+                laz_cy = hero_sy - int(round(ts * 1.18)) + int(round(math.sin(laz_phase) * laz_ry))
+                laz_dy = -int(round(math.sin(self._time * 4.8 + laz_phase) * 5.0))
+                laz_flip = ((-math.sin(laz_phase) * laz_spd) > 0.0)
+                wing_cycle = ("critter_raven_fly_up", "critter_raven_fly_mid", "critter_raven_fly_down", "critter_raven_fly_mid")
+                laz_spr_key = wing_cycle[int(self._time * 11.0 + 3) % 4]
+                laz_scale = 0.72
+                ltw = int(round(ts * 1.48 * laz_scale))
+                lth = int(round(ts * 1.36 * laz_scale))
+                laz_spr = self.assets.get_town_sprite(laz_spr_key, ltw, lth, flip_x=laz_flip)
+                if laz_spr is not None:
+                    # Subtle drifting ground shadow beneath Lazarus
+                    lsh = self._get_contact_shadow(22, 8, peak_alpha=76)
+                    surface.blit(lsh, (laz_cx - lsh.get_width() // 2, laz_cy + int(ts * 1.18) - lsh.get_height() // 2))
+                    # Faint violet-gold Wyrd glint distinguishing Vozzbozz's raven from the wild mountain ravens
+                    glint_w = max(24, laz_spr.get_width() + 10)
+                    glint_h = max(18, laz_spr.get_height() + 8)
+                    glint_s = pygame.Surface((glint_w, glint_h), pygame.SRCALPHA)
+                    pygame.draw.ellipse(glint_s, (168, 128, 232, 24), (0, 0, glint_w, glint_h))
+                    pygame.draw.ellipse(glint_s, (226, 198, 126, 18), (glint_w // 6, glint_h // 6, glint_w * 2 // 3, glint_h * 2 // 3))
+                    ldx = laz_cx - laz_spr.get_width() // 2
+                    ldy = laz_cy - laz_spr.get_height() // 2 + laz_dy
+                    surface.blit(glint_s, (laz_cx - glint_w // 2, laz_cy + laz_dy - glint_h // 2))
+                    surface.blit(laz_spr, (ldx, ldy))
+                    laz_sign = 1 if laz_flip else -1
+                    speaker_anchors["lazarus_raven"] = (
+                        laz_cx + laz_sign * 6,
+                        ldy + int(laz_spr.get_height() * 0.35),
+                        ldy + 2,
+                        laz_sign,
+                    )
 
             elif kind == "poe_toaster":
                 from sauengard.gfx.town_npc_anim import (
@@ -4944,15 +5036,15 @@ class TownRenderer:
                 thump_u = (idle_cyc - 0.78) / 0.34
                 thump_strength = 0.55
 
-        # Tail base pivot in body_spr pixel space (matches 89/110, 21/59 in critter_hound.png)
-        piv_u = (1.0 - (89.0 / 110.0)) if flip_x else (89.0 / 110.0)
-        piv_v = 21.0 / 59.0
+        # Tail base pivot in body_spr pixel space (matches 97/118, 20/69 in Chocolate Lab critter_hound.png)
+        piv_u = (1.0 - (97.0 / 118.0)) if flip_x else (97.0 / 118.0)
+        piv_v = 20.0 / 69.0
         piv_sx = dx + int(round(bw * piv_u))
         piv_sy = dy + int(round(bh * piv_v))
 
         # Tail-tip impact coordinates on the woven burlap mat
-        tip_u = (1.0 - (78.0 / 110.0)) if flip_x else (78.0 / 110.0)
-        tip_v = 37.0 / 59.0
+        tip_u = (1.0 - (88.0 / 118.0)) if flip_x else (88.0 / 118.0)
+        tip_v = 44.0 / 69.0
         tip_sx = dx + int(round(bw * tip_u))
         tip_sy = dy + int(round(bh * tip_v))
 

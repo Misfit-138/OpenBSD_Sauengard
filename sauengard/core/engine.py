@@ -12911,7 +12911,7 @@ class GameEngine:
             AudioEvent("sfx", "victory_stinger", loop=False),
             LogEvent(
                 f"TRIUMPH IN FIELDENBERG! As {p.name} and companions step into the square bearing the Wyrd Sword, "
-                "townsfolk, Jenna, tavern patrons, Shannon, and the mountain ravens rush out in wild celebration!",
+                "townsfolk, Jenna, tavern patrons, Shannon, Lazarus, and the mountain ravens rush out in wild celebration!",
                 "quantum",
             ),
             LogEvent(
@@ -13547,7 +13547,7 @@ class GameEngine:
             self.pending_town_celebration = True
             events.append(AudioEvent("sfx", "victory_boss", loop=False))
             events.append(AudioEvent("music", "town", loop=True))
-            events.append(LogEvent("Fieldenberg erupts in jubilant celebration! Townsfolk, Jenna, bar patrons, Shannon, and the ravens rush to greet you!", "victory"))
+            events.append(LogEvent("Fieldenberg erupts in jubilant celebration! Townsfolk, Jenna, bar patrons, Shannon, Lazarus, and the ravens rush to greet you!", "victory"))
             return self._finish(events)
 
         if action == "trigger_poe_toaster":

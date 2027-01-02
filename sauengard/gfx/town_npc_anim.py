@@ -630,11 +630,13 @@ def render_hound_trot_frame(
     frame_idx: int,
     *,
     flip_x: bool = False,
+    dir_key: str = "e",
 ) -> tuple[pygame.Surface, int]:
-    """Slice, scale, and cache one frame (1..4) from Shannon's 4-column horizontal diagonal trot sheet."""
+    """Slice, scale, and cache one frame (1..4) from Shannon's 8-directional 4-column trot sheets."""
     mw, mh = max(1, int(max_w)), max(1, int(max_h))
     f_idx = 1 + ((int(frame_idx) - 1) % HOUND_TROT_FRAMES) if frame_idx > 0 else 1
-    cache_key = ("critter_hound_trot_4f", "e", mw, mh, "walk", f_idx, bool(flip_x))
+    d_norm = str(dir_key or "e").lower()
+    cache_key = ("critter_hound_trot_4f", d_norm, mw, mh, "walk", f_idx, bool(flip_x))
     cached = _FRAME_CACHE.get(cache_key)
     if cached is not None:
         return cached

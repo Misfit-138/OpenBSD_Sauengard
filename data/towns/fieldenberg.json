@@ -1164,7 +1164,7 @@
       ],
       "chat_lines": [
         "Si'Kira leans effortlessly against the damp timber shadows beside the Inn. \"Fieldenberg smells of pine resin and mutton stew\u2014better than the rot below. When you step back through the gate, I'll be right at your flank.\"",
-        "\"That shaggy hound Shannon knows every footstep in the square,\" Si'Kira murmurs with a rare, faint smile. \"Good instincts. We could use more of those down in the Catacombs.\"",
+        "\"That old chocolate lab Shannon knows every footstep in the square,\" Si'Kira murmurs with a rare, faint smile. \"Good instincts. We could use more of those down in the Catacombs.\"",
         "Si'Kira tests the balance of her dark steel blade. \"Stock your potions with Jahns and check your cloak. The deeper halls don't forgive loud footsteps.\""
       ]
     },
@@ -1243,7 +1243,7 @@
       "id": "shannon_hound",
       "kind": "hound",
       "name": "Shannon",
-      "subtitle": "Old Tavern Hound of the Slumbering Bear \u2014 Click to pet",
+      "subtitle": "Old Chocolate Lab of the Slumbering Bear \u2014 Click to pet",
       "sprite": "critter_hound",
       "x": 10,
       "y": 12,
@@ -1258,9 +1258,9 @@
       "react_sfx": "hound_happy",
       "interact_sfx": "hound_happy",
       "interact_lines": [
-        "You crouch beside the Inn steps and scratch Shannon behind his shaggy ears. His tail thumps warmly against the wool mat.",
-        "Shannon lets out a low, contented huff and leans his greying muzzle into your gauntlet.",
-        "The old tavern hound blinks drowsily up at you\u2014smelling faintly of hearth-smoke and Jenna's stew."
+        "You crouch beside the Inn steps and scratch Shannon behind his velvety chocolate ears. His otter tail thumps warmly against the wool mat.",
+        "Shannon lets out a low, contented huff and leans his warm brown muzzle into your gauntlet.",
+        "The old chocolate lab blinks drowsily up at you\u2014smelling faintly of hearth-smoke and Jenna's stew."
       ],
       "bark_lines": [
         "*thump-thump*",

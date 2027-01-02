@@ -2441,6 +2441,151 @@ def _render_petrify_crumble(
         surface.blit(ov, (anchor_cx - ocx, anchor_bot - ocy))
 
 
+def _pick_dying_exhale_style(monster_key: str) -> tuple[tuple[int, int, int], tuple[int, int, int], str]:
+    """Return (primary_rgb, core_rgb, style) for Option C dying elemental breath exhale from a fallen dragon/beast."""
+    k = (monster_key or "").lower()
+    if "white" in k or "frost" in k or "ice" in k:
+        return ((155, 224, 255), (232, 248, 255), "frost")
+    if "blue" in k or "leviathan" in k:
+        return ((105, 192, 255), (225, 245, 255), "spark")
+    if "green" in k or "wyvern" in k or "gojira" in k:
+        if "red" not in k and "black" not in k and "blue" not in k and "white" not in k:
+            return ((126, 186, 98), (195, 232, 148), "acid")
+    if "black" in k or "deepwyrm" in k or "deep_wyrm" in k or "deep wyrm" in k:
+        return ((118, 92, 152), (176, 162, 196), "ash")
+    if "reptoranicus" in k:
+        return ((132, 158, 178), (196, 212, 224), "mist")
+    # Red dragons & Ancient Dragon: warm dying ember-cinder exhale
+    return ((242, 118, 42), (255, 218, 124), "fire")
+
+
+def _render_painted_beast_death(
+    surface: pygame.Surface,
+    death_frames: list[pygame.Surface],
+    *,
+    u: float,
+    anchor_cx: int,
+    anchor_bot: int,
+    base_sh_rx: int,
+    base_sh_ry: int,
+    base_sh_y: int,
+    flip_x: bool,
+    monster_key: str,
+) -> None:
+    """Option C: True 3-frame hand-painted Diablo-style crash (ZERO squash/tilt/cardboard math) + dying elemental exhale!
+
+    Phases across active death progress `u` (0..1):
+      - 0.00..0.24: Pose 0 (Fatal Death Throe — head flung back, jaws agape)
+      - 0.24..0.48: Pose 1 (Heavy Collapsing Crash — legs folding, wings crumpling downward)
+      - 0.48..1.00: Pose 2 (Slam Impact -> Sprawled Dead Corpse resting solid on the flagstones +
+                    low stone-dust shockwave + dying element-matched breath exhale from slack jaws -> clean fade)
+    """
+    u = max(0.0, min(1.0, float(u)))
+    if u < 0.24:
+        frame_idx = 0
+        # Subtle fatal agony shiver on the killing blow
+        jit_x = int(round(math.sin(u * 135.0) * 2.2 * (1.0 - u / 0.24)))
+        settle_y = 0
+        sprawl_k = 0.0
+    elif u < 0.48:
+        frame_idx = 1
+        jit_x = 0
+        settle_y = 0
+        sprawl_k = 0.45
+    else:
+        frame_idx = 2
+        su = (u - 0.48) / 0.52
+        # Crisp dead-weight thud settle in the first 14% after hitting the stone (zero sprite warping!)
+        imp = math.sin(min(1.0, su / 0.16) * math.pi) * math.exp(-3.0 * min(1.0, su / 0.16)) if su < 0.16 else 0.0
+        jit_x = 0
+        settle_y = int(round(imp * 2.5))
+        sprawl_k = 1.0
+
+    # Keep sprawled dead beast 100% solid through u=0.78 so the player savors the kill, then fade smoothly!
+    fade_a = 255 if u < 0.78 else int(round(255.0 * (max(0.0, 1.0 - (u - 0.78) / 0.22) ** 1.35)))
+    spr = death_frames[min(len(death_frames) - 1, frame_idx)]
+    sw, sh = spr.get_size()
+
+    # Dynamic floor-pinned ground shadow widens as the colossal beast sprawls flat onto the flagstones
+    sh_rx = max(base_sh_rx, int(round(base_sh_rx * (1.0 + 0.58 * sprawl_k))))
+    sh_ry = max(base_sh_ry, int(round(base_sh_ry * (1.0 + 0.34 * sprawl_k))))
+    sh_alpha = int(round((165.0 + 48.0 * sprawl_k) * ((fade_a / 255.0) ** 1.25)))
+    if sh_alpha > 4:
+        _draw_dynamic_ground_shadow(surface, anchor_cx, base_sh_y, sh_rx, sh_ry, sh_alpha)
+
+    # Blit the pure, undistorted painted death pose anchored flush on the floor!
+    if fade_a > 4:
+        draw_s = spr
+        if fade_a < 252:
+            draw_s = spr.copy()
+            draw_s.fill((255, 255, 255, fade_a), special_flags=pygame.BLEND_RGBA_MULT)
+        # Subtle darkening into dungeon floor shadow once dead on the ground
+        elif frame_idx == 2:
+            draw_s = spr.copy()
+            draw_s.fill((236, 232, 238, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        surface.blit(draw_s, (anchor_cx - sw // 2 + jit_x, anchor_bot - sh + settle_y))
+
+    # Impact Stone-Dust Shockwave & Option C Dying Elemental Breath Exhale (u >= 0.48)
+    if u >= 0.48:
+        du = (u - 0.48) / 0.52
+        inv_d = max(0.0, 1.0 - du)
+        ov_w, ov_h = 260, 200
+        ov = pygame.Surface((ov_w, ov_h), pygame.SRCALPHA)
+        ocx, ocy = ov_w // 2, ov_h - 46
+
+        # 1. Heavy stone-dust billow kicking out from beneath the crashing carcass (du = 0..0.68)
+        if du < 0.72:
+            dust_u = du / 0.72
+            da = int(round(165 * ((1.0 - dust_u) ** 1.25)))
+            if da > 6:
+                rx = int(round(24 + dust_u * 64))
+                ry = int(round(9 + dust_u * 20))
+                pygame.draw.ellipse(ov, (148, 138, 124, max(0, int(da * 0.24))), (ocx - rx, ocy - ry, rx * 2, ry * 2))
+                for k in range(10):
+                    spread = (k - 4.5) / 4.5
+                    px = ocx + int(round(spread * (26 + dust_u * 48)))
+                    py = ocy - int(round(3 + dust_u * (16 + (k % 3) * 6)))
+                    pygame.draw.circle(ov, (124, 114, 102, max(0, int(da * 0.36))), (px, py), int(6 + dust_u * 7))
+
+        # 2. Option C — Dying Elemental Breath Exhale curling gently out of the fallen beast's slack mouth!
+        pcol, ccol, bstyle = _pick_dying_exhale_style(monster_key)
+        # Native facing: deep_wyrm faces left natively; all other 5 beasts face right natively; flip_x mirrors!
+        native_left = "deep" in (monster_key or "").lower() and "wyrm" in (monster_key or "").lower()
+        mouth_dir = -1.0 if (flip_x ^ native_left) else 1.0
+        mouth_x = ocx + int(round(mouth_dir * (sw * 0.28)))
+        mouth_y = ocy - int(round(sh * 0.14))
+
+        ex_env = math.sin(min(1.0, du * 1.15) * math.pi) * inv_d
+        if ex_env > 0.04:
+            # 6 curling translucent breath-smoke wisps drifting forward & gently upward from the slack jaw
+            for wi in range(6):
+                wu = max(0.0, min(1.0, du * 1.35 - wi * 0.08))
+                if wu <= 0.0:
+                    continue
+                wa = int(round(135 * math.sin(wu * math.pi) * inv_d))
+                if wa <= 5:
+                    continue
+                wx = mouth_x + int(round(mouth_dir * (6.0 + wu * (34.0 + wi * 5.0))))
+                wy = mouth_y - int(round(wu * (14.0 + (wi % 3) * 6.0) - math.sin(wu * 5.0 + wi) * 3.0))
+                wrad = int(round(5.0 + wu * (8.0 + (wi % 2) * 3.0)))
+                pygame.draw.circle(ov, (*pcol, int(wa * 0.52)), (wx, wy), wrad)
+                pygame.draw.circle(ov, (*ccol, int(wa * 0.42)), (wx, wy), max(2, wrad // 2))
+            # Accent flecks: glowing fire embers (Red/Ancient), electric micro-sparks (Blue/Leviathan), or frost/ash motes
+            for ei in range(8):
+                eu = (du * 1.45 + ei * 0.11) % 1.0
+                ea = int(round(215 * math.sin(eu * math.pi) * inv_d))
+                if ea <= 8:
+                    continue
+                ex = mouth_x + int(round(mouth_dir * (4.0 + eu * (42.0 + (ei % 3) * 10.0))))
+                ey = mouth_y - int(round(eu * (22.0 + (ei % 4) * 5.0) + math.sin(eu * 8.0 + ei) * 4.0))
+                if bstyle == "spark" and ei % 2 == 0:
+                    pygame.draw.line(ov, (*ccol, ea), (ex, ey), (ex + int(mouth_dir * 5), ey - 3), 1)
+                else:
+                    pygame.draw.circle(ov, (*(ccol if ei % 2 == 0 else pcol), ea), (ex, ey), 2 if ei % 3 == 0 else 1)
+
+        surface.blit(ov, (anchor_cx - ocx, anchor_bot - ocy))
+
+
 def render_monster_death_collapse(
     surface: pygame.Surface,
     base_tok: pygame.Surface,
@@ -2456,6 +2601,8 @@ def render_monster_death_collapse(
     is_crimson_ghost: bool = False,
     is_biped: bool | None = None,
     death_seed: int = 0,
+    death_frames: list[pygame.Surface] | None = None,
+    monster_key: str = "",
 ) -> None:
     """Render a dramatic archetype-specific monster death collapse & dissipation particles.
 
@@ -2563,6 +2710,21 @@ def render_monster_death_collapse(
         return
 
     u = (f - phase0_end) / (1.0 - phase0_end)  # 0..1 across active death collapse
+
+    if death_frames and len(death_frames) >= 3 and profile not in ("banish_rift", "flee_terror", "spectral_dissolve"):
+        _render_painted_beast_death(
+            surface,
+            death_frames,
+            u=u,
+            anchor_cx=anchor_cx,
+            anchor_bot=anchor_bot,
+            base_sh_rx=base_sh_rx,
+            base_sh_ry=base_sh_ry,
+            base_sh_y=base_sh_y,
+            flip_x=flip_x,
+            monster_key=monster_key,
+        )
+        return
 
     if profile == "shatter_bones":
         _render_shatter_bones(

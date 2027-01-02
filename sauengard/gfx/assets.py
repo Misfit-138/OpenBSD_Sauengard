@@ -1216,6 +1216,58 @@ class AssetManager:
         self._surface_cache[cache_key] = animated
         return animated
 
+    def get_monster_death_frames(
+        self,
+        monster_or_key: Any,
+        *,
+        size: int | None = None,
+        flip_x: bool = False,
+    ) -> list[pygame.Surface] | None:
+        """Return cached 3-frame hand-painted Option C death sequence for colossal beasts/dragons, or None."""
+        target = int(size or self.tile_size)
+        mid_hint = ""
+        if isinstance(monster_or_key, str):
+            if monster_or_key in self.manifest.get("monsters", {}):
+                mkey = monster_or_key
+            else:
+                mid_hint = monster_or_key
+                mkey = pick_monster_sprite_key(monster_or_key)
+        else:
+            mid = getattr(monster_or_key, "id", "")
+            mid_hint = str(mid or "")
+            mname = getattr(monster_or_key, "name", "")
+            is_boss = bool(getattr(monster_or_key, "is_boss", False))
+            boss_kind = str(getattr(monster_or_key, "boss_kind", "") or "")
+            mkey = pick_monster_sprite_key(mid, mname, is_boss=is_boss, boss_kind=boss_kind)
+
+        deaths_map = self.manifest.get("monster_deaths", {})
+        if f"{mkey}_death_0" not in deaths_map:
+            return None
+
+        h_scale = self.MONSTER_ID_HEIGHT_SCALE.get(mid_hint, self.MONSTER_HEIGHT_SCALE.get(mkey, 1.0))
+        scale_tag = int(round(h_scale * 100))
+        cache_key = f"monster_death:{mkey}:s{scale_tag}:{target}:{int(flip_x)}"
+        cached = self._surface_cache.get(cache_key)
+        if cached is not None:
+            return cached  # type: ignore[return-value]
+
+        frames: list[pygame.Surface] = []
+        for fi in (0, 1, 2):
+            rel = deaths_map.get(f"{mkey}_death_{fi}")
+            png = self._try_load_png(rel)
+            if png is None:
+                return None
+            pw, ph = png.get_size()
+            out_h = max(1, int(round(target * h_scale)))
+            out_w = max(1, int(round(out_h * (pw / max(1, ph)))))
+            surf = pygame.transform.smoothscale(png, (out_w, out_h))
+            if flip_x:
+                surf = pygame.transform.flip(surf, True, False)
+            frames.append(surf)
+
+        self._surface_cache[cache_key] = frames  # type: ignore[assignment]
+        return frames
+
     def get_monster_attack_sprite(
         self,
         monster_or_key: Any,

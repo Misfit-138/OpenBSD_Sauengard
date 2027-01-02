@@ -1953,6 +1953,16 @@ class DungeonRenderer:
                 mag = 2.6 * u_sh
                 self.cam_x += math.sin(pw_age * 165.0) * mag
                 self.cam_y += math.cos(pw_age * 130.0) * (mag * 0.7)
+        if dying_monster is not None and dying_monster.get("monster") is not None:
+            dm_obj = dying_monster["monster"]
+            dm_dur = max(0.25, float(dying_monster.get("duration", 0.98)))
+            dm_f = max(0.0, min(1.0, float(dying_monster.get("age", 0.0)) / dm_dur))
+            # Ground-slam thud right as a painted colossal dragon/beast hits the flagstones (frac ~ 0.53..0.67)
+            if 0.53 <= dm_f <= 0.67 and self.assets.get_monster_death_frames(dm_obj) is not None:
+                su = (dm_f - 0.53) / 0.14
+                mag = 4.2 * ((1.0 - su) ** 1.45)
+                self.cam_x += math.sin(dm_f * 155.0) * mag * 0.65
+                self.cam_y += math.cos(dm_f * 128.0) * mag
         # Unexplored abyss is pure pitch black (multiplicative lightmap reveals lit & softly explored areas)
         surface.fill((0, 0, 0), viewport)
 
@@ -3309,6 +3319,15 @@ class DungeonRenderer:
                 )
 
                 base_tok = self.assets.get_monster_sprite(dm, flip_x=mon_flip)
+                death_frames = self.assets.get_monster_death_frames(dm, flip_x=mon_flip)
+                # Preserve the exact live horizontal spacing for wide/colossal sprites so dragons
+                # never snap inward or overlap the hero when collapsing on an adjacent tile.
+                sep_dx = 0
+                if abs(ex - p.x) == 1 and abs(ey - p.y) <= 1:
+                    pw_spr = base_tok.get_width()
+                    if pw_spr > int(ts * 1.10):
+                        push_mag = min(int(ts * 0.44), (pw_spr - ts) // 2 + 5)
+                        sep_dx = push_mag if ex > p.x else -push_mag
                 d_prof = (
                     (dying_monster.get("profile_override") if dying_monster else None)
                     or death_profile_for_monster(dm)
@@ -3320,7 +3339,7 @@ class DungeonRenderer:
                     base_tok,
                     profile=d_prof,
                     frac=frac,
-                    tile_x=mx,
+                    tile_x=mx + sep_dx,
                     tile_y=my,
                     ts=ts,
                     flip_x=mon_flip,
@@ -3329,6 +3348,8 @@ class DungeonRenderer:
                     is_crimson_ghost=("crimson" in dm_key and "ghost" in dm_key),
                     is_biped=is_biped_monster(dm),
                     death_seed=d_seed,
+                    death_frames=death_frames,
+                    monster_key=dm_key,
                 )
             elif kind == "queen_demise" and queen_demise_fx is not None:
                 qm = obj

@@ -530,6 +530,8 @@ class SauengardApp:
                 kill_dur = max(1.18, min(1.38, off_dur + 0.70))
             elif exit_profile == "flee_terror":
                 kill_dur = max(0.95, min(1.15, off_dur + 0.52))
+            elif self.assets.get_monster_death_frames(pre_monster) is not None:
+                kill_dur = max(1.26, min(1.42, off_dur + 0.80))
             else:
                 kill_dur = max(0.98, min(1.16, off_dur + 0.56))
             kill_seq = getattr(self, "_death_anim_seq", 0) + 1

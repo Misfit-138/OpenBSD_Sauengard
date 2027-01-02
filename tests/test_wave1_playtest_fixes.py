@@ -465,4 +465,129 @@ def test_all_29_quantum_spell_vfx_and_painted_sprites(monkeypatch) -> None:
         pygame.quit()
 
 
+def test_option_c_painted_dragon_and_colossal_beast_deaths(monkeypatch) -> None:
+    """Verify Option C 3-frame painted deaths cover all dragons/wyverns/colossal beasts with zero accordion fallback."""
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    import pygame
+    from sauengard.core.combat import spawn_monster_for_encounter
+    from sauengard.gfx import monster_motion
+    from sauengard.gfx.app import SauengardApp
+
+    # 1. Verify element-matched dying exhale palette routing
+    assert monster_motion._pick_dying_exhale_style("YoungRedDragon")[2] == "fire"
+    assert monster_motion._pick_dying_exhale_style("AncientDragon")[2] == "fire"
+    assert monster_motion._pick_dying_exhale_style("WhiteDragonWyrmling")[2] == "frost"
+    assert monster_motion._pick_dying_exhale_style("YoungBlueDragon")[2] == "spark"
+    assert monster_motion._pick_dying_exhale_style("Leviathan")[2] == "spark"
+    assert monster_motion._pick_dying_exhale_style("YoungGreenDragon")[2] == "acid"
+    assert monster_motion._pick_dying_exhale_style("Wyvern")[2] == "acid"
+    assert monster_motion._pick_dying_exhale_style("Gojira")[2] == "acid"
+    assert monster_motion._pick_dying_exhale_style("YoungBlackDragon")[2] == "ash"
+    assert monster_motion._pick_dying_exhale_style("DeepWyrm")[2] == "ash"
+    assert monster_motion._pick_dying_exhale_style("Reptoranicus")[2] == "mist"
+
+    app = SauengardApp(width=1280, height=760)
+    try:
+        app._consume_result(app.engine.new_game("Champion", world_seed=42))
+        app.splash_active = False
+        app._consume_result(app.engine.enter_dungeon())
+        while app.engine.mode == GameMode.CUTSCENE:
+            app.engine.dismiss_cutscene()
+
+        # 2. All 11 sprite keys and all 16 colossal dragon/beast monster IDs load 3 valid painted frames
+        for skey in (
+            "wyvern",
+            "wyvern_red",
+            "wyvern_black",
+            "wyvern_blue",
+            "wyvern_green",
+            "wyvern_white",
+            "ancient_dragon",
+            "gojira",
+            "leviathan",
+            "deep_wyrm",
+            "reptoranicus",
+        ):
+            frames = app.assets.get_monster_death_frames(skey)
+            assert frames is not None and len(frames) == 3, f"Missing 3 painted death frames for key {skey}"
+            assert all(f.get_width() >= 40 and f.get_height() >= 40 for f in frames)
+
+        for mid in (
+            "GreenDragonWyrmling",
+            "WhiteDragonWyrmling",
+            "Wyvern",
+            "Reptoranicus",
+            "YoungBlackDragon",
+            "YoungGreenDragon",
+            "YoungBlueDragon",
+            "YoungRedDragon",
+            "Leviathan",
+            "Gojira",
+            "AdultBlackDragon",
+            "AdultGreenDragon",
+            "AdultBlueDragon",
+            "AdultRedDragon",
+            "AncientDragon",
+            "DeepWyrm",
+        ):
+            frames = app.assets.get_monster_death_frames(mid)
+            assert frames is not None and len(frames) == 3, f"Missing painted death frames for {mid}"
+
+        # Standard bipeds must still return None so they use their articulated ragdoll collapse
+        for biped_id in ("Ogre", "Goblin", "Skeleton"):
+            assert app.assets.get_monster_death_frames(biped_id) is None
+
+        # 3. Spy to prove painted dragons NEVER fall back to procedural accordion slump collapse
+        painted_calls: list[str] = []
+        slump_calls: list[str] = []
+        orig_painted = monster_motion._render_painted_beast_death
+        orig_slump = monster_motion._render_beast_slump_collapse
+
+        def _spy_painted(*args, **kwargs):
+            painted_calls.append(str(kwargs.get("monster_key", "")))
+            return orig_painted(*args, **kwargs)
+
+        def _spy_slump(*args, **kwargs):
+            slump_calls.append("slump")
+            return orig_slump(*args, **kwargs)
+
+        monkeypatch.setattr(monster_motion, "_render_painted_beast_death", _spy_painted)
+        monkeypatch.setattr(monster_motion, "_render_beast_slump_collapse", _spy_slump)
+
+        p = app.engine.player
+        assert p is not None
+        app.engine.active_monster = None
+        app.engine.mode = GameMode.EXPLORING
+        app.combat_anim.clear()
+
+        for mid in (
+            "YoungRedDragon",
+            "WhiteDragonWyrmling",
+            "AncientDragon",
+            "Gojira",
+            "Leviathan",
+            "DeepWyrm",
+            "Reptoranicus",
+        ):
+            dm = spawn_monster_for_encounter(app.engine.data, p, "regular", app.engine.rng, monster_id=mid)
+            dtile = (p.x + 1, p.y)
+            for frac in (0.05, 0.28, 0.50, 0.62, 0.88):
+                app._dying_monster_ghost = {
+                    "monster": dm,
+                    "tile": dtile,
+                    "flip_x": True,
+                    "age": frac * 1.32,
+                    "duration": 1.32,
+                    "death_seed": 77,
+                }
+                app.render_frame()
+
+        assert len(painted_calls) >= 7 * 4, f"Expected painted beast death calls, got {len(painted_calls)}"
+        assert len(slump_calls) == 0, "Painted dragons/colossal beasts must NEVER call _render_beast_slump_collapse!"
+    finally:
+        pygame.quit()
+
+
+
 

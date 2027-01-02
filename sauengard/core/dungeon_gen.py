@@ -999,7 +999,7 @@ def _generate_pit_floor(
         if level >= 5 and rng.chance(0.45):
             pit_specials.append("black_mirror")
         else:
-            pit_specials.append("scrying_obelisk")
+            pit_specials.append("fallen_adventurer")
         pit_specials.append("treasure_chest")
     else:  # predators_lair
         pit_specials = ["treasure_chest", "fallen_adventurer"]

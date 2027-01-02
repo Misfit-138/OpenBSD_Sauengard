@@ -2863,24 +2863,24 @@ class ModalRenderer:
         dim.fill((0, 0, 0, 185))
         surface.blit(dim, viewport.topleft)
 
-        box_w = min(680, viewport.width - 36)
-        box_h = min(560, viewport.height - 36)
+        box_w = min(700, viewport.width - 28)
+        box_h = min(580, viewport.height - 20)
         box = pygame.Rect(viewport.centerx - box_w // 2, viewport.centery - box_h // 2, box_w, box_h)
         draw_ornate_medieval_frame(surface, box, bg=(14, 12, 19), alpha=208, border_gold=QUANTUM_BRIGHT, rim=22)
 
         hdr = "PLAYTEST  SANDBOX"
         hw = self.fonts.heading.size(hdr)[0]
-        draw_text_shadow(surface, self.fonts.heading, hdr, TEXT_GOLD, (box.centerx - hw // 2, box.y + 18))
+        draw_text_shadow(surface, self.fonts.heading, hdr, TEXT_GOLD, (box.centerx - hw // 2, box.y + 14))
 
         inv_txt = "ON" if p.invulnerable else "OFF"
         loc_txt = "Town" if p.in_town else f"Depth {p.dungeon_level}"
         status = f"{p.name}  |  {loc_txt}  |  HP {p.hit_points}/{p.maximum_hit_points}  |  QP {p.quantum_units}/{p.maximum_quantum_units}  |  Invulnerable: {inv_txt}"
         s_surf = self.fonts.small.render(status, True, (165, 225, 190) if p.invulnerable else TEXT_SOFT)
-        surface.blit(s_surf, (box.centerx - s_surf.get_width() // 2, box.y + 48))
-        draw_divider(surface, box.x + 22, box.y + 70, box.width - 44, BORDER_GOLD)
+        surface.blit(s_surf, (box.centerx - s_surf.get_width() // 2, box.y + 42))
+        draw_divider(surface, box.x + 22, box.y + 62, box.width - 44, BORDER_GOLD)
 
         # Row 1: Core Hero Toggles & Utility Actions
-        y = box.y + 82
+        y = box.y + 72
         pad_x = box.x + 22
         inner_w = box.width - 44
         quick_specs = [
@@ -2892,15 +2892,15 @@ class ModalRenderer:
         qw = (inner_w - 18) // 2
         for idx, (aid, lbl, hk, acc) in enumerate(quick_specs):
             r, c = divmod(idx, 2)
-            btn = UIButton(pygame.Rect(pad_x + c * (qw + 18), y + r * 38, qw, 32), aid, lbl, hotkey=hk, accent=acc)
+            btn = UIButton(pygame.Rect(pad_x + c * (qw + 18), y + r * 34, qw, 28), aid, lbl, hotkey=hk, accent=acc)
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))
-        y += 84
+        y += 74
 
-        # Row 2: Instant Depth Warper (Town, Depths 1..30, Expansion Stage, & Victory Celebration!)
-        lbl_w = self.fonts.small.render("WARP TO DEPTH (1-30), TOWN STAGE, OR CELEBRATE:", True, TEXT_GOLD)
+        # Row 2: Instant Depth Warper (Town, Depths 1..30, & Expansion Stage)
+        lbl_w = self.fonts.small.render("WARP TO DEPTH (1-30) OR TOWN EXPANSION STAGE:", True, TEXT_GOLD)
         surface.blit(lbl_w, (pad_x, y))
-        y += 22
+        y += 20
         warps = [
             ("playtest:warp_town", "Town"),
             ("playtest:warp_depth:1", "D1"),
@@ -2911,29 +2911,53 @@ class ModalRenderer:
             ("playtest:warp_depth:21", "D21"),
             ("playtest:warp_depth:25", "D25"),
             ("playtest:warp_depth:26", "D26"),
-            (f"playtest:warp_depth:{max(1, p.dungeon_level - 1)}", "-1"),
-            (f"playtest:warp_depth:{min(30, p.dungeon_level + 1)}", "+1"),
-            ("playtest:set_town_stage:next", f"Stg {p.town_expansion_stage}"),
-            ("playtest:trigger_celebration", "Celebrate!"),
-            ("playtest:trigger_queen_demise", "Queen Fall"),
-            ("playtest:trigger_poe_toaster", "Poe Toaster"),
-            ("playtest:spawn_peewee", "Pee-wee"),
+            (f"playtest:warp_depth:{max(1, p.dungeon_level - 1)}", "Prev -1"),
+            (f"playtest:warp_depth:{min(30, p.dungeon_level + 1)}", "Next +1"),
+            ("playtest:set_town_stage:next", f"Stage {p.town_expansion_stage}"),
         ]
-        cols = 7
+        cols = 6
         gap = 6
         cell_w = (inner_w - gap * (cols - 1)) // cols
         for idx, (aid, lbl) in enumerate(warps):
             r, c = divmod(idx, cols)
             btn = UIButton(
-                pygame.Rect(pad_x + c * (cell_w + gap), y + r * 32, cell_w, 26),
+                pygame.Rect(pad_x + c * (cell_w + gap), y + r * 30, cell_w, 25),
                 aid,
                 lbl,
-                accent=BLOOD_BRIGHT if lbl in ("Queen Fall", "Poe Toaster") else (BORDER_GOLD if lbl in ("Town", "D20", "D25", "Celebrate!", "Pee-wee") else BORDER_IRON),
+                accent=BORDER_GOLD if lbl in ("Town", "D20", "D25") else BORDER_IRON,
             )
             self.buttons.append(btn)
             draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))
         rows_used = (len(warps) + cols - 1) // cols
-        y += rows_used * 32 + 6
+        y += rows_used * 30 + 6
+
+        # Row 2a: Act I-III Climaxes, Celebrations & Rare Easter Eggs (4 wide columns — zero text truncation!)
+        lbl_c = self.fonts.small.render("CLIMAX VICTORIES, CELEBRATIONS & EASTER EGGS:", True, TEXT_GOLD)
+        surface.blit(lbl_c, (pad_x, y))
+        y += 20
+        climax_specs = [
+            ("playtest:trigger_queen_demise", "Queen Fall", BLOOD_BRIGHT),
+            ("playtest:trigger_deaf_one_victory", "Deaf Fall", BLOOD_BRIGHT),
+            ("playtest:trigger_crimson_duel1_end", "Ghost Duel 1", BLOOD_BRIGHT),
+            ("playtest:trigger_crimson_duel2_victory", "Ghost Climax", BLOOD_BRIGHT),
+            ("playtest:trigger_celebration", "Celebrate!", BORDER_GOLD),
+            ("playtest:trigger_poe_toaster", "Poe Toaster", BLOOD_BRIGHT),
+            ("playtest:spawn_peewee", "Pee-wee", BORDER_GOLD),
+            ("playtest:spawn_monster:MachineGunn", "Machine Gunn", BORDER_GOLD),
+        ]
+        c_cols = 4
+        c_w = (inner_w - gap * (c_cols - 1)) // c_cols
+        for idx, (aid, lbl, acc) in enumerate(climax_specs):
+            r, c = divmod(idx, c_cols)
+            btn = UIButton(
+                pygame.Rect(pad_x + c * (c_w + gap), y + r * 30, c_w, 25),
+                aid,
+                lbl,
+                accent=acc,
+            )
+            self.buttons.append(btn)
+            draw_button(surface, btn, self.fonts, mouse_pos, focused=(self.sandbox_focus_idx == len(self.buttons) - 1))
+        y += ((len(climax_specs) + c_cols - 1) // c_cols) * 30 + 6
 
         # Row 2b: Dedicated 2.5D Boss Lair Showcases (South -> North approach!)
         lbl_l = self.fonts.small.render("VISIT 2.5D BOSS LAIRS (SOUTH → NORTH):", True, TEXT_GOLD)

@@ -707,6 +707,24 @@ class SauengardApp:
             self._clear_held_movement()
             self.path_queue.clear()
 
+        if getattr(self.engine, "pending_deaf_one_fall", None) is not None:
+            df = dict(self.engine.pending_deaf_one_fall)
+            self.engine.pending_deaf_one_fall = None
+            dm = df.get("monster")
+            dtile = tuple(df["tile"]) if df.get("tile") is not None else None
+            if dm is not None and dtile is not None and self.engine.player is not None:
+                self._dying_monster_ghost = {
+                    "monster": dm,
+                    "tile": dtile,
+                    "flip_x": (self.engine.player.x < dtile[0]),
+                    "age": 0.0,
+                    "duration": 1.25,
+                    "death_seed": 2525,
+                    "profile_override": "quantum_disentangle",
+                }
+                self._defer_prompt_timer = 1.25
+                self.renderer.snap_to_player(self.engine, combat_tile=dtile)
+
         has_portal_warp = any(
             isinstance(e, AudioEvent) and e.channel == "sfx" and e.track_id == "portal_warp"
             for e in res.events
@@ -2730,6 +2748,20 @@ class SauengardApp:
             tile, _is_monster = self.renderer.pick_world_target(self.viewport, pos, self.engine)
             if tile is not None:
                 p_cur = self.engine.player
+                # Clicking directly on Pee-wee: interact immediately if adjacent, or stop cleanly on an adjacent tile (never superimpose!)
+                pw_act = getattr(self.engine, "peewee_actor", None)
+                if (
+                    p_cur is not None
+                    and pw_act is not None
+                    and self.engine.floor is not None
+                    and pw_act.get("floor_key") == self.engine.floor.floor_key
+                    and tuple(pw_act["tile"]) == tile
+                ):
+                    if max(abs(tile[0] - p_cur.x), abs(tile[1] - p_cur.y)) <= 1:
+                        self._mouse_hold_active = False
+                        self.path_queue.clear()
+                        self._consume_result(self.engine.interact_peewee())
+                        return
                 is_satchel = (p_cur is not None and tile in self.engine.floor_satchels_on_floor())
                 if is_satchel and max(abs(tile[0] - p_cur.x), abs(tile[1] - p_cur.y)) <= 1:
                     self._mouse_hold_active = False
@@ -2740,6 +2772,12 @@ class SauengardApp:
                             self.audio.handle_event(ev_p)
                         elif isinstance(ev_p, LogEvent):
                             self.engine.log_history.append(ev_p)
+                    return
+                # Clicking directly on your own standing tile: immediately re-interact with Quantum Chest / landmark under your boots!
+                if p_cur is not None and tile == (p_cur.x, p_cur.y):
+                    self._mouse_hold_active = False
+                    self.path_queue.clear()
+                    self._consume_result(self.engine.interact_current_tile())
                     return
                 path = self.engine.compute_path_to(tile)
                 if path:
@@ -2954,11 +2992,29 @@ class SauengardApp:
             p_arg = parts[2] if len(parts) > 2 else ""
             res = self.engine.playtest_action(p_act, p_arg)
             self._consume_result(res)
-            if p_act in ("warp_depth", "warp_lair", "warp_town", "spawn_monster", "trigger_celebration", "trigger_queen_demise", "trigger_poe_toaster", "spawn_peewee"):
+            if p_act in (
+                "warp_depth",
+                "warp_lair",
+                "warp_town",
+                "spawn_monster",
+                "trigger_celebration",
+                "trigger_queen_demise",
+                "trigger_deaf_one_victory",
+                "trigger_crimson_duel1_end",
+                "trigger_crimson_duel2_victory",
+                "trigger_poe_toaster",
+                "spawn_peewee",
+            ):
                 self.modals.sandbox_open = False
+                self.path_queue.clear()
+                self._clear_held_movement()
+                if p_act == "spawn_peewee":
+                    self._peewee_cutscene = None
+                    self.renderer._peewee_vis = None
+                    self.renderer._peewee_dust.clear()
                 if p_act not in ("trigger_queen_demise", "trigger_celebration", "trigger_poe_toaster"):
                     self.renderer.snap_to_player(self.engine)
-                    if p_act == "warp_lair":
+                    if p_act in ("warp_lair", "trigger_deaf_one_victory", "trigger_crimson_duel1_end", "trigger_crimson_duel2_victory"):
                         self.renderer._set_facing("n")
                         for aid in list(self.renderer._ally_facing_dir.keys()):
                             self.renderer._ally_facing_dir[aid] = "n"

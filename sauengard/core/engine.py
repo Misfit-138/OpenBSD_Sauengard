@@ -214,11 +214,13 @@ class GameEngine:
         self.pending_poe_toaster: bool = False
         self.pending_crimson_vanish_fx: dict[str, Any] | None = None
         self.pending_queen_demise: dict[str, Any] | None = None
+        self.pending_deaf_one_fall: dict[str, Any] | None = None
         self.peewee_actor: dict[str, Any] | None = None
         self.pending_peewee_cutscene: dict[str, Any] | None = None
         self._last_finished_hero_level: tuple[str, int] | None = None
         self._cube_resonance: dict[str, str] = {}
         self._cube_studied: dict[str, str | None] = {}
+        self._pending_quantum_chest_reprompt: tuple[str, tuple[int, int], str] | None = None
         self._bounty_board_nonce: int = 0
 
         # Persistent recent adventure log (last 200 entries)
@@ -459,15 +461,18 @@ class GameEngine:
             in_pit=p.in_a_pit,
             cleared_room_ids=cleared,
         )
-        # Legacy-save safety net: if a hero reaches Depth 20 without meeting the party on Depth 17, stage them in the Hallway!
+        # Legacy-save safety net: only if a hero reaches Depth 20 WITHOUT Tor'Bron/Magnus/Vozzbozz,
+        # stage them at the south hallway entrance (NEVER inside Queen Jannbrielle's throneroom!).
+        allies_already_joined = bool(p.torbron_ally and p.magnus_ally and p.vozzbozz_ally)
         if (
             self.floor.level == 20
             and not self.floor.is_pit
+            and not allies_already_joined
             and "encounter_the_party" not in p.discovered_interactives
             and not p.act1_companions_retired
             and "encounter_the_party" not in self.floor.landmarks
         ):
-            self.floor.landmarks["encounter_the_party"] = (7, 8)
+            self.floor.landmarks["encounter_the_party"] = (9, 31)
         self._ensure_bounty_targets_on_floor(self.floor)
         self._ensure_crimson_ghost_on_floor(self.floor)
         self._ensure_peewee_on_floor(self.floor)
@@ -478,6 +483,16 @@ class GameEngine:
         if update_fov:
             self._update_fov()
         return self.floor
+
+    @staticmethod
+    def _is_boss_lair_floor(floor: DungeonFloor | None) -> bool:
+        """True for dedicated handcrafted boss sanctums (Depth 20 Queen, Depth 25 Deaf One, Depth 26 Crimson Ghost)."""
+        return (
+            floor is not None
+            and not floor.is_pit
+            and bool(floor.handcrafted)
+            and int(floor.level) in (20, 25, 26)
+        )
 
     def dropped_chests_on_floor(self) -> dict[tuple[int, int], dict[str, Any]]:
         """Return unlooted hoarded/spoils chests currently sitting on the active floor."""
@@ -516,11 +531,15 @@ class GameEngine:
     })
 
     def _pick_chest_drop_tile(self, preferred: tuple[int, int]) -> tuple[int, int]:
-        """Choose a clean bare flagstone tile for a dropped chest so it never covers stairs or landmarks."""
+        """Choose a clean bare flagstone tile for a dropped chest so it never covers stairs, landmarks, or another chest."""
         floor = self.floor
         if floor is None:
             return preferred
-        avoid_pos = {pos for lk, pos in floor.landmarks.items() if lk in self._CHEST_AVOID_LANDMARKS}
+        existing_chests = set(self._floor_dropped_chests.get(floor.floor_key, {}).keys())
+        avoid_pos = (
+            {pos for lk, pos in floor.landmarks.items() if lk in self._CHEST_AVOID_LANDMARKS}
+            | existing_chests
+        )
         if preferred not in avoid_pos:
             return preferred
 
@@ -2976,7 +2995,7 @@ class GameEngine:
 
     def _ensure_bounty_targets_on_floor(self, floor: DungeonFloor) -> None:
         """Spawn the player's accepted unique bounty target ONLY when entering its assigned Level X."""
-        if self.player is None or floor.is_pit:
+        if self.player is None or floor.is_pit or self._is_boss_lair_floor(floor):
             return
         p = self.player
         ab = p.active_bounty if isinstance(p.active_bounty, dict) else None
@@ -3159,9 +3178,15 @@ class GameEngine:
         self,
         floor: DungeonFloor,
         home: tuple[int, int],
+        *,
+        exclude: set[tuple[int, int]] | None = None,
     ) -> list[tuple[int, int]]:
         """Collect 2-6 unobstructed walkable tiles near `home` for Pee-wee's calm corridor patrol."""
         blocked = set(floor.landmarks.values()) | set(floor.guardians.keys())
+        if exclude:
+            blocked |= exclude
+        if self.player is not None and not self.player.in_town:
+            blocked.add((self.player.x, self.player.y))
         patrol: list[tuple[int, int]] = [home]
         visited: set[tuple[int, int]] = {home}
         q: deque[tuple[int, int, int]] = deque([(home[0], home[1], 0)])
@@ -3445,6 +3470,7 @@ class GameEngine:
     def _resolve_peewee_choice(self, key: str) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Resolve Pee-wee's 1B modal choice: he ALWAYS cracks your shins (SW1) and waddles into the shadows."""
         assert self.player is not None and self.floor is not None
+        self._clear_prompt(GameMode.EXPLORING)
         p = self.player
         floor = self.floor
         actor = self.peewee_actor
@@ -6352,6 +6378,59 @@ class GameEngine:
         events.append(AudioEvent("sfx", self._dungeon_footstep_sfx(floor, nx, ny), loop=False))
         self._update_fov()
 
+        # 0d. Automatic Boss Lair Threshold Triggers (no clicking needed — crossing the chamber threshold
+        # positions the hero cleanly facing North and launches the climactic showdown!)
+        if self._is_boss_lair_floor(floor):
+            if (
+                floor.level == 20
+                and not p.queen_slain
+                and "wicked_queen" not in p.discovered_interactives
+                and p.y <= 11
+            ):
+                qx, qy = floor.landmarks.get("wicked_queen", (9, 5))
+                hx, hy = (qx, qy + 2) if floor.is_walkable(qx, qy + 2) else ((qx, qy + 1) if floor.is_walkable(qx, qy + 1) else (p.x, p.y))
+                p.x, p.y = hx, hy
+                p.discovered_interactives.append("wicked_queen")
+                self._update_fov()
+                events.extend(
+                    self._queue_cutscene(
+                        "queen_confrontation",
+                        after=lambda pos=(qx, qy): self._start_encounter("queen", guardian_pos=pos),
+                    )
+                )
+                return self._finish(events)
+            if (
+                floor.level == 25
+                and not p.deaf_one_slain
+                and "TheDeafOne" in self.data.monsters
+                and p.y <= 12
+            ):
+                ex, ey = floor.landmarks.get("exit", (9, 6))
+                hx, hy = (ex, ey + 1) if floor.is_walkable(ex, ey + 1) else (p.x, p.y)
+                p.x, p.y = hx, hy
+                self._update_fov()
+                events.append(
+                    LogEvent(
+                        "All sound vanishes beneath the obsidian vault — The Deaf One, Architect of Silence, rises to meet you!",
+                        "warning",
+                    )
+                )
+                events.extend(self._start_encounter("deaf_one", guardian_pos=(ex, ey), monster_id="TheDeafOne"))
+                return self._finish(events)
+            if (
+                floor.level == 26
+                and "crimson_ghost_focal" in floor.landmarks
+                and int(p.crimson_ghost_stage) < 3
+                and p.y <= 12
+            ):
+                fx, fy = floor.landmarks["crimson_ghost_focal"]
+                hx, hy = (fx, fy + 1) if floor.is_walkable(fx, fy + 1) else (p.x, p.y)
+                p.x, p.y = hx, hy
+                self._update_fov()
+                cg_kind = "crimson_ghost_duel2" if int(p.crimson_ghost_stage) >= 2 else "crimson_ghost_duel1"
+                events.extend(self._start_encounter(cg_kind, guardian_pos=(fx, fy), monster_id="CrimsonGhost"))
+                return self._finish(events)
+
         # 1. Check OSR stocked room guardians (stepping adjacent with clear sightline inside their room)
         guardian_trigger = self._find_triggered_guardian(floor, nx, ny)
         if guardian_trigger is not None:
@@ -6410,6 +6489,16 @@ class GameEngine:
 
         self.current_location_note = self._describe_floor_tile(floor, p.x, p.y)
         return self._finish(events)
+
+    def interact_current_tile(self) -> StepResult:
+        """Re-interact immediately with any landmark, dropped chest, or satchel on the hero's current tile."""
+        if self.mode != GameMode.EXPLORING or self.player is None or self.floor is None:
+            return self._finish([])
+        p = self.player
+        l_events, triggered = self._handle_landmarks(self.floor, p.x, p.y, reinteract=True)
+        if triggered:
+            return self._finish(l_events)
+        return self._finish(l_events)
 
     def wait_turn(self) -> StepResult:
         """Hold position for 1 dungeon turn (pursuers close in, OSR wandering check, regen/DoT, re-interact)."""
@@ -6624,6 +6713,8 @@ class GameEngine:
     ) -> list[LogEvent | AudioEvent | CombatFxEvent]:
         """Classic OSR wandering monster roll (1d6 / 1d8 every N steps, or immediately on noise)."""
         assert self.player is not None
+        if self._is_boss_lair_floor(floor):
+            return []
         p = self.player
         _, bcfg = self.data.biome_for_floor(floor.level, in_pit=floor.is_pit)
         interval = int(bcfg["wandering_step_interval"])
@@ -7737,11 +7828,30 @@ class GameEngine:
             elif self.floor is not None:
                 det_die = int(self.data.rules["osr_encounters"].get("quantum_detonation_noise_die", 4))
                 evs.extend(self._check_osr_wandering_monster(self.floor, noise=True, die_override=det_die))
-                if self.mode == GameMode.EXPLORING and self.active_monster is None:
-                    self._prompt_quantum_chest(
-                        tag,
-                        blast_note=f"{det_line}\nRemaining Health: {p.hit_points} / {p.maximum_hit_points} HP",
-                    )
+                note_txt = f"{det_line}\nRemaining Health: {p.hit_points} / {p.maximum_hit_points} HP"
+                if self.mode == GameMode.EXPLORING and self.active_monster is None and self.current_prompt is None:
+                    self._prompt_quantum_chest(tag, blast_note=note_txt)
+                elif self.mode == GameMode.PROMPT and self.active_monster is None:
+                    # Friendly/quick-move wandering reaction opened a prompt — seamlessly re-open the chest right after!
+                    chest_pos = (p.x, p.y)
+                    chest_fkey = self.floor.floor_key
+
+                    def _reopen_after_reaction() -> list[LogEvent | AudioEvent | CombatFxEvent]:
+                        if (
+                            self.player is not None
+                            and self.floor is not None
+                            and self.floor.floor_key == chest_fkey
+                            and (self.player.x, self.player.y) == chest_pos
+                            and tag not in self.player.discovered_interactives
+                            and self.mode == GameMode.EXPLORING
+                        ):
+                            self._prompt_quantum_chest(tag, blast_note=note_txt)
+                        return []
+
+                    self._post_prompt_queue.append(_reopen_after_reaction)
+                elif self.mode == GameMode.COMBAT:
+                    # Wandering monster ambushed you right on the chest — remember to re-open once you survive the fight!
+                    self._pending_quantum_chest_reprompt = (self.floor.floor_key, (p.x, p.y), tag)
             return evs
 
         self._set_prompt(prompt, _handle, return_mode=GameMode.EXPLORING)
@@ -9079,13 +9189,16 @@ class GameEngine:
             if tag not in p.discovered_interactives:
                 p.discovered_interactives.append(tag)
 
-            # 1. Reveal ~60% of the floor's walkable chambers & corridors on the automap!
+            # 1. Reveal 100% of the floor's walkable chambers, corridors, and bordering walls on the automap!
             existing = {tuple(pt) for pt in p.explored_tiles.get(fkey, [])}
-            for rm in fl.rooms:
-                for ry in range(rm.y - 1, rm.y + rm.h + 1):
-                    for rx in range(rm.x - 1, rm.x + rm.w + 1):
-                        if 0 <= rx < fl.width and 0 <= ry < fl.height:
-                            existing.add((rx, ry))
+            for ty in range(fl.height):
+                for tx in range(fl.width):
+                    if fl.is_walkable(tx, ty):
+                        for dy in (-1, 0, 1):
+                            for dx in (-1, 0, 1):
+                                nx_t, ny_t = tx + dx, ty + dy
+                                if 0 <= nx_t < fl.width and 0 <= ny_t < fl.height:
+                                    existing.add((nx_t, ny_t))
             if not fl.is_pit:
                 p.explored_tiles[fkey] = [[tx, ty] for tx, ty in sorted(existing)]
 
@@ -9104,7 +9217,7 @@ class GameEngine:
                 if not fl.is_pit:
                     existing.add((tpx, tpy))
                     p.explored_tiles[fkey] = [[tx, ty] for tx, ty in sorted(existing)]
-                tp_note = " A hidden corridor Teleporter flares into view on your map as a safe Waypoint!"
+                tp_note = " A hidden corridor Teleporter flares into view on your map as a safe Waypoint."
 
             if fl.is_pit:
                 el_pos = fl.landmarks.get("elevator")
@@ -9115,6 +9228,10 @@ class GameEngine:
                 if hd_pos is not None:
                     pit_bits.append(f"the Pit's Quantum Hoard pulses to the {self._compass_direction(hd_pos[0] - p.x, hd_pos[1] - p.y)}")
                 ex_note = (" Through the uncharted dark, you sense " + " and ".join(pit_bits) + ".") if pit_bits else ""
+                msg = (
+                    f"Pale cyan vision sweeps across {fl.name}. "
+                    f"Lurking shadows reveal their true shapes.{ex_note}"
+                )
             else:
                 ex_pos = fl.landmarks.get("exit")
                 ex_note = (
@@ -9122,10 +9239,11 @@ class GameEngine:
                     if ex_pos is not None
                     else ""
                 )
-            msg = (
-                f"Pale cyan vision sweeps across {fl.name}! Chambers map themselves in your mind, "
-                f"lurking shadows reveal their true shapes,{ex_note}{tp_note}"
-            )
+                msg = (
+                    f"Pale cyan vision sweeps across {fl.name}. "
+                    f"Every chamber and corridor maps itself in your mind, and lurking shadows reveal their true shapes."
+                    f"{ex_note}{tp_note}"
+                )
             self._queue_outcome_prompt("Vision of the Scrying Obelisk", [msg], kind="cube_outcome")
             return [AudioEvent("sfx", "cube_chime", loop=False), LogEvent(msg, "quantum")]
 
@@ -12783,6 +12901,10 @@ class GameEngine:
             self.pursuer = None
             self.current_prompt = None
             self._prompt_handler = None
+            self.current_cutscene = None
+            self._cutscene_after = None
+            self._cutscene_queue.clear()
+            self.pending_queen_demise = None
             p.in_town = False
             p.in_a_pit = False
             p.first_descent_done = True
@@ -12797,6 +12919,7 @@ class GameEngine:
             if lair_id == "deaf_sanctum":
                 p.queen_slain = True
                 p.deaf_one_slain = False
+                p.discovered_interactives = [t for t in p.discovered_interactives if t != "level 25 exit"]
                 p.dungeon_level = 25
                 fl = self._load_current_floor(update_fov=False)
                 # Place at southern Causeway threshold looking straight North into the Rotunda of Silence!
@@ -12824,6 +12947,10 @@ class GameEngine:
                 return self._finish(events)
             # Default: Queen's Hallway (Depth 20) — start right at the Southern staircase so you can walk the 5-wide approach!
             p.queen_slain = False
+            p.discovered_interactives = [t for t in p.discovered_interactives if t != "wicked_queen"]
+            for done_tag in ("encounter_the_party", "level 20 elite", "level 20 legendary"):
+                if done_tag not in p.discovered_interactives:
+                    p.discovered_interactives.append(done_tag)
             p.dungeon_level = 20
             fl = self._load_current_floor(update_fov=False)
             sx, sy = fl.landmarks.get("staircase", (9, 32))
@@ -12986,7 +13113,7 @@ class GameEngine:
                     "floor_key": fl.floor_key,
                     "tile": tile,
                     "home_tile": tile,
-                    "patrol_tiles": self._build_peewee_patrol_tiles(fl, tile),
+                    "patrol_tiles": self._build_peewee_patrol_tiles(fl, tile, exclude={(p.x, p.y)}),
                     "sandbox": True,
                 }
                 events.append(AudioEvent("sfx", "peewee_shuffle", loop=False))
@@ -13060,6 +13187,65 @@ class GameEngine:
                 )
             )
             events.extend(self._queue_cutscene("end_game", after=lambda: self._enter_post_queen_town_celebration()))
+            return self._finish(events)
+
+        if action == "trigger_deaf_one_victory":
+            # Stage the Act II Deaf One Rotunda (Depth 25) victory: collapse FX -> Depth 26 unseal -> Mantle of Silence +5!
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.pursuer = None
+            self.current_prompt = None
+            self._prompt_handler = None
+            p.in_town = False
+            p.in_a_pit = False
+            p.first_descent_done = True
+            p.queen_slain = True
+            p.deaf_one_slain = False
+            p.dungeon_level = 25
+            fl = self._load_current_floor(update_fov=False)
+            ex, ey = fl.landmarks.get("exit", (9, 5))
+            hx, hy = (ex, ey + 1) if fl.is_walkable(ex, ey + 1) else (ex, ey)
+            p.x, p.y = hx, hy
+            self._update_fov()
+            self.mode = GameMode.EXPLORING
+            events.extend(self._start_encounter("deaf_one", guardian_pos=(ex, ey), monster_id="TheDeafOne"))
+            if self.active_monster is not None:
+                m_deaf = self.active_monster
+                self.pending_deaf_one_fall = {"monster": m_deaf, "tile": (ex, ey)}
+                m_deaf.hit_points = 0
+                events.extend(self._resolve_combat_victory(grant_loot=True))
+            return self._finish(events)
+
+        if action in ("trigger_crimson_duel1_end", "trigger_crimson_duel2_victory"):
+            # Stage the Act III Crimson Sanctum (Depth 26) Duel 1 Dematerialize or Duel 2 Full-Might Surge & Respect Climax!
+            is_duel2 = action == "trigger_crimson_duel2_victory"
+            self.active_monster = None
+            self.active_guardian_pos = None
+            self.last_combat_tile = None
+            self.pursuer = None
+            self.current_prompt = None
+            self._prompt_handler = None
+            p.in_town = False
+            p.in_a_pit = False
+            p.first_descent_done = True
+            p.queen_slain = True
+            p.deaf_one_slain = True
+            p.crimson_ghost_stage = 2 if is_duel2 else 1
+            if is_duel2:
+                p.has_cyclotrode_shard = False
+            p.dungeon_level = 26
+            fl = self._load_current_floor(update_fov=False)
+            fx, fy = fl.landmarks.get("crimson_ghost_focal", (9, 5))
+            hx, hy = (fx, fy + 1) if fl.is_walkable(fx, fy + 1) else (fx, fy)
+            p.x, p.y = hx, hy
+            self._update_fov()
+            self.mode = GameMode.EXPLORING
+            cg_kind = "crimson_ghost_duel2" if is_duel2 else "crimson_ghost_duel1"
+            events.extend(self._start_encounter(cg_kind, guardian_pos=(fx, fy), monster_id="CrimsonGhost"))
+            if self.active_monster is not None:
+                self.active_monster.hit_points = 1
+                self._check_crimson_ghost_threshold(events)
             return self._finish(events)
 
         return self._finish(events)

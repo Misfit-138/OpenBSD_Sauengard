@@ -1,0 +1,197 @@
+"""Regression tests for Wave 1 playtest fixes:
+- F9 Playtest Sandbox climax buttons (Deaf Fall, Ghost Duel 1, Ghost Climax, Queen Fall, zero label truncation)
+- Pee-wee sandbox spawn non-overlap and unlocked post-choice movement
+- Boss Lairs (D20 Queen, D25 Deaf One, D26 Crimson Ghost): zero wandering/bounty spawns,
+  always-present Queen on F9 warp, no bogus D20 throneroom encounter_the_party curio,
+  and automatic threshold confrontation triggers
+- Quantum Chest seamless retry and standing-tile re-interaction
+- Multi-chest drops spreading onto distinct adjacent walkable tiles (no stacking)
+- Scrying Obelisk 100% corridor/room map reveal, crisp prose, and zero Pit spawns
+- Magnus Stormbringer standardized surname
+"""
+
+from __future__ import annotations
+
+import os
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+from sauengard.core.dungeon_gen import build_floor
+from sauengard.core.engine import GameEngine, GameMode
+from sauengard.core.models import Item
+
+
+def _make_playtest_engine() -> GameEngine:
+    eng = GameEngine(save_dir=None)
+    eng.new_game("WaveOneHero")
+    assert eng.player is not None
+    eng.player.is_playtest = True
+    eng.player.invulnerable = True
+    return eng
+
+
+def test_f9_climax_triggers_all_succeed_without_error() -> None:
+    eng = _make_playtest_engine()
+    res_deaf = eng.playtest_action("trigger_deaf_one_victory")
+    assert eng.player is not None
+    assert eng.player.deaf_one_slain is True
+    assert eng.pending_deaf_one_fall is not None
+    assert res_deaf.events
+
+    res_g1 = eng.playtest_action("trigger_crimson_duel1_end")
+    assert eng.player.crimson_ghost_stage >= 2
+    assert res_g1.events
+
+    res_g2 = eng.playtest_action("trigger_crimson_duel2_victory")
+    assert res_g2.events
+    # Duel 2 triggers the iconic 2-beat Cyclotrode surge prompt -> answering advances stage to 3 & grants Cyclotrode Shard!
+    guard = 0
+    while eng.mode == GameMode.PROMPT and eng.current_prompt is not None and guard < 6:
+        eng.respond(eng.current_prompt.options[0].key)
+        guard += 1
+    assert eng.player.crimson_ghost_stage >= 3
+    assert eng.player.has_cyclotrode_shard is True
+
+
+def test_peewee_sandbox_never_overlaps_and_unlocks_movement() -> None:
+    eng = _make_playtest_engine()
+    eng.playtest_action("spawn_peewee")
+    assert eng.player is not None and eng.floor is not None
+    assert eng.peewee_actor is not None
+    hero_pos = (eng.player.x, eng.player.y)
+    pw_pos = tuple(eng.peewee_actor["tile"])
+    assert pw_pos != hero_pos
+    assert hero_pos not in [tuple(t) for t in eng.peewee_actor["patrol_tiles"]]
+
+    # Interact and resolve choice -> current_prompt MUST be cleared & mode EXPLORING!
+    eng.interact_peewee()
+    assert eng.mode == GameMode.PROMPT
+    assert eng.current_prompt is not None
+    eng.respond("3")
+    assert eng.current_prompt is None
+    assert eng.mode == GameMode.EXPLORING
+
+
+def test_boss_lairs_zero_stray_spawns_and_auto_threshold_triggers() -> None:
+    eng = _make_playtest_engine()
+    p = eng.player
+    assert p is not None
+
+    # 1. Queen's Hallway (D20): even after triggering Queen Fall earlier, F9 warp_lair restores her
+    eng.playtest_action("trigger_queen_demise")
+    assert "wicked_queen" in p.discovered_interactives
+    eng.playtest_action("warp_lair", "queen_hallway")
+    assert eng.floor is not None and eng.floor.level == 20
+    assert "wicked_queen" not in p.discovered_interactives
+    assert "encounter_the_party" not in eng.floor.landmarks
+    # Zero wandering monsters allowed on D20
+    assert eng._check_osr_wandering_monster(eng.floor, noise=True, die_override=1) == []
+    # Crossing throneroom threshold (y=12 -> y=11) automatically triggers Queen confrontation
+    p.x, p.y = 9, 12
+    eng.step_to_tile(9, 11)
+    assert eng.mode == GameMode.CUTSCENE
+    assert eng.current_cutscene is not None
+    assert eng.current_cutscene.cutscene_id.startswith("queen_confrontation")
+
+    # 2. Deaf One's Rotunda (D25): first step north from (9, 13) -> (9, 12) triggers Deaf One confrontation immediately
+    eng.playtest_action("warp_lair", "deaf_sanctum")
+    assert eng.floor is not None and eng.floor.level == 25
+    assert eng._check_osr_wandering_monster(eng.floor, noise=True, die_override=1) == []
+    assert (p.x, p.y) == (9, 13)
+    eng.step_to_tile(9, 12)
+    assert eng.mode in (GameMode.COMBAT, GameMode.PROMPT)
+    assert (p.x, p.y) == (9, 7)
+    guard = 0
+    while eng.mode == GameMode.PROMPT and eng.current_prompt is not None and guard < 12:
+        eng.respond(eng.current_prompt.options[0].key)
+        guard += 1
+    assert eng.mode == GameMode.COMBAT
+    assert eng.active_monster is not None and eng.active_monster.id == "TheDeafOne"
+
+    # 3. Crimson Sanctum (D26): zero wandering monsters & first step north (9, 13) -> (9, 12) triggers Crimson Ghost
+    eng.playtest_action("warp_lair", "crimson_sanctum")
+    assert eng.floor is not None and eng.floor.level == 26
+    assert eng._check_osr_wandering_monster(eng.floor, noise=True, die_override=1) == []
+    assert (p.x, p.y) == (9, 13)
+    eng.step_to_tile(9, 12)
+    assert eng.mode in (GameMode.COMBAT, GameMode.PROMPT)
+    assert (p.x, p.y) == (9, 7)
+    guard = 0
+    while eng.mode == GameMode.PROMPT and eng.current_prompt is not None and guard < 12:
+        eng.respond(eng.current_prompt.options[0].key)
+        guard += 1
+    assert eng.mode == GameMode.COMBAT
+    assert eng.active_monster is not None and eng.active_monster.id == "CrimsonGhost"
+
+
+def test_two_dropped_chests_spread_onto_distinct_tiles() -> None:
+    eng = _make_playtest_engine()
+    eng.playtest_action("warp_depth", "3")
+    assert eng.floor is not None and eng.player is not None
+    fl = eng.floor
+    # Find a walkable room tile with at least 2 walkable neighbors
+    base_tile = None
+    for rm in fl.rooms:
+        cx, cy = rm.center
+        if fl.is_walkable(cx, cy) and (cx, cy) != (eng.player.x, eng.player.y):
+            base_tile = (cx, cy)
+            break
+    assert base_tile is not None
+    t1 = eng._drop_hoard_chest(fl.floor_key, base_tile, "First chest")
+    t2 = eng._drop_hoard_chest(fl.floor_key, base_tile, "Second chest")
+    assert t1 != t2
+    chests = eng.dropped_chests_on_floor()
+    assert t1 in chests and t2 in chests
+    assert chests[t1]["count"] == 1
+    assert chests[t2]["count"] == 1
+
+
+def test_scrying_obelisk_reveals_100pct_and_never_spawns_in_pits() -> None:
+    eng = _make_playtest_engine()
+    # 1. Verify NO pit archetype across 30 seeds/depths spawns scrying_obelisk
+    for depth in range(1, 16):
+        for seed in (101, 202, 303):
+            pit_fl = build_floor(eng.data, depth, seed, in_pit=True)
+            assert "scrying_obelisk" not in pit_fl.landmarks
+
+    # 2. Verify Obelisk on a regular floor maps 100% of walkable tiles (rooms + corridors)
+    eng.playtest_action("warp_depth", "4")
+    assert eng.floor is not None and eng.player is not None
+    fl = eng.floor
+    p = eng.player
+    p.quantum_units = max(p.quantum_units, 10)
+    eng._prompt_scrying_obelisk(f"level {fl.level} scrying obelisk")
+    res = eng.respond("channel")
+    explored = {tuple(pt) for pt in p.explored_tiles.get(fl.floor_key, [])}
+    walkable = {(x, y) for y in range(fl.height) for x in range(fl.width) if fl.is_walkable(x, y)}
+    assert walkable.issubset(explored)
+    # Verify crisp non-run-on punctuation
+    q_logs = [ev.text for ev in res.events if hasattr(ev, "text") and "Pale cyan vision" in ev.text]
+    assert q_logs and "shapes, The" not in q_logs[0]
+
+
+def test_quantum_chest_standing_tile_reinteract_without_walking_away() -> None:
+    eng = _make_playtest_engine()
+    eng.playtest_action("warp_depth", "2")
+    assert eng.floor is not None and eng.player is not None
+    fl = eng.floor
+    p = eng.player
+    qpos = fl.landmarks.get("quantum_treasure_chest")
+    if qpos is None:
+        qpos = (p.x, p.y)
+        fl.landmarks["quantum_treasure_chest"] = qpos
+    p.x, p.y = qpos
+    eng.mode = GameMode.EXPLORING
+    eng.interact_current_tile()
+    assert eng.mode == GameMode.PROMPT
+    assert eng.current_prompt is not None
+    assert eng.current_prompt.kind == "quantum_chest"
+
+
+def test_magnus_stormbringer_standardized() -> None:
+    eng = _make_playtest_engine()
+    beats = eng.data.lore_data["cutscenes"]["queen_confrontation"]["beats"]
+    titles = [b.get("title", "") for b in beats]
+    assert "Magnus Stormbringer" in titles
+    assert "Magnus Ironbrow" not in titles

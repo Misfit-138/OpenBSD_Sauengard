@@ -946,6 +946,20 @@ class DungeonRenderer:
             vis["dir8"] = self._peewee_dir8_from_vec(float(p.x) - float(vis["wx"]), float(p.y) - float(vis["wy"]))
             return
 
+        # Never allow Pee-wee's visual or logical tile to superimpose on the hero
+        if (int(round(vis["wx"])), int(round(vis["wy"]))) == (p.x, p.y) or tuple(actor["tile"]) == (p.x, p.y):
+            safe_tiles = [tuple(t) for t in actor.get("patrol_tiles", []) if tuple(t) != (p.x, p.y)]
+            if safe_tiles:
+                safe_tiles.sort(key=lambda t: abs(t[0] - p.x) + abs(t[1] - p.y))
+                sx_p, sy_p = safe_tiles[0]
+                vis["wx"] = float(sx_p)
+                vis["wy"] = float(sy_p)
+                vis["target"] = (sx_p, sy_p)
+                actor["tile"] = (sx_p, sy_p)
+                vis["moving"] = False
+                vis["pause_t"] = 0.8
+                return
+
         vis["sfx_cd"] = max(0.0, float(vis.get("sfx_cd", 0.0)) - dt)
         tgt_x, tgt_y = tuple(vis["target"])
         dx = float(tgt_x) - float(vis["wx"])
@@ -956,7 +970,8 @@ class DungeonRenderer:
             vis["wx"] = float(tgt_x)
             vis["wy"] = float(tgt_y)
             vis["moving"] = False
-            actor["tile"] = (int(tgt_x), int(tgt_y))
+            if (int(tgt_x), int(tgt_y)) != (p.x, p.y):
+                actor["tile"] = (int(tgt_x), int(tgt_y))
             vis["pause_t"] = float(vis.get("pause_t", 0.0)) - dt
             if vis["pause_t"] <= 0.0:
                 patrol = [tuple(t) for t in actor.get("patrol_tiles", []) if tuple(t) != (p.x, p.y)]
@@ -974,21 +989,35 @@ class DungeonRenderer:
                 else:
                     vis["pause_t"] = 1.2
         else:
-            # If hero stepped onto Pee-wee's target tile, halt smoothly on current tile
+            # If hero stepped onto Pee-wee's target tile, halt cleanly on a non-hero tile
             if (int(tgt_x), int(tgt_y)) == (p.x, p.y):
                 cur_t = (int(round(vis["wx"])), int(round(vis["wy"])))
+                if cur_t == (p.x, p.y):
+                    safe_tiles = [tuple(t) for t in actor.get("patrol_tiles", []) if tuple(t) != (p.x, p.y)]
+                    cur_t = safe_tiles[0] if safe_tiles else tuple(actor.get("home_tile", cur_t))
+                vis["wx"] = float(cur_t[0])
+                vis["wy"] = float(cur_t[1])
                 vis["target"] = cur_t
+                actor["tile"] = cur_t
                 vis["moving"] = False
                 vis["pause_t"] = 0.8
                 return
             spd = 1.15  # Calm W1 stroll (~1.15 tiles/sec)
             step = min(dist, spd * dt)
-            vis["wx"] = float(vis["wx"]) + (dx / dist) * step
-            vis["wy"] = float(vis["wy"]) + (dy / dist) * step
+            nwx = float(vis["wx"]) + (dx / dist) * step
+            nwy = float(vis["wy"]) + (dy / dist) * step
+            cand_t = (int(round(nwx)), int(round(nwy)))
+            if cand_t == (p.x, p.y):
+                vis["moving"] = False
+                vis["target"] = tuple(actor["tile"])
+                vis["pause_t"] = 0.7
+                return
+            vis["wx"] = nwx
+            vis["wy"] = nwy
             vis["dir8"] = self._peewee_dir8_from_vec(dx, dy)
             vis["moving"] = True
             vis["phase"] = float(vis.get("phase", 0.0)) + dt * 3.1 * math.pi
-            actor["tile"] = (int(round(vis["wx"])), int(round(vis["wy"])))
+            actor["tile"] = cand_t
             # Soft ambient SH1 pavement-shoe shuffle when waddling within 5 tiles of hero
             if vis["sfx_cd"] <= 0.0 and math.hypot(vis["wx"] - p.x, vis["wy"] - p.y) <= 5.0:
                 self._pending_ambient_sfx.append(("peewee_shuffle", 0.34))
